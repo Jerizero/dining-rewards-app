@@ -16,7 +16,7 @@ const base = {
   hours: [],
 };
 
-test('Resy Rewards venue gets an 8x Amex Gold directive via the Rewards tab', () => {
+test('Resy Rewards venue gets an up-to-8x directive via the Rewards tab', () => {
   const venue = {
     ...base,
     resyRewards: { available: true, bonusMultiplier: 4 },
@@ -25,11 +25,18 @@ test('Resy Rewards venue gets an 8x Amex Gold directive via the Rewards tab', ()
   const resy = actions.find((a) => a.program === 'Resy Rewards');
   assert.ok(resy, 'missing Resy Rewards action');
   assert.match(resy.action, /Rewards tab/);
-  assert.match(resy.action, /8x MR total/);
-  assert.match(resy.action, /4x Resy Rewards bonus/);
+  assert.match(resy.action, /up to 8x total on the Gold Card/);
+  assert.match(resy.action, /4 extra MR points per dollar/);
+  assert.doesNotMatch(resy.action, /to earn 8x/);
 });
 
 test('venue without Resy Rewards gets no Resy action', () => {
   const actions = venueNextActions(base as unknown as Venue, 'https://maps.example.com');
   assert.ok(!actions.some((a) => a.program === 'Resy Rewards'));
+});
+
+test('catalog keeps all six Resy Rewards launch venues (weekly refresh once dropped them)', async () => {
+  const { default: venues } = await import('../src/data/venues.json');
+  const names = (venues as Venue[]).filter((v) => v.resyRewards?.available).map((v) => v.name).sort();
+  assert.deepEqual(names, ['Carne Mare', 'Hearth', 'Kiko', 'Le Crocodile', 'Le Pavillon', 'OPTO']);
 });

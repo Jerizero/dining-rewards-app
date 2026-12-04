@@ -136863,9 +136863,9 @@
     "id": "le-pavillon",
     "name": "Le Pavillon",
     "neighborhood": "Midtown",
-    "address": "Le Pavillon, Midtown, New York, NY",
-    "lat": 40.758,
-    "lng": -73.9855,
+    "address": "One Vanderbilt Ave, New York, NY 10017",
+    "lat": 40.753,
+    "lng": -73.9785,
     "cuisine": "French",
     "priceRange": "$$$$",
     "description": "Le Pavillon in Midtown. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
@@ -136895,7 +136895,12 @@
       "French",
       "10X Club"
     ],
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Le%20Pavillon%20Midtown%20New%20York"
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Le%20Pavillon%20One%20Vanderbilt%20Ave%2C%20New%20York%2C%20NY%2010017",
+    "resyRewards": {
+      "available": true,
+      "bonusMultiplier": 4,
+      "source": "amex-news-2026-11-17"
+    }
   },
   {
     "id": "finback-brewery",
@@ -138682,5 +138687,190 @@
       "10X Club"
     ],
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Wanglang%20NYC%20NoMad%20New%20York"
+  },
+  {
+    "id": "carne-mare",
+    "name": "Carne Mare",
+    "neighborhood": "Tribeca & FiDi",
+    "address": "89 South St (Pier 17), New York, NY 10038",
+    "lat": 40.7052,
+    "lng": -74.0025,
+    "cuisine": "Italian",
+    "priceRange": "$$$$",
+    "description": "Carne Mare in Tribeca & FiDi. Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for 4 extra Membership Rewards points per dollar.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 17,
+        "closeHour": 22
+      }
+    ],
+    "resyRewards": {
+      "available": true,
+      "bonusMultiplier": 4,
+      "source": "amex-news-2026-11-17"
+    },
+    "tags": [
+      "Tribeca & FiDi",
+      "Italian",
+      "Resy Rewards"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Carne%20Mare%2089%20South%20St%20(Pier%2017)%2C%20New%20York%2C%20NY%2010038"
+  },
+  {
+    "id": "le-crocodile",
+    "name": "Le Crocodile",
+    "neighborhood": "Williamsburg",
+    "address": "80 Wythe Ave, Brooklyn, NY 11249",
+    "lat": 40.7219,
+    "lng": -73.9581,
+    "cuisine": "French",
+    "priceRange": "$$$$",
+    "description": "Le Crocodile in Williamsburg. Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for 4 extra Membership Rewards points per dollar.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 17,
+        "closeHour": 22
+      }
+    ],
+    "resyRewards": {
+      "available": true,
+      "bonusMultiplier": 4,
+      "source": "amex-news-2026-11-17"
+    },
+    "tags": [
+      "Williamsburg",
+      "French",
+      "Resy Rewards"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Le%20Crocodile%2080%20Wythe%20Ave%2C%20Brooklyn%2C%20NY%2011249"
+  },
+  {
+    "id": "hearth",
+    "name": "Hearth",
+    "neighborhood": "East Village",
+    "address": "403 E 12th St, New York, NY 10009",
+    "lat": 40.73,
+    "lng": -73.9832,
+    "cuisine": "Italian",
+    "priceRange": "$$$$",
+    "description": "Hearth in East Village. Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for 4 extra Membership Rewards points per dollar.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 17,
+        "closeHour": 22
+      }
+    ],
+    "resyRewards": {
+      "available": true,
+      "bonusMultiplier": 4,
+      "source": "amex-news-2026-11-17"
+    },
+    "tags": [
+      "East Village",
+      "Italian",
+      "Resy Rewards"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Hearth%20403%20E%2012th%20St%2C%20New%20York%2C%20NY%2010009"
+  },
+  {
+    "id": "kiko",
+    "name": "Kiko",
+    "neighborhood": "SoHo",
+    "address": "307 Spring St, New York, NY 10013",
+    "lat": 40.7261,
+    "lng": -74.0085,
+    "cuisine": "Japanese",
+    "priceRange": "$$$$",
+    "description": "Kiko in SoHo. Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for 4 extra Membership Rewards points per dollar.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 17,
+        "closeHour": 22
+      }
+    ],
+    "resyRewards": {
+      "available": true,
+      "bonusMultiplier": 4,
+      "source": "amex-news-2026-11-17"
+    },
+    "tags": [
+      "SoHo",
+      "Japanese",
+      "Resy Rewards"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Kiko%20307%20Spring%20St%2C%20New%20York%2C%20NY%2010013"
+  },
+  {
+    "id": "opto",
+    "name": "OPTO",
+    "neighborhood": "Flatiron",
+    "address": "35 W 20th St, New York, NY 10011",
+    "lat": 40.7407,
+    "lng": -73.9929,
+    "cuisine": "Mediterranean",
+    "priceRange": "$$$$",
+    "description": "OPTO in Flatiron. Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for 4 extra Membership Rewards points per dollar.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 17,
+        "closeHour": 22
+      }
+    ],
+    "resyRewards": {
+      "available": true,
+      "bonusMultiplier": 4,
+      "source": "amex-news-2026-11-17"
+    },
+    "tags": [
+      "Flatiron",
+      "Mediterranean",
+      "Resy Rewards"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=OPTO%2035%20W%2020th%20St%2C%20New%20York%2C%20NY%2010011"
   }
 ]

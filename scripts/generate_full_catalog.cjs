@@ -354,12 +354,55 @@ for (const bb of blackbirdRaw) {
   blackbirdAdded++;
 }
 
+// 6. Resy Rewards (Amex): no public venue list, so the launch venues are kept here and survive
+// the weekly refresh. Source: blog.resy.com/newsroom/introducing-resy-rewards (2026-11-17).
+// Coordinates from OpenStreetMap Nominatim.
+const RESY_REWARDS_SOURCE = 'amex-news-2026-11-17';
+const resyRewardsVenues = [
+  { name: 'Le Pavillon', neighborhood: 'Midtown', address: 'One Vanderbilt Ave, New York, NY 10017', lat: 40.7530, lng: -73.9785, cuisine: 'French' },
+  { name: 'Carne Mare', neighborhood: 'Tribeca & FiDi', address: '89 South St (Pier 17), New York, NY 10038', lat: 40.7052, lng: -74.0025, cuisine: 'Italian' },
+  { name: 'Le Crocodile', neighborhood: 'Williamsburg', address: '80 Wythe Ave, Brooklyn, NY 11249', lat: 40.7219, lng: -73.9581, cuisine: 'French' },
+  { name: 'Hearth', neighborhood: 'East Village', address: '403 E 12th St, New York, NY 10009', lat: 40.7300, lng: -73.9832, cuisine: 'Italian' },
+  { name: 'Kiko', neighborhood: 'SoHo', address: '307 Spring St, New York, NY 10013', lat: 40.7261, lng: -74.0085, cuisine: 'Japanese' },
+  { name: 'OPTO', neighborhood: 'Flatiron', address: '35 W 20th St, New York, NY 10011', lat: 40.7407, lng: -73.9929, cuisine: 'Mediterranean' },
+];
+for (const rr of resyRewardsVenues) {
+  const resyRewards = { available: true, bonusMultiplier: 4, source: RESY_REWARDS_SOURCE };
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rr.name + ' ' + rr.address)}`;
+  const match = venuesByNormName.get(normalizeName(rr.name));
+  if (match) {
+    Object.assign(match, { address: rr.address, lat: rr.lat, lng: rr.lng, mapsUrl, resyRewards });
+    continue;
+  }
+  let id = rr.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  while (seenIds.has(id)) id = `${id}-rr`;
+  seenIds.add(id);
+  const v = {
+    id,
+    name: rr.name,
+    neighborhood: rr.neighborhood,
+    address: rr.address,
+    lat: rr.lat,
+    lng: rr.lng,
+    cuisine: rr.cuisine,
+    priceRange: '$$$$',
+    description: `${rr.name} in ${rr.neighborhood}. Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for 4 extra Membership Rewards points per dollar.`,
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17.0, closeHour: 22.0 }],
+    resyRewards,
+    tags: [rr.neighborhood, rr.cuisine, 'Resy Rewards'],
+    mapsUrl,
+  };
+  finalVenues.push(v);
+  venuesByNormName.set(normalizeName(rr.name), v);
+}
+
 console.log(`\n=== CATALOG SUMMARY ===`);
 console.log(`Total Venues in Directory: ${finalVenues.length}`);
 console.log(`inKind Active: ${finalVenues.filter(v => v.inKind?.available).length}`);
 console.log(`Seated Active: ${finalVenues.filter(v => v.seated?.available).length}`);
 console.log(`Bilt Active: ${finalVenues.filter(v => v.bilt?.available).length}`);
 console.log(`Blackbird Active: ${finalVenues.filter(v => v.blackbird?.available).length}`);
+console.log(`Resy Rewards Active: ${finalVenues.filter(v => v.resyRewards?.available).length}`);
 
 const multiPlatform = finalVenues.filter(v => {
   const count = (v.inKind ? 1 : 0) + (v.seated ? 1 : 0) + (v.bilt ? 1 : 0) + (v.blackbird ? 1 : 0);
