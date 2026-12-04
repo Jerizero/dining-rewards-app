@@ -86,7 +86,8 @@ export interface BlackbirdReward {
 
 export interface ResyRewardsOffer {
   available: boolean;
-  bonusMultiplier: number; // +4x Membership Rewards with enrolled Amex Gold = 8x total
+  bonusMultiplier: number; // 4 extra Membership Rewards points per dollar; up to 8x total on Amex Gold
+  source?: string;
 }
 
 export interface Venue {

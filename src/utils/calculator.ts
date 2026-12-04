@@ -152,7 +152,7 @@ export function calculateBestStack(
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     candidates.push({
       primaryPlatform: 'Resy Rewards',
-      headline: `Earn ${totalMr}x Amex MR via Resy Rewards`,
+      headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
       directive: `Book in Resy iOS Rewards tab, pay with enrolled Amex Gold${biltClause}`,
       effectiveValue: `${totalMr}x MR (~${rawVal}%)`,
       rawPercentValue: rawVal,

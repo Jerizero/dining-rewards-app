@@ -41,7 +41,7 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
   if (venue.resyRewards?.available) {
     out.push({
       program: 'Resy Rewards',
-      action: `Book through the Rewards tab in the Resy app and pay with an enrolled Amex Gold to earn 8x MR total (${venue.resyRewards.bonusMultiplier}x Resy Rewards bonus stacks on the card's dining rate).`,
+      action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
       url: venue.bookingUrl,
     });
   }
