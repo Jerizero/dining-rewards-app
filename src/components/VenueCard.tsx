@@ -47,35 +47,35 @@ export const VenueCard: React.FC<VenueCardProps> = ({
     switch (stack.primaryPlatform) {
       case 'inKind':
         return {
-          icon: <Smartphone className="w-3 h-3 text-emerald-400" />,
+          icon: <Smartphone className="w-3 h-3 text-emerald-400" aria-hidden="true" />,
           label: 'Pay In-App at Table',
           desc: 'Open inKind when check arrives, enter check #, and pay balance',
           bg: 'bg-emerald-950/60 border-emerald-800/40 text-emerald-300',
         };
       case 'Seated':
         return {
-          icon: <Camera className="w-3 h-3 text-sky-400" />,
+          icon: <Camera className="w-3 h-3 text-sky-400" aria-hidden="true" />,
           label: venue.seated?.bookingRequired ? 'Book Ahead + Upload Receipt' : 'Walk-in + Upload Receipt',
           desc: 'Pay bill normally with card, then upload photo of receipt in Seated app',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       case 'Bilt':
         return {
-          icon: <CreditCard className="w-3 h-3 text-amber-400" />,
+          icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
           label: 'Swipe Any Linked Card',
           desc: 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
       case 'Blackbird':
         return {
-          icon: <Radio className="w-3 h-3 text-purple-400" />,
+          icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
           label: 'NFC Puck Tap / In-App Pay',
           desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
         };
       default:
         return {
-          icon: <CreditCard className="w-3 h-3 text-zinc-400" />,
+          icon: <CreditCard className="w-3 h-3 text-zinc-400" aria-hidden="true" />,
           label: 'Pay Directly with Card',
           desc: 'Standard dining transaction',
           bg: 'bg-zinc-800/60 border-zinc-700/40 text-zinc-300',
@@ -104,7 +104,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
     : `Terms ${CATALOG_AS_OF.slice(5).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
 
   return (
-    <div className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition hover:border-slate-500/80">
+    <article className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80">
       {/* Top Banner: Venue & Meta */}
       <div className="p-4 pb-3">
         <div className="flex items-start justify-between gap-3">
@@ -114,7 +114,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
                 href={mapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition"
+                className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
                 title={`Open ${venue.name} in Google Maps`}
               >
                 {venue.name}
@@ -124,7 +124,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
                 {venue.cuisine}
               </span>
               {venue.rating && (
-                <span className="text-[11px] font-mono text-amber-300">
+                <span className="text-[11px] font-mono text-amber-300 tabular-nums">
                   ★ {venue.rating.toFixed(1)}{venue.reviewCount ? ` (${venue.reviewCount})` : ''}
                 </span>
               )}
@@ -136,23 +136,23 @@ export const VenueCard: React.FC<VenueCardProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-zinc-200 hover:text-amber-300 font-medium inline-flex items-center gap-1 underline decoration-white/20 underline-offset-2 hover:decoration-amber-300 transition"
+                className="text-zinc-200 hover:text-amber-300 font-medium inline-flex items-center gap-1 underline decoration-white/20 underline-offset-2 hover:decoration-amber-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
                 title={`Open ${venue.name} in Google Maps`}
               >
-                <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" aria-hidden="true" />
                 {venue.neighborhood}
               </a>
 
               {distance !== undefined && (
                 <>
-                  <span className="text-zinc-700">•</span>
-                  <span className="text-zinc-300 font-mono text-[11px]">{formatDistance(distance)}</span>
+                  <span className="text-zinc-700" aria-hidden="true">•</span>
+                  <span className="text-zinc-300 font-mono text-[11px] tabular-nums">{formatDistance(distance)}</span>
                 </>
               )}
 
-              <span className="text-zinc-700">•</span>
+              <span className="text-zinc-700" aria-hidden="true">•</span>
               <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-zinc-500'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
             </div>
@@ -163,28 +163,28 @@ export const VenueCard: React.FC<VenueCardProps> = ({
               <button
                 type="button"
                 onClick={() => onFlagVenue(venue)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition active:scale-95"
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 title="Flag wrong data or improve"
                 aria-label={`Flag ${venue.name}`}
               >
-                <Flag className="w-3.5 h-3.5" />
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Flag</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => onHideVenue(venue.id)}
-              className="p-1.5 text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition active:scale-95 shrink-0"
+              className="p-1.5 text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Hide this place"
               aria-label={`Hide ${venue.name}`}
             >
-              <EyeOff className="w-4 h-4" />
+              <EyeOff className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
         {editorialDesc && (
-          <p className="text-xs text-zinc-400 mt-2 leading-relaxed line-clamp-2">
+          <p className="text-xs text-zinc-400 mt-2 leading-relaxed line-clamp-2 text-pretty">
             {editorialDesc}
           </p>
         )}
@@ -243,7 +243,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/35 shrink-0">
+              <span className="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/35 shrink-0 tabular-nums">
                 {stack.effectiveValue}
               </span>
               <span className="text-xs font-semibold text-slate-50 leading-snug">
@@ -253,18 +253,20 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={() => setExpanded(!expanded)}
-            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition shrink-0"
-            aria-label="Toggle details"
+            aria-expanded={expanded}
+            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
           >
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
 
         {/* Expandable Step-by-Step Breakdown (streamlined, zero redundant echo) */}
         {expanded && (
           <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
-            <p className="text-zinc-200 text-xs leading-relaxed">
+            <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
               {mechanic.desc}
             </p>
 
@@ -272,8 +274,8 @@ export const VenueCard: React.FC<VenueCardProps> = ({
               {stack.details
                 .filter((d) => !/^Walk-ins accepted|^Requires reservation booking/i.test(d))
                 .map((detail, idx) => (
-                  <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px]">
-                    <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" />
+                  <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px] text-pretty">
+                    <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>{detail.replace(/^⚡ Arbitrage Overlap:\s*/i, 'Also on: ')}</span>
                   </p>
                 ))}
@@ -281,7 +283,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
 
             <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
-                <Clock className="w-3 h-3 text-zinc-500" />
+                <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
                 {formatHours(venue.hours)}
               </span>
 
@@ -289,7 +291,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.12] transition active:scale-95"
+                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   All programs
                 </button>
@@ -298,6 +300,6 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 };

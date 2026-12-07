@@ -1,10 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
 import { isOpenNow, formatHours, calculateBestStack } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { venueNextActions, visibleActions } from '../utils/nextActions';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
@@ -19,14 +20,15 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   isRentDay,
   onClose,
 }) => {
-  useEffect(() => {
-    if (!venue) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [venue, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useDialogA11y({
+    isOpen: venue !== null,
+    onClose,
+    containerRef: dialogRef,
+    initialFocusRef: closeButtonRef,
+  });
 
   if (!venue) return null;
 
@@ -54,26 +56,32 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
-      <div className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85vh] flex flex-col shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
+      >
         {/* Header */}
         <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
           <div>
-            <h3 id="venue-detail-title" className="font-bold text-white text-base">{venue.name}</h3>
+            <h2 id="venue-detail-title" className="font-bold text-white text-base text-balance">{venue.name}</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
               {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
             </p>
             <p className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
-              <MapPin className="w-3 h-3" /> {venue.address}
+              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
             </p>
           </div>
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition"
+            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -81,31 +89,31 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
             <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-zinc-500'}`}>
-              <Clock className="w-3.5 h-3.5" /> {open ? 'Open now' : 'Closed'}
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
             </span>
             <span className="text-zinc-500">{formatHours(venue.hours)}</span>
             {venue.rating !== undefined && (
-              <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto">
-                <Star className="w-3.5 h-3.5 fill-current" /> {venue.rating}
+              <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto tabular-nums">
+                <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> {venue.rating}
                 {venue.reviewCount !== undefined && <span className="text-zinc-500 font-normal">({venue.reviewCount})</span>}
               </span>
             )}
           </div>
 
-          {venue.description && <p className="text-xs text-zinc-300 leading-relaxed">{venue.description}</p>}
+          {venue.description && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{venue.description}</p>}
 
           {/* Best stack */}
           <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3">
             <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1">Best way to pay</p>
             <p className="text-sm font-bold text-white">{stack.headline}</p>
-            <p className="text-xs text-emerald-400 font-semibold mt-0.5">{stack.effectiveValue}</p>
+            <p className="text-xs text-emerald-400 font-semibold mt-0.5 tabular-nums">{stack.effectiveValue}</p>
           </div>
 
           {/* One next action per program */}
           <div>
             <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-2">Next actions</p>
             {freshness === 'hidden' && (
-              <p className="text-[11px] text-zinc-500 italic mb-2">{termsLine}</p>
+              <p className="text-[11px] text-zinc-500 italic mb-2 text-pretty">{termsLine}</p>
             )}
             <ul className="space-y-1.5">
               {actions.map((a) => (
@@ -115,24 +123,24 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                       href={a.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-2 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition"
+                      className="flex items-center gap-2 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
                       <span className="flex-1">{a.action}</span>
-                      <ExternalLink className="w-3 h-3 text-zinc-500" />
+                      <ExternalLink className="w-3 h-3 text-zinc-500 shrink-0" aria-hidden="true" />
                     </a>
                   ) : (
                     <div className="flex items-center gap-2 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-lg px-3 py-2">
                       <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
                       <span className="flex-1">{a.action}</span>
-                      <ChevronRight className="w-3 h-3 text-zinc-600" />
+                      <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" aria-hidden="true" />
                     </div>
                   )}
                 </li>
               ))}
             </ul>
             {freshness !== 'hidden' && (
-              <p className={`text-[10px] mt-2 ${freshness === 'muted' ? 'text-amber-500/80' : 'text-zinc-600'}`}>
+              <p className={`text-[10px] mt-2 text-pretty ${freshness === 'muted' ? 'text-amber-500/80' : 'text-zinc-600'}`}>
                 {termsLine}
               </p>
             )}

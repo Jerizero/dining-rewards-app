@@ -94,7 +94,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     platformFilter !== 'all';
 
   const selectBase =
-    'rounded-lg text-xs font-medium px-2.5 py-1.5 border transition focus:outline-none focus:ring-1 focus:ring-emerald-400/60 cursor-pointer';
+    'rounded-lg text-xs font-medium px-2.5 py-1.5 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 cursor-pointer';
 
   return (
     <div className="sticky top-14 z-30 px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90">
@@ -102,43 +102,49 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         {/* Row 1: Search + Open Now + Sort */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
+              aria-label="Search spot, dish, or neighborhood"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-8 py-1.5 bg-[#141923] border border-slate-700/80 rounded-lg text-sm text-slate-100 placeholder-slate-400 focus:outline-none focus:border-emerald-400/60 transition"
+              className="w-full pl-8 pr-8 py-1.5 bg-[#141923] border border-slate-700/80 rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:border-emerald-400/60 focus-visible:ring-2 focus-visible:ring-emerald-400/40 transition-colors duration-150"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
 
           <button
+            type="button"
+            aria-pressed={openNowOnly}
             onClick={onToggleOpenNow}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border shrink-0 transition active:scale-95 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border shrink-0 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               openNowOnly
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                 : 'bg-[#141923] border-slate-700/80 text-slate-300 hover:text-white'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
+            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Open</span>
           </button>
 
           <button
+            type="button"
             onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition active:scale-95"
+            aria-label={sortMode === 'top-reward' ? 'Sorted by top reward. Switch to closest' : 'Sorted by closest. Switch to top reward'}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             title="Toggle sort order"
           >
-            <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" />
+            <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
             <span>{sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
           </button>
         </div>
@@ -198,6 +204,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
           {hasActiveFilters && (
             <button
+              type="button"
               onClick={() => {
                 onSearchChange('');
                 onCuisineChange('All');
@@ -205,10 +212,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 if (openNowOnly) onToggleOpenNow();
                 onPlatformFilterChange('all');
               }}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset</span>
             </button>
           )}

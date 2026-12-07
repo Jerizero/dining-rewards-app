@@ -3,8 +3,8 @@
   "short_name": "DiningRewards",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#09090b",
-  "theme_color": "#09090b",
+  "background_color": "#0B0E14",
+  "theme_color": "#0B0E14",
   "orientation": "portrait",
   "icons": [
     {
