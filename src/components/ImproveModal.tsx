@@ -50,6 +50,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [copyFailed, setCopyFailed] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Callers often pass an inline onClose, which is a new function on every render.
+  // Read it through a ref so a parent re-render doesn't re-run the reset effect below.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
 
   // Reset modal form state whenever opened for a new target.
@@ -69,7 +75,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -77,7 +83,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, surface, itemId, onClose]);
+  }, [isOpen, surface, itemId]);
 
   if (!isOpen) return null;
 
