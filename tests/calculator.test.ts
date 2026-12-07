@@ -229,7 +229,9 @@ test('next actions cover each available program with its own number, directions 
   assert.match(byProgram.inKind.action, /20%/);
   assert.match(byProgram.Seated.action, /Book through Seated/);
   assert.match(byProgram.Seated.action, /15%/);
-  assert.equal(byProgram.Seated.url, 'https://example.test/book');
+  // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
+  assert.equal(byProgram.Seated.url, undefined);
+  assert.equal(byProgram.Bilt.url, undefined);
   assert.match(byProgram.Bilt.action, /neighborhood partner/);
   assert.match(byProgram.Bilt.action, /5x/);
   assert.match(byProgram.Blackbird.action, /50 \$FLY/);

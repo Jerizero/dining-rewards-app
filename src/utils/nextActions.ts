@@ -3,13 +3,18 @@
 // catalog claims; the freshness line beside it carries the terms' age (piece 1), so
 // a muted catalog reads as possibly stale here too. Actions only point at flows the
 // venue record itself supports - bookingUrl / mapsUrl, never an invented deep link.
+// Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
+// booking page (Resy, OpenTable...), and sending the user there skips the program.
 
 import { Venue } from '../types';
+import { Freshness } from './freshness';
 
 export interface ProgramAction {
   program: string;
   action: string;
   url?: string;
+  /** 'program' actions depend on reward terms; 'venue' actions (directions, booking) do not. */
+  kind: 'program' | 'venue';
 }
 
 export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[] {
@@ -17,30 +22,32 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
   if (venue.inKind?.available) {
     out.push({
       program: 'inKind',
+      kind: 'program',
       action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in credit.`,
     });
   }
   if (venue.seated?.available) {
     out.push({
       program: 'Seated',
+      kind: 'program',
       action: venue.seated.bookingRequired
         ? `Book through Seated to earn ${venue.seated.rewardPercentage}% back on the check.`
         : `Pay with Seated linked to earn ${venue.seated.rewardPercentage}% back on the check.`,
-      url: venue.bookingUrl,
     });
   }
   if (venue.bilt?.available) {
     out.push({
       program: 'Bilt',
+      kind: 'program',
       action: venue.bilt.isNeighborhoodPartner
         ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`
         : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`,
-      url: venue.bookingUrl,
     });
   }
   if (venue.resyRewards?.available) {
     out.push({
       program: 'Resy Rewards',
+      kind: 'program',
       action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
       url: venue.bookingUrl,
     });
@@ -48,13 +55,19 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
   if (venue.blackbird?.available) {
     out.push({
       program: 'Blackbird',
+      kind: 'program',
       action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
     });
   }
   // The venue itself: directions always work, reservation only when the record carries a link.
-  out.push({ program: 'Go', action: 'Get directions.', url: mapsUrl });
+  out.push({ program: 'Go', action: 'Get directions.', url: mapsUrl, kind: 'venue' });
   if (venue.bookingUrl) {
-    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: venue.bookingUrl });
+    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: venue.bookingUrl, kind: 'venue' });
   }
   return out;
+}
+
+/** When the catalog is too stale to show reward terms, only the program actions are withheld. */
+export function visibleActions(actions: ProgramAction[], freshness: Freshness): ProgramAction[] {
+  return freshness === 'hidden' ? actions.filter((a) => a.kind === 'venue') : actions;
 }

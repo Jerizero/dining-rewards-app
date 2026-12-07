@@ -4,7 +4,7 @@ import { Venue, CardProfile } from '../types';
 import { isOpenNow, formatHours, calculateBestStack } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
-import { venueNextActions } from '../utils/nextActions';
+import { venueNextActions, visibleActions } from '../utils/nextActions';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
@@ -33,8 +33,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const open = isOpenNow(venue.hours);
   const stack = calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const actions = venueNextActions(venue, mapsUrl);
   const freshness = freshnessState(CATALOG_AS_OF);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl), freshness);
   const termsLine = rewardTermsLine(
     CATALOG_AS_OF,
     [
@@ -104,34 +104,33 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* One next action per program */}
           <div>
             <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-2">Next actions</p>
-            {freshness === 'hidden' ? (
-              <p className="text-[11px] text-zinc-500 italic">{termsLine}</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {actions.map((a) => (
-                  <li key={a.program}>
-                    {a.url ? (
-                      <a
-                        href={a.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-2 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition"
-                      >
-                        <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
-                        <span className="flex-1">{a.action}</span>
-                        <ExternalLink className="w-3 h-3 text-zinc-500" />
-                      </a>
-                    ) : (
-                      <div className="flex items-center gap-2 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-lg px-3 py-2">
-                        <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
-                        <span className="flex-1">{a.action}</span>
-                        <ChevronRight className="w-3 h-3 text-zinc-600" />
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+            {freshness === 'hidden' && (
+              <p className="text-[11px] text-zinc-500 italic mb-2">{termsLine}</p>
             )}
+            <ul className="space-y-1.5">
+              {actions.map((a) => (
+                <li key={a.program}>
+                  {a.url ? (
+                    <a
+                      href={a.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition"
+                    >
+                      <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
+                      <span className="flex-1">{a.action}</span>
+                      <ExternalLink className="w-3 h-3 text-zinc-500" />
+                    </a>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-lg px-3 py-2">
+                      <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
+                      <span className="flex-1">{a.action}</span>
+                      <ChevronRight className="w-3 h-3 text-zinc-600" />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
             {freshness !== 'hidden' && (
               <p className={`text-[10px] mt-2 ${freshness === 'muted' ? 'text-amber-500/80' : 'text-zinc-600'}`}>
                 {termsLine}
