@@ -40,3 +40,36 @@ test('catalog keeps all six Resy Rewards launch venues (weekly refresh once drop
   const names = (venues as Venue[]).filter((v) => v.resyRewards?.available).map((v) => v.name).sort();
   assert.deepEqual(names, ['Carne Mare', 'Hearth', 'Kiko', 'Le Crocodile', 'Le Pavillon', 'OPTO']);
 });
+
+test('Seated and Bilt actions do not link to the venue booking page (that skips the reward platform)', () => {
+  const venue = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
+    seated: { available: true, bookingRequired: false, rewardPercentage: 10 },
+    bilt: { available: true, baseMultiplier: 3 },
+  } as unknown as Venue;
+  const actions = venueNextActions(venue, 'https://maps.example.com');
+  const seated = actions.find((a) => a.program === 'Seated');
+  const bilt = actions.find((a) => a.program === 'Bilt');
+  assert.ok(seated && bilt, 'missing Seated or Bilt action');
+  assert.equal(seated.url, undefined);
+  assert.equal(bilt.url, undefined);
+  // The booking page stays reachable from its own action
+  assert.equal(actions.find((a) => a.program === 'Book')?.url, 'https://resy.com/cities/ny/le-pavillon');
+});
+
+test('stale catalog hides program actions but keeps directions and booking', async () => {
+  const { visibleActions } = await import('../src/utils/nextActions');
+  const venue = {
+    ...base,
+    bookingUrl: 'https://www.opentable.com/r/le-pavillon',
+    seated: { available: true, bookingRequired: false, rewardPercentage: 10 },
+    inKind: { available: true, bonusPercentage: 20 },
+  } as unknown as Venue;
+  const actions = venueNextActions(venue, 'https://maps.example.com');
+  assert.deepEqual(visibleActions(actions, 'hidden').map((a) => a.program), ['Go', 'Book']);
+  assert.deepEqual(
+    visibleActions(actions, 'muted').map((a) => a.program),
+    ['inKind', 'Seated', 'Go', 'Book']
+  );
+});
