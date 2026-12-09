@@ -227,7 +227,7 @@ export const App: React.FC = () => {
   }, [hiddenIds]);
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
+    <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
       {/* Top Header */}
       <Header
         userLocation={userLocation}
@@ -260,25 +260,30 @@ export const App: React.FC = () => {
       {/* Main Feed */}
       <main className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24">
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
-          <span>
+          <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {sortMode === 'closest' ? ' sorted by proximity' : ' sorted by highest reward'}
           </span>
           {locationNotice && (
-            <span className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2">
-              <span>{locationNotice}</span>
+            <div
+              role="status"
+              aria-live="polite"
+              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
+            >
+              <span className="text-pretty">{locationNotice}</span>
               <button
+                type="button"
                 onClick={handleLocateMe}
-                className="shrink-0 font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2"
+                className="shrink-0 font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 Try again
               </button>
-            </span>
+            </div>
           )}
           {openNowOnly && (
             <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
               Open Now
             </span>
           )}
@@ -286,12 +291,13 @@ export const App: React.FC = () => {
 
         {filteredVenues.length === 0 ? (
           <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
-            <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" />
-            <h3 className="text-base font-semibold text-white">No spots match your filters</h3>
-            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto">
+            <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
+            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
               Try toggling off "Open Now", clearing your search, or unhiding spots.
             </p>
             <button
+              type="button"
               onClick={() => {
                 setSearchQuery('');
                 setSelectedCuisine('All');
@@ -300,9 +306,9 @@ export const App: React.FC = () => {
                 setPlatformFilter('all');
                 setSortMode('top-reward');
               }}
-              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition inline-flex items-center gap-1.5"
+              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               Reset All Filters
             </button>
           </div>
@@ -324,8 +330,9 @@ export const App: React.FC = () => {
             {filteredVenues.length > visibleCount && (
               <div className="pt-4 text-center">
                 <button
+                  type="button"
                   onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>
                     Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})

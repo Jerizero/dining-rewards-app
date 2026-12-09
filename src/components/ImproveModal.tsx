@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, Copy, ExternalLink, Flag, Loader2, MessageSquarePlus, X } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   FEEDBACK_APP_ID,
   FeedbackPayload,
@@ -49,8 +50,16 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
+
+  useDialogA11y({
+    isOpen,
+    onClose,
+    containerRef: dialogRef,
+    initialFocusRef: textareaRef,
+  });
 
   // Reset modal form state whenever opened for a new target.
   useEffect(() => {
@@ -62,22 +71,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setFailedState(null);
     setCopied(false);
     setCopyFailed(false);
-
-    const focusTimer = window.setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 40);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isOpen, surface, itemId, onClose]);
+  }, [isOpen, surface, itemId]);
 
   if (!isOpen) return null;
 
@@ -207,31 +201,35 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       }}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
     >
-      <div className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
+      >
         {/* Header */}
         <div className="px-4 py-3.5 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3
+            <h2
               id="improve-modal-title"
-              className="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 truncate"
+              className="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 truncate text-balance"
             >
               {isVenueSurface ? (
-                <Flag className="w-4 h-4 text-amber-300 shrink-0" />
+                <Flag className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
               ) : (
-                <MessageSquarePlus className="w-4 h-4 text-emerald-300 shrink-0" />
+                <MessageSquarePlus className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
               )}
               <span className="truncate">{titleText}</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5 truncate">{subtitleText}</p>
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5 truncate text-pretty">{subtitleText}</p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Close feedback modal"
-            className="p-2 -mr-1 -mt-1 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition shrink-0"
+            className="p-2 -mr-1 -mt-1 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -240,7 +238,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
           <div className="p-4 space-y-4">
             <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 p-3.5 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-emerald-200">
-                <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+                <Check className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
                 <span>
                   Submitted as{' '}
                   {submittedIssue.url ? (
@@ -248,17 +246,17 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                       href={submittedIssue.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="underline decoration-emerald-400/60 underline-offset-2 hover:text-white inline-flex items-center gap-1"
+                      className="underline decoration-emerald-400/60 underline-offset-2 hover:text-white inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
                     >
                       {submittedIssue.identifier}
-                      <ExternalLink className="w-3 h-3" />
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
                     </a>
                   ) : (
                     submittedIssue.identifier
                   )}
                 </span>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed text-pretty">
                 Captured for <span className="font-mono text-slate-200">{itemId}</span> ({surface}).
               </p>
             </div>
@@ -267,7 +265,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition active:scale-95"
+                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-[background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 Done
               </button>
@@ -290,13 +288,13 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => toggleChip(chip)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                           active
                             ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
                             : 'bg-[#0B0E14] border-slate-700/80 text-slate-300 hover:text-slate-100 hover:border-slate-600'
                         }`}
                       >
-                        {active && <Check className="w-3 h-3 text-amber-300 shrink-0" />}
+                        {active && <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />}
                         <span>{chip}</span>
                       </button>
                     );
@@ -314,7 +312,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     Note {selectedChips.length > 0 ? '(optional)' : ''}
                   </label>
                   {note.length > MAX_TEXT_LENGTH - 300 && (
-                    <span className="text-[11px] font-mono text-slate-400">
+                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
                       {combinedText.length}/{MAX_TEXT_LENGTH}
                     </span>
                   )}
@@ -337,7 +335,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                       ? 'Add details (e.g. actually Thai, moved to SoHo, Bilt dropped to 3x)...'
                       : 'What is broken, missing, or annoying?'
                   }
-                  className="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/70 focus:ring-1 focus:ring-emerald-400/40 resize-none"
+                  className="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/40 resize-none"
                 />
               </div>
 
@@ -355,12 +353,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                   className="rounded-xl bg-amber-950/50 border border-amber-500/50 p-3 space-y-2.5"
                 >
                   <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-amber-200">
                         Could not submit directly - copy report below
                       </p>
-                      <p className="text-[11px] text-amber-200/80 mt-0.5">{failedState.reason}</p>
+                      <p className="text-[11px] text-amber-200/80 mt-0.5 text-pretty">{failedState.reason}</p>
                     </div>
                   </div>
 
@@ -372,13 +370,13 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyReport}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-95 ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                         copied
                           ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                           : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-100'
                       }`}
                     >
-                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
                       <span>{copied ? 'Copied report' : 'Copy report'}</span>
                     </button>
 
@@ -401,16 +399,16 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition"
+                  className="px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={!canSubmit}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition active:scale-95"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
-                  {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {submitting && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}
                   <span>
                     {submitting ? 'Sending...' : failedState ? 'Retry submit' : 'Submit'}
                   </span>
