@@ -272,11 +272,10 @@ export const VenueCard: React.FC<VenueCardProps> = ({
 
             <div className="space-y-1">
               {stack.details
-                .filter((d) => !/^Walk-ins accepted|^Requires reservation booking/i.test(d))
                 .map((detail, idx) => (
                   <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px] text-pretty">
                     <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{detail.replace(/^⚡ Arbitrage Overlap:\s*/i, 'Also on: ')}</span>
+                    <span>{detail}</span>
                   </p>
                 ))}
             </div>
