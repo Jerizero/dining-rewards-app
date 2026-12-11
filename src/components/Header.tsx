@@ -11,6 +11,7 @@ interface HeaderProps {
   onOpenHiddenModal: () => void;
   onOpenWalletModal: () => void;
   onOpenImprove: () => void;
+  nearMeButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -23,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenHiddenModal,
   onOpenWalletModal,
   onOpenImprove,
+  nearMeButtonRef,
 }) => {
   return (
     <header className="sticky top-0 z-40 h-14 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex items-center justify-between gap-2">
@@ -89,6 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         <button
+          ref={nearMeButtonRef}
           type="button"
           onClick={onLocateMe}
           disabled={locationLoading}

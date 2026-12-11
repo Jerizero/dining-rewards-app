@@ -20,6 +20,7 @@ interface UseDialogA11yOptions {
   onClose: () => void;
   containerRef: RefObject<HTMLElement | null>;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -35,6 +36,7 @@ export function useDialogA11y({
   onClose,
   containerRef,
   initialFocusRef,
+  fallbackFocusRef,
 }: UseDialogA11yOptions) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -103,9 +105,14 @@ export function useDialogA11y({
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (previouslyFocused && previouslyFocused.isConnected) {
+      if (previouslyFocused && previouslyFocused !== document.body && previouslyFocused.isConnected) {
         previouslyFocused.focus();
+      } else {
+        const fallback = fallbackFocusRef?.current;
+        if (fallback && fallback.isConnected && typeof fallback.focus === 'function') {
+          fallback.focus();
+        }
       }
     };
-  }, [isOpen, containerRef, initialFocusRef]);
+  }, [isOpen, containerRef, initialFocusRef, fallbackFocusRef]);
 }

@@ -1,19 +1,23 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { EyeOff, RotateCcw } from 'lucide-react';
 
 interface UndoToastProps {
   message: string;
   onUndo: () => void;
   onDismiss: () => void;
+  resetKey?: string | number;
 }
 
-export const UndoToast: React.FC<UndoToastProps> = ({ message, onUndo, onDismiss }) => {
+export const UndoToast: React.FC<UndoToastProps> = ({ message, onUndo, onDismiss, resetKey }) => {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
   useEffect(() => {
     const timer = setTimeout(() => {
-      onDismiss();
+      onDismissRef.current();
     }, 4000);
     return () => clearTimeout(timer);
-  }, [onDismiss]);
+  }, [resetKey]);
 
   return (
     <div

@@ -9,6 +9,7 @@ interface HiddenPlacesModalProps {
   hiddenVenues: Venue[];
   onUnhide: (id: string) => void;
   onRestoreAll: () => void;
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
@@ -17,6 +18,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   hiddenVenues,
   onUnhide,
   onRestoreAll,
+  fallbackFocusRef,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -26,6 +28,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     onClose,
     containerRef: dialogRef,
     initialFocusRef: closeButtonRef,
+    fallbackFocusRef,
   });
 
   if (!isOpen) return null;
