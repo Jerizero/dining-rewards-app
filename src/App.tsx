@@ -7,15 +7,22 @@ import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
-import { VENUES, USER_CARDS } from './data/venues';
+import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types';
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
+import {
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  getSavedNeighborhood,
+  saveNeighborhood,
+  getSavedCards,
+  saveCards,
+} from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
-
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 
 export const App: React.FC = () => {
   // State
@@ -48,14 +55,7 @@ export const App: React.FC = () => {
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
 
   // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => {
-    try {
-      const saved = localStorage.getItem(CARDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : USER_CARDS;
-    } catch {
-      return USER_CARDS;
-    }
-  });
+  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
 
   // Geolocation
@@ -96,11 +96,7 @@ export const App: React.FC = () => {
       const updated = prev.map((c) =>
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
-      try {
-        localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
+      saveCards(updated);
       return updated;
     });
   };

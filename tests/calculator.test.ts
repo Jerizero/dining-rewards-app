@@ -249,7 +249,8 @@ test('venue with no programs still gets directions, and no booking action withou
 });
 
 // JER-788 piece 5: neighborhood filter persistence
-import { getSavedNeighborhood, saveNeighborhood } from '../src/utils/storage';
+import { getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from '../src/utils/storage';
+import { USER_CARDS } from '../src/data/venues';
 
 test('neighborhood filter round-trips through storage; junk falls back to null', () => {
   assert.equal(getSavedNeighborhood(), null);
@@ -260,4 +261,225 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '123');
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
+});
+
+// Wallet card stacking math across single-card and empty wallets
+function walletWithOnly(enabledIds: string[]): CardProfile[] {
+  return USER_CARDS.map((c) => ({ ...c, enabled: enabledIds.includes(c.id) }));
+}
+
+test('CSR-only wallet uses 3x Chase UR (6%) across platforms and gates Resy Rewards', () => {
+  const csrOnly = walletWithOnly(['csr']);
+
+  const direct = calculateBestStack(baseVenue, csrOnly, false);
+  assert.equal(direct.primaryPlatform, 'Direct Card');
+  assert.equal(direct.rawPercentValue, 6);
+  assert.equal(direct.recommendedCard, 'Chase Sapphire Reserve');
+  assert.match(direct.directive, /Chase Sapphire/);
+  assert.match(direct.directive, /3x Chase UR/);
+
+  const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } };
+  const biltRegular = calculateBestStack(biltVenue, csrOnly, false);
+  assert.equal(biltRegular.primaryPlatform, 'Bilt');
+  assert.equal(biltRegular.rawPercentValue, 15); // 5x Bilt (9%) + 3x Chase UR (6%)
+  assert.equal(biltRegular.recommendedCard, 'Chase Sapphire Reserve');
+  assert.match(biltRegular.headline, /8x combined \(Chase Sapphire \+ Bilt Dining\)/);
+  assert.match(biltRegular.directive, /3x Chase UR \+ 5x Bilt/);
+  assert.doesNotMatch(biltRegular.directive, /Amex|MR|Bilt Card/i);
+
+  const biltRentDay = calculateBestStack(biltVenue, csrOnly, true);
+  assert.doesNotMatch(biltRentDay.headline, /Rent Day Peak/i);
+  assert.equal(biltRentDay.rawPercentValue, 15);
+
+  const resyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
+  const resy = calculateBestStack(resyVenue, csrOnly, false);
+  assert.equal(resy.primaryPlatform, 'Direct Card');
+  assert.equal(resy.recommendedCard, 'Chase Sapphire Reserve');
+  assert.doesNotMatch(resy.directive, /Amex/i);
+
+  const seatedVenue: Venue = { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false } };
+  const seated = calculateBestStack(seatedVenue, csrOnly, false);
+  assert.equal(seated.primaryPlatform, 'Seated');
+  assert.equal(seated.rawPercentValue, 21); // 15% + 6%
+  assert.ok(seated.details.some((d) => d.includes('3x Chase UR from Chase Sapphire')));
+});
+
+test('Robinhood-only wallet uses 3% Cash Back across platforms and gates Resy Rewards', () => {
+  const rhOnly = walletWithOnly(['robinhood']);
+
+  const direct = calculateBestStack(baseVenue, rhOnly, false);
+  assert.equal(direct.primaryPlatform, 'Direct Card');
+  assert.equal(direct.rawPercentValue, 3);
+  assert.equal(direct.recommendedCard, 'Robinhood Gold Card');
+  assert.match(direct.directive, /Robinhood Gold/);
+  assert.match(direct.directive, /3% Cash Back/);
+
+  const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } };
+  const bilt = calculateBestStack(biltVenue, rhOnly, true);
+  assert.equal(bilt.primaryPlatform, 'Bilt');
+  assert.equal(bilt.rawPercentValue, 12); // 5x Bilt (9%) + 3% Cash Back
+  assert.doesNotMatch(bilt.headline, /Rent Day Peak/i);
+  assert.match(bilt.directive, /Robinhood Gold/);
+  assert.match(bilt.directive, /3% Cash Back/);
+  assert.doesNotMatch(bilt.directive, /Amex|MR|Bilt Card/i);
+
+  const seatedVenue: Venue = { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: true } };
+  const seated = calculateBestStack(seatedVenue, rhOnly, false);
+  assert.equal(seated.primaryPlatform, 'Seated');
+  assert.equal(seated.rawPercentValue, 18); // 15% + 3%
+  assert.ok(seated.details.some((d) => d.includes('3% Cash Back from Robinhood Gold')));
+
+  const resyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
+  const resy = calculateBestStack(resyVenue, rhOnly, false);
+  assert.equal(resy.primaryPlatform, 'Direct Card');
+  assert.equal(resy.rawPercentValue, 3);
+});
+
+test('Amex-only wallet on Rent Day never leaks Rent Day Peak or Bilt Card copy', () => {
+  const amexOnly = walletWithOnly(['amex-gold']);
+  const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } };
+  const res = calculateBestStack(biltVenue, amexOnly, true);
+  assert.equal(res.primaryPlatform, 'Bilt');
+  assert.equal(res.rawPercentValue, 17); // 9% + 8%
+  assert.equal(res.recommendedCard, 'American Express Gold');
+  assert.doesNotMatch(res.headline, /Rent Day Peak/i);
+  assert.match(res.headline, /9x combined \(Amex Gold \+ Bilt Dining\)/);
+  assert.ok(res.details.every((d) => !d.includes('Bilt Card')));
+
+  const resyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
+  const resy = calculateBestStack(resyVenue, amexOnly, true);
+  assert.equal(resy.primaryPlatform, 'Resy Rewards');
+  assert.equal(resy.rawPercentValue, 16);
+});
+
+test('Bilt-only wallet computes regular and Rent Day multipliers and gates Resy Rewards', () => {
+  const biltOnly = walletWithOnly(['bilt']);
+  const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } };
+
+  const regular = calculateBestStack(biltVenue, biltOnly, false);
+  assert.equal(regular.primaryPlatform, 'Bilt');
+  assert.equal(regular.rawPercentValue, 14); // 5x (9%) + 3x (5%)
+  assert.equal(regular.recommendedCard, 'Bilt Mastercard');
+  assert.match(regular.headline, /8x combined \(Bilt Card \+ Bilt Dining\)/);
+  assert.doesNotMatch(regular.headline, /Rent Day Peak/i);
+
+  const rentDay = calculateBestStack(biltVenue, biltOnly, true);
+  assert.equal(rentDay.primaryPlatform, 'Bilt');
+  assert.equal(rentDay.rawPercentValue, 20); // 5x (9%) + 6x (11%)
+  assert.match(rentDay.headline, /Rent Day Peak: 11x Bilt Points/);
+
+  const resyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
+  const resy = calculateBestStack(resyVenue, biltOnly, false);
+  assert.equal(resy.primaryPlatform, 'Direct Card');
+  assert.equal(resy.recommendedCard, 'Bilt Mastercard');
+  assert.equal(resy.rawPercentValue, 5);
+});
+
+test('empty wallet (all cards disabled) omits disabled card names across all platforms and returns 0% Direct Card', () => {
+  const emptyWallet = walletWithOnly([]);
+  const disabledCardPattern = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+
+  const direct = calculateBestStack(baseVenue, emptyWallet, true);
+  assert.equal(direct.primaryPlatform, 'Direct Card');
+  assert.equal(direct.rawPercentValue, 0);
+  assert.equal(direct.effectiveValue, '0% back');
+  assert.doesNotMatch(direct.recommendedCard, disabledCardPattern);
+  assert.doesNotMatch(direct.directive, disabledCardPattern);
+  assert.ok(direct.details.every((d) => !disabledCardPattern.test(d)));
+
+  const inKind = calculateBestStack(
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    emptyWallet,
+    false
+  );
+  assert.equal(inKind.primaryPlatform, 'inKind');
+  assert.equal(inKind.rawPercentValue, 20);
+  assert.doesNotMatch(inKind.recommendedCard, disabledCardPattern);
+  assert.doesNotMatch(inKind.directive, disabledCardPattern);
+  assert.ok(inKind.details.every((d) => !disabledCardPattern.test(d)));
+
+  const seated = calculateBestStack(
+    { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    emptyWallet,
+    false
+  );
+  assert.equal(seated.primaryPlatform, 'Seated');
+  assert.equal(seated.rawPercentValue, 15);
+  assert.doesNotMatch(seated.recommendedCard, disabledCardPattern);
+  assert.doesNotMatch(seated.directive, disabledCardPattern);
+  assert.ok(seated.details.every((d) => !disabledCardPattern.test(d)));
+
+  const bilt = calculateBestStack(
+    { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } },
+    emptyWallet,
+    true
+  );
+  assert.equal(bilt.primaryPlatform, 'Bilt');
+  assert.equal(bilt.rawPercentValue, 9);
+  assert.doesNotMatch(bilt.headline, /Rent Day Peak/i);
+  assert.doesNotMatch(bilt.recommendedCard, disabledCardPattern);
+  assert.doesNotMatch(bilt.directive, disabledCardPattern);
+  assert.ok(bilt.details.every((d) => !disabledCardPattern.test(d)));
+
+  const blackbird = calculateBestStack(
+    { ...baseVenue, blackbird: { available: true, flyEarn: 50 } },
+    emptyWallet,
+    false
+  );
+  assert.equal(blackbird.primaryPlatform, 'Blackbird');
+  assert.doesNotMatch(blackbird.recommendedCard, disabledCardPattern);
+  assert.doesNotMatch(blackbird.directive, disabledCardPattern);
+  assert.ok(blackbird.details.every((d) => !disabledCardPattern.test(d)));
+
+  const resy = calculateBestStack(
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+    emptyWallet,
+    false
+  );
+  assert.equal(resy.primaryPlatform, 'Direct Card');
+  assert.equal(resy.rawPercentValue, 0);
+});
+
+test('getSavedCards validates localStorage and merges enabled flags onto USER_CARDS', () => {
+  const key = 'dining_arbitrage_cards_v1';
+  localStorage.removeItem(key);
+
+  // Default when unset
+  const initial = getSavedCards();
+  assert.equal(initial.length, USER_CARDS.length);
+  assert.deepEqual(initial.map((c) => c.id), USER_CARDS.map((c) => c.id));
+
+  // Valid full array round-trip via saveCards
+  const toggled = initial.map((c) =>
+    c.id === 'bilt' || c.id === 'amex-gold' ? { ...c, enabled: false } : { ...c, enabled: true }
+  );
+  saveCards(toggled);
+  const loaded = getSavedCards();
+  assert.equal(loaded.length, USER_CARDS.length);
+  assert.equal(loaded.find((c) => c.id === 'bilt')?.enabled, false);
+  assert.equal(loaded.find((c) => c.id === 'amex-gold')?.enabled, false);
+  assert.equal(loaded.find((c) => c.id === 'csr')?.enabled, true);
+  assert.equal(loaded.find((c) => c.id === 'robinhood')?.enabled, true);
+
+  // Partial array merges onto USER_CARDS without dropping cards
+  localStorage.setItem(key, JSON.stringify([{ id: 'csr', enabled: false }]));
+  const partial = getSavedCards();
+  assert.equal(partial.length, USER_CARDS.length);
+  assert.equal(partial.find((c) => c.id === 'csr')?.enabled, false);
+  assert.equal(partial.find((c) => c.id === 'bilt')?.enabled, undefined);
+
+  // Empty array keeps all USER_CARDS
+  localStorage.setItem(key, '[]');
+  const empty = getSavedCards();
+  assert.equal(empty.length, USER_CARDS.length);
+
+  // Non-array JSON and corrupt JSON fall back to USER_CARDS without throwing
+  for (const bad of ['null', '{}', '123', '"hello"', '{not json']) {
+    localStorage.setItem(key, bad);
+    const fallback = getSavedCards();
+    assert.equal(fallback.length, USER_CARDS.length);
+    assert.deepEqual(fallback.map((c) => c.id), USER_CARDS.map((c) => c.id));
+  }
+
+  localStorage.removeItem(key);
 });

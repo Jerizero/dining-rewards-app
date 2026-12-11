@@ -207,15 +207,24 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             </span>
           )}
 
-          {venue.bilt?.available && (
-            <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-              isRentDay
-                ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
-            }`}>
-              Bilt {isRentDay ? `${venue.bilt.baseMultiplier + 6}x Rent Day` : `${venue.bilt.baseMultiplier + 3}x`}
-            </span>
-          )}
+          {venue.bilt?.available && (() => {
+            const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
+            const hasBiltCard = Boolean(biltCard);
+            const showBiltRentDay = hasBiltCard && isRentDay;
+            return (
+              <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
+                showBiltRentDay
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
+                  : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
+              }`}>
+                Bilt {showBiltRentDay
+                  ? `${venue.bilt.baseMultiplier + (biltCard?.rentDayMultiplier ?? 6)}x Rent Day`
+                  : hasBiltCard
+                    ? `${venue.bilt.baseMultiplier + (biltCard?.diningMultiplier ?? 3)}x`
+                    : `+${venue.bilt.baseMultiplier}x`}
+              </span>
+            );
+          })()}
 
           {venue.blackbird?.available && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
