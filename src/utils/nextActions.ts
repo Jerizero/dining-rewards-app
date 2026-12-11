@@ -7,7 +7,7 @@
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
 import { Venue } from '../types';
-import { Freshness } from './freshness';
+import { Freshness, isOfferExpired } from './freshness';
 
 export interface ProgramAction {
   program: string;
@@ -15,54 +15,133 @@ export interface ProgramAction {
   url?: string;
   /** 'program' actions depend on reward terms; 'venue' actions (directions, booking) do not. */
   kind: 'program' | 'venue';
+  /** Programs or venue actions mutually exclusive with this action. */
+  conflictsWith?: string[];
+  /** Human-readable exclusivity warning when conflictsWith is non-empty. */
+  conflictNote?: string;
+  /** Grouping hint for the detail view: stackable card-linked vs mutually exclusive in-app vs venue utility. */
+  exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
 }
 
-export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[] {
+export interface NextActionsOptions {
+  now?: Date;
+}
+
+export function venueNextActions(
+  venue: Venue,
+  mapsUrl: string,
+  options?: NextActionsOptions
+): ProgramAction[] {
+  const now = options?.now ?? new Date();
   const out: ProgramAction[] = [];
-  if (venue.inKind?.available) {
+
+  const hasInKind = Boolean(venue.inKind?.available) && !isOfferExpired(venue.inKind, now);
+  const hasSeated = Boolean(venue.seated?.available) && !isOfferExpired(venue.seated, now);
+  const hasBilt = Boolean(venue.bilt?.available) && !isOfferExpired(venue.bilt, now);
+  const hasResy = Boolean(venue.resyRewards?.available) && !isOfferExpired(venue.resyRewards, now);
+  const hasBlackbird = Boolean(venue.blackbird?.available) && !isOfferExpired(venue.blackbird, now);
+  const hasBookingLink = Boolean(venue.bookingUrl);
+  const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
+
+  const cardLinkedConflictsForInKind = [
+    hasBilt ? 'Bilt' : null,
+    hasSeated ? 'Seated' : null,
+  ].filter((p): p is string => Boolean(p));
+
+  if (hasInKind && venue.inKind) {
+    const conflictsWith =
+      cardLinkedConflictsForInKind.length > 0 ? cardLinkedConflictsForInKind : undefined;
+    const conflictNote =
+      cardLinkedConflictsForInKind.length > 0
+        ? `Mutually exclusive with ${cardLinkedConflictsForInKind.join(' & ')} — paying in-app with inKind forfeits card-linked rewards.`
+        : undefined;
     out.push({
       program: 'inKind',
       kind: 'program',
       action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in credit.`,
+      exclusivityGroup: 'in-app-exclusive',
+      ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
     });
   }
-  if (venue.seated?.available) {
+  if (hasSeated && venue.seated) {
+    const conflicts: string[] = [];
+    const notes: string[] = [];
+    if (hasInKind) {
+      conflicts.push('inKind');
+      notes.push('Forfeited if you pay in-app with inKind.');
+    }
+    if (seatedBookingConflict) {
+      conflicts.push('Book');
+      notes.push('Must book inside Seated — third-party booking links forfeit Seated rewards.');
+    }
     out.push({
       program: 'Seated',
       kind: 'program',
       action: venue.seated.bookingRequired
         ? `Book through Seated to earn ${venue.seated.rewardPercentage}% back on the check.`
         : `Pay with Seated linked to earn ${venue.seated.rewardPercentage}% back on the check.`,
+      exclusivityGroup: 'card-linked',
+      ...(conflicts.length > 0
+        ? { conflictsWith: conflicts, conflictNote: notes.join(' ') }
+        : {}),
     });
   }
-  if (venue.bilt?.available) {
+  if (hasBilt && venue.bilt) {
     out.push({
       program: 'Bilt',
       kind: 'program',
       action: venue.bilt.isNeighborhoodPartner
         ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`
         : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`,
+      exclusivityGroup: 'card-linked',
+      ...(hasInKind
+        ? {
+            conflictsWith: ['inKind'],
+            conflictNote: 'Forfeited if you pay in-app with inKind.',
+          }
+        : {}),
     });
   }
-  if (venue.resyRewards?.available) {
+  if (hasResy && venue.resyRewards) {
     out.push({
       program: 'Resy Rewards',
       kind: 'program',
       action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
       url: venue.bookingUrl,
+      exclusivityGroup: 'card-linked',
     });
   }
-  if (venue.blackbird?.available) {
+  if (hasBlackbird && venue.blackbird) {
     out.push({
       program: 'Blackbird',
       kind: 'program',
       action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
+      exclusivityGroup: 'card-linked',
     });
   }
   // The venue itself: directions always work, reservation only when the record carries a link.
-  out.push({ program: 'Go', action: 'Get directions.', url: mapsUrl, kind: 'venue' });
+  out.push({
+    program: 'Go',
+    action: 'Get directions.',
+    url: mapsUrl,
+    kind: 'venue',
+    exclusivityGroup: 'venue',
+  });
   if (venue.bookingUrl) {
-    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: venue.bookingUrl, kind: 'venue' });
+    out.push({
+      program: 'Book',
+      action: 'Grab a table on the venue booking page.',
+      url: venue.bookingUrl,
+      kind: 'venue',
+      exclusivityGroup: 'venue',
+      ...(seatedBookingConflict
+        ? {
+            conflictsWith: ['Seated'],
+            conflictNote:
+              'Booking via this third-party link skips Seated (booking required in the Seated app).',
+          }
+        : {}),
+    });
   }
   return out;
 }
