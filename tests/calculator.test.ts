@@ -6,6 +6,9 @@ import {
   calculateDistance,
   formatDistance,
   calculateBestStack,
+  calculateRankedStacks,
+  selectScopedStack,
+  getPlatformDisplayName,
 } from '../src/utils/calculator';
 import {
   getHiddenVenueIds,
@@ -260,4 +263,90 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '123');
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
+});
+
+test('calculateRankedStacks returns all eligible stacks sorted descending without Also on text', () => {
+  const multiProgram: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+  const ranked = calculateRankedStacks(multiProgram, cards, false);
+  assert.equal(ranked.length, 3);
+  assert.deepEqual(
+    ranked.map((r) => r.primaryPlatform),
+    ['Seated', 'inKind', 'Bilt']
+  );
+  assert.deepEqual(
+    ranked.map((r) => r.rawPercentValue),
+    [32, 26, 17]
+  );
+  for (const item of ranked) {
+    assert.equal(item.details.some((d) => d.includes('Also on:')), false);
+  }
+
+  const directOnly = calculateRankedStacks(baseVenue, cards, false);
+  assert.equal(directOnly.length, 1);
+  assert.equal(directOnly[0].primaryPlatform, 'Direct Card');
+});
+
+test('selectScopedStack scopes primary stack to active filter and exposes higherOverallStack only when beaten', () => {
+  const multiProgram: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+  const ranked = calculateRankedStacks(multiProgram, cards, false);
+
+  const allScoped = selectScopedStack(ranked, 'all');
+  assert.equal(allScoped.stack.primaryPlatform, 'Seated');
+  assert.equal(allScoped.higherOverallStack, undefined);
+
+  const seatedScoped = selectScopedStack(ranked, 'Seated');
+  assert.equal(seatedScoped.stack.primaryPlatform, 'Seated');
+  assert.equal(seatedScoped.higherOverallStack, undefined);
+
+  const biltScoped = selectScopedStack(ranked, 'Bilt');
+  assert.equal(biltScoped.stack.primaryPlatform, 'Bilt');
+  assert.equal(biltScoped.stack.rawPercentValue, 17);
+  assert.equal(biltScoped.higherOverallStack?.primaryPlatform, 'Seated');
+  assert.equal(biltScoped.higherOverallStack?.rawPercentValue, 32);
+
+  assert.equal(getPlatformDisplayName('Bilt'), 'Bilt Dining');
+  assert.equal(getPlatformDisplayName('Seated'), 'Seated');
+});
+
+test('program-scoped ranking on shipped catalog leads every filtered venue with the chosen program', () => {
+  const programs = [
+    { filter: 'Bilt', check: (v: Venue) => Boolean(v.bilt?.available) },
+    { filter: 'Blackbird', check: (v: Venue) => Boolean(v.blackbird?.available) },
+    { filter: 'Seated', check: (v: Venue) => Boolean(v.seated?.available) },
+    { filter: 'inKind', check: (v: Venue) => Boolean(v.inKind?.available) },
+    { filter: 'Resy Rewards', check: (v: Venue) => Boolean(v.resyRewards?.available) },
+  ] as const;
+
+  for (const { filter, check } of programs) {
+    const matching = VENUES.filter(check).map((venue) => {
+      const ranked = calculateRankedStacks(venue, cards, false);
+      return { venue, ...selectScopedStack(ranked, filter) };
+    });
+    assert.ok(matching.length > 0, `expected at least one ${filter} venue`);
+    matching.sort((a, b) => b.stack.rawPercentValue - a.stack.rawPercentValue);
+
+    // Zero filtered venues lead with a different primary platform
+    for (const item of matching) {
+      assert.equal(item.stack.primaryPlatform, filter);
+      if (item.higherOverallStack) {
+        assert.ok(item.higherOverallStack.rawPercentValue > item.stack.rawPercentValue);
+        assert.notEqual(item.higherOverallStack.primaryPlatform, filter);
+      }
+    }
+
+    // Sorted descending by the selected program's rawPercentValue
+    for (let i = 1; i < matching.length; i++) {
+      assert.ok(matching[i - 1].stack.rawPercentValue >= matching[i].stack.rawPercentValue);
+    }
+  }
 });

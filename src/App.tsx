@@ -9,7 +9,7 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types';
-import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
+import { isOpenNow, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
@@ -192,8 +192,9 @@ export const App: React.FC = () => {
       const dist = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
-      const stack = calculateBestStack(venue, cards, isRentDay);
-      return { venue, distance: dist, stack };
+      const rankedStacks = calculateRankedStacks(venue, cards, isRentDay);
+      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
+      return { venue, distance: dist, stack, higherOverallStack };
     });
 
     // Sorting
@@ -263,7 +264,11 @@ export const App: React.FC = () => {
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {sortMode === 'closest' ? ' sorted by proximity' : ' sorted by highest reward'}
+            {sortMode === 'closest'
+              ? ' sorted by proximity'
+              : platformFilter !== 'all'
+                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
+                : ' sorted by highest reward'}
           </span>
           {locationNotice && (
             <div
@@ -314,13 +319,15 @@ export const App: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3.5">
-            {filteredVenues.slice(0, visibleCount).map(({ venue, distance }) => (
+            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, higherOverallStack }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
                 distance={distance}
+                stack={stack}
+                higherOverallStack={higherOverallStack}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={(v) => setFeedbackTarget({ surface: 'venue-card', venue: v })}
                 onShowDetails={setDetailVenue}
@@ -358,6 +365,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal

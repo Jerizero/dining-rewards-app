@@ -66,11 +66,16 @@ export function formatDistance(miles: number): string {
   return `${miles.toFixed(1)} mi`;
 }
 
-export function calculateBestStack(
+export function getPlatformDisplayName(platform: string): string {
+  if (platform === 'Bilt') return 'Bilt Dining';
+  return platform;
+}
+
+export function calculateRankedStacks(
   venue: Venue,
   cards: CardProfile[],
   isRentDay: boolean
-): Recommendation {
+): Recommendation[] {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const pool = activeCards.length > 0 ? activeCards : cards;
 
@@ -211,27 +216,59 @@ export function calculateBestStack(
 
   // If no platform, direct card
   if (candidates.length === 0) {
-    return {
-      primaryPlatform: 'Direct Card',
-      headline: 'Pay directly with highest multiplier card',
-      directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
-      effectiveValue: `~${bestDiningCardPct}% back`,
-      rawPercentValue: bestDiningCardPct,
-      recommendedCard: bestDiningCard,
-      details: [
-        'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
-        `Use ${bestDiningCardShort} for ${defaultCardPoints}`,
-      ],
-    };
+    return [
+      {
+        primaryPlatform: 'Direct Card',
+        headline: 'Pay directly with highest multiplier card',
+        directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
+        effectiveValue: `~${bestDiningCardPct}% back`,
+        rawPercentValue: bestDiningCardPct,
+        recommendedCard: bestDiningCard,
+        details: [
+          'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
+          `Use ${bestDiningCardShort} for ${defaultCardPoints}`,
+        ],
+      },
+    ];
   }
 
-  // Sort candidates by highest rawPercentValue
+  // Sort candidates by highest rawPercentValue descending
   candidates.sort((a, b) => b.rawPercentValue - a.rawPercentValue);
-  const winner = candidates[0];
+  return candidates;
+}
 
-  // If there are other available platforms, append arbitrage comparison note!
-  if (candidates.length > 1) {
-    const runnersUp = candidates.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
+export function selectScopedStack(
+  rankedStacks: Recommendation[],
+  platformFilter: string
+): { stack: Recommendation; higherOverallStack?: Recommendation } {
+  const overallBest = rankedStacks[0];
+  if (platformFilter === 'all') {
+    return { stack: overallBest };
+  }
+  const matched = rankedStacks.find((s) => s.primaryPlatform === platformFilter) ?? overallBest;
+  const higherOverallStack =
+    overallBest &&
+    overallBest.primaryPlatform !== matched.primaryPlatform &&
+    overallBest.rawPercentValue > matched.rawPercentValue
+      ? overallBest
+      : undefined;
+  return { stack: matched, higherOverallStack };
+}
+
+export function calculateBestStack(
+  venue: Venue,
+  cards: CardProfile[],
+  isRentDay: boolean
+): Recommendation {
+  const ranked = calculateRankedStacks(venue, cards, isRentDay);
+  const winner: Recommendation = {
+    ...ranked[0],
+    details: [...ranked[0].details],
+  };
+
+  // Preserve backward-compatible arbitrage summary note for single-stack callers
+  if (ranked.length > 1) {
+    const runnersUp = ranked.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
     winner.details.push(`Also on: ${runnersUp}.`);
   }
 
