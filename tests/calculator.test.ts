@@ -261,3 +261,118 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
 });
+
+// Dynamic wallet and $FLY valuation tests
+import {
+  POINT_TYPE_CENTS_PER_POINT,
+  FLY_CENTS_PER_TOKEN,
+  REFERENCE_CHECK_DOLLARS,
+} from '../src/utils/calculator';
+import { USER_CARDS } from '../src/data/venues';
+
+function walletWithOnly(enabledIds: string[]): CardProfile[] {
+  return USER_CARDS.map((card) => ({
+    ...card,
+    enabled: enabledIds.includes(card.id),
+  }));
+}
+
+test('inKind valuation reflects active wallet cards and Rent Day boosts instead of a fixed 6% constant', () => {
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  const amex = calculateBestStack(inKindVenue, walletWithOnly(['amex-gold']), false);
+  const csr = calculateBestStack(inKindVenue, walletWithOnly(['csr']), false);
+  const bilt = calculateBestStack(inKindVenue, walletWithOnly(['bilt']), false);
+  const biltRentDay = calculateBestStack(inKindVenue, walletWithOnly(['bilt']), true);
+  const robinhood = calculateBestStack(inKindVenue, walletWithOnly(['robinhood']), false);
+
+  assert.equal(amex.rawPercentValue, 28);
+  assert.equal(csr.rawPercentValue, 26);
+  assert.equal(bilt.rawPercentValue, 25.4);
+  assert.equal(biltRentDay.rawPercentValue, 30.8);
+  assert.equal(robinhood.rawPercentValue, 23);
+
+  assert.equal(amex.effectiveValue, '~28% back');
+  assert.equal(robinhood.effectiveValue, '~23% back');
+  assert.equal(robinhood.recommendedCard, 'Robinhood Gold Card');
+
+  // When all cards are disabled, falls back to the full cards array (Amex Gold 8% on non-Rent Day)
+  const allDisabled = calculateBestStack(inKindVenue, walletWithOnly([]), false);
+  assert.equal(allDisabled.rawPercentValue, 28);
+});
+
+test('Blackbird valuation scales strictly across 100, 200, and 350 $FLY and reflects active wallet cards', () => {
+  const fly100: Venue = { ...baseVenue, id: 'bb-100', blackbird: { available: true, flyEarn: 100 } };
+  const fly200: Venue = { ...baseVenue, id: 'bb-200', blackbird: { available: true, flyEarn: 200 } };
+  const fly350: Venue = { ...baseVenue, id: 'bb-350', blackbird: { available: true, flyEarn: 350 } };
+
+  const amexWallet = walletWithOnly(['amex-gold']);
+  const robinhoodWallet = walletWithOnly(['robinhood']);
+
+  const r100 = calculateBestStack(fly100, amexWallet, false);
+  const r200 = calculateBestStack(fly200, amexWallet, false);
+  const r350 = calculateBestStack(fly350, amexWallet, false);
+
+  const expectedFly100 = (100 * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS;
+  const expectedFly200 = (200 * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS;
+  const expectedFly350 = (350 * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS;
+
+  assert.equal(r100.rawPercentValue, 8 + expectedFly100);
+  assert.equal(r200.rawPercentValue, 8 + expectedFly200);
+  assert.equal(r350.rawPercentValue, 8 + expectedFly350);
+  assert.ok(r350.rawPercentValue > r200.rawPercentValue);
+  assert.ok(r200.rawPercentValue > r100.rawPercentValue);
+
+  // Switching wallet from Amex Gold (8%) to Robinhood Gold (3%) lowers Blackbird return by 5%
+  const r350Robinhood = calculateBestStack(fly350, robinhoodWallet, false);
+  assert.equal(r350Robinhood.rawPercentValue, 3 + expectedFly350);
+  assert.ok(r350Robinhood.rawPercentValue < r350.rawPercentValue);
+});
+
+test('Rent Day with Bilt Mastercard boosts Blackbird-only and Blackbird+Bilt overlap venues', () => {
+  const blackbirdOnly: Venue = {
+    ...baseVenue,
+    id: 'bb-only',
+    blackbird: { available: true, flyEarn: 250 },
+  };
+  const normalOnly = calculateBestStack(blackbirdOnly, USER_CARDS, false);
+  const rentDayOnly = calculateBestStack(blackbirdOnly, USER_CARDS, true);
+  assert.equal(normalOnly.primaryPlatform, 'Blackbird');
+  assert.equal(rentDayOnly.primaryPlatform, 'Blackbird');
+  assert.ok(rentDayOnly.rawPercentValue > normalOnly.rawPercentValue);
+
+  // Catalog venues: crown-shy (350 $FLY + 8x Bilt) > cervos (250 $FLY) > abracadabra-nyc (100 $FLY)
+  const crownShy = VENUES.find((v) => v.id === 'crown-shy');
+  const cervos = VENUES.find((v) => v.id === 'cervos');
+  const abracadabra = VENUES.find((v) => v.id === 'abracadabra-nyc');
+  assert.ok(crownShy && cervos && abracadabra);
+
+  const crownNormal = calculateBestStack(crownShy, USER_CARDS, false);
+  const crownRentDay = calculateBestStack(crownShy, USER_CARDS, true);
+  const cervosNormal = calculateBestStack(cervos, USER_CARDS, false);
+  const abraNormal = calculateBestStack(abracadabra, USER_CARDS, false);
+
+  assert.equal(crownNormal.primaryPlatform, 'Blackbird');
+  assert.equal(crownRentDay.primaryPlatform, 'Blackbird');
+  assert.ok(crownRentDay.rawPercentValue > crownNormal.rawPercentValue);
+  assert.ok(crownNormal.rawPercentValue > cervosNormal.rawPercentValue);
+  assert.ok(cervosNormal.rawPercentValue > abraNormal.rawPercentValue);
+});
+
+test('POINT_TYPE_CENTS_PER_POINT maps all supported CardProfile point types including CapOne Miles', () => {
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Amex MR'], 2.0);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Chase UR'], 2.0);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Bilt Points'], 1.8);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['CapOne Miles'], 1.8);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Cash Back'], 1.0);
+
+  const capOneCard: CardProfile[] = [
+    { id: 'savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles', enabled: true },
+  ];
+  const direct = calculateBestStack(baseVenue, capOneCard, false);
+  assert.equal(direct.rawPercentValue, 5.4);
+});
