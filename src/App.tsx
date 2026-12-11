@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -7,6 +7,7 @@ import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
+import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types';
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
@@ -226,36 +227,41 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIds.includes(v.id));
   }, [hiddenIds]);
 
+  const stickyChromeRef = useRef<HTMLDivElement>(null);
+  useStickyChromeOffset(stickyChromeRef);
+
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
-      {/* Top Header */}
-      <Header
-        userLocation={userLocation}
-        locationLoading={locationLoading}
-        onLocateMe={handleLocateMe}
-        isRentDay={isRentDay}
-        onToggleRentDay={() => setIsRentDay(!isRentDay)}
-        hiddenCount={hiddenIds.length}
-        onOpenHiddenModal={() => setIsModalOpen(true)}
-        onOpenWalletModal={() => setIsWalletOpen(true)}
-        onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
-      />
+      <div ref={stickyChromeRef} className="sticky top-0 z-40">
+        {/* Top Header */}
+        <Header
+          userLocation={userLocation}
+          locationLoading={locationLoading}
+          onLocateMe={handleLocateMe}
+          isRentDay={isRentDay}
+          onToggleRentDay={() => setIsRentDay(!isRentDay)}
+          hiddenCount={hiddenIds.length}
+          onOpenHiddenModal={() => setIsModalOpen(true)}
+          onOpenWalletModal={() => setIsWalletOpen(true)}
+          onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+        />
 
-      {/* Smart Filters Sticky Bar */}
-      <FilterBar
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        selectedCuisine={selectedCuisine}
-        onCuisineChange={setSelectedCuisine}
-        selectedNeighborhood={selectedNeighborhood}
-        onNeighborhoodChange={setSelectedNeighborhood}
-        openNowOnly={openNowOnly}
-        onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
-        platformFilter={platformFilter}
-        onPlatformFilterChange={setPlatformFilter}
-        sortMode={sortMode}
-        onSortModeChange={setSortMode}
-      />
+        {/* Smart Filters Sticky Bar */}
+        <FilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          selectedCuisine={selectedCuisine}
+          onCuisineChange={setSelectedCuisine}
+          selectedNeighborhood={selectedNeighborhood}
+          onNeighborhoodChange={setSelectedNeighborhood}
+          openNowOnly={openNowOnly}
+          onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
+          platformFilter={platformFilter}
+          onPlatformFilterChange={setPlatformFilter}
+          sortMode={sortMode}
+          onSortModeChange={setSortMode}
+        />
+      </div>
 
       {/* Main Feed */}
       <main className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24">

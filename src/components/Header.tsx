@@ -25,7 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenImprove,
 }) => {
   return (
-    <header className="sticky top-0 z-40 h-14 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex items-center justify-between gap-2">
+    <header className="h-14 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex items-center justify-between gap-2">
       <div className="flex items-baseline gap-1.5 sm:gap-2 min-w-0">
         <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic truncate text-balance">
           Dining Arbitrage

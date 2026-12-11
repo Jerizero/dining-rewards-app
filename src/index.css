@@ -6,6 +6,10 @@
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
+  html {
+    scroll-padding-top: calc(var(--sticky-chrome-offset, 10rem) + 1rem);
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #0c0c0e;
