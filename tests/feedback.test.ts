@@ -15,6 +15,7 @@ import {
   createFeedbackRateLimiter,
   handleFeedbackRequest,
 } from '../src/utils/feedbackHandler';
+import { POST } from '../api/feedback';
 
 describe('feedback payload formatting & sanitization', () => {
   it('builds structured payload for venue-card with quick chips and free text', () => {
@@ -164,6 +165,183 @@ describe('api/feedback serverless handler', () => {
     const json = (await res.json()) as { ok: boolean; code: string };
     assert.equal(json.ok, false);
     assert.equal(json.code, 'PAYLOAD_TOO_LARGE');
+  });
+
+  it('cancels oversized streaming request without Content-Length before buffering full stream (413)', async () => {
+    const chunkSize = 16 * 1024;
+    let chunksPulled = 0;
+    let bytesPulled = 0;
+    let streamCancelled = false;
+
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunksPulled >= 64) {
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(chunkSize).fill(0x61);
+        chunksPulled += 1;
+        bytesPulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    const req = new Request('http://127.0.0.1/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await POST(req);
+    assert.equal(res.status, 413);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'PAYLOAD_TOO_LARGE');
+    assert.equal(streamCancelled, true);
+    assert.ok(
+      bytesPulled <= MAX_PAYLOAD_BYTES + chunkSize,
+      `expected bytesPulled (${bytesPulled}) <= ${MAX_PAYLOAD_BYTES + chunkSize}`
+    );
+  });
+
+  it('cancels oversized streaming request even when Content-Length is spoofed small (413)', async () => {
+    const chunkSize = 8 * 1024;
+    let chunksPulled = 0;
+    let bytesPulled = 0;
+    let streamCancelled = false;
+
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunksPulled >= 32) {
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(chunkSize).fill(0x62);
+        chunksPulled += 1;
+        bytesPulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': '10',
+        'x-forwarded-for': '5.6.7.8',
+      },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await handleFeedbackRequest(req, {
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 413);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'PAYLOAD_TOO_LARGE');
+    assert.equal(streamCancelled, true);
+    assert.ok(
+      bytesPulled <= MAX_PAYLOAD_BYTES + chunkSize,
+      `expected bytesPulled (${bytesPulled}) <= ${MAX_PAYLOAD_BYTES + chunkSize}`
+    );
+  });
+
+  it('decodes multi-byte UTF-8 characters split across stream chunks', async () => {
+    const payload = { ...validPayload, text: 'Great ramen 🍜 in Nolita' };
+    const encoded = new TextEncoder().encode(JSON.stringify(payload));
+    // Find the 4-byte UTF-8 sequence for 🍜 (0xF0 0x9F 0x8D 0x9C) and split right in the middle
+    const splitIndex = encoded.indexOf(0xf0) + 2;
+    assert.ok(splitIndex > 2, 'expected 4-byte emoji in encoded payload');
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoded.subarray(0, splitIndex));
+        controller.enqueue(encoded.subarray(splitIndex));
+        controller.close();
+      },
+    });
+
+    let capturedDescription = '';
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { input?: { description?: string } };
+      };
+      if (parsed.variables.input?.description) {
+        capturedDescription = parsed.variables.input.description;
+      }
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-901', url: 'https://linear.app/jeriel/issue/JER-901' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '2.3.4.5' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await handleFeedbackRequest(req, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 201);
+    assert.match(capturedDescription, /Great ramen 🍜 in Nolita/);
+  });
+
+  it('returns 400 INVALID_JSON when POST request has null body', async () => {
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '3.4.5.6' },
+    });
+    assert.equal(req.body, null);
+
+    const res = await handleFeedbackRequest(req, {
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 400);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'INVALID_JSON');
+  });
+
+  it('returns 400 INVALID_BODY when request stream errors', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(new Error('stream aborted'));
+      },
+    });
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '4.5.6.7' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await handleFeedbackRequest(req, {
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 400);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'INVALID_BODY');
   });
 
   it('enforces per-IP rate limiting (429)', async () => {

@@ -190,6 +190,59 @@ export interface FeedbackHandlerDeps {
   teamId?: string;
 }
 
+type BoundedReadResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: 'too_large' | 'read_error' };
+
+async function readBoundedText(request: Request, maxBytes: number): Promise<BoundedReadResult> {
+  if (!request.body) {
+    return { ok: true, text: '' };
+  }
+
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = request.body.getReader();
+  } catch {
+    return { ok: false, reason: 'read_error' };
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, reason: 'too_large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return { ok: false, reason: 'read_error' };
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (totalBytes === 0) {
+    return { ok: true, text: '' };
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return { ok: true, text: new TextDecoder().decode(combined) };
+}
+
 export async function handleFeedbackRequest(
   request: Request,
   deps: FeedbackHandlerDeps = {}
@@ -221,24 +274,22 @@ export async function handleFeedbackRequest(
     });
   }
 
-  let rawBody: string;
-  try {
-    rawBody = await request.text();
-  } catch {
+  const bodyResult = await readBoundedText(request, MAX_PAYLOAD_BYTES);
+  if (!bodyResult.ok) {
+    if (bodyResult.reason === 'too_large') {
+      return jsonResponse(413, {
+        ok: false,
+        error: 'Feedback payload is too large.',
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+    }
     return jsonResponse(400, {
       ok: false,
       error: 'Unable to read request body.',
       code: 'INVALID_BODY',
     });
   }
-
-  if (new TextEncoder().encode(rawBody).byteLength > MAX_PAYLOAD_BYTES) {
-    return jsonResponse(413, {
-      ok: false,
-      error: 'Feedback payload is too large.',
-      code: 'PAYLOAD_TOO_LARGE',
-    });
-  }
+  const rawBody = bodyResult.text;
 
   let parsedJson: unknown;
   try {
