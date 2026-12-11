@@ -43,3 +43,5 @@ describe('ImproveModal', () => {
     container.remove();
   });
 });
+
+import './closestSortReset.test';
