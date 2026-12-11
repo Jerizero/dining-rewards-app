@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2 } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 
 interface FilterBarProps {
@@ -15,6 +15,8 @@ interface FilterBarProps {
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
+  locationLoading: boolean;
+  onResetFilters: () => void;
 }
 
 const CUISINES: CuisineType[] = [
@@ -85,13 +87,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onPlatformFilterChange,
   sortMode,
   onSortModeChange,
+  locationLoading,
+  onResetFilters,
 }) => {
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
-    platformFilter !== 'all';
+    platformFilter !== 'all' ||
+    sortMode !== 'top-reward';
 
   const selectBase =
     'rounded-lg text-xs font-medium px-2.5 py-1.5 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 cursor-pointer';
@@ -140,12 +145,26 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <button
             type="button"
             onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
-            aria-label={sortMode === 'top-reward' ? 'Sorted by top reward. Switch to closest' : 'Sorted by closest. Switch to top reward'}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            title="Toggle sort order"
+            disabled={locationLoading}
+            aria-busy={locationLoading}
+            aria-label={
+              locationLoading
+                ? 'Locating to sort by closest'
+                : sortMode === 'top-reward'
+                  ? 'Sorted by top reward. Switch to closest'
+                  : 'Sorted by closest. Switch to top reward'
+            }
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              locationLoading ? 'opacity-70 cursor-wait' : ''
+            }`}
+            title={locationLoading ? 'Locating...' : 'Toggle sort order'}
           >
-            <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-            <span>{sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
+            {locationLoading ? (
+              <Loader2 className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
+            ) : (
+              <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            )}
+            <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
           </button>
         </div>
 
@@ -205,13 +224,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => {
-                onSearchChange('');
-                onCuisineChange('All');
-                onNeighborhoodChange('All');
-                if (openNowOnly) onToggleOpenNow();
-                onPlatformFilterChange('all');
-              }}
+              onClick={onResetFilters}
               className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >

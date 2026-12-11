@@ -2,11 +2,20 @@
 // lookup keeps the full list and the current sort, and the UI says so - no silent
 // fallback point, no 0-of-0.
 
+import type { SortMode } from '../types';
+
 export type LocationResult =
   | { kind: 'granted'; lat: number; lng: number }
   | { kind: 'denied' }
   | { kind: 'unavailable' }
   | { kind: 'error' };
+
+export function resolveEffectiveSortMode(
+  sortMode: SortMode,
+  userLocation: { lat: number; lng: number } | null
+): SortMode {
+  return sortMode === 'closest' && userLocation !== null ? 'closest' : 'top-reward';
+}
 
 export interface LocationOutcome {
   userLocation: { lat: number; lng: number } | null;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -11,7 +11,7 @@ import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types';
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, requestLocation } from './utils/location';
+import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
@@ -61,7 +61,9 @@ export const App: React.FC = () => {
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
+  const locationInFlightRef = useRef(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
@@ -81,7 +83,7 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
-    sortMode,
+    effectiveSortMode,
     isRentDay,
   ]);
 
@@ -108,16 +110,40 @@ export const App: React.FC = () => {
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
   // current sort and says so inline. Never invent a position.
   const handleLocateMe = async () => {
+    if (locationInFlightRef.current) return;
+    locationInFlightRef.current = true;
     setLocationLoading(true);
-    const outcome = locationOutcome(await requestLocation(navigator.geolocation));
-    setLocationLoading(false);
-    if (outcome.userLocation) {
-      setUserLocation(outcome.userLocation);
-      setSortMode('closest');
-      setLocationNotice(null);
-    } else {
-      setLocationNotice(outcome.notice);
+    try {
+      const outcome = locationOutcome(await requestLocation(navigator.geolocation));
+      if (outcome.userLocation) {
+        setUserLocation(outcome.userLocation);
+        setSortMode('closest');
+        setLocationNotice(null);
+      } else {
+        setLocationNotice(outcome.notice);
+      }
+    } finally {
+      locationInFlightRef.current = false;
+      setLocationLoading(false);
     }
+  };
+
+  const handleSortModeChange = (nextMode: SortMode) => {
+    if (nextMode === 'closest' && userLocation === null) {
+      void handleLocateMe();
+      return;
+    }
+    setSortMode(nextMode);
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCuisine('All');
+    setSelectedNeighborhood('All');
+    setOpenNowOnly(false);
+    setPlatformFilter('all');
+    setSortMode('top-reward');
+    setLocationNotice(null);
   };
 
   // Hide action with Undo toast
@@ -198,14 +224,12 @@ export const App: React.FC = () => {
 
     // Sorting
     result.sort((a, b) => {
-      if (sortMode === 'closest') {
+      if (effectiveSortMode === 'closest') {
         if (a.distance !== undefined && b.distance !== undefined) {
           return a.distance - b.distance;
         }
-      } else if (sortMode === 'top-reward') {
-        return b.stack.rawPercentValue - a.stack.rawPercentValue;
       }
-      return 0;
+      return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
 
     return result;
@@ -219,7 +243,7 @@ export const App: React.FC = () => {
     userLocation,
     cards,
     isRentDay,
-    sortMode,
+    effectiveSortMode,
   ]);
 
   const hiddenVenuesList = useMemo(() => {
@@ -253,8 +277,10 @@ export const App: React.FC = () => {
         onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
         platformFilter={platformFilter}
         onPlatformFilterChange={setPlatformFilter}
-        sortMode={sortMode}
-        onSortModeChange={setSortMode}
+        sortMode={effectiveSortMode}
+        onSortModeChange={handleSortModeChange}
+        locationLoading={locationLoading}
+        onResetFilters={handleResetFilters}
       />
 
       {/* Main Feed */}
@@ -263,7 +289,7 @@ export const App: React.FC = () => {
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {sortMode === 'closest' ? ' sorted by proximity' : ' sorted by highest reward'}
+            {effectiveSortMode === 'closest' ? ' sorted by proximity' : ' sorted by highest reward'}
           </span>
           {locationNotice && (
             <div
@@ -275,7 +301,8 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={handleLocateMe}
-                className="shrink-0 font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                disabled={locationLoading}
+                className="shrink-0 font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-60"
               >
                 Try again
               </button>
@@ -298,14 +325,7 @@ export const App: React.FC = () => {
             </p>
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCuisine('All');
-                setSelectedNeighborhood('All');
-                setOpenNowOnly(false);
-                setPlatformFilter('all');
-                setSortMode('top-reward');
-              }}
+              onClick={handleResetFilters}
               className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
