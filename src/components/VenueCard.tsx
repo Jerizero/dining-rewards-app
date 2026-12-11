@@ -13,7 +13,7 @@ import {
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile } from '../types';
+import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -23,23 +23,27 @@ interface VenueCardProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   distance?: number;
+  stack?: Recommendation;
+  isOpen?: boolean;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
 }
 
-export const VenueCard: React.FC<VenueCardProps> = ({
+export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
   distance,
+  stack: passedStack,
+  isOpen,
   onHideVenue,
   onFlagVenue,
   onShowDetails,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const open = isOpenNow(venue.hours);
-  const stack = calculateBestStack(venue, userCards, isRentDay);
+  const open = isOpen ?? isOpenNow(venue.hours);
+  const stack = passedStack ?? calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
 
   // Determine the primary payment/claim mechanic
@@ -301,4 +305,6 @@ export const VenueCard: React.FC<VenueCardProps> = ({
       </div>
     </article>
   );
-};
+});
+
+VenueCard.displayName = 'VenueCard';
