@@ -9,7 +9,6 @@ import {
   ChevronUp, 
   Navigation,
   Smartphone,
-  Camera,
   Radio,
   Check
 } from 'lucide-react';
@@ -54,16 +53,18 @@ export const VenueCard: React.FC<VenueCardProps> = ({
         };
       case 'Seated':
         return {
-          icon: <Camera className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: venue.seated?.bookingRequired ? 'Book Ahead + Upload Receipt' : 'Walk-in + Upload Receipt',
-          desc: 'Pay bill normally with card, then upload photo of receipt in Seated app',
+          icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
+          label: 'Activate Monthly + Linked Card',
+          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       case 'Bilt':
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: 'Swipe Any Linked Card',
-          desc: 'Automatic background earn. No in-app booking or scanning required',
+          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: venue.bilt?.verified === false
+            ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
+            : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
       case 'Blackbird':
@@ -201,21 +202,36 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             </span>
           )}
 
-          {venue.seated?.available && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Seated {venue.seated.rewardPercentage}%
-            </span>
-          )}
+          {venue.seated?.available && (() => {
+            const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+            const max = venue.seated.maxRewardPercentage;
+            const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+            return (
+              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
+                Seated {rateLabel}
+              </span>
+            );
+          })()}
 
-          {venue.bilt?.available && (
-            <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-              isRentDay
-                ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
-            }`}>
-              Bilt {isRentDay ? `${venue.bilt.baseMultiplier + 6}x Rent Day` : `${venue.bilt.baseMultiplier + 3}x`}
-            </span>
-          )}
+          {venue.bilt?.available && (() => {
+            const isProxy = venue.bilt.verified === false;
+            const totalMult = isRentDay ? venue.bilt.baseMultiplier + 6 : venue.bilt.baseMultiplier + 3;
+            const multText = `${isProxy ? '~' : ''}${totalMult}x${isRentDay ? ' Rent Day' : ''}`;
+            return (
+              <span
+                className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
+                  isRentDay
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
+                    : isProxy
+                      ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
+                      : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
+                }`}
+                title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
+              >
+                Bilt {multText}{isProxy ? ' · Unverified' : ''}
+              </span>
+            );
+          })()}
 
           {venue.blackbird?.available && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">

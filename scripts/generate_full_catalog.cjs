@@ -8,10 +8,15 @@ const biltPath = path.join(rawDir, 'bilt/all_bilt_nyc.json');
 const blackbirdPath = path.join(rawDir, 'blackbird/harvested_blackbird.json');
 const curatedPath = path.resolve(__dirname, 'curated_72_full.ts');
 
-const inkindRaw = fs.existsSync(inkindPath) ? JSON.parse(fs.readFileSync(inkindPath, 'utf8')) : { locations: [], brands: [], tags: [] };
+const jsonOutputPath = path.resolve(__dirname, '../src/data/venues.json');
+const previousVenues = fs.existsSync(jsonOutputPath) ? JSON.parse(fs.readFileSync(jsonOutputPath, 'utf8')) : [];
+const hasInkindRaw = fs.existsSync(inkindPath);
+const hasBlackbirdRaw = fs.existsSync(blackbirdPath);
+
+const inkindRaw = hasInkindRaw ? JSON.parse(fs.readFileSync(inkindPath, 'utf8')) : { locations: [], brands: [], tags: [] };
 const seatedRaw = fs.existsSync(seatedPath) ? JSON.parse(fs.readFileSync(seatedPath, 'utf8')) : [];
 const biltRaw = fs.existsSync(biltPath) ? JSON.parse(fs.readFileSync(biltPath, 'utf8')) : [];
-const blackbirdRaw = fs.existsSync(blackbirdPath) ? JSON.parse(fs.readFileSync(blackbirdPath, 'utf8')) : [];
+const blackbirdRaw = hasBlackbirdRaw ? JSON.parse(fs.readFileSync(blackbirdPath, 'utf8')) : [];
 
 const brandsMap = new Map((inkindRaw.brands || []).map(b => [b.slug, b]));
 const tagsMap = new Map((inkindRaw.tags || []).map(t => [t.id, t.name]));
@@ -57,13 +62,42 @@ const finalVenues = [];
 const venuesByNormName = new Map();
 
 for (const v of existingVenues) {
+  if (v.bilt?.available) {
+    v.bilt = {
+      ...v.bilt,
+      source: v.bilt.source || 'curated',
+      verified: v.bilt.verified ?? true,
+    };
+  }
   seenIds.add(v.id);
   const norm = normalizeName(v.name);
   venuesByNormName.set(norm, v);
   finalVenues.push(v);
 }
 
-// 2. inKind (1,306 venues)
+// 2. inKind (1,306 venues) — fall back to existing catalog inKind entries if raw dump is absent
+if (!hasInkindRaw && previousVenues.length > 0) {
+  let preservedInKind = 0;
+  for (const prev of previousVenues) {
+    if (!prev.inKind?.available) continue;
+    const norm = normalizeName(prev.name);
+    const match = venuesByNormName.get(norm);
+    if (match) {
+      if (!match.inKind) match.inKind = prev.inKind;
+      continue;
+    }
+    const clone = { ...prev };
+    delete clone.seated;
+    delete clone.bilt;
+    delete clone.blackbird;
+    delete clone.resyRewards;
+    seenIds.add(clone.id);
+    finalVenues.push(clone);
+    venuesByNormName.set(norm, clone);
+    preservedInKind++;
+  }
+  console.log(`Preserved ${preservedInKind} inKind venues from existing catalog (raw dump absent).`);
+}
 const nycInKind = (inkindRaw.locations || []).filter(loc => {
   if (!loc.address) return false;
   const isNY = loc.address.state_code === 'NY';
@@ -161,12 +195,17 @@ for (const s of seatedRaw) {
   const norm = normalizeName(cleanName);
   const match = venuesByNormName.get(norm);
 
-  const rewardRate = s.maxReward || s.baseReward || 15;
+  const baseRate = Math.round(s.baseReward || s.maxReward || 15);
+  const maxRate = Math.max(baseRate, Math.round(s.maxReward || s.baseReward || baseRate));
+  const rateLabel = maxRate > baseRate ? `${baseRate}% to ${maxRate}%` : `${baseRate}%`;
   const seatedReward = {
     available: true,
-    rewardPercentage: Math.round(rewardRate),
-    bookingRequired: s.isDineIn !== true,
-    notes: `${Math.round(rewardRate)}% back via Seated (gift cards for Amazon/Lyft)`,
+    rewardPercentage: baseRate,
+    baseRewardPercentage: baseRate,
+    maxRewardPercentage: maxRate,
+    activationRequired: true,
+    bookingRequired: false,
+    notes: `${rateLabel} back via Seated (activate monthly with linked card)`,
   };
 
   if (match) {
@@ -240,10 +279,14 @@ for (const b of biltRaw) {
     available: true,
     baseMultiplier: maxBenefit,
     isNeighborhoodPartner: true,
+    source: 'rewards-network-proxy',
+    verified: false,
   };
 
   if (match) {
-    match.bilt = biltReward;
+    if (!match.bilt || match.bilt.verified !== true) {
+      match.bilt = biltReward;
+    }
     if (b.details?.rating?.overallRating && !match.rating) match.rating = b.details.rating.overallRating;
     if (b.details?.rating?.numberOfRatings && !match.reviewCount) match.reviewCount = b.details.rating.numberOfRatings;
     biltMerged++;
@@ -283,7 +326,7 @@ for (const b of biltRaw) {
     lng,
     cuisine,
     priceRange,
-    description: `${cleanName} in ${neighborhood} offering ${cuisine} cuisine. Earns ${maxBenefit}x Bilt points with any linked card.`,
+    description: `${cleanName} in ${neighborhood} offering ${cuisine} cuisine. Listed via Rewards Network (~${maxBenefit}x Bilt points if enrolled; confirm in Bilt app).`,
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11.0, closeHour: 23.0 }],
     bilt: biltReward,
     tags,
@@ -297,7 +340,29 @@ for (const b of biltRaw) {
   biltAdded++;
 }
 
-// 5. Blackbird (152 harvested venues)
+// 5. Blackbird (152 harvested venues) — fall back to existing catalog Blackbird entries if raw dump is absent
+if (!hasBlackbirdRaw && previousVenues.length > 0) {
+  let preservedBlackbird = 0;
+  for (const prev of previousVenues) {
+    if (!prev.blackbird?.available) continue;
+    const norm = normalizeName(prev.name);
+    const match = venuesByNormName.get(norm);
+    if (match) {
+      if (!match.blackbird) match.blackbird = prev.blackbird;
+      continue;
+    }
+    const clone = { ...prev };
+    delete clone.inKind;
+    delete clone.seated;
+    delete clone.bilt;
+    delete clone.resyRewards;
+    seenIds.add(clone.id);
+    finalVenues.push(clone);
+    venuesByNormName.set(norm, clone);
+    preservedBlackbird++;
+  }
+  console.log(`Preserved ${preservedBlackbird} Blackbird venues from existing catalog (raw dump absent).`);
+}
 console.log(`Processing ${blackbirdRaw.length} Blackbird NYC locations...`);
 let blackbirdMerged = 0;
 let blackbirdAdded = 0;
@@ -411,6 +476,5 @@ const multiPlatform = finalVenues.filter(v => {
 console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
 // Write final combined venues.json
-const jsonOutputPath = path.resolve(__dirname, '../src/data/venues.json');
 fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);

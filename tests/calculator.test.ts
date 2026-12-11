@@ -227,8 +227,9 @@ test('next actions cover each available program with its own number, directions 
   const acts = venueNextActions(venue, 'https://maps.test/v1');
   const byProgram = Object.fromEntries(acts.map(a => [a.program, a]));
   assert.match(byProgram.inKind.action, /20%/);
-  assert.match(byProgram.Seated.action, /Book through Seated/);
+  assert.match(byProgram.Seated.action, /activate this restaurant for the month in Seated/i);
   assert.match(byProgram.Seated.action, /15%/);
+  assert.doesNotMatch(byProgram.Seated.action, /upload receipt/i);
   // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
   assert.equal(byProgram.Seated.url, undefined);
   assert.equal(byProgram.Bilt.url, undefined);
@@ -237,6 +238,89 @@ test('next actions cover each available program with its own number, directions 
   assert.match(byProgram.Blackbird.action, /50 \$FLY/);
   assert.equal(byProgram.Go.url, 'https://maps.test/v1');
   assert.equal(byProgram.Book.url, 'https://example.test/book');
+});
+
+test('calculateBestStack ranks Seated by baseline rate, shows range, and never mentions receipt upload', () => {
+  const venueWithRange: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: {
+      available: true,
+      rewardPercentage: 10,
+      baseRewardPercentage: 10,
+      maxRewardPercentage: 30,
+      activationRequired: true,
+      bookingRequired: false,
+    },
+  };
+  // inKind (20 + 6 = 26%) beats Seated baseline (10 + 8 = 18%), even though off-peak max is 30%
+  const winner = calculateBestStack(venueWithRange, cards, false);
+  assert.equal(winner.primaryPlatform, 'inKind');
+  assert.equal(winner.rawPercentValue, 26);
+
+  // Seated-only venue displays base-to-max range and monthly activation copy without receipt upload
+  const seatedOnly: Venue = {
+    ...baseVenue,
+    seated: {
+      available: true,
+      rewardPercentage: 10,
+      baseRewardPercentage: 10,
+      maxRewardPercentage: 30,
+      activationRequired: true,
+      bookingRequired: false,
+    },
+  };
+  const seatedStack = calculateBestStack(seatedOnly, cards, false);
+  assert.equal(seatedStack.primaryPlatform, 'Seated');
+  assert.equal(seatedStack.rawPercentValue, 18); // 10% base + 8% Amex Gold
+  assert.match(seatedStack.headline, /10% to 30%/);
+  assert.match(seatedStack.directive, /Activate in Seated monthly/i);
+  assert.doesNotMatch(seatedStack.directive, /upload receipt/i);
+  assert.ok(seatedStack.details.some((d) => /10% to 30%/.test(d) && /no receipt upload/i.test(d)));
+});
+
+test('calculateBestStack labels unverified Bilt proxy venues with app-confirmation copy', () => {
+  const seatedAndProxyBilt: Venue = {
+    ...baseVenue,
+    seated: {
+      available: true,
+      rewardPercentage: 10,
+      baseRewardPercentage: 10,
+      maxRewardPercentage: 30,
+      activationRequired: true,
+      bookingRequired: false,
+    },
+    bilt: {
+      available: true,
+      baseMultiplier: 3,
+      isNeighborhoodPartner: true,
+      source: 'rewards-network-proxy',
+      verified: false,
+    },
+  };
+  const stacked = calculateBestStack(seatedAndProxyBilt, cards, false);
+  assert.equal(stacked.primaryPlatform, 'Seated');
+  assert.equal(stacked.rawPercentValue, 23); // 10% Seated base + 8% Amex + 5% Bilt
+  assert.match(stacked.directive, /Activate in Seated monthly/i);
+  assert.match(stacked.directive, /confirm Bilt in app/i);
+  assert.ok(stacked.details.some((d) => /unverified proxy/i.test(d)));
+
+  const proxyBiltOnly: Venue = {
+    ...baseVenue,
+    bilt: {
+      available: true,
+      baseMultiplier: 3,
+      isNeighborhoodPartner: true,
+      source: 'rewards-network-proxy',
+      verified: false,
+    },
+  };
+  const biltStack = calculateBestStack(proxyBiltOnly, cards, false);
+  assert.equal(biltStack.primaryPlatform, 'Bilt');
+  assert.match(biltStack.headline, /~7x.*unverified/i);
+  assert.match(biltStack.directive, /confirm Bilt in app/i);
+  assert.match(biltStack.effectiveValue, /^~7x/);
+  assert.ok(biltStack.details.some((d) => /confirm enrollment in the Bilt app/i.test(d)));
 });
 
 test('venue with no programs still gets directions, and no booking action without a bookingUrl', () => {

@@ -117,25 +117,33 @@ export function calculateBestStack(
 
   // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining when linked!)
   if (venue.seated?.available) {
-    const reward = venue.seated.rewardPercentage;
+    const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+    const maxReward = venue.seated.maxRewardPercentage;
+    const hasRange = maxReward !== undefined && maxReward > baseReward;
+    const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
     const stackBilt = biltDiningBonusPts > 0;
-    const rawVal = reward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0);
+    const biltIsProxy = venue.bilt?.verified === false;
+    const rawVal = baseReward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0);
     const cardClause = stackBilt
-      ? `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
+      ? biltIsProxy
+        ? `${bestDiningCardShort} (confirm Bilt in app)`
+        : `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
       : bestDiningCardShort;
-    const directive = venue.seated.bookingRequired
-      ? `Book via Seated, pay with ${cardClause}, upload receipt`
-      : `Pay with ${cardClause}, then upload receipt to Seated`;
+    const directive = `Activate in Seated monthly, pay with ${cardClause}`;
     const details = [
-      `${reward}% back via Seated in brand gift cards (Amazon, Lyft, Uber)`,
+      `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
       `${defaultCardPoints} from ${bestDiningCardShort}`,
     ];
     if (stackBilt) {
-      details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks when ${bestDiningCardShort} is linked in Bilt Wallet`);
+      details.push(
+        biltIsProxy
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks when ${bestDiningCardShort} is linked in Bilt Wallet`
+      );
     }
     candidates.push({
       primaryPlatform: 'Seated',
-      headline: `Get ${reward}% back via Seated`,
+      headline: `Get ${rateDisplay} back via Seated`,
       directive,
       effectiveValue: `~${rawVal}% back`,
       rawPercentValue: rawVal,
@@ -167,23 +175,27 @@ export function calculateBestStack(
   // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked card — Amex Gold 4x + Bilt bonus beats Bilt Card 3x on non-Rent Days!)
   if (venue.bilt?.available) {
     const basePts = venue.bilt.baseMultiplier;
+    const isProxy = venue.bilt.verified === false;
     const cardMult = useBiltCard ? biltCardMultiplier : amexMult;
     const totalPts = basePts + cardMult;
     const rawVal = Math.round(basePts * 1.8) + bestDiningCardPct;
+    const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const directive = useBiltCard
-      ? `Pay with Bilt Card (${isRentDay ? 'Rent Day 2x, 1k bonus pt cap' : `${totalPts}x total Bilt pts`})`
-      : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${amexMult}x MR + ${basePts}x Bilt)`;
+      ? `Pay with Bilt Card (${isRentDay ? 'Rent Day 2x, 1k bonus pt cap' : `${isProxy ? '~' : ''}${totalPts}x total Bilt pts`})${proxySuffix}`
+      : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${amexMult}x MR + ${isProxy ? '~' : ''}${basePts}x Bilt)${proxySuffix}`;
     candidates.push({
       primaryPlatform: 'Bilt',
       headline: isRentDay
-        ? `Rent Day Peak: ${totalPts}x Bilt Points`
-        : `${totalPts}x combined (${bestDiningCardShort} + Bilt Dining)`,
+        ? `Rent Day Peak: ${isProxy ? '~' : ''}${totalPts}x Bilt Points${isProxy ? ' (unverified)' : ''}`
+        : `${isProxy ? '~' : ''}${totalPts}x combined (${bestDiningCardShort} + Bilt Dining${isProxy ? ', unverified' : ''})`,
       directive,
-      effectiveValue: `${totalPts}x (~${rawVal}%)`,
+      effectiveValue: `${isProxy ? '~' : ''}${totalPts}x (~${rawVal}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details: [
-        `+${basePts}x Bilt Neighborhood Dining bonus automatically via linked card`,
+        isProxy
+          ? `~+${basePts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          : `+${basePts}x Bilt Neighborhood Dining bonus automatically via linked card`,
         useBiltCard
           ? `Earns ${biltCardMultiplier}x from Bilt Card (${isRentDay ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : '3x standard dining'})`
           : `Earns ${amexMult}x Amex MR from linked Amex Gold (beats 3x Bilt Card on non-Rent Days)`,
