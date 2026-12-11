@@ -12,10 +12,25 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
+import {
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  getSavedNeighborhood,
+  saveNeighborhood,
+  getSavedCards,
+  toggleSavedCard,
+  subscribeStorageSync,
+} from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
+function resolveNeighborhood(saved: string | null): Neighborhood {
+  if (saved && (saved === 'All' || VENUES.some((v) => v.neighborhood === saved))) {
+    return saved as Neighborhood;
+  }
+  return 'All';
+}
 
 export const App: React.FC = () => {
   // State
@@ -23,13 +38,9 @@ export const App: React.FC = () => {
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
   // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
   // when it still names a real neighborhood in the catalog.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() => {
-    const saved = getSavedNeighborhood();
-    if (saved && (saved === 'All' || VENUES.some((v) => v.neighborhood === saved))) {
-      return saved as Neighborhood;
-    }
-    return 'All';
-  });
+  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
+    resolveNeighborhood(getSavedNeighborhood())
+  );
   const setSelectedNeighborhood = (n: Neighborhood) => {
     setSelectedNeighborhoodState(n);
     saveNeighborhood(n);
@@ -48,14 +59,7 @@ export const App: React.FC = () => {
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
 
   // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => {
-    try {
-      const saved = localStorage.getItem(CARDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : USER_CARDS;
-    } catch {
-      return USER_CARDS;
-    }
-  });
+  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards(USER_CARDS));
   const [isWalletOpen, setIsWalletOpen] = useState(false);
 
   // Geolocation
@@ -90,19 +94,19 @@ export const App: React.FC = () => {
     setHiddenIds(getHiddenVenueIds());
   }, []);
 
-  // Save cards to storage
-  const handleToggleCard = (cardId: string) => {
-    setCards((prev) => {
-      const updated = prev.map((c) =>
-        c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
-      );
-      try {
-        localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
+  // Sync wallet cards, hidden venues, and neighborhood filter across open tabs
+  useEffect(() => {
+    return subscribeStorageSync({
+      onCardsChange: () => setCards(getSavedCards(USER_CARDS)),
+      onHiddenChange: () => setHiddenIds(getHiddenVenueIds()),
+      onNeighborhoodChange: () =>
+        setSelectedNeighborhoodState(resolveNeighborhood(getSavedNeighborhood())),
     });
+  }, []);
+
+  // Read latest cards from storage before toggling so stale tabs don't clobber edits
+  const handleToggleCard = (cardId: string) => {
+    setCards(toggleSavedCard(cardId, USER_CARDS));
   };
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
