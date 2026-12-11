@@ -1,0 +1,179 @@
+import './domSetup';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { VenueCard } from '../src/components/VenueCard';
+import type { CardProfile, Venue } from '../src/types';
+
+const defaultWallet: CardProfile[] = [
+  { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+  { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+];
+
+const swagatVenue: Venue = {
+  id: 'swagat',
+  name: 'Swagat',
+  neighborhood: 'Upper West Side',
+  address: '411 Amsterdam Ave, New York, NY',
+  lat: 40.7836,
+  lng: -73.9781,
+  cuisine: 'Indian',
+  priceRange: '$$',
+  description: 'Classic Upper West Side Indian dining room.',
+  hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+  seated: { available: true, rewardPercentage: 30, bookingRequired: false },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+};
+
+const resyVenue: Venue = {
+  id: 'le-pavillon',
+  name: 'Le Pavillon',
+  neighborhood: 'Midtown',
+  address: '1 Vanderbilt Ave, New York, NY',
+  lat: 40.7527,
+  lng: -73.9785,
+  cuisine: 'French',
+  priceRange: '$$$$',
+  description: 'Refined seafood-focused French dining room.',
+  hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 22 }],
+  resyRewards: { available: true, bonusMultiplier: 4 },
+};
+
+const directVenue: Venue = {
+  id: 'plain-spot',
+  name: 'Plain Bistro',
+  neighborhood: 'SoHo',
+  address: '10 Spring St, New York, NY',
+  lat: 40.722,
+  lng: -73.997,
+  cuisine: 'American',
+  priceRange: '$$',
+  description: 'Neighborhood bistro.',
+  hours: [],
+};
+
+async function renderCard(props: React.ComponentProps<typeof VenueCard>) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<VenueCard {...props} />);
+  });
+  return {
+    container,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+describe('VenueCard', () => {
+  it('renders best-play effectiveValue and directive in a top strip above the venue name', async () => {
+    const { container, unmount } = await renderCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+
+    const text = container.textContent || '';
+    const valueIdx = text.indexOf('~43% back');
+    const directiveIdx = text.indexOf('Pay with Amex Gold (linked in Bilt for +3x), then upload receipt to Seated');
+    const nameIdx = text.indexOf('Swagat');
+
+    assert.ok(valueIdx >= 0, 'renders effectiveValue');
+    assert.ok(directiveIdx > valueIdx, 'renders directive after effectiveValue');
+    assert.ok(nameIdx > directiveIdx, 'renders venue name below the top best-play strip');
+    assert.match(text, /Bilt 6x/);
+
+    await unmount();
+  });
+
+  it('derives Bilt badge from userCards and isRentDay (6x, 9x Rent Day, +3x when disabled)', async () => {
+    // Rent Day with Bilt active -> Bilt 9x Rent Day
+    const rentDay = await renderCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    assert.match(rentDay.container.textContent || '', /Bilt 9x Rent Day/);
+    await rentDay.unmount();
+
+    // Bilt + Amex Gold disabled -> Bilt +3x and Chase Sapphire in directive, zero Amex Gold / 4x MR
+    const noBiltNoAmex = defaultWallet.map((c) =>
+      c.id === 'bilt' || c.id === 'amex-gold' ? { ...c, enabled: false } : c
+    );
+    const disabled = await renderCard({
+      venue: swagatVenue,
+      userCards: noBiltNoAmex,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    const disabledText = disabled.container.textContent || '';
+    assert.match(disabledText, /Bilt \+3x/);
+    assert.doesNotMatch(disabledText, /Bilt 6x|Bilt 9x Rent Day/);
+    assert.match(disabledText, /Chase Sapphire/);
+    assert.doesNotMatch(disabledText, /Amex Gold|4x MR/);
+    await disabled.unmount();
+  });
+
+  it('renders dedicated Resy Rewards mechanic badge on expand and adapts to Amex Gold toggle', async () => {
+    // With Amex Gold enabled
+    const withAmex = await renderCard({
+      venue: resyVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const expandBtn = withAmex.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    assert.equal(expandBtn.getAttribute('aria-expanded'), 'false');
+    await act(async () => {
+      expandBtn.click();
+    });
+    assert.equal(expandBtn.getAttribute('aria-expanded'), 'true');
+    const expandedText = withAmex.container.textContent || '';
+    assert.match(expandedText, /Book in Resy Rewards Tab/);
+    assert.doesNotMatch(expandedText, /Pay Directly with Card/);
+    assert.match(expandedText, /enrolled Amex Gold/i);
+    await withAmex.unmount();
+
+    // With Amex Gold disabled
+    const noAmex = defaultWallet.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
+    const withoutAmex = await renderCard({
+      venue: resyVenue,
+      userCards: noAmex,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const expandBtn2 = withoutAmex.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    await act(async () => {
+      expandBtn2.click();
+    });
+    const expandedText2 = withoutAmex.container.textContent || '';
+    const topStripText2 = (withoutAmex.container.querySelector('article > div:first-child')?.textContent) || '';
+    assert.match(topStripText2, /Book in Resy Rewards Tab/);
+    assert.doesNotMatch(topStripText2, /Amex Gold|4x MR|8x/);
+    assert.doesNotMatch(expandedText2, /Amex Gold|8x/);
+    await withoutAmex.unmount();
+  });
+
+  it('renders neutral direct-card prompt when all wallet cards are disabled', async () => {
+    const emptyWallet = defaultWallet.map((c) => ({ ...c, enabled: false }));
+    const rendered = await renderCard({
+      venue: directVenue,
+      userCards: emptyWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const text = rendered.container.textContent || '';
+    assert.match(text, /Standard earn/);
+    assert.match(text, /Pay directly with your preferred dining card/);
+    assert.doesNotMatch(text, /Amex Gold|Bilt Card|Chase Sapphire|Robinhood/);
+    await rendered.unmount();
+  });
+});

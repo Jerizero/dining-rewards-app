@@ -7,13 +7,13 @@ import {
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
-  Navigation,
+  CalendarCheck,
   Smartphone,
   Camera,
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile } from '../types';
+import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -22,6 +22,7 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  stack?: Recommendation;
   distance?: number;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
@@ -32,6 +33,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
   venue,
   userCards,
   isRentDay,
+  stack: providedStack,
   distance,
   onHideVenue,
   onFlagVenue,
@@ -39,8 +41,10 @@ export const VenueCard: React.FC<VenueCardProps> = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const open = isOpenNow(venue.hours);
-  const stack = calculateBestStack(venue, userCards, isRentDay);
+  const stack = providedStack ?? calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
+  const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -55,7 +59,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
       case 'Seated':
         return {
           icon: <Camera className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: venue.seated?.bookingRequired ? 'Book Ahead + Upload Receipt' : 'Walk-in + Upload Receipt',
+          label: venue.seated?.bookingRequired ? 'Book Ahead + Upload Receipt' : 'Upload Receipt',
           desc: 'Pay bill normally with card, then upload photo of receipt in Seated app',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
@@ -72,6 +76,15 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           label: 'NFC Puck Tap / In-App Pay',
           desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
+        };
+      case 'Resy Rewards':
+        return {
+          icon: <CalendarCheck className="w-3 h-3 text-rose-400" aria-hidden="true" />,
+          label: 'Book in Resy Rewards Tab',
+          desc: hasActiveAmexGold
+            ? 'Book through the Resy iOS Rewards tab and pay with your enrolled Amex Gold card'
+            : 'Book through the Resy iOS Rewards tab and pay with an enrolled Amex card',
+          bg: 'bg-rose-950/60 border-rose-800/40 text-rose-300',
         };
       default:
         return {
@@ -103,10 +116,91 @@ export const VenueCard: React.FC<VenueCardProps> = ({
     ? termsLine
     : `Terms ${CATALOG_AS_OF.slice(5).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
 
+  const biltBadgeText = venue.bilt?.available
+    ? activeBiltCard
+      ? isRentDay
+        ? `Bilt ${venue.bilt.baseMultiplier + (activeBiltCard.rentDayMultiplier || 6)}x Rent Day`
+        : `Bilt ${venue.bilt.baseMultiplier + activeBiltCard.diningMultiplier}x`
+      : `Bilt +${venue.bilt.baseMultiplier}x`
+    : '';
+  const biltRentDayHighlight = Boolean(isRentDay && activeBiltCard);
+
   return (
     <article className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80">
-      {/* Top Banner: Venue & Meta */}
-      <div className="p-4 pb-3">
+      {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
+      <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/35 shrink-0 tabular-nums">
+                {stack.effectiveValue}
+              </span>
+              <span className="text-[11px] text-slate-400 font-medium">
+                {mechanic.label}
+              </span>
+            </div>
+            <p className="text-xs font-semibold text-slate-50 leading-snug">
+              {stack.directive}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
+          >
+            {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+          </button>
+        </div>
+
+        {/* Expandable Step-by-Step Breakdown */}
+        {expanded && (
+          <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded border ${mechanic.bg}`}>
+                {mechanic.icon}
+                <span>{mechanic.label}</span>
+              </span>
+            </div>
+
+            <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
+              {mechanic.desc}
+            </p>
+
+            <div className="space-y-1">
+              {stack.details
+                .map((detail, idx) => (
+                  <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px] text-pretty">
+                    <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{detail}</span>
+                  </p>
+                ))}
+            </div>
+
+            <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
+              <span className="flex items-center gap-1">
+                <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
+                {formatHours(venue.hours)}
+              </span>
+
+              {onShowDetails && (
+                <button
+                  type="button"
+                  onClick={() => onShowDetails(venue)}
+                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  All programs
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Card Body: Venue & Meta */}
+      <div className="p-3.5 sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
@@ -189,7 +283,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           </p>
         )}
 
-        {/* Platform Offer Badges (calm slate tags; hero return highlighted below) */}
+        {/* Platform Offer Badges & Freshness Terms */}
         <div className="flex items-center gap-1.5 flex-wrap mt-3 pt-2.5 border-t border-slate-800/80">
           {freshness === 'hidden' ? (
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
@@ -209,11 +303,11 @@ export const VenueCard: React.FC<VenueCardProps> = ({
 
           {venue.bilt?.available && (
             <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-              isRentDay
+              biltRentDayHighlight
                 ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
                 : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
             }`}>
-              Bilt {isRentDay ? `${venue.bilt.baseMultiplier + 6}x Rent Day` : `${venue.bilt.baseMultiplier + 3}x`}
+              {biltBadgeText}
             </span>
           )}
 
@@ -236,68 +330,6 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           </>
           )}
         </div>
-      </div>
-
-      {/* Directive Action Forefront: tells you exactly what to do in one glance */}
-      <div className="bg-[#10141D] border-t border-slate-800/90 p-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/35 shrink-0 tabular-nums">
-                {stack.effectiveValue}
-              </span>
-              <span className="text-xs font-semibold text-slate-50 leading-snug">
-                {stack.directive}
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
-            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
-          >
-            {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-          </button>
-        </div>
-
-        {/* Expandable Step-by-Step Breakdown (streamlined, zero redundant echo) */}
-        {expanded && (
-          <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
-            <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
-              {mechanic.desc}
-            </p>
-
-            <div className="space-y-1">
-              {stack.details
-                .map((detail, idx) => (
-                  <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px] text-pretty">
-                    <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{detail}</span>
-                  </p>
-                ))}
-            </div>
-
-            <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
-              <span className="flex items-center gap-1">
-                <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
-                {formatHours(venue.hours)}
-              </span>
-
-              {onShowDetails && (
-                <button
-                  type="button"
-                  onClick={() => onShowDetails(venue)}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  All programs
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </article>
   );

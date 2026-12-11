@@ -226,6 +226,11 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIds.includes(v.id));
   }, [hiddenIds]);
 
+  const detailStack = useMemo(() => {
+    if (!detailVenue) return undefined;
+    return filteredVenues.find((item) => item.venue.id === detailVenue.id)?.stack;
+  }, [detailVenue, filteredVenues]);
+
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
       {/* Top Header */}
@@ -314,12 +319,13 @@ export const App: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3.5">
-            {filteredVenues.slice(0, visibleCount).map(({ venue, distance }) => (
+            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                stack={stack}
                 distance={distance}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={(v) => setFeedbackTarget({ surface: 'venue-card', venue: v })}
@@ -358,6 +364,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        stack={detailStack}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal
