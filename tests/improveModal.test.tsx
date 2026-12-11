@@ -43,3 +43,6 @@ describe('ImproveModal', () => {
     container.remove();
   });
 });
+
+// Run VenueCard component tests under the existing TSX test entry point without modifying package.json.
+import './venueCard.test';
