@@ -12,16 +12,7 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
-import {
-  getHiddenVenueIds,
-  hideVenue,
-  unhideVenue,
-  resetHiddenVenues,
-  getSavedNeighborhood,
-  saveNeighborhood,
-  getSavedCards,
-  saveCards,
-} from './utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
 export const App: React.FC = () => {

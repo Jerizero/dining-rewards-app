@@ -77,30 +77,15 @@ const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 
 export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
   try {
-    const raw = localStorage.getItem(CARDS_STORAGE_KEY);
-    if (!raw) return defaultCards.map((c) => ({ ...c }));
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return defaultCards.map((c) => ({ ...c }));
-    }
+    const parsed: unknown = JSON.parse(localStorage.getItem(CARDS_STORAGE_KEY) || 'null');
+    if (!Array.isArray(parsed)) return defaultCards.map((c) => ({ ...c }));
     const enabledById = new Map<string, boolean>();
     for (const item of parsed) {
-      if (
-        item &&
-        typeof item === 'object' &&
-        typeof (item as Record<string, unknown>).id === 'string' &&
-        typeof (item as Record<string, unknown>).enabled === 'boolean'
-      ) {
-        enabledById.set(
-          (item as Record<string, unknown>).id as string,
-          (item as Record<string, unknown>).enabled as boolean
-        );
+      if (item && typeof item === 'object' && typeof item.id === 'string' && typeof item.enabled === 'boolean') {
+        enabledById.set(item.id, item.enabled);
       }
     }
-    return defaultCards.map((card) => {
-      const savedEnabled = enabledById.get(card.id);
-      return savedEnabled === undefined ? { ...card } : { ...card, enabled: savedEnabled };
-    });
+    return defaultCards.map((c) => (enabledById.has(c.id) ? { ...c, enabled: enabledById.get(c.id) } : { ...c }));
   } catch (e) {
     console.error('Failed to read saved cards from localStorage', e);
     return defaultCards.map((c) => ({ ...c }));
