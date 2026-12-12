@@ -245,3 +245,6 @@ describe('Landmarks, headings, and skip link', () => {
     }
   });
 });
+
+// Run VenueCard component tests under the existing TSX test entry point without modifying package.json.
+import './venueCardSuite';

@@ -92,6 +92,110 @@ test('calculateBestStack falls back to Direct Card when no platform enrolled', (
   assert.equal(direct.rawPercentValue, 8);
 });
 
+test('calculateBestStack respects disabled Bilt, disabled Amex Gold, Rent Day, and empty wallet states', () => {
+  const fullWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+  const noBiltNoAmex = fullWallet.map((c) =>
+    c.id === 'bilt' || c.id === 'amex-gold' ? { ...c, enabled: false } : c
+  );
+  const noAmexOnly = fullWallet.map((c) =>
+    c.id === 'amex-gold' ? { ...c, enabled: false } : c
+  );
+  const emptyWallet = fullWallet.map((c) => ({ ...c, enabled: false }));
+
+  // Bilt-primary venue with Bilt + Amex Gold disabled -> uses CSR (3x Chase UR + 3x Bilt = 6x)
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltNoBiltNoAmex = calculateBestStack(biltVenue, noBiltNoAmex, true);
+  assert.equal(biltNoBiltNoAmex.primaryPlatform, 'Bilt');
+  assert.equal(biltNoBiltNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.match(biltNoBiltNoAmex.directive, /Chase Sapphire/);
+  assert.match(biltNoBiltNoAmex.directive, /3x Chase UR \+ 3x Bilt/);
+  assert.doesNotMatch(biltNoBiltNoAmex.headline, /Rent Day/i);
+  assert.doesNotMatch(biltNoBiltNoAmex.directive, /4x MR|Amex Gold|Bilt Card/i);
+  assert.ok(biltNoBiltNoAmex.details.every((d) => !/4x MR|Amex Gold|Bilt Card/i.test(d)));
+
+  // Resy Rewards + Bilt venue with CSR on and Amex Gold off -> Bilt + CSR wins instead of unattainable Resy
+  const resyAndBiltVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const resyAndBiltNoAmex = calculateBestStack(resyAndBiltVenue, noBiltNoAmex, false);
+  assert.equal(resyAndBiltNoAmex.primaryPlatform, 'Bilt');
+  assert.equal(resyAndBiltNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.equal(resyAndBiltNoAmex.rawPercentValue, 11);
+  assert.match(resyAndBiltNoAmex.directive, /Chase Sapphire/);
+  assert.doesNotMatch(resyAndBiltNoAmex.directive, /Resy|Amex/i);
+
+  // Resy-only venue with Amex Gold disabled -> falls back to achievable Direct Card play instead of Resy
+  const resyVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const resyNoAmex = calculateBestStack(resyVenue, noAmexOnly, false);
+  assert.equal(resyNoAmex.primaryPlatform, 'Direct Card');
+  assert.equal(resyNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.doesNotMatch(resyNoAmex.recommendedCard, /Gold/i);
+  assert.doesNotMatch(resyNoAmex.directive, /Amex Gold|4x MR|enrolled Amex/i);
+  assert.ok(resyNoAmex.details.every((d) => !/Amex Gold|4x MR/i.test(d)));
+
+  // Empty wallet -> neutral direct-card fallback without disabled card names
+  const directEmpty = calculateBestStack(baseVenue, emptyWallet, false);
+  assert.equal(directEmpty.primaryPlatform, 'Direct Card');
+  assert.equal(directEmpty.rawPercentValue, 0);
+  assert.doesNotMatch(directEmpty.directive, /Amex|Bilt|Chase|Robinhood/i);
+
+  const biltEmpty = calculateBestStack(biltVenue, emptyWallet, true);
+  assert.equal(biltEmpty.primaryPlatform, 'Bilt');
+  assert.match(biltEmpty.effectiveValue, /\+3x Bilt/);
+  assert.doesNotMatch(biltEmpty.directive, /Amex|Bilt Card|Chase|Robinhood/i);
+});
+
+test('wallet consistency audit: all deduplicated catalog venues have zero contradictions when Bilt and Amex Gold are disabled', () => {
+  const noBiltNoAmex: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+  const emptyWallet = noBiltNoAmex.map((c) => ({ ...c, enabled: false }));
+
+  assert.ok(VENUES.length >= 3400, `expected >= 3400 deduplicated venues, got ${VENUES.length}`);
+
+  const contradictions: string[] = [];
+  for (const venue of VENUES) {
+    const mapsUrl = `https://maps.test/?q=${encodeURIComponent(venue.name)}`;
+    for (const isRentDay of [false, true]) {
+      const stack = calculateBestStack(venue, noBiltNoAmex, isRentDay);
+      const stackText = [stack.headline, stack.directive, stack.effectiveValue, stack.recommendedCard, ...stack.details].join(' | ');
+      if (/Amex Gold|American Express Gold|4x MR|Bilt Card|Rent Day|8x total/i.test(stackText)) {
+        contradictions.push(`stack(${venue.id}, rentDay=${isRentDay}): ${stackText}`);
+      }
+      const actions = venueNextActions(venue, mapsUrl, noBiltNoAmex, isRentDay);
+      for (const a of actions) {
+        if (/Amex Gold|American Express Gold|Gold Card|\+3x on Bilt Card|\+6x on Bilt Card|4x MR|8x total/i.test(a.action)) {
+          contradictions.push(`action(${venue.id}, ${a.program}, rentDay=${isRentDay}): ${a.action}`);
+        }
+      }
+    }
+
+    const emptyStack = calculateBestStack(venue, emptyWallet, false);
+    const emptyText = [emptyStack.headline, emptyStack.directive, emptyStack.effectiveValue, emptyStack.recommendedCard, ...emptyStack.details].join(' | ');
+    if (/Amex Gold|American Express Gold|Bilt Card|Bilt Mastercard|Chase Sapphire|Robinhood/i.test(emptyText)) {
+      contradictions.push(`emptyStack(${venue.id}): ${emptyText}`);
+    }
+  }
+
+  assert.deepEqual(contradictions, [], `Found wallet contradictions:\n${contradictions.slice(0, 5).join('\n')}`);
+});
+
 test('storage helpers hide, unhide, and reset venues in localStorage', () => {
   const store = new Map<string, string>();
   (globalThis as Record<string, unknown>).localStorage = {

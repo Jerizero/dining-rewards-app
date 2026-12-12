@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
-import { Venue } from '../src/types';
+import { CardProfile, Venue } from '../src/types';
 
 const base = {
   id: 'v1',
@@ -72,4 +72,69 @@ test('stale catalog hides program actions but keeps directions and booking', asy
     visibleActions(actions, 'muted').map((a) => a.program),
     ['inKind', 'Seated', 'Go', 'Book']
   );
+});
+
+test('venueNextActions reflects active wallet and Rent Day for Bilt and Resy Rewards', () => {
+  const fullWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  const noBiltNoAmex = fullWallet.map((c) =>
+    c.id === 'bilt' || c.id === 'amex-gold' ? { ...c, enabled: false } : c
+  );
+  const emptyWallet = fullWallet.map((c) => ({ ...c, enabled: false }));
+  const comboVenue = {
+    ...base,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+
+  // Rent Day with full wallet -> Bilt shows +6x Rent Day = 9x total, Resy shows up to 8x on Gold Card
+  const rentDayActions = venueNextActions(comboVenue, 'https://maps.example.com', fullWallet, true);
+  assert.match(rentDayActions.find((a) => a.program === 'Bilt')!.action, /\+6x on Bilt Card Rent Day = 9x total/);
+  assert.match(rentDayActions.find((a) => a.program === 'Resy Rewards')!.action, /up to 8x total on the Gold Card/);
+
+  // Bilt + Amex Gold disabled -> uses Chase Sapphire Reserve for Bilt and omits Gold Card / 8x from Resy
+  const disabledActions = venueNextActions(comboVenue, 'https://maps.example.com', noBiltNoAmex, true);
+  const biltDisabled = disabledActions.find((a) => a.program === 'Bilt')!.action;
+  const resyDisabled = disabledActions.find((a) => a.program === 'Resy Rewards')!.action;
+  assert.match(biltDisabled, /Chase Sapphire Reserve/);
+  assert.match(biltDisabled, /\+3x Bilt Dining bonus/);
+  assert.doesNotMatch(biltDisabled, /\+3x on Bilt Card|\+6x on Bilt Card|Rent Day/);
+  assert.doesNotMatch(resyDisabled, /Gold Card|8x total|4x MR/);
+
+  // Empty wallet -> neutral copy with no disabled card names
+  const emptyActions = venueNextActions(comboVenue, 'https://maps.example.com', emptyWallet, false);
+  const biltEmpty = emptyActions.find((a) => a.program === 'Bilt')!.action;
+  assert.match(biltEmpty, /\+3x Bilt Dining bonus/);
+  assert.doesNotMatch(biltEmpty, /Bilt Card|Chase Sapphire|Amex Gold/);
+
+  // Non-Rent Day with both Bilt and Amex Gold enabled -> matches calculateBestStack by preferring Amex Gold linked in Bilt
+  const nonRentDayFull = venueNextActions(comboVenue, 'https://maps.example.com', fullWallet, false);
+  const biltNonRentDay = nonRentDayFull.find((a) => a.program === 'Bilt')!.action;
+  assert.match(biltNonRentDay, /American Express Gold linked in Bilt/);
+  assert.doesNotMatch(biltNonRentDay, /\+3x on Bilt Card/);
+
+  // Cents-based card ranking: CSR (3x Chase UR = 6%) beats Robinhood Gold (3x Cash Back = 3%) even when Robinhood is first
+  const robinhoodFirstWallet: CardProfile[] = [
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+  ];
+  const centsRankedActions = venueNextActions(comboVenue, 'https://maps.example.com', robinhoodFirstWallet, false);
+  const biltCentsRanked = centsRankedActions.find((a) => a.program === 'Bilt')!.action;
+  assert.match(biltCentsRanked, /Chase Sapphire Reserve linked in Bilt/);
+  assert.doesNotMatch(biltCentsRanked, /Robinhood Gold Card/);
+
+  // Missing/undefined resyRewards.bonusMultiplier defaults to 4 without producing NaN
+  const missingBonusVenue = {
+    ...base,
+    resyRewards: { available: true },
+  } as unknown as Venue;
+  const missingBonusActions = venueNextActions(missingBonusVenue, 'https://maps.example.com', fullWallet, false);
+  const missingBonusResy = missingBonusActions.find((a) => a.program === 'Resy Rewards')!.action;
+  assert.match(missingBonusResy, /up to 8x total on the Gold Card/);
+  assert.doesNotMatch(missingBonusResy, /NaN/);
 });

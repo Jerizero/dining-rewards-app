@@ -274,6 +274,11 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
 
+  const detailStack = useMemo(() => {
+    if (!detailVenue) return undefined;
+    return filteredVenues.find((item) => item.venue.id === detailVenue.id)?.stack;
+  }, [detailVenue, filteredVenues]);
+
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
       <a
@@ -420,6 +425,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        stack={detailStack}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal

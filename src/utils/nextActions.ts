@@ -6,7 +6,8 @@
 // Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
-import { Venue } from '../types';
+import { CardProfile, Venue } from '../types';
+import { pickBestDiningCard } from './calculator';
 import { Freshness } from './freshness';
 
 export interface ProgramAction {
@@ -17,8 +18,18 @@ export interface ProgramAction {
   kind: 'program' | 'venue';
 }
 
-export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[] {
+export function venueNextActions(
+  venue: Venue,
+  mapsUrl: string,
+  userCards?: CardProfile[],
+  isRentDay: boolean = false
+): ProgramAction[] {
   const out: ProgramAction[] = [];
+  const hasWallet = userCards !== undefined;
+  const activeCards = hasWallet ? userCards.filter((c) => c.enabled !== false) : [];
+  const activeAmexGold = hasWallet ? activeCards.find((c) => c.id === 'amex-gold') : undefined;
+  const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay) : null;
+
   if (venue.inKind?.available) {
     out.push({
       program: 'inKind',
@@ -36,19 +47,35 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
     });
   }
   if (venue.bilt?.available) {
+    const partnerLabel = venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
+    let biltAction: string;
+    if (!hasWallet || bestCardEntry?.card.id === 'bilt') {
+      const biltCardMult = bestCardEntry
+        ? bestCardEntry.multiplier
+        : (isRentDay ? 6 : 3);
+      const total = venue.bilt.baseMultiplier + biltCardMult;
+      const rentDayLabel = isRentDay ? ' Rent Day' : '';
+      biltAction = `Pay with a Bilt-linked card${partnerLabel} to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on Bilt Card${rentDayLabel} = ${total}x total).`;
+    } else if (bestCardEntry) {
+      biltAction = `Pay with ${bestCardEntry.card.name} linked in Bilt${partnerLabel} to earn +${venue.bilt.baseMultiplier}x Bilt Dining bonus on top of ${bestCardEntry.multiplier}x ${bestCardEntry.card.pointType}.`;
+    } else {
+      biltAction = `Pay with a Bilt-linked card${partnerLabel} to earn +${venue.bilt.baseMultiplier}x Bilt Dining bonus.`;
+    }
     out.push({
       program: 'Bilt',
       kind: 'program',
-      action: venue.bilt.isNeighborhoodPartner
-        ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`
-        : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`,
+      action: biltAction,
     });
   }
   if (venue.resyRewards?.available) {
+    const resyBonus = venue.resyRewards.bonusMultiplier || 4;
+    const resyAction = !hasWallet || activeAmexGold
+      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(activeAmexGold?.diningMultiplier ?? 4) + resyBonus}x total on the Gold Card).`
+      : `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for +${resyBonus}x bonus Membership Rewards on food & beverage.`;
     out.push({
       program: 'Resy Rewards',
       kind: 'program',
-      action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
+      action: resyAction,
       url: venue.bookingUrl,
     });
   }
