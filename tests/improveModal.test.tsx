@@ -142,6 +142,7 @@ describe('Landmarks, headings, and skip link', () => {
           onCuisineChange={() => {}}
           selectedNeighborhood="All"
           onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
           openNowOnly={false}
           onToggleOpenNow={() => {}}
           platformFilter="all"
@@ -193,5 +194,55 @@ describe('Landmarks, headings, and skip link', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('refreshes card open/closed status when returning to the tab after closing time', async () => {
+    const RealDate = globalThis.Date;
+    let fakeTime = new RealDate(2026, 5, 1, 19, 0, 0).getTime(); // Mon Jun 1, 2026 7:00 PM local
+    class MockDate extends RealDate {
+      constructor(...args: ConstructorParameters<typeof Date>) {
+        if (args.length === 0) {
+          super(fakeTime);
+        } else {
+          super(...args);
+        }
+      }
+      static now() {
+        return fakeTime;
+      }
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    globalThis.Date = MockDate as DateConstructor;
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const countOpen = () =>
+        Array.from(container.querySelectorAll('main article')).filter((article) =>
+          article.textContent?.includes('Open Now')
+        ).length;
+
+      const openAtDinner = countOpen();
+      assert.ok(openAtDinner > 0, 'at least one rendered venue is open at 7:00 PM');
+
+      // Advance clock to 4:00 AM and simulate returning to the tab
+      fakeTime = new RealDate(2026, 5, 2, 4, 0, 0).getTime();
+      await act(async () => {
+        document.dispatchEvent(new window.Event('visibilitychange'));
+      });
+
+      const openAt4am = countOpen();
+      assert.ok(
+        openAt4am < openAtDinner,
+        `expected fewer open venues at 4:00 AM (${openAt4am}) than at 7:00 PM (${openAtDinner})`
+      );
+    } finally {
+      globalThis.Date = RealDate;
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });
