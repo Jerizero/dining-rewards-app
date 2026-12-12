@@ -1,6 +1,7 @@
 import './domSetup';
 import './contrastTokens.test';
 import './storage.test';
+import './targetSizes.test';
 import './undoAndFocus.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
