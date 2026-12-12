@@ -27,10 +27,10 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 h-14 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex items-center justify-between gap-2">
       <div className="flex items-baseline gap-1.5 sm:gap-2 min-w-0">
-        <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic truncate text-balance">
+        <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic truncate whitespace-nowrap">
           Dining Arbitrage
         </h1>
-        <span className="text-[10px] font-mono tracking-widest uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+        <span className="hidden sm:inline-block text-[10px] font-mono tracking-widest uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
           NYC
         </span>
       </div>
@@ -93,6 +93,8 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onLocateMe}
           disabled={locationLoading}
           aria-busy={locationLoading}
+          aria-label={locationLoading ? 'Locating nearby venues' : 'Near Me'}
+          title="Near Me"
           className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             userLocation
               ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
@@ -100,7 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
           }`}
         >
           <Navigation className={`w-3.5 h-3.5 ${locationLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
-          <span>{locationLoading ? '...' : 'Near Me'}</span>
+          <span className="hidden sm:inline">{locationLoading ? '...' : 'Near Me'}</span>
         </button>
       </div>
     </header>
