@@ -275,10 +275,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
             <div className="p-4 space-y-3.5 overflow-y-auto">
               {/* 1-tap Quick Chips */}
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-2">
+              <fieldset className="border-0 p-0 m-0">
+                <legend className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-2">
                   Quick options
-                </p>
+                </legend>
                 <div className="flex flex-wrap gap-2">
                   {chips.map((chip) => {
                     const active = selectedChips.includes(chip);
@@ -300,7 +300,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               {/* Free-text note */}
               <div>
