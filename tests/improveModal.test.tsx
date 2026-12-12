@@ -43,3 +43,6 @@ describe('ImproveModal', () => {
     container.remove();
   });
 });
+
+import './appErrorBoundary.test';
+
