@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, ChevronRight } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
-import { isOpenNow, formatHours, calculateBestStack } from '../utils/calculator';
+import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { venueNextActions, visibleActions } from '../utils/nextActions';
@@ -11,6 +11,7 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  activePlatformFilter?: string;
   onClose: () => void;
 }
 
@@ -18,6 +19,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  activePlatformFilter = 'all',
   onClose,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -33,7 +35,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   if (!venue) return null;
 
   const open = isOpenNow(venue.hours);
-  const stack = calculateBestStack(venue, userCards, isRentDay);
+  const rankedStacks = calculateRankedStacks(venue, userCards, isRentDay);
+  const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const freshness = freshnessState(CATALOG_AS_OF);
   const actions = visibleActions(venueNextActions(venue, mapsUrl), freshness);
@@ -61,7 +64,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
+        className="w-full sm:max-w-[560px] bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
       >
         {/* Header */}
         <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
@@ -103,11 +106,69 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {venue.description && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{venue.description}</p>}
 
           {/* Best stack */}
-          <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3">
-            <p className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-1">Best way to pay</p>
-            <p className="text-sm font-bold text-white">{stack.headline}</p>
-            <p className="text-xs text-emerald-400 font-semibold mt-0.5 tabular-nums">{stack.effectiveValue}</p>
-          </div>
+          <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+              {freshness !== 'hidden' && (
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
+                  {stack.effectiveValue}
+                </span>
+              )}
+            </div>
+            {freshness === 'hidden' ? (
+              <p className="text-xs text-text-muted-neutral italic text-pretty">{termsLine}</p>
+            ) : (
+              <>
+                <p className="text-sm font-bold text-white">{stack.headline}</p>
+                <p className="text-xs leading-relaxed text-zinc-200 text-pretty">{stack.directive}</p>
+                <div className="pt-2 flex items-center gap-2 text-xs text-zinc-400 border-t border-white/5">
+                  <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Compare all programs (multi-program venues only) */}
+          {rankedStacks.length >= 2 && freshness !== 'hidden' && (
+            <section className="space-y-2" aria-label="Compare all programs">
+              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {rankedStacks.map((item, idx) => {
+                  const isBest = idx === 0;
+                  const isActive = activePlatformFilter !== 'all' && item.primaryPlatform === activePlatformFilter;
+                  const borderCls = isBest
+                    ? `border-zinc-700/80 border-t-2 border-t-emerald-500${isActive ? ' ring-1 ring-emerald-500/30' : ''}`
+                    : isActive
+                      ? 'border-teal-500/35 ring-1 ring-teal-500/30'
+                      : 'border-zinc-800';
+                  const badgeCls = isBest
+                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'
+                    : isActive
+                      ? 'bg-teal-500/15 text-teal-300 border-teal-500/30'
+                      : 'bg-zinc-800 text-zinc-300 border-zinc-700';
+                  const valueCls = freshness === 'muted' ? 'text-amber-300/90' : isBest ? 'text-emerald-400' : isActive ? 'text-teal-300' : 'text-zinc-200';
+                  return (
+                    <article key={item.primaryPlatform} className={`rounded-xl bg-zinc-800/40 border p-3 flex flex-col justify-between space-y-2 ${borderCls}`}>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white">{getPlatformDisplayName(item.primaryPlatform)}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 ${badgeCls}`}>
+                            {isBest ? '#1 Best' : `#${idx + 1}`}{isActive ? ' · Active filter' : ''}
+                          </span>
+                        </div>
+                        <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
+                        <div className="text-[11px] text-zinc-400">
+                          Card: <span className="text-zinc-200 font-medium">{item.recommendedCard}</span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-zinc-300 pt-1.5 border-t border-white/5 text-pretty">{item.directive}</p>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* One next action per program */}
           <div>
