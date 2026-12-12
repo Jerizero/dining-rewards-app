@@ -81,6 +81,23 @@ export const App: React.FC = () => {
 
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
+  const [now, setNow] = useState(() => new Date());
+
+  // Keep open/closed status fresh every minute and when returning to the tab
+  useEffect(() => {
+    const refreshNow = () => setNow(new Date());
+    const intervalId = window.setInterval(refreshNow, 60_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNow();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   // Reset pagination on filter change
   useEffect(() => {
@@ -182,7 +199,6 @@ export const App: React.FC = () => {
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
-    const now = new Date();
     const query = deferredSearchQuery.trim() ? deferredSearchQuery.toLowerCase() : '';
     const result: Array<{
       venue: Venue;
@@ -248,6 +264,7 @@ export const App: React.FC = () => {
     userLocation,
     venueStacks,
     sortMode,
+    now,
   ]);
 
   const hiddenVenuesList = useMemo(() => {
