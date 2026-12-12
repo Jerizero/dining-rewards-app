@@ -13,7 +13,7 @@ import {
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile } from '../types';
+import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack } from '../utils/calculator';
 import {
   effectiveVerifiedAt,
@@ -28,6 +28,8 @@ interface VenueCardProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   distance?: number;
+  stack?: Recommendation;
+  isOpen?: boolean;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
@@ -35,11 +37,13 @@ interface VenueCardProps {
   now?: Date;
 }
 
-export const VenueCard: React.FC<VenueCardProps> = ({
+export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
   distance,
+  stack: passedStack,
+  isOpen,
   onHideVenue,
   onFlagVenue,
   onShowDetails,
@@ -48,9 +52,9 @@ export const VenueCard: React.FC<VenueCardProps> = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
-  const open = isOpenNow(venue.hours);
+  const open = isOpen ?? isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
-  const stack = calculateBestStack(venue, userCards, isRentDay, { asOf, now });
+  const stack = passedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
 
   const inKindVisible =
@@ -385,4 +389,6 @@ export const VenueCard: React.FC<VenueCardProps> = ({
       )}
     </article>
   );
-};
+});
+
+VenueCard.displayName = 'VenueCard';

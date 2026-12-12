@@ -211,6 +211,98 @@ test('the shipped catalog drops the Pesce Lulu duplicate and keeps the 53rd St r
   assert.ok(VENUE_DEDUPE_DROPS.some(d => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
 });
 
+test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, centroids, and scales linearly', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'short',
+    hours: [],
+  };
+  const branch1: Venue = {
+    ...base,
+    id: 'chain-1',
+    name: 'Sweetgreen',
+    address: '100 Lexington Ave, New York, NY',
+    lat: 40.742,
+    lng: -73.982,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const branch2Thin: Venue = {
+    ...base,
+    id: 'chain-2-thin',
+    name: 'Sweetgreen NYC',
+    address: '500 W 42nd St, New York, NY',
+    lat: 40.759,
+    lng: -73.995,
+  };
+  const branch2Rich: Venue = {
+    ...base,
+    id: 'chain-2-rich',
+    name: 'Sweetgreen',
+    address: '500 W 42nd St, New York, NY',
+    lat: 40.7591,
+    lng: -73.9951,
+    description: 'richer branch description',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const centroidNearBranch1: Venue = {
+    ...base,
+    id: 'chain-1-centroid',
+    name: 'Sweetgreen NYC',
+    address: 'Sweetgreen, Midtown',
+    lat: 40.748,
+    lng: -73.982,
+  };
+
+  const res = dedupeVenues([branch1, branch2Thin, branch2Rich, centroidNearBranch1]);
+  assert.deepEqual(
+    res.venues.map((v) => v.id),
+    ['chain-1', 'chain-2-rich']
+  );
+  assert.deepEqual(res.dropped, [
+    { keptId: 'chain-2-rich', droppedId: 'chain-2-thin', name: 'Sweetgreen' },
+    { keptId: 'chain-1', droppedId: 'chain-1-centroid', name: 'Sweetgreen' },
+  ]);
+
+  // Linear-time regression guard: 4,000 distinct venues + duplicates should complete well under 250ms
+  const largeBatch: Venue[] = [];
+  for (let i = 0; i < 4000; i++) {
+    largeBatch.push({
+      ...base,
+      id: `perf-${i}`,
+      name: `Venue ${i}`,
+      address: `${i + 1} Broadway, New York, NY`,
+      lat: 40.7 + (i % 100) * 0.001,
+      lng: -74.0 + Math.floor(i / 100) * 0.001,
+    });
+  }
+  largeBatch.push({ ...largeBatch[1234], id: 'perf-1234-dup', description: 'longer winning description' });
+  const t0 = performance.now();
+  const largeRes = dedupeVenues(largeBatch);
+  const elapsed = performance.now() - t0;
+  assert.equal(largeRes.venues.length, 4000);
+  assert.equal(largeRes.dropped.length, 1);
+  assert.equal(largeRes.dropped[0].keptId, 'perf-1234-dup');
+  assert.equal(largeRes.dropped[0].droppedId, 'perf-1234');
+  assert.ok(elapsed < 250, `Expected linear-time dedupe under 250ms, got ${elapsed.toFixed(1)}ms`);
+});
+
+test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
+  const sharedNow = new Date(2026, 10, 14, 1, 30); // Saturday Nov 14 2026, 1:30 AM
+  const originalTime = sharedNow.getTime();
+  const lateFriday = [{ days: [5], openHour: 18, closeHour: 26 }]; // Fri 6 PM -> Sat 2 AM
+  const satLunch = [{ days: [6], openHour: 11.5, closeHour: 15 }]; // Sat 11:30 AM -> 3 PM
+  const emptyHours: { days: number[]; openHour: number; closeHour: number }[] = [];
+
+  for (let i = 0; i < 5; i++) {
+    assert.equal(isOpenNow(lateFriday, sharedNow), true);
+    assert.equal(isOpenNow(satLunch, sharedNow), false);
+    assert.equal(isOpenNow(emptyHours, sharedNow), true);
+  }
+  assert.equal(sharedNow.getTime(), originalTime);
+});
+
 // JER-788 piece 4: one next action per available program
 import { venueNextActions } from '../src/utils/nextActions';
 
