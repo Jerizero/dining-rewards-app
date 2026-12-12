@@ -1,4 +1,4 @@
-const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
+export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 
 export function getHiddenVenueIds(): string[] {
   try {
@@ -10,31 +10,28 @@ export function getHiddenVenueIds(): string[] {
   }
 }
 
-export function hideVenue(venueId: string): string[] {
-  try {
-    const current = getHiddenVenueIds();
-    if (!current.includes(venueId)) {
-      const updated = [...current, venueId];
+export function hideVenue(venueId: string, currentIds?: string[]): string[] {
+  const current = currentIds ?? getHiddenVenueIds();
+  const updated = current.includes(venueId) ? current : [...current, venueId];
+  if (updated !== current) {
+    try {
       localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
-      return updated;
+    } catch (e) {
+      console.error('Failed to save hidden venue', e);
     }
-    return current;
-  } catch (e) {
-    console.error('Failed to save hidden venue', e);
-    return [];
   }
+  return updated;
 }
 
-export function unhideVenue(venueId: string): string[] {
+export function unhideVenue(venueId: string, currentIds?: string[]): string[] {
+  const current = currentIds ?? getHiddenVenueIds();
+  const updated = current.filter((id) => id !== venueId);
   try {
-    const current = getHiddenVenueIds();
-    const updated = current.filter((id) => id !== venueId);
     localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
-    return updated;
   } catch (e) {
     console.error('Failed to unhide venue', e);
-    return [];
   }
+  return updated;
 }
 
 export function resetHiddenVenues(): string[] {

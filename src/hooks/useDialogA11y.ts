@@ -15,11 +15,23 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+function isFocusableTarget(el: HTMLElement | null | undefined): boolean {
+  return Boolean(
+    el &&
+      el !== document.body &&
+      el.isConnected &&
+      !el.hasAttribute('disabled') &&
+      el.getAttribute('aria-hidden') !== 'true' &&
+      typeof el.focus === 'function'
+  );
+}
+
 interface UseDialogA11yOptions {
   isOpen: boolean;
   onClose: () => void;
   containerRef: RefObject<HTMLElement | null>;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -35,6 +47,7 @@ export function useDialogA11y({
   onClose,
   containerRef,
   initialFocusRef,
+  fallbackFocusRef,
 }: UseDialogA11yOptions) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -103,9 +116,19 @@ export function useDialogA11y({
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (previouslyFocused && previouslyFocused.isConnected) {
+      if (previouslyFocused && isFocusableTarget(previouslyFocused)) {
         previouslyFocused.focus();
+      } else {
+        const fallback = fallbackFocusRef?.current;
+        if (fallback && isFocusableTarget(fallback)) {
+          fallback.focus();
+        } else if (fallback?.isConnected && fallback.parentElement) {
+          const siblings = getFocusableElements(fallback.parentElement);
+          if (siblings.length > 0) {
+            siblings[siblings.length - 1].focus();
+          }
+        }
       }
     };
-  }, [isOpen, containerRef, initialFocusRef]);
+  }, [isOpen, containerRef, initialFocusRef, fallbackFocusRef]);
 }

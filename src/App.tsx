@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -13,7 +13,7 @@ import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calcul
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
+import { HIDDEN_KEY, getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
@@ -53,7 +53,9 @@ export const App: React.FC = () => {
   // Hidden places & Toast
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
+  const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
+  const undoActionIdRef = useRef(0);
+  const nearMeButtonRef = useRef<HTMLButtonElement>(null);
 
   // Wallet Customizer Modal
   const [cards, setCards] = useState<CardProfile[]>(() => {
@@ -110,9 +112,20 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
-  // Load hidden IDs on mount
+  // Load hidden IDs on mount and stay in sync with changes made in other tabs
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === HIDDEN_KEY) {
+        const synced = getHiddenVenueIds();
+        setHiddenIds(synced);
+        setUndoStack((prev) => prev.filter((entry) => synced.includes(entry.id)));
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   // Save cards to storage
@@ -148,10 +161,14 @@ export const App: React.FC = () => {
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
     const venue = VENUES.find((v) => v.id === id);
-    const updated = hideVenue(id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => hideVenue(id, prev));
     if (venue) {
-      setUndoToast({ id, name: venue.name });
+      undoActionIdRef.current += 1;
+      const actionId = undoActionIdRef.current;
+      setUndoStack((prev) => [
+        ...prev.filter((entry) => entry.id !== id),
+        { id, name: venue.name, actionId },
+      ]);
     }
   }, []);
 
@@ -163,25 +180,29 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
-  // Undo hide action
+  // Undo hide action (LIFO)
   const handleUndoHide = () => {
-    if (undoToast) {
-      const updated = unhideVenue(undoToast.id);
-      setHiddenIds(updated);
-      setUndoToast(null);
-    }
+    const top = undoStack[undoStack.length - 1];
+    if (!top) return;
+    setHiddenIds((prev) => unhideVenue(top.id, prev));
+    setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
   };
+
+  const handleDismissUndo = useCallback(() => {
+    setUndoStack([]);
+  }, []);
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
-    const updated = unhideVenue(id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => unhideVenue(id, prev));
+    setUndoStack((prev) => prev.filter((entry) => entry.id !== id));
   };
 
   // Restore all hidden action
   const handleRestoreAll = () => {
     const updated = resetHiddenVenues();
     setHiddenIds(updated);
+    setUndoStack([]);
     setIsModalOpen(false);
   };
 
@@ -274,6 +295,8 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
 
+  const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
+
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
       <a
@@ -294,6 +317,7 @@ export const App: React.FC = () => {
         onOpenHiddenModal={() => setIsModalOpen(true)}
         onOpenWalletModal={() => setIsWalletOpen(true)}
         onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+        nearMeButtonRef={nearMeButtonRef}
       />
 
       {/* Smart Filters Sticky Bar */}
@@ -407,11 +431,12 @@ export const App: React.FC = () => {
       </main>
 
       {/* Undo Toast */}
-      {undoToast && (
+      {activeUndo && (
         <UndoToast
-          message={`Hidden "${undoToast.name}"`}
+          message={`Hidden "${activeUndo.name}"`}
           onUndo={handleUndoHide}
-          onDismiss={() => setUndoToast(null)}
+          onDismiss={handleDismissUndo}
+          resetKey={activeUndo.actionId}
         />
       )}
 
@@ -428,6 +453,7 @@ export const App: React.FC = () => {
         hiddenVenues={hiddenVenuesList}
         onUnhide={handleUnhideVenue}
         onRestoreAll={handleRestoreAll}
+        fallbackFocusRef={nearMeButtonRef}
       />
 
       {/* Wallet Settings Modal */}
