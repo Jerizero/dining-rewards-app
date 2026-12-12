@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isOpenNow,
+  isNycRentDay,
   formatHours,
   calculateDistance,
   formatDistance,
@@ -33,13 +34,57 @@ const cards: CardProfile[] = [
 ];
 
 test('isOpenNow respects standard and overnight carry-over windows', () => {
-  const fridayHours = [{ days: [5], openHour: 17, closeHour: 26 }]; // Friday 5 PM -> Sat 2 AM
-  const fri8pm = new Date(2026, 10, 13, 20, 0); // Friday Nov 13 2026
-  const sat1am = new Date(2026, 10, 14, 1, 0);  // Saturday Nov 14 2026
-  const sat11am = new Date(2026, 10, 14, 11, 0);
+  const fridayHours = [{ days: [5], openHour: 17, closeHour: 26 }]; // Friday 5 PM -> Sat 2 AM ET
+  const fri8pm = new Date('2026-11-13T20:00:00-05:00'); // Friday Nov 13 2026 8:00 PM EST
+  const sat1am = new Date('2026-11-14T01:00:00-05:00'); // Saturday Nov 14 2026 1:00 AM EST
+  const sat11am = new Date('2026-11-14T11:00:00-05:00'); // Saturday Nov 14 2026 11:00 AM EST
   assert.equal(isOpenNow(fridayHours, fri8pm), true);
   assert.equal(isOpenNow(fridayHours, sat1am), true);
   assert.equal(isOpenNow(fridayHours, sat11am), false);
+});
+
+test('isOpenNow evaluates EST, EDT, midnight, and overnight carry-over in America/New_York', () => {
+  const fridayLate = [{ days: [5], openHour: 17, closeHour: 26 }]; // Fri 5:00 PM -> Sat 2:00 AM ET
+  const weekdayLunch = [{ days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 15 }]; // 11:30 AM -> 3:00 PM ET
+
+  // EST (UTC-5): Friday Dec 11 2026 12:55 PM EST = 2026-12-11T17:55:00Z
+  assert.equal(isOpenNow(weekdayLunch, new Date('2026-12-11T17:55:00Z')), true);
+  assert.equal(isOpenNow(fridayLate, new Date('2026-12-11T17:55:00Z')), false);
+
+  // EST (UTC-5) midnight boundary: Saturday Dec 12 2026 12:00 AM EST = 2026-12-12T05:00:00Z
+  assert.equal(isOpenNow(fridayLate, new Date('2026-12-12T05:00:00Z')), true);
+  // Saturday Dec 12 2026 2:00 AM EST = 2026-12-12T07:00:00Z (inclusive close)
+  assert.equal(isOpenNow(fridayLate, new Date('2026-12-12T07:00:00Z')), true);
+  // Saturday Dec 12 2026 2:01 AM EST = 2026-12-12T07:01:00Z (closed)
+  assert.equal(isOpenNow(fridayLate, new Date('2026-12-12T07:01:00Z')), false);
+
+  // EDT (UTC-4): Friday Jul 10 2026 11:30 AM EDT = 2026-07-10T15:30:00Z
+  assert.equal(isOpenNow(weekdayLunch, new Date('2026-07-10T15:30:00Z')), true);
+  // Friday Jul 10 2026 11:29 AM EDT = 2026-07-10T15:29:00Z
+  assert.equal(isOpenNow(weekdayLunch, new Date('2026-07-10T15:29:00Z')), false);
+
+  // EDT (UTC-4) overnight carry-over: Saturday Jul 11 2026 12:00 AM EDT = 2026-07-11T04:00:00Z
+  assert.equal(isOpenNow(fridayLate, new Date('2026-07-11T04:00:00Z')), true);
+  // Saturday Jul 11 2026 1:30 AM EDT = 2026-07-11T05:30:00Z (Fri 10:30 PM PDT)
+  assert.equal(isOpenNow(fridayLate, new Date('2026-07-11T05:30:00Z')), true);
+  // Saturday Jul 11 2026 2:01 AM EDT = 2026-07-11T06:01:00Z
+  assert.equal(isOpenNow(fridayLate, new Date('2026-07-11T06:01:00Z')), false);
+});
+
+test('isNycRentDay activates only on the 1st of the month in America/New_York across EST and EDT', () => {
+  // EST (UTC-5) month boundary: Dec 1 2026 starts at 2026-12-01T05:00:00Z
+  assert.equal(isNycRentDay(new Date('2026-12-01T02:00:00Z')), false); // Nov 30 9:00 PM EST
+  assert.equal(isNycRentDay(new Date('2026-12-01T04:59:59Z')), false); // Nov 30 11:59:59 PM EST
+  assert.equal(isNycRentDay(new Date('2026-12-01T05:00:00Z')), true);  // Dec 1 12:00:00 AM EST
+  assert.equal(isNycRentDay(new Date('2026-12-02T01:00:00Z')), true);  // Dec 1 8:00 PM EST
+  assert.equal(isNycRentDay(new Date('2026-12-02T04:59:59Z')), true);  // Dec 1 11:59:59 PM EST
+  assert.equal(isNycRentDay(new Date('2026-12-02T05:00:00Z')), false); // Dec 2 12:00:00 AM EST
+
+  // EDT (UTC-4) month boundary: Jul 1 2026 starts at 2026-07-01T04:00:00Z
+  assert.equal(isNycRentDay(new Date('2026-07-01T03:59:59Z')), false); // Jun 30 11:59:59 PM EDT
+  assert.equal(isNycRentDay(new Date('2026-07-01T04:00:00Z')), true);  // Jul 1 12:00:00 AM EDT
+  assert.equal(isNycRentDay(new Date('2026-07-02T03:59:59Z')), true);  // Jul 1 11:59:59 PM EDT
+  assert.equal(isNycRentDay(new Date('2026-07-02T04:00:00Z')), false); // Jul 2 12:00:00 AM EDT
 });
 
 test('formatHours formats afternoon and midnight-crossing schedules', () => {
@@ -289,7 +334,7 @@ test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, ce
 });
 
 test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
-  const sharedNow = new Date(2026, 10, 14, 1, 30); // Saturday Nov 14 2026, 1:30 AM
+  const sharedNow = new Date('2026-11-14T01:30:00-05:00'); // Saturday Nov 14 2026, 1:30 AM EST
   const originalTime = sharedNow.getTime();
   const lateFriday = [{ days: [5], openHour: 18, closeHour: 26 }]; // Fri 6 PM -> Sat 2 AM
   const satLunch = [{ days: [6], openHour: 11.5, closeHour: 15 }]; // Sat 11:30 AM -> 3 PM
