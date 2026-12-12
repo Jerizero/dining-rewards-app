@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { 
   MapPin, 
   Clock, 
@@ -40,6 +40,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
   onShowDetails,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const headingId = useId();
   const open = isOpenNow(venue.hours);
   const stack = providedStack ?? calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
@@ -126,7 +127,10 @@ export const VenueCard: React.FC<VenueCardProps> = ({
   const biltRentDayHighlight = Boolean(isRentDay && activeBiltCard);
 
   return (
-    <article className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80">
+    <article
+      aria-labelledby={headingId}
+      className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80"
+    >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
         <div className="flex items-start justify-between gap-2.5">
@@ -204,15 +208,17 @@ export const VenueCard: React.FC<VenueCardProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
-                title={`Open ${venue.name} in Google Maps`}
-              >
-                {venue.name}
-              </a>
+              <h2 id={headingId} className="leading-tight">
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
+                  title={`Open ${venue.name} in Google Maps`}
+                >
+                  {venue.name}
+                </a>
+              </h2>
               <span className="text-xs text-slate-400 font-mono font-medium">{venue.priceRange}</span>
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
                 {venue.cuisine}
@@ -245,7 +251,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
               )}
 
               <span className="text-zinc-700" aria-hidden="true">•</span>
-              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-zinc-500'}`}>
+              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
@@ -268,7 +274,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             <button
               type="button"
               onClick={() => onHideVenue(venue.id)}
-              className="p-1.5 text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Hide this place"
               aria-label={`Hide ${venue.name}`}
             >
@@ -322,7 +328,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             </span>
           )}
           <span
-            className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-slate-500'}`}
+            className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}
             title={termsLine}
           >
             {compactTerms}
