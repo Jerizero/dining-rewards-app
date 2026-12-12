@@ -98,6 +98,7 @@ describe('FilterBar mobile reflow', () => {
           onCuisineChange={() => {}}
           selectedNeighborhood="Park Slope & Boerum Hill"
           onNeighborhoodChange={() => {}}
+          neighborhoods={['All', 'Park Slope & Boerum Hill']}
           openNowOnly={false}
           onToggleOpenNow={() => {}}
           platformFilter="all"
