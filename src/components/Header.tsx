@@ -25,9 +25,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenImprove,
 }) => {
   return (
-    <header className="sticky top-0 z-40 h-14 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex items-center justify-between gap-2">
+    <header className="sm:sticky sm:top-0 z-40 min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
       <div className="flex items-baseline gap-1.5 sm:gap-2 min-w-0">
-        <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic truncate whitespace-nowrap">
+        <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic text-balance sm:truncate sm:whitespace-nowrap">
           Dining Arbitrage
         </h1>
         <span className="hidden sm:inline-block text-[10px] font-mono tracking-widest uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
@@ -35,7 +35,7 @@ export const Header: React.FC<HeaderProps> = ({
         </span>
       </div>
 
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0">
         <button
           type="button"
           onClick={onToggleRentDay}

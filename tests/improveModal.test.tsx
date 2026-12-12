@@ -1,4 +1,5 @@
 import './domSetup';
+import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './targetSizes.test';
 import { describe, it } from 'node:test';

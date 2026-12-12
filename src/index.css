@@ -31,14 +31,6 @@
   font-family: var(--font-serif);
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
