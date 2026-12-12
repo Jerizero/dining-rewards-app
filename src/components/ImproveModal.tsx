@@ -362,7 +362,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     </div>
                   </div>
 
-                  <pre className="text-[11px] font-mono text-slate-200 bg-[#0B0E14] border border-slate-700/80 rounded-lg p-2.5 whitespace-pre-wrap break-words max-h-32 overflow-y-auto select-all">
+                  <pre
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Fallback feedback report"
+                    className="text-[11px] font-mono text-slate-200 bg-[#0B0E14] border border-slate-700/80 rounded-lg p-2.5 whitespace-pre-wrap break-words max-h-32 overflow-y-auto select-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
                     {failedState.report}
                   </pre>
 
