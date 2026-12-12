@@ -29,31 +29,29 @@ const swagatVenue: Venue = {
   bookingUrl: 'https://resy.com/cities/ny/swagat',
 };
 
-describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts', () => {
-  it('withholds all reward percentages in VenueCard when catalog is older than 45 days', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await act(async () =>
-      root.render(
-        <VenueCard
-          venue={swagatVenue}
-          userCards={cards}
-          isRentDay={true}
-          onHideVenue={() => {}}
-          asOf="2026-10-15"
-          now={new Date('2026-12-11T12:00:00Z')}
-        />
-      )
-    );
-
-    const text = container.textContent ?? '';
-    assert.doesNotMatch(text, /%/, 'stale VenueCard must not display any reward percentage');
-    assert.match(text, /too stale to show\. Re-verify before relying/i);
-
+async function withMounted(el: React.ReactElement, check: (container: HTMLDivElement) => Promise<void> | void) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(el));
+  try {
+    await check(container);
+  } finally {
     await act(async () => root.unmount());
     container.remove();
+  }
+}
+
+describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts', () => {
+  it('withholds all reward percentages in VenueCard when catalog is older than 45 days', async () => {
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay onHideVenue={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /%/, 'stale VenueCard must not display any reward percentage');
+        assert.match(text, /too stale to show\. Re-verify before relying/i);
+      }
+    );
   });
 
   it('withholds all reward percentages in VenueCard when offer expiresAt is in the past', async () => {
@@ -63,121 +61,60 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       bilt: undefined,
       inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
     };
-
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await act(async () =>
-      root.render(
-        <VenueCard
-          venue={expiredVenue}
-          userCards={cards}
-          isRentDay={false}
-          onHideVenue={() => {}}
-          asOf="2026-12-06"
-          now={new Date('2026-12-11T12:00:00Z')}
-        />
-      )
+    await withMounted(
+      <VenueCard venue={expiredVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /%/, 'expired VenueCard must not display any reward percentage');
+        assert.match(text, /Re-verify before relying/i);
+      }
     );
-
-    const text = container.textContent ?? '';
-    assert.doesNotMatch(text, /%/, 'expired VenueCard must not display any reward percentage');
-    assert.match(text, /Re-verify before relying/i);
-
-    await act(async () => root.unmount());
-    container.remove();
   });
 
   it('renders inline Rent Day cap and conflict pills and expanded crossover details in VenueCard', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        const collapsedText = container.textContent ?? '';
+        assert.match(collapsedText, /1,000 pt cap \(\$333 max\)/);
+        assert.match(collapsedText, /Conflict: inKind forfeits Bilt & Seated/);
 
-    await act(async () =>
-      root.render(
-        <VenueCard
-          venue={swagatVenue}
-          userCards={cards}
-          isRentDay={true}
-          onHideVenue={() => {}}
-          asOf="2026-12-06"
-          now={new Date('2026-12-11T12:00:00Z')}
-        />
-      )
+        const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+        assert.ok(expandBtn, 'expand button exists');
+        await act(async () => expandBtn.click());
+
+        const expandedText = container.textContent ?? '';
+        assert.match(expandedText, /\$333\.33/);
+        assert.match(expandedText, /\$692\.31/);
+        assert.match(expandedText, /Amex Gold/);
+        assert.match(expandedText, /Pay in-app with inKind OR swipe a linked card/);
+      }
     );
-
-    const collapsedText = container.textContent ?? '';
-    assert.match(collapsedText, /1,000 pt cap \(\$333 max\)/);
-    assert.match(collapsedText, /Conflict: inKind forfeits Bilt & Seated/);
-
-    const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
-    assert.ok(expandBtn, 'expand button exists');
-    await act(async () => expandBtn.click());
-
-    const expandedText = container.textContent ?? '';
-    assert.match(expandedText, /\$333\.33/);
-    assert.match(expandedText, /\$692\.31/);
-    assert.match(expandedText, /Amex Gold/);
-    assert.match(expandedText, /Pay in-app with inKind OR swipe a linked card/);
-
-    await act(async () => root.unmount());
-    container.remove();
   });
 
   it('withholds all reward percentages in VenueDetailModal when stale', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await act(async () =>
-      root.render(
-        <VenueDetailModal
-          venue={swagatVenue}
-          userCards={cards}
-          isRentDay={true}
-          onClose={() => {}}
-          asOf="2026-10-15"
-          now={new Date('2026-12-11T12:00:00Z')}
-        />
-      )
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /%/, 'stale VenueDetailModal must not display any reward percentage');
+        assert.match(text, /Re-verify before relying/i);
+      }
     );
-
-    const text = container.textContent ?? '';
-    assert.doesNotMatch(text, /%/, 'stale VenueDetailModal must not display any reward percentage');
-    assert.match(text, /Re-verify before relying/i);
-
-    await act(async () => root.unmount());
-    container.remove();
   });
 
   it('groups stackable vs mutually exclusive actions and shows Rent Day cap in VenueDetailModal', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await act(async () =>
-      root.render(
-        <VenueDetailModal
-          venue={swagatVenue}
-          userCards={cards}
-          isRentDay={true}
-          onClose={() => {}}
-          asOf="2026-12-06"
-          now={new Date('2026-12-11T12:00:00Z')}
-        />
-      )
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /1,000 pt cap/);
+        assert.match(text, /\$333\.33/);
+        assert.match(text, /\$692\.31/);
+        assert.match(text, /Stackable with card/i);
+        assert.match(text, /Mutually exclusive/i);
+        assert.match(text, /forfeits card-linked Bilt & Seated rewards/i);
+      }
     );
-
-    const text = container.textContent ?? '';
-    assert.match(text, /1,000 pt cap/);
-    assert.match(text, /\$333\.33/);
-    assert.match(text, /\$692\.31/);
-    assert.match(text, /Stackable with card/i);
-    assert.match(text, /Mutually exclusive/i);
-    assert.match(text, /forfeits card-linked Bilt & Seated rewards/i);
-
-    await act(async () => root.unmount());
-    container.remove();
   });
 });

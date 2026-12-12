@@ -23,28 +23,17 @@ export function freshnessState(asOf: string | Date, now: Date = new Date()): Fre
   return 'hidden';
 }
 
-/**
- * Returns true when an offer carries an `expiresAt` date/timestamp strictly in the past.
- * Date-only strings (`YYYY-MM-DD`) remain valid through the end of that UTC day;
- * full ISO timestamps are compared directly against `now`.
- */
+/** True when an offer carries an expiresAt date/timestamp strictly in the past. */
 export function isOfferExpired(offer?: RewardTermMetadata, now: Date = new Date()): boolean {
-  if (!offer?.expiresAt) return false;
-  const raw = offer.expiresAt.trim();
+  const raw = offer?.expiresAt?.trim();
   if (!raw) return false;
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return false;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    return todayUtc > parsed.getTime();
-  }
-  return now.getTime() > parsed.getTime();
+  const expiryMs = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? Date.parse(`${raw}T23:59:59.999Z`)
+    : Date.parse(raw);
+  return !Number.isNaN(expiryMs) && now.getTime() > expiryMs;
 }
 
-/**
- * Evaluates a single offer's freshness using both its `expiresAt` and its `verifiedAt`
- * (falling back to the catalog-level `fallbackAsOf` date).
- */
+/** Evaluates a single offer's freshness using expiresAt and verifiedAt (fallback: catalog asOf). */
 export function offerFreshnessState(
   offer: RewardTermMetadata | undefined,
   fallbackAsOf: string | Date,
@@ -54,53 +43,29 @@ export function offerFreshnessState(
   return freshnessState(offer?.verifiedAt ?? fallbackAsOf, now);
 }
 
-/**
- * Evaluates effective freshness across all available offers on a venue.
- * - If the venue has no enrolled programs, falls back to `freshnessState(fallbackAsOf, now)`.
- * - If all available offers are expired or older than `STALE_DAYS`, returns `'hidden'`.
- * - Otherwise returns `'muted'` if any active offer is muted, else `'fresh'`.
- */
+const activeOffers = (venue: Venue): RewardTermMetadata[] =>
+  ([venue.inKind, venue.seated, venue.bilt, venue.blackbird, venue.resyRewards] as Array<
+    (RewardTermMetadata & { available?: boolean }) | undefined
+  >).filter((o): o is RewardTermMetadata => Boolean(o?.available));
+
+/** Effective freshness across a venue's available offers. */
 export function venueFreshnessState(
   venue: Venue,
   fallbackAsOf: string | Date,
   now: Date = new Date()
 ): Freshness {
-  const candidates: Array<RewardTermMetadata | undefined> = [
-    venue.inKind?.available ? venue.inKind : undefined,
-    venue.seated?.available ? venue.seated : undefined,
-    venue.bilt?.available ? venue.bilt : undefined,
-    venue.blackbird?.available ? venue.blackbird : undefined,
-    venue.resyRewards?.available ? venue.resyRewards : undefined,
-  ];
-  const availableOffers: RewardTermMetadata[] = candidates.filter(
-    (o): o is RewardTermMetadata => o !== undefined
-  );
-
-  if (availableOffers.length === 0) {
-    return freshnessState(fallbackAsOf, now);
-  }
-
-  const states = availableOffers.map((offer) => offerFreshnessState(offer, fallbackAsOf, now));
-  const nonHidden = states.filter((s) => s !== 'hidden');
+  const offers = activeOffers(venue);
+  if (offers.length === 0) return freshnessState(fallbackAsOf, now);
+  const nonHidden = offers.map((o) => offerFreshnessState(o, fallbackAsOf, now)).filter((s) => s !== 'hidden');
   if (nonHidden.length === 0) return 'hidden';
-  if (nonHidden.includes('muted')) return 'muted';
-  return 'fresh';
+  return nonHidden.includes('muted') ? 'muted' : 'fresh';
 }
 
-/** Returns the earliest verifiedAt date among available offers, or `fallbackAsOf`. */
+/** Earliest verifiedAt date among available offers, or fallbackAsOf. */
 export function effectiveVerifiedAt(venue: Venue, fallbackAsOf: string | Date): string | Date {
-  const dates = [
-    venue.inKind?.available ? venue.inKind.verifiedAt : undefined,
-    venue.seated?.available ? venue.seated.verifiedAt : undefined,
-    venue.bilt?.available ? venue.bilt.verifiedAt : undefined,
-    venue.blackbird?.available ? venue.blackbird.verifiedAt : undefined,
-    venue.resyRewards?.available ? venue.resyRewards.verifiedAt : undefined,
-  ].filter((d): d is string => Boolean(d));
-
+  const dates = activeOffers(venue).map((o) => o.verifiedAt).filter((d): d is string => Boolean(d));
   if (dates.length === 0) return fallbackAsOf;
-  return dates.reduce((oldest, current) =>
-    new Date(current).getTime() < new Date(oldest).getTime() ? current : oldest
-  );
+  return dates.reduce((oldest, curr) => (new Date(curr).getTime() < new Date(oldest).getTime() ? curr : oldest));
 }
 
 /** "Oct 25, 2026" */

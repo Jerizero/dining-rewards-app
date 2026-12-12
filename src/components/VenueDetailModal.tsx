@@ -65,42 +65,35 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     cardLinkedActions.length > 0 &&
     inAppExclusiveActions.length > 0;
 
-  const renderActionItem = (a: ProgramAction) => (
-    <li key={a.program}>
-      {a.url ? (
-        <a
-          href={a.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-        >
-          <div className="flex items-center gap-2">
-            <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
-            <span className="flex-1">{a.action}</span>
+  const renderActionItem = (a: ProgramAction) => {
+    const inner = (
+      <>
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
+          <span className="flex-1">{a.action}</span>
+          {a.url ? (
             <ExternalLink className="w-3 h-3 text-zinc-500 shrink-0" aria-hidden="true" />
-          </div>
-          {a.conflictNote && (
-            <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">
-              {a.conflictNote}
-            </p>
-          )}
-        </a>
-      ) : (
-        <div className="flex flex-col gap-1 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-lg px-3 py-2">
-          <div className="flex items-center gap-2">
-            <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
-            <span className="flex-1">{a.action}</span>
+          ) : (
             <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" aria-hidden="true" />
-          </div>
-          {a.conflictNote && (
-            <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">
-              {a.conflictNote}
-            </p>
           )}
         </div>
-      )}
-    </li>
-  );
+        {a.conflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}
+      </>
+    );
+    return (
+      <li key={a.program}>
+        {a.url ? (
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+            {inner}
+          </a>
+        ) : (
+          <div className="flex flex-col gap-1 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-lg px-3 py-2">
+            {inner}
+          </div>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div

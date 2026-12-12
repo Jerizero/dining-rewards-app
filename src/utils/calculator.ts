@@ -1,17 +1,6 @@
-import {
-  Venue,
-  OperatingHours,
-  CardProfile,
-  Recommendation,
-  RecommendationWarning,
-  ProgramConflict,
-} from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import {
-  offerFreshnessState,
-  venueFreshnessState,
-  venueRewardTermsLine,
-} from './freshness';
+import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 
 export interface CalculateOptions {
   asOf?: string | Date;
@@ -25,86 +14,43 @@ export const RENT_DAY_CAP_WARNING: RecommendationWarning = {
     'Bilt Rent Day 2x caps at 1,000 bonus pts ($333.33 spend). Bonus earn drops after $333.33 and Amex Gold wins above $692.31.',
 };
 
-/**
- * Deterministic exclusivity map for overlapping dining reward programs.
- * - `inKind` settles in-app via credit balance, forfeiting card-linked `Bilt` and `Seated` earn.
- * - `Seated` with `bookingRequired` forfeits rewards if booked through a third-party link.
- */
-export const PROGRAM_EXCLUSIVITY: ReadonlyArray<{
-  code: ProgramConflict['code'];
-  programs: [string, string];
-  label: string;
-  detail: string;
-}> = [
+/** Deterministic exclusivity map for overlapping dining reward programs. */
+export const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   {
     code: 'inkind-vs-card-linked',
     programs: ['inKind', 'Bilt'],
     label: 'Conflict: inKind forfeits Bilt',
-    detail:
-      'Paying in-app with inKind settles via app credit and forfeits card-linked Bilt rewards.',
+    detail: 'Paying in-app with inKind settles via app credit and forfeits card-linked Bilt rewards.',
   },
   {
     code: 'inkind-vs-card-linked',
     programs: ['inKind', 'Seated'],
     label: 'Conflict: inKind forfeits Seated',
-    detail:
-      'Paying in-app with inKind settles via app credit and forfeits Seated card/receipt rewards.',
+    detail: 'Paying in-app with inKind settles via app credit and forfeits Seated card/receipt rewards.',
   },
   {
     code: 'seated-booking-vs-third-party',
     programs: ['Seated', 'Book'],
     label: 'Conflict: Seated requires in-app booking',
-    detail:
-      'Seated requires booking through the Seated app; booking via a third-party link forfeits Seated rewards.',
+    detail: 'Seated requires booking through the Seated app; booking via a third-party link forfeits Seated rewards.',
   },
 ];
 
-export function detectVenueConflicts(
-  venue: Venue,
-  options?: CalculateOptions
-): ProgramConflict[] {
+export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
+    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const hasInKind = active(venue.inKind);
+  const hasBilt = active(venue.bilt);
+  const hasSeated = active(venue.seated);
+  const hasSeatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(venue.bookingUrl);
 
-  const hasInKind =
-    Boolean(venue.inKind?.available) &&
-    offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
-  const hasBilt =
-    Boolean(venue.bilt?.available) &&
-    offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
-  const hasSeated =
-    Boolean(venue.seated?.available) &&
-    offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
-  const hasSeatedBookingConflict =
-    hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(venue.bookingUrl);
-
-  const conflicts: ProgramConflict[] = [];
-  for (const rule of PROGRAM_EXCLUSIVITY) {
-    const [a, b] = rule.programs;
-    if (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) {
-      conflicts.push({
-        code: rule.code,
-        programs: [a, b],
-        label: rule.label,
-        detail: rule.detail,
-      });
-    } else if (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) {
-      conflicts.push({
-        code: rule.code,
-        programs: [a, b],
-        label: rule.label,
-        detail: rule.detail,
-      });
-    } else if (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict) {
-      conflicts.push({
-        code: rule.code,
-        programs: [a, b],
-        label: rule.label,
-        detail: rule.detail,
-      });
-    }
-  }
-  return conflicts;
+  return PROGRAM_EXCLUSIVITY.filter(({ programs: [a, b] }) =>
+    (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) ||
+    (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) ||
+    (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
+  ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
 }
 
 export function isOpenNow(hours: OperatingHours[], date: Date = new Date()): boolean {
