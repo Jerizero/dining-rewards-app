@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { RefObject, useEffect, useRef, useState } from 'react';
 import { X, Eye, RotateCcw, MapPin } from 'lucide-react';
 import { Venue } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -9,6 +9,7 @@ interface HiddenPlacesModalProps {
   hiddenVenues: Venue[];
   onUnhide: (id: string) => void;
   onRestoreAll: () => void;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
@@ -17,18 +18,57 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   hiddenVenues,
   onUnhide,
   onRestoreAll,
+  fallbackFocusRef,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const unhideButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [statusMessage, setStatusMessage] = useState('');
+  const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
   useDialogA11y({
     isOpen,
     onClose,
     containerRef: dialogRef,
     initialFocusRef: closeButtonRef,
+    fallbackFocusRef,
   });
 
+  useEffect(() => {
+    if (!isOpen) {
+      setStatusMessage('');
+      setPendingFocusIndex(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || pendingFocusIndex === null) return;
+
+    if (hiddenVenues.length === 0) {
+      if (closeButtonRef.current?.isConnected) {
+        closeButtonRef.current.focus();
+      }
+    } else {
+      const nextIndex = Math.min(pendingFocusIndex, hiddenVenues.length - 1);
+      const nextVenue = hiddenVenues[nextIndex];
+      const targetButton = nextVenue ? unhideButtonRefs.current.get(nextVenue.id) : undefined;
+      if (targetButton?.isConnected) {
+        targetButton.focus();
+      } else if (closeButtonRef.current?.isConnected) {
+        closeButtonRef.current.focus();
+      }
+    }
+
+    setPendingFocusIndex(null);
+  }, [isOpen, pendingFocusIndex, hiddenVenues]);
+
   if (!isOpen) return null;
+
+  const handleUnhideClick = (venue: Venue, index: number) => {
+    setPendingFocusIndex(index);
+    setStatusMessage(`Restored ${venue.name} to feed`);
+    onUnhide(venue.id);
+  };
 
   return (
     <div
@@ -45,6 +85,10 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         tabIndex={-1}
         className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
       >
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusMessage}
+        </div>
+
         {/* Header */}
         <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
           <div>
@@ -71,7 +115,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
               No hidden places right now.
             </div>
           ) : (
-            hiddenVenues.map((venue) => (
+            hiddenVenues.map((venue, index) => (
               <div
                 key={venue.id}
                 className="flex items-center justify-between p-3 rounded-xl bg-zinc-950 border border-zinc-800/80"
@@ -87,8 +131,16 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
                 </div>
 
                 <button
+                  ref={(el) => {
+                    if (el) {
+                      unhideButtonRefs.current.set(venue.id, el);
+                    } else {
+                      unhideButtonRefs.current.delete(venue.id);
+                    }
+                  }}
                   type="button"
-                  onClick={() => onUnhide(venue.id)}
+                  onClick={() => handleUnhideClick(venue, index)}
+                  aria-label={`Unhide ${venue.name}`}
                   className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />

@@ -11,6 +11,7 @@ interface HeaderProps {
   onOpenHiddenModal: () => void;
   onOpenWalletModal: () => void;
   onOpenImprove: () => void;
+  improveButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -23,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenHiddenModal,
   onOpenWalletModal,
   onOpenImprove,
+  improveButtonRef,
 }) => {
   return (
     <header className="sticky top-0 z-40 h-14 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex items-center justify-between gap-2">
@@ -65,6 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <button
+          ref={improveButtonRef}
           type="button"
           onClick={onOpenImprove}
           className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"

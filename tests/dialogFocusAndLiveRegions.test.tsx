@@ -1,0 +1,435 @@
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from '../src/App';
+import { ImproveModal } from '../src/components/ImproveModal';
+import { useDialogA11y } from '../src/hooks/useDialogA11y';
+import { VENUES } from '../src/data/venues';
+
+function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto =
+    el instanceof window.HTMLTextAreaElement
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+function mount(element: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  return {
+    container,
+    root,
+    render: async (el: React.ReactElement = element) => {
+      await act(async () => root.render(el));
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+describe('Fallback focus restoration and persistent live regions', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('moves focus to next card, previous card, Reset All Filters on VenueCard Hide and restores focus on Undo', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      // Narrow the feed via search to a unique venue name so we can test empty state cleanly,
+      // after first testing next/previous focus in the default feed.
+      const cards = () => Array.from(view.container.querySelectorAll<HTMLElement>('main article'));
+      const firstId = cards()[0].querySelector('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+      const secondId = cards()[1].querySelector('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+      const firstName = cards()[0].querySelector('h2 a')!.textContent!.trim();
+
+      // Persistent status region is mounted before any hide action
+      const statusRegion = view.container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+      assert.ok(statusRegion, 'persistent polite status region is mounted in App');
+
+      // Hide first card -> focus moves to second card's primary link
+      const firstHideBtn = cards()[0].querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
+      firstHideBtn.focus();
+      await act(async () => {
+        firstHideBtn.click();
+      });
+
+      assert.notEqual(document.activeElement, document.body, 'focus never resets to document.body after Hide');
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('data-venue-primary-link'),
+        secondId,
+        'focus moves to the next venue card primary link'
+      );
+      assert.ok(
+        statusRegion.textContent?.includes(firstName),
+        'persistent live region announces hidden venue name'
+      );
+
+      // Click Undo in UndoToast -> restores venue and returns focus to its primary link
+      const undoBtn = Array.from(view.container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Undo'
+      )!;
+      assert.ok(undoBtn, 'Undo button renders in UndoToast');
+      undoBtn.focus();
+      await act(async () => {
+        undoBtn.click();
+      });
+
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('data-venue-primary-link'),
+        firstId,
+        'Undo restores focus to the unhidden venue card primary link'
+      );
+
+      // Filter to a unique venue so hiding it empties the feed -> focus moves to Reset All Filters
+      const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
+      const searchInput = view.container.querySelector<HTMLInputElement>('search input[type="text"], search input[type="search"], search input')!;
+      await act(async () => {
+        setInputValue(searchInput, uniqueVenue.name);
+      });
+
+      // Hide all matching cards one by one (usually 1); if >1, hiding last moves to previous first
+      while (cards().length > 1) {
+        const currentCards = cards();
+        const prevId = currentCards[currentCards.length - 2]
+          .querySelector('a[data-venue-primary-link]')!
+          .getAttribute('data-venue-primary-link')!;
+        const lastHideBtn = currentCards[currentCards.length - 1].querySelector<HTMLButtonElement>(
+          'button[aria-label^="Hide "]'
+        )!;
+        lastHideBtn.focus();
+        await act(async () => {
+          lastHideBtn.click();
+        });
+        assert.equal(
+          (document.activeElement as HTMLElement)?.getAttribute('data-venue-primary-link'),
+          prevId,
+          'hiding last card moves focus to previous card primary link'
+        );
+      }
+
+      assert.equal(cards().length, 1, 'one card remains before emptying feed');
+      const onlyHideBtn = cards()[0].querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
+      onlyHideBtn.focus();
+      await act(async () => {
+        onlyHideBtn.click();
+      });
+
+      assert.equal(
+        document.activeElement?.textContent?.trim(),
+        'Reset All Filters',
+        'hiding the last remaining card moves focus to Reset All Filters'
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('recovers focus and announces status on HiddenPlacesModal Unhide and restores Header fallback on Unhide All / empty close', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      // Hide 3 venues so HiddenPlacesModal has 3 rows
+      for (let i = 0; i < 3; i++) {
+        const hideBtn = view.container.querySelector<HTMLButtonElement>('main article button[aria-label^="Hide "]')!;
+        await act(async () => {
+          hideBtn.click();
+        });
+      }
+
+      const hiddenTrigger = view.container.querySelector<HTMLButtonElement>(
+        'header button[aria-label*="hidden"]'
+      )!;
+      assert.ok(hiddenTrigger, 'Header hidden places button renders');
+      hiddenTrigger.focus();
+      await act(async () => {
+        hiddenTrigger.click();
+      });
+
+      const dialog = view.container.querySelector<HTMLElement>('[role="dialog"]')!;
+      assert.ok(dialog, 'HiddenPlacesModal opens');
+      const liveRegion = dialog.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]')!;
+      assert.ok(liveRegion, 'HiddenPlacesModal mounts a persistent role=status live region');
+
+      const unhideButtons = () =>
+        Array.from(dialog.querySelectorAll<HTMLButtonElement>('button[aria-label^="Unhide "]'));
+
+      assert.equal(unhideButtons().length, 3);
+      const firstLabel = unhideButtons()[0].getAttribute('aria-label')!;
+      const secondLabel = unhideButtons()[1].getAttribute('aria-label')!;
+      const thirdLabel = unhideButtons()[2].getAttribute('aria-label')!;
+
+      // Unhide row 0 -> focus moves to row 1 (now index 0)
+      unhideButtons()[0].focus();
+      await act(async () => {
+        unhideButtons()[0].click();
+      });
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
+        secondLabel,
+        'Unhiding first row moves focus to next Unhide button'
+      );
+      assert.ok(
+        liveRegion.textContent?.includes(firstLabel.replace(/^Unhide /, '')),
+        'live region announces restored venue name'
+      );
+
+      // Unhide last row (now index 1, thirdLabel) -> focus moves to previous row (secondLabel)
+      unhideButtons()[1].focus();
+      await act(async () => {
+        unhideButtons()[1].click();
+      });
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
+        secondLabel,
+        'Unhiding last row moves focus to previous Unhide button'
+      );
+      assert.ok(
+        liveRegion.textContent?.includes(thirdLabel.replace(/^Unhide /, '')),
+        'live region announces restored last venue name'
+      );
+
+      // Unhide final row -> focus moves to Close button
+      unhideButtons()[0].focus();
+      await act(async () => {
+        unhideButtons()[0].click();
+      });
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
+        'Close hidden places dialog',
+        'Unhiding final row moves focus to Close button'
+      );
+
+      // Close empty dialog -> header hidden trigger is gone, so focus moves to Header Improve fallback
+      await act(async () => {
+        (document.activeElement as HTMLButtonElement).click();
+      });
+      assert.notEqual(document.activeElement, document.body, 'closing empty modal does not reset focus to body');
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
+        'Improve',
+        'closing empty HiddenPlacesModal focuses Header Improve fallback button'
+      );
+
+      // Hide 2 venues again and test Unhide All Places
+      for (let i = 0; i < 2; i++) {
+        const hideBtn = view.container.querySelector<HTMLButtonElement>('main article button[aria-label^="Hide "]')!;
+        await act(async () => {
+          hideBtn.click();
+        });
+      }
+      const hiddenTrigger2 = view.container.querySelector<HTMLButtonElement>(
+        'header button[aria-label*="hidden"]'
+      )!;
+      hiddenTrigger2.focus();
+      await act(async () => {
+        hiddenTrigger2.click();
+      });
+
+      const restoreAllBtn = Array.from(
+        view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+      ).find((b) => b.textContent?.includes('Unhide All Places'))!;
+      assert.ok(restoreAllBtn, 'Unhide All Places button renders');
+      restoreAllBtn.focus();
+      await act(async () => {
+        restoreAllBtn.click();
+      });
+
+      assert.notEqual(document.activeElement, document.body, 'Unhide All Places never resets focus to body');
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
+        'Improve',
+        'Unhide All Places focuses Header Improve fallback button'
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('falls back to main landmark or first header button in useDialogA11y when trigger unmounts', async () => {
+    function Harness({ withMain }: { withMain: boolean }) {
+      const [open, setOpen] = useState(false);
+      const [showTrigger, setShowTrigger] = useState(true);
+      const dialogRef = useRef<HTMLDivElement>(null);
+
+      useDialogA11y({
+        isOpen: open,
+        onClose: () => setOpen(false),
+        containerRef: dialogRef,
+      });
+
+      return (
+        <div>
+          <header>
+            <button type="button" aria-label="Header first">First</button>
+          </header>
+          {withMain && <main id="main-content" tabIndex={-1}>Main</main>}
+          {showTrigger && (
+            <button
+              type="button"
+              aria-label="Open test dialog"
+              onClick={() => setOpen(true)}
+            >
+              Open
+            </button>
+          )}
+          {open && (
+            <div ref={dialogRef} role="dialog" tabIndex={-1}>
+              <button
+                type="button"
+                aria-label="Close and drop trigger"
+                onClick={() => {
+                  setShowTrigger(false);
+                  setOpen(false);
+                }}
+              >
+                Close
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // With <main id="main-content" tabIndex={-1}>
+    const viewWithMain = mount(<Harness withMain />);
+    await viewWithMain.render();
+    try {
+      const trigger = viewWithMain.container.querySelector<HTMLButtonElement>('button[aria-label="Open test dialog"]')!;
+      trigger.focus();
+      await act(async () => trigger.click());
+      const closeBtn = viewWithMain.container.querySelector<HTMLButtonElement>('button[aria-label="Close and drop trigger"]')!;
+      closeBtn.focus();
+      await act(async () => closeBtn.click());
+      assert.equal(document.activeElement?.id, 'main-content', 'falls back to main landmark when trigger unmounts');
+    } finally {
+      await viewWithMain.unmount();
+    }
+
+    // Without <main> -> falls back to first focusable header control
+    const viewHeaderOnly = mount(<Harness withMain={false} />);
+    await viewHeaderOnly.render();
+    try {
+      const trigger = viewHeaderOnly.container.querySelector<HTMLButtonElement>('button[aria-label="Open test dialog"]')!;
+      trigger.focus();
+      await act(async () => trigger.click());
+      const closeBtn = viewHeaderOnly.container.querySelector<HTMLButtonElement>('button[aria-label="Close and drop trigger"]')!;
+      closeBtn.focus();
+      await act(async () => closeBtn.click());
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
+        'Header first',
+        'falls back to first focusable header control when main is absent'
+      );
+    } finally {
+      await viewHeaderOnly.unmount();
+    }
+  });
+
+  it('moves focus to Done and announces issue identifier on ImproveModal submit, and announces Copy report success/failure without losing focus', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalClipboard = navigator.clipboard;
+    const originalExecCommand = document.execCommand;
+
+    const view = mount(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+    );
+
+    try {
+      // 1. Successful submission -> focus moves to Done, live region announces identifier
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({ ok: true, issue: { identifier: 'JER-999', url: 'https://linear.app/jer/issue/JER-999' } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      await view.render();
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const liveRegion = dialog.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]')!;
+      assert.ok(liveRegion, 'ImproveModal mounts a persistent role=status region');
+
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+      await act(async () => setInputValue(textarea, 'Bilt multiplier updated'));
+
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitBtn.focus();
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.equal(document.activeElement?.textContent?.trim(), 'Done', 'focus moves to Done button after submit');
+      assert.ok(
+        liveRegion.textContent?.includes('JER-999'),
+        'persistent role=status region announces submitted issue identifier'
+      );
+
+      // 2. Failed submission + Copy report success and failure
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ ok: false, error: 'Unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      await view.render(<ImproveModal isOpen={false} onClose={() => {}} surface="header" itemId="global" />);
+      await view.render(<ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />);
+
+      const dialog2 = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const liveRegion2 = dialog2.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]')!;
+      const textarea2 = dialog2.querySelector<HTMLTextAreaElement>('textarea')!;
+      await act(async () => setInputValue(textarea2, 'Test fallback copy'));
+
+      const submitBtn2 = dialog2.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => submitBtn2.click());
+
+      const copyBtn = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Copy report')
+      )!;
+      assert.ok(copyBtn, 'Copy report button renders on failure');
+
+      // Copy success via clipboard API
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async () => {} },
+        configurable: true,
+      });
+      copyBtn.focus();
+      await act(async () => copyBtn.click());
+      assert.equal(document.activeElement, copyBtn, 'focus remains on Copy report button after copy success');
+      assert.equal(liveRegion2.textContent?.trim(), 'Copied report', 'live region announces Copied report');
+
+      // Copy failure (clipboard rejects + execCommand returns false)
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async () => {
+            throw new Error('denied');
+          },
+        },
+        configurable: true,
+      });
+      document.execCommand = () => false;
+      copyBtn.focus();
+      await act(async () => copyBtn.click());
+      assert.equal(document.activeElement, copyBtn, 'focus remains on Copy report button after copy failure');
+      assert.ok(
+        liveRegion2.textContent?.includes('Could not copy report'),
+        'live region announces copy failure'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+      });
+      document.execCommand = originalExecCommand;
+      await view.unmount();
+    }
+  });
+});

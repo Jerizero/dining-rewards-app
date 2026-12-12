@@ -16,11 +16,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({ message, onUndo, onDismiss
   }, [onDismiss]);
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm"
-    >
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm">
       <div className="flex items-center justify-between px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white shadow-2xl backdrop-blur-md">
         <div className="flex items-center gap-2 text-xs truncate mr-2">
           <EyeOff className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />

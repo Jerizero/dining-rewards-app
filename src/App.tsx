@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -54,6 +54,17 @@ export const App: React.FC = () => {
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
+  const [feedStatusMessage, setFeedStatusMessage] = useState('');
+  const [pendingFeedFocus, setPendingFeedFocus] = useState<
+    | { type: 'index'; index: number }
+    | { type: 'venue'; id: string }
+    | null
+  >(null);
+
+  const mainRef = useRef<HTMLElement>(null);
+  const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
+  const improveButtonRef = useRef<HTMLButtonElement>(null);
+  const visibleVenueIdsRef = useRef<string[]>([]);
 
   // Wallet Customizer Modal
   const [cards, setCards] = useState<CardProfile[]>(() => {
@@ -147,11 +158,16 @@ export const App: React.FC = () => {
 
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
+    const hiddenIndex = visibleVenueIdsRef.current.indexOf(id);
     const venue = VENUES.find((v) => v.id === id);
     const updated = hideVenue(id);
     setHiddenIds(updated);
+    if (hiddenIndex !== -1) {
+      setPendingFeedFocus({ type: 'index', index: hiddenIndex });
+    }
     if (venue) {
       setUndoToast({ id, name: venue.name });
+      setFeedStatusMessage(`Hidden "${venue.name}"`);
     }
   }, []);
 
@@ -166,9 +182,12 @@ export const App: React.FC = () => {
   // Undo hide action
   const handleUndoHide = () => {
     if (undoToast) {
-      const updated = unhideVenue(undoToast.id);
+      const { id, name } = undoToast;
+      const updated = unhideVenue(id);
       setHiddenIds(updated);
       setUndoToast(null);
+      setFeedStatusMessage(`Restored "${name}"`);
+      setPendingFeedFocus({ type: 'venue', id });
     }
   };
 
@@ -270,6 +289,58 @@ export const App: React.FC = () => {
     now,
   ]);
 
+  const visibleVenues = useMemo(
+    () => filteredVenues.slice(0, visibleCount),
+    [filteredVenues, visibleCount]
+  );
+  visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
+
+  useEffect(() => {
+    if (!pendingFeedFocus) return;
+
+    const findVenuePrimaryLink = (venueId: string): HTMLElement | null => {
+      const links = mainRef.current?.querySelectorAll<HTMLElement>('a[data-venue-primary-link]');
+      if (!links) return null;
+      for (const link of links) {
+        if (link.getAttribute('data-venue-primary-link') === venueId) {
+          return link;
+        }
+      }
+      return null;
+    };
+
+    if (pendingFeedFocus.type === 'venue') {
+      const link = findVenuePrimaryLink(pendingFeedFocus.id);
+      if (link?.isConnected) {
+        link.focus();
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus();
+      }
+      setPendingFeedFocus(null);
+      return;
+    }
+
+    const currentVisibleIds = visibleVenueIdsRef.current;
+    if (currentVisibleIds.length === 0) {
+      if (resetFiltersButtonRef.current?.isConnected) {
+        resetFiltersButtonRef.current.focus();
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus();
+      }
+      setPendingFeedFocus(null);
+      return;
+    }
+
+    const targetIndex = Math.min(pendingFeedFocus.index, currentVisibleIds.length - 1);
+    const targetLink = findVenuePrimaryLink(currentVisibleIds[targetIndex]);
+    if (targetLink?.isConnected) {
+      targetLink.focus();
+    } else if (mainRef.current?.isConnected) {
+      mainRef.current.focus();
+    }
+    setPendingFeedFocus(null);
+  }, [pendingFeedFocus, visibleVenues]);
+
   const hiddenVenuesList = useMemo(() => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
@@ -294,6 +365,7 @@ export const App: React.FC = () => {
         onOpenHiddenModal={() => setIsModalOpen(true)}
         onOpenWalletModal={() => setIsWalletOpen(true)}
         onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+        improveButtonRef={improveButtonRef}
       />
 
       {/* Smart Filters Sticky Bar */}
@@ -315,6 +387,7 @@ export const App: React.FC = () => {
 
       {/* Main Feed */}
       <main
+        ref={mainRef}
         id="main-content"
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-40 focus:outline-none"
@@ -357,6 +430,7 @@ export const App: React.FC = () => {
               Try toggling off "Open Now", clearing your search, or unhiding spots.
             </p>
             <button
+              ref={resetFiltersButtonRef}
               type="button"
               onClick={() => {
                 setSearchQuery('');
@@ -374,7 +448,7 @@ export const App: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3.5">
-            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, isOpen }) => (
+            {visibleVenues.map(({ venue, distance, stack, isOpen }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
@@ -406,12 +480,20 @@ export const App: React.FC = () => {
         )}
       </main>
 
+      {/* Persistent polite live region for hide/undo status updates */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {feedStatusMessage}
+      </div>
+
       {/* Undo Toast */}
       {undoToast && (
         <UndoToast
           message={`Hidden "${undoToast.name}"`}
           onUndo={handleUndoHide}
-          onDismiss={() => setUndoToast(null)}
+          onDismiss={() => {
+            setUndoToast(null);
+            setFeedStatusMessage('');
+          }}
         />
       )}
 
@@ -428,6 +510,7 @@ export const App: React.FC = () => {
         hiddenVenues={hiddenVenuesList}
         onUnhide={handleUnhideVenue}
         onRestoreAll={handleRestoreAll}
+        fallbackFocusRef={improveButtonRef}
       />
 
       {/* Wallet Settings Modal */}
