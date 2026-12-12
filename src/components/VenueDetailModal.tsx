@@ -117,7 +117,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             <p className="text-xs text-zinc-400 mt-0.5">
               {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
             </p>
-            <p className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
+            <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
               <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
             </p>
           </div>
@@ -135,14 +135,14 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
-            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-zinc-500'}`}>
+            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
               <Clock className="w-3.5 h-3.5" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
             </span>
-            <span className="text-zinc-500">{formatHours(venue.hours)}</span>
+            <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
             {venue.rating !== undefined && (
               <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto tabular-nums">
                 <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> {venue.rating}
-                {venue.reviewCount !== undefined && <span className="text-zinc-500 font-normal">({venue.reviewCount})</span>}
+                {venue.reviewCount !== undefined && <span className="text-text-muted-neutral font-normal">({venue.reviewCount})</span>}
               </span>
             )}
           </div>
@@ -151,7 +151,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* Best stack (gated when freshness is hidden) */}
           <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3">
-            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1">Best way to pay</p>
+            <p className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-1">Best way to pay</p>
             {freshness === 'hidden' ? (
               <p className="text-xs text-zinc-400 italic text-pretty">{termsLine}</p>
             ) : (
@@ -208,9 +208,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* One next action per program (grouped when mutually exclusive programs overlap) */}
           <div>
-            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-2">Next actions</p>
+            <p className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-2">Next actions</p>
             {freshness === 'hidden' && (
-              <p className="text-[11px] text-zinc-500 italic mb-2 text-pretty">{termsLine}</p>
+              <p className="text-[11px] text-text-muted-neutral italic mb-2 text-pretty">{termsLine}</p>
             )}
             {showGroupedActions ? (
               <div className="space-y-3">
@@ -237,7 +237,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
                 {venueUtilityActions.length > 0 && (
                   <div>
-                    <p className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mb-1.5">
+                    <p className="text-[10px] font-semibold text-text-muted-neutral uppercase tracking-wider mb-1.5">
                       Venue
                     </p>
                     <ul className="space-y-1.5">
@@ -252,7 +252,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               </ul>
             )}
             {freshness !== 'hidden' && (
-              <p className={`text-[10px] mt-2 text-pretty ${freshness === 'muted' ? 'text-amber-500/80' : 'text-zinc-600'}`}>
+              <p className={`text-[10px] mt-2 text-pretty ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted-neutral'}`}>
                 {termsLine}
               </p>
             )}
