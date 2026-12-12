@@ -11,8 +11,9 @@
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
-  html {
-    scroll-padding-top: calc(var(--sticky-chrome-offset, 10rem) + 1rem);
+  main,
+  main :is(a, button, input, select, textarea, [tabindex]) {
+    scroll-margin-top: calc(var(--sticky-chrome-offset, 10rem) + 1rem);
   }
 
   body {

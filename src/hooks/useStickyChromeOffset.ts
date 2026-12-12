@@ -23,8 +23,8 @@ function measureElementHeight(el: HTMLElement, entry?: ResizeObserverEntry): num
 
 /**
  * Measures the rendered height of the sticky chrome container and syncs it to
- * `--sticky-chrome-offset` on `document.documentElement` so CSS `scroll-padding-top`
- * keeps keyboard-focused elements unobstructed below the sticky bar.
+ * `--sticky-chrome-offset` on `document.documentElement` so CSS `scroll-margin-top`
+ * on main feed content keeps keyboard-focused elements unobstructed below the sticky bar.
  */
 export function useStickyChromeOffset(elementRef: RefObject<HTMLElement | null>) {
   useEffect(() => {

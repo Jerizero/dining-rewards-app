@@ -278,7 +278,7 @@ export const App: React.FC = () => {
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-40 focus:outline-none"
+        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
