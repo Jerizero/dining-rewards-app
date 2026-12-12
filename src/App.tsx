@@ -13,6 +13,7 @@ import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calcul
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
+import { buildVenueSearchText, matchesVenueSearch, normalizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
@@ -20,12 +21,7 @@ const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [
-    v.id,
-    [v.name || '', v.cuisine || '', v.neighborhood || '', ...(v.tags ?? []), v.description || '']
-      .join('\0')
-      .toLowerCase(),
-  ])
+  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
 );
 
 export const App: React.FC = () => {
@@ -197,7 +193,7 @@ export const App: React.FC = () => {
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
-    const query = deferredSearchQuery.trim() ? deferredSearchQuery.toLowerCase() : '';
+    const normalizedQuery = normalizeSearchQuery(deferredSearchQuery);
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
@@ -228,9 +224,11 @@ export const App: React.FC = () => {
       if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
       // 5. Search query
-      if (query) {
-        const haystack = VENUE_SEARCH_TEXT.get(venue.id) ?? '';
-        if (!haystack.includes(query)) continue;
+      if (
+        normalizedQuery &&
+        !matchesVenueSearch(venue, normalizedQuery, VENUE_SEARCH_TEXT.get(venue.id))
+      ) {
+        continue;
       }
 
       // 6. Open now check (single Date per filter pass)
