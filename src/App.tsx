@@ -358,6 +358,7 @@ export const App: React.FC = () => {
       {/* Undo Toast */}
       {undoToast && (
         <UndoToast
+          key={undoToast.id}
           message={`Hidden "${undoToast.name}"`}
           onUndo={handleUndoHide}
           onDismiss={() => setUndoToast(null)}

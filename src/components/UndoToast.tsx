@@ -1,39 +1,171 @@
-import React, { useEffect } from 'react';
-import { EyeOff, RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { EyeOff, RotateCcw, X } from 'lucide-react';
 
-interface UndoToastProps {
+export interface UndoToastProps {
   message: string;
   onUndo: () => void;
   onDismiss: () => void;
+  autoDismissMs?: number | null;
 }
 
-export const UndoToast: React.FC<UndoToastProps> = ({ message, onUndo, onDismiss }) => {
+function isPositiveTimeout(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+export const UndoToast: React.FC<UndoToastProps> = ({
+  message,
+  onUndo,
+  onDismiss,
+  autoDismissMs = null,
+}) => {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remainingMsRef = useRef<number>(0);
+  const startedAtRef = useRef<number | null>(null);
+  const isHoveredRef = useRef(false);
+  const isFocusedRef = useRef(false);
+  const hasDismissedRef = useRef(false);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const triggerDismiss = useCallback(() => {
+    if (hasDismissedRef.current) return;
+    hasDismissedRef.current = true;
+    clearTimer();
+    startedAtRef.current = null;
+    remainingMsRef.current = 0;
+    onDismissRef.current();
+  }, [clearTimer]);
+
+  const startTimer = useCallback(() => {
+    if (
+      !isPositiveTimeout(autoDismissMs) ||
+      hasDismissedRef.current ||
+      isHoveredRef.current ||
+      isFocusedRef.current ||
+      timerRef.current !== null
+    ) {
+      return;
+    }
+    const delay = Math.max(0, remainingMsRef.current);
+    startedAtRef.current = Date.now();
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      startedAtRef.current = null;
+      remainingMsRef.current = 0;
+      triggerDismiss();
+    }, delay);
+  }, [autoDismissMs, triggerDismiss]);
+
+  const pauseTimer = useCallback(() => {
+    if (timerRef.current === null) return;
+    if (startedAtRef.current !== null) {
+      const elapsed = Math.max(0, Date.now() - startedAtRef.current);
+      remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
+    }
+    clearTimer();
+    startedAtRef.current = null;
+  }, [clearTimer]);
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      onDismiss();
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, [onDismiss]);
+    clearTimer();
+    hasDismissedRef.current = false;
+    startedAtRef.current = null;
+
+    if (isPositiveTimeout(autoDismissMs)) {
+      remainingMsRef.current = autoDismissMs;
+      startTimer();
+    } else {
+      remainingMsRef.current = 0;
+    }
+
+    return () => {
+      clearTimer();
+    };
+  }, [autoDismissMs, clearTimer, startTimer]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      triggerDismiss();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [triggerDismiss]);
+
+  const handleMouseEnter = () => {
+    isHoveredRef.current = true;
+    pauseTimer();
+  };
+
+  const handleMouseLeave = () => {
+    isHoveredRef.current = false;
+    if (!isFocusedRef.current) {
+      startTimer();
+    }
+  };
+
+  const handleFocus = () => {
+    isFocusedRef.current = true;
+    pauseTimer();
+  };
+
+  const handleBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && e.currentTarget.contains(nextTarget)) {
+      return;
+    }
+    isFocusedRef.current = false;
+    if (!isHoveredRef.current) {
+      startTimer();
+    }
+  };
 
   return (
     <div
       role="status"
       aria-live="polite"
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm"
     >
-      <div className="flex items-center justify-between px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white shadow-2xl backdrop-blur-md">
-        <div className="flex items-center gap-2 text-xs truncate mr-2">
+      <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white shadow-2xl backdrop-blur-md">
+        <div className="flex items-center gap-2 text-xs min-w-0 truncate">
           <EyeOff className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
           <span className="truncate">{message}</span>
         </div>
-        <button
-          type="button"
-          onClick={onUndo}
-          className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-950/80 hover:bg-amber-900/80 px-2.5 py-1 rounded-lg border border-amber-500/40 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-        >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Undo</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onUndo}
+            className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-950/80 hover:bg-amber-900/80 px-2.5 py-1 rounded-lg border border-amber-500/40 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Undo</span>
+          </button>
+          <span className="h-4 w-px bg-zinc-700/80 shrink-0" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={triggerDismiss}
+            aria-label="Dismiss notification"
+            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   );

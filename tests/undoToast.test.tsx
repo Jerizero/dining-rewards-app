@@ -1,0 +1,283 @@
+import './domSetup';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { UndoToast } from '../src/components/UndoToast';
+
+async function renderIntoBody(element: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(element));
+  return {
+    container,
+    root,
+    async unmount() {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+describe('UndoToast', () => {
+  it('stays mounted past 4000ms by default and preserves status live region attributes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let dismissCalls = 0;
+
+    const view = await renderIntoBody(
+      <UndoToast
+        message='Hidden "Swagat"'
+        onUndo={() => {}}
+        onDismiss={() => {
+          dismissCalls += 1;
+        }}
+      />
+    );
+
+    const status = view.container.querySelector('[role="status"]');
+    assert.ok(status, 'renders a status region');
+    assert.equal(status.getAttribute('aria-live'), 'polite');
+
+    await act(async () => {
+      t.mock.timers.tick(10000);
+    });
+
+    assert.equal(dismissCalls, 0, 'does not auto-dismiss after 10000ms by default');
+    assert.ok(view.container.querySelector('[role="status"]'), 'toast remains mounted');
+
+    await view.unmount();
+  });
+
+  it('dismisses on Dismiss button click and triggers onUndo on Undo click', async () => {
+    let undoCalls = 0;
+    let dismissCalls = 0;
+
+    const view = await renderIntoBody(
+      <UndoToast
+        message='Hidden "Swagat"'
+        onUndo={() => {
+          undoCalls += 1;
+        }}
+        onDismiss={() => {
+          dismissCalls += 1;
+        }}
+      />
+    );
+
+    const undoButton = Array.from(view.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Undo')
+    );
+    const dismissButton = view.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notification"]'
+    );
+
+    assert.ok(undoButton, 'renders Undo button');
+    assert.ok(dismissButton, 'renders accessible Dismiss button');
+    assert.equal(dismissButton.getAttribute('type'), 'button');
+
+    await act(async () => {
+      undoButton.click();
+    });
+    assert.equal(undoCalls, 1, 'calls onUndo when Undo is clicked');
+    assert.equal(dismissCalls, 0);
+
+    await act(async () => {
+      dismissButton.click();
+    });
+    assert.equal(dismissCalls, 1, 'calls onDismiss when Dismiss is clicked');
+
+    await view.unmount();
+  });
+
+  it('dismisses on Escape only when no modal dialog is open', async () => {
+    let dismissCalls = 0;
+
+    const view = await renderIntoBody(
+      <UndoToast
+        message='Hidden "Swagat"'
+        onUndo={() => {}}
+        onDismiss={() => {
+          dismissCalls += 1;
+        }}
+      />
+    );
+
+    const fakeDialog = document.createElement('div');
+    fakeDialog.setAttribute('role', 'dialog');
+    document.body.appendChild(fakeDialog);
+
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    assert.equal(dismissCalls, 0, 'ignores Escape while a modal dialog is open');
+
+    fakeDialog.remove();
+
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    assert.equal(dismissCalls, 1, 'dismisses on Escape once no modal dialog is open');
+
+    await view.unmount();
+  });
+
+  it('pauses on hover and resumes from remaining time on mouse leave', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let dismissCalls = 0;
+
+    const view = await renderIntoBody(
+      <UndoToast
+        message='Hidden "Swagat"'
+        onUndo={() => {}}
+        onDismiss={() => {
+          dismissCalls += 1;
+        }}
+        autoDismissMs={1000}
+      />
+    );
+
+    const status = view.container.querySelector<HTMLElement>('[role="status"]')!;
+    assert.ok(status);
+
+    await act(async () => {
+      t.mock.timers.tick(600);
+    });
+    assert.equal(dismissCalls, 0);
+
+    // Hover pauses the remaining 400ms
+    await act(async () => {
+      status.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    });
+
+    await act(async () => {
+      t.mock.timers.tick(2000);
+    });
+    assert.equal(dismissCalls, 0, 'stays paused while hovered');
+
+    // Leaving resumes from the remaining 400ms
+    await act(async () => {
+      status.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    });
+
+    await act(async () => {
+      t.mock.timers.tick(350);
+    });
+    assert.equal(dismissCalls, 0, 'does not dismiss before remaining time elapses');
+
+    await act(async () => {
+      t.mock.timers.tick(100);
+    });
+    assert.equal(dismissCalls, 1, 'dismisses once remaining time elapses');
+
+    await view.unmount();
+  });
+
+  it('pauses on focus, keeps paused when tabbing between Undo and Dismiss, and resumes on blur outside', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let dismissCalls = 0;
+
+    const view = await renderIntoBody(
+      <UndoToast
+        message='Hidden "Swagat"'
+        onUndo={() => {}}
+        onDismiss={() => {
+          dismissCalls += 1;
+        }}
+        autoDismissMs={1000}
+      />
+    );
+
+    const undoButton = Array.from(view.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Undo')
+    )!;
+    const dismissButton = view.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notification"]'
+    )!;
+
+    await act(async () => {
+      t.mock.timers.tick(400);
+    });
+    assert.equal(dismissCalls, 0);
+
+    // Focus Undo button -> pauses with 600ms remaining
+    await act(async () => {
+      undoButton.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    });
+
+    await act(async () => {
+      t.mock.timers.tick(1500);
+    });
+    assert.equal(dismissCalls, 0, 'stays paused while Undo is focused');
+
+    // Move focus from Undo to Dismiss -> relatedTarget is inside toast, so stays paused
+    await act(async () => {
+      undoButton.dispatchEvent(
+        new window.FocusEvent('focusout', { bubbles: true, relatedTarget: dismissButton })
+      );
+      dismissButton.dispatchEvent(
+        new window.FocusEvent('focusin', { bubbles: true, relatedTarget: undoButton })
+      );
+    });
+
+    await act(async () => {
+      t.mock.timers.tick(1500);
+    });
+    assert.equal(dismissCalls, 0, 'stays paused when moving focus between Undo and Dismiss');
+
+    // Blur outside toast -> resumes with 600ms remaining
+    await act(async () => {
+      dismissButton.dispatchEvent(
+        new window.FocusEvent('focusout', { bubbles: true, relatedTarget: document.body })
+      );
+    });
+
+    await act(async () => {
+      t.mock.timers.tick(550);
+    });
+    assert.equal(dismissCalls, 0, 'does not dismiss before remaining 600ms elapses');
+
+    await act(async () => {
+      t.mock.timers.tick(100);
+    });
+    assert.equal(dismissCalls, 1, 'dismisses after remaining time elapses');
+
+    await view.unmount();
+  });
+
+  it('does not reset optional timer on parent re-renders with new inline onDismiss', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let rerenderParent = () => {};
+    let dismissValue = 0;
+
+    function Parent() {
+      const [tick, setTick] = useState(0);
+      rerenderParent = () => setTick((v) => v + 1);
+      return (
+        <UndoToast
+          message='Hidden "Swagat"'
+          onUndo={() => {}}
+          onDismiss={() => {
+            dismissValue = tick + 1;
+          }}
+          autoDismissMs={1000}
+        />
+      );
+    }
+
+    const view = await renderIntoBody(<Parent />);
+
+    await act(async () => {
+      t.mock.timers.tick(600);
+    });
+    await act(async () => rerenderParent());
+    await act(async () => rerenderParent());
+
+    await act(async () => {
+      t.mock.timers.tick(450);
+    });
+    assert.equal(dismissValue, 3, 'fires on original schedule and calls the latest onDismiss');
+
+    await view.unmount();
+  });
+});
