@@ -242,35 +242,21 @@ export function selectScopedStack(
   platformFilter: string
 ): { stack: Recommendation; higherOverallStack?: Recommendation } {
   const overallBest = rankedStacks[0];
-  if (platformFilter === 'all') {
-    return { stack: overallBest };
-  }
-  const matched = rankedStacks.find((s) => s.primaryPlatform === platformFilter) ?? overallBest;
+  if (platformFilter === 'all') return { stack: overallBest };
+  const stack = rankedStacks.find((s) => s.primaryPlatform === platformFilter) ?? overallBest;
   const higherOverallStack =
-    overallBest &&
-    overallBest.primaryPlatform !== matched.primaryPlatform &&
-    overallBest.rawPercentValue > matched.rawPercentValue
+    overallBest && overallBest.primaryPlatform !== stack.primaryPlatform && overallBest.rawPercentValue > stack.rawPercentValue
       ? overallBest
       : undefined;
-  return { stack: matched, higherOverallStack };
+  return { stack, higherOverallStack };
 }
 
-export function calculateBestStack(
-  venue: Venue,
-  cards: CardProfile[],
-  isRentDay: boolean
-): Recommendation {
+export function calculateBestStack(venue: Venue, cards: CardProfile[], isRentDay: boolean): Recommendation {
   const ranked = calculateRankedStacks(venue, cards, isRentDay);
-  const winner: Recommendation = {
-    ...ranked[0],
-    details: [...ranked[0].details],
-  };
-
-  // Preserve backward-compatible arbitrage summary note for single-stack callers
+  const winner: Recommendation = { ...ranked[0], details: [...ranked[0].details] };
   if (ranked.length > 1) {
     const runnersUp = ranked.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
     winner.details.push(`Also on: ${runnersUp}.`);
   }
-
   return winner;
 }
