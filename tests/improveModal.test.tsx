@@ -1,5 +1,6 @@
 import './domSetup';
 import './contrastTokens.test';
+import './targetSizes.test';
 import './undoToast.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
