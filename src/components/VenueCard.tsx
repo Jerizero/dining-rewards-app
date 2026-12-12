@@ -22,26 +22,28 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
-  stack?: Recommendation;
   distance?: number;
+  stack?: Recommendation;
+  isOpen?: boolean;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
 }
 
-export const VenueCard: React.FC<VenueCardProps> = ({
+export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
-  stack: providedStack,
   distance,
+  stack: providedStack,
+  isOpen,
   onHideVenue,
   onFlagVenue,
   onShowDetails,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
-  const open = isOpenNow(venue.hours);
+  const open = isOpen ?? isOpenNow(venue.hours);
   const stack = providedStack ?? calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
@@ -339,4 +341,6 @@ export const VenueCard: React.FC<VenueCardProps> = ({
       </div>
     </article>
   );
-};
+});
+
+VenueCard.displayName = 'VenueCard';

@@ -315,6 +315,98 @@ test('the shipped catalog drops the Pesce Lulu duplicate and keeps the 53rd St r
   assert.ok(VENUE_DEDUPE_DROPS.some(d => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
 });
 
+test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, centroids, and scales linearly', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'short',
+    hours: [],
+  };
+  const branch1: Venue = {
+    ...base,
+    id: 'chain-1',
+    name: 'Sweetgreen',
+    address: '100 Lexington Ave, New York, NY',
+    lat: 40.742,
+    lng: -73.982,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const branch2Thin: Venue = {
+    ...base,
+    id: 'chain-2-thin',
+    name: 'Sweetgreen NYC',
+    address: '500 W 42nd St, New York, NY',
+    lat: 40.759,
+    lng: -73.995,
+  };
+  const branch2Rich: Venue = {
+    ...base,
+    id: 'chain-2-rich',
+    name: 'Sweetgreen',
+    address: '500 W 42nd St, New York, NY',
+    lat: 40.7591,
+    lng: -73.9951,
+    description: 'richer branch description',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const centroidNearBranch1: Venue = {
+    ...base,
+    id: 'chain-1-centroid',
+    name: 'Sweetgreen NYC',
+    address: 'Sweetgreen, Midtown',
+    lat: 40.748,
+    lng: -73.982,
+  };
+
+  const res = dedupeVenues([branch1, branch2Thin, branch2Rich, centroidNearBranch1]);
+  assert.deepEqual(
+    res.venues.map((v) => v.id),
+    ['chain-1', 'chain-2-rich']
+  );
+  assert.deepEqual(res.dropped, [
+    { keptId: 'chain-2-rich', droppedId: 'chain-2-thin', name: 'Sweetgreen' },
+    { keptId: 'chain-1', droppedId: 'chain-1-centroid', name: 'Sweetgreen' },
+  ]);
+
+  // Linear-time regression guard: 4,000 distinct venues + duplicates should complete well under 250ms
+  const largeBatch: Venue[] = [];
+  for (let i = 0; i < 4000; i++) {
+    largeBatch.push({
+      ...base,
+      id: `perf-${i}`,
+      name: `Venue ${i}`,
+      address: `${i + 1} Broadway, New York, NY`,
+      lat: 40.7 + (i % 100) * 0.001,
+      lng: -74.0 + Math.floor(i / 100) * 0.001,
+    });
+  }
+  largeBatch.push({ ...largeBatch[1234], id: 'perf-1234-dup', description: 'longer winning description' });
+  const t0 = performance.now();
+  const largeRes = dedupeVenues(largeBatch);
+  const elapsed = performance.now() - t0;
+  assert.equal(largeRes.venues.length, 4000);
+  assert.equal(largeRes.dropped.length, 1);
+  assert.equal(largeRes.dropped[0].keptId, 'perf-1234-dup');
+  assert.equal(largeRes.dropped[0].droppedId, 'perf-1234');
+  assert.ok(elapsed < 250, `Expected linear-time dedupe under 250ms, got ${elapsed.toFixed(1)}ms`);
+});
+
+test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
+  const sharedNow = new Date(2026, 10, 14, 1, 30); // Saturday Nov 14 2026, 1:30 AM
+  const originalTime = sharedNow.getTime();
+  const lateFriday = [{ days: [5], openHour: 18, closeHour: 26 }]; // Fri 6 PM -> Sat 2 AM
+  const satLunch = [{ days: [6], openHour: 11.5, closeHour: 15 }]; // Sat 11:30 AM -> 3 PM
+  const emptyHours: { days: number[]; openHour: number; closeHour: number }[] = [];
+
+  for (let i = 0; i < 5; i++) {
+    assert.equal(isOpenNow(lateFriday, sharedNow), true);
+    assert.equal(isOpenNow(satLunch, sharedNow), false);
+    assert.equal(isOpenNow(emptyHours, sharedNow), true);
+  }
+  assert.equal(sharedNow.getTime(), originalTime);
+});
+
 // JER-788 piece 4: one next action per available program
 import { venueNextActions } from '../src/utils/nextActions';
 
@@ -354,6 +446,11 @@ test('venue with no programs still gets directions, and no booking action withou
 
 // JER-788 piece 5: neighborhood filter persistence
 import { getSavedNeighborhood, saveNeighborhood } from '../src/utils/storage';
+import {
+  normalizeNeighborhood,
+  buildNeighborhoodOptions,
+  resolveSavedNeighborhood,
+} from '../src/utils/neighborhoods';
 
 test('neighborhood filter round-trips through storage; junk falls back to null', () => {
   assert.equal(getSavedNeighborhood(), null);
@@ -364,4 +461,111 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '123');
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
+});
+
+test('normalizeNeighborhood trims whitespace and maps known typos and venue-prefixed labels', () => {
+  assert.equal(normalizeNeighborhood('Husdon Yards'), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Hudon Yards'), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('  Husdon Yards  '), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Upper West Side 440'), 'Upper West Side');
+  assert.equal(normalizeNeighborhood('Upper West Side (Broadway)'), 'Upper West Side');
+  assert.equal(
+    normalizeNeighborhood('Pera Mediterranean Brasserie - Bryant Park'),
+    'Bryant Park'
+  );
+  assert.equal(
+    normalizeNeighborhood('Thai Pavilion NYC - Midtown West'),
+    'Midtown'
+  );
+  assert.equal(normalizeNeighborhood('  Brooklyn  '), 'Brooklyn');
+  assert.equal(normalizeNeighborhood('West Village'), 'West Village');
+  assert.equal(normalizeNeighborhood(''), '');
+  assert.equal(normalizeNeighborhood('   \t\n  '), '');
+});
+
+test('buildNeighborhoodOptions skips blank values, deduplicates normalized areas, prepends All, and sorts alphabetically', () => {
+  const options = buildNeighborhoodOptions([
+    { neighborhood: 'SoHo' },
+    { neighborhood: 'Husdon Yards' },
+    { neighborhood: 'Hudon Yards' },
+    { neighborhood: 'Hudson Yards' },
+    { neighborhood: '' },
+    { neighborhood: '   ' },
+    { neighborhood: 'Brooklyn' },
+    { neighborhood: 'All' },
+    { neighborhood: 'Astoria' },
+  ]);
+
+  assert.deepEqual(options, ['All', 'Astoria', 'Brooklyn', 'Hudson Yards', 'SoHo']);
+});
+
+test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alphabetical order after All', () => {
+  const options = buildNeighborhoodOptions(VENUES);
+  assert.equal(options[0], 'All');
+
+  const areas = options.slice(1);
+  const expectedSorted = [...areas].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(areas, expectedSorted);
+  assert.equal(new Set(areas).size, areas.length);
+
+  // Every deduplicated venue must match an option in the dropdown
+  const optionSet = new Set<string>(areas);
+  const uncovered = VENUES.filter(
+    (v) => !optionSet.has(normalizeNeighborhood(v.neighborhood))
+  );
+  assert.equal(uncovered.length, 0);
+
+  // Previously unlisted neighborhoods are now selectable
+  for (const area of [
+    'Brooklyn',
+    'Queens',
+    'The Bronx',
+    'Staten Island',
+    'Flatiron',
+    'Harlem',
+    'Hudson Yards',
+    'Bryant Park',
+  ]) {
+    assert.ok(optionSet.has(area), `Expected ${area} to be selectable`);
+  }
+
+  // Known typos and venue-prefixed labels are collapsed into canonical names
+  for (const alias of [
+    'Husdon Yards',
+    'Hudon Yards',
+    'Upper West Side 440',
+    'Upper West Side (Broadway)',
+    'Pera Mediterranean Brasserie - Bryant Park',
+    'Thai Pavilion NYC - Midtown West',
+  ]) {
+    assert.ok(!optionSet.has(alias), `Expected alias ${alias} to be normalized away`);
+  }
+});
+
+test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorage values', () => {
+  const options = buildNeighborhoodOptions(VENUES);
+
+  assert.equal(resolveSavedNeighborhood('All', options), 'All');
+  assert.equal(resolveSavedNeighborhood('Brooklyn', options), 'Brooklyn');
+  assert.equal(resolveSavedNeighborhood('  Queens  ', options), 'Queens');
+
+  // Legacy aliased values resolve to their canonical selectable option
+  assert.equal(resolveSavedNeighborhood('Husdon Yards', options), 'Hudson Yards');
+  assert.equal(resolveSavedNeighborhood('Hudon Yards', options), 'Hudson Yards');
+  assert.equal(resolveSavedNeighborhood('Upper West Side 440', options), 'Upper West Side');
+  assert.equal(
+    resolveSavedNeighborhood('Pera Mediterranean Brasserie - Bryant Park', options),
+    'Bryant Park'
+  );
+  assert.equal(
+    resolveSavedNeighborhood('Thai Pavilion NYC - Midtown West', options),
+    'Midtown'
+  );
+
+  // Invalid, removed, blank, or null values fall back cleanly to 'All'
+  assert.equal(resolveSavedNeighborhood('Atlantis', options), 'All');
+  assert.equal(resolveSavedNeighborhood('', options), 'All');
+  assert.equal(resolveSavedNeighborhood('   ', options), 'All');
+  assert.equal(resolveSavedNeighborhood(null, options), 'All');
+  assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
 });
