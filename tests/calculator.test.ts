@@ -465,3 +465,211 @@ test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorag
   assert.equal(resolveSavedNeighborhood(null, options), 'All');
   assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
 });
+
+// Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts
+import {
+  effectiveVerifiedAt,
+  isOfferExpired,
+  offerFreshnessState,
+  venueFreshnessState,
+  venueRewardTermsLine,
+} from '../src/utils/freshness';
+import { detectVenueConflicts } from '../src/utils/calculator';
+
+test('isOfferExpired and offerFreshnessState evaluate expiresAt and verifiedAt fallback', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  assert.equal(isOfferExpired({ expiresAt: '2026-12-10' }, now), true);
+  assert.equal(isOfferExpired({ expiresAt: '2026-12-11' }, now), false);
+  assert.equal(isOfferExpired({ expiresAt: '2026-12-12' }, now), false);
+  assert.equal(isOfferExpired({ expiresAt: '2026-12-11T08:00:00Z' }, now), true);
+  assert.equal(isOfferExpired({}, now), false);
+
+  assert.equal(
+    offerFreshnessState({ verifiedAt: '2026-12-10', expiresAt: '2026-12-01' }, '2026-12-10', now),
+    'hidden'
+  );
+  assert.equal(
+    offerFreshnessState({ verifiedAt: '2026-10-01' }, '2026-12-10', now),
+    'hidden'
+  );
+  assert.equal(
+    offerFreshnessState({}, '2026-12-06', now),
+    'fresh'
+  );
+  assert.equal(
+    offerFreshnessState({}, '2026-11-15', now),
+    'muted'
+  );
+});
+
+test('venueFreshnessState returns hidden when catalog > 45d or all available offers expired', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const singleExpired: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+  };
+  assert.equal(venueFreshnessState(singleExpired, '2026-12-06', now), 'hidden');
+
+  const partialExpired: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+  assert.equal(venueFreshnessState(partialExpired, '2026-12-06', now), 'fresh');
+
+  // Stale catalog hides even venues with no enrolled programs
+  assert.equal(venueFreshnessState(baseVenue, '2026-10-01', now), 'hidden');
+});
+
+test('calculateBestStack gates hidden freshness and withholds all reward percentages', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const venue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, rewardPercentage: 30, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const stale = calculateBestStack(venue, cards, true, { asOf: '2026-10-15', now });
+  assert.equal(stale.freshness, 'hidden');
+  assert.equal(stale.rawPercentValue, 0);
+  assert.equal(stale.effectiveValue, 'Re-verify');
+  assert.doesNotMatch(stale.headline, /%/);
+  assert.doesNotMatch(stale.directive, /%/);
+  assert.doesNotMatch(stale.effectiveValue, /%/);
+  assert.match(stale.directive, /Re-verify before relying/);
+  assert.equal(stale.warnings[0]?.code, 'stale-terms');
+  assert.deepEqual(stale.conflicts, []);
+});
+
+test('calculateBestStack excludes expired offers while keeping valid offers and avoids false conflicts', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const venue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 35, expiresAt: '2026-12-01' },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+  const rec = calculateBestStack(venue, cards, false, { asOf: '2026-12-06', now });
+  assert.equal(rec.primaryPlatform, 'Bilt');
+  assert.equal(rec.conflicts.length, 0);
+});
+
+test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on all Rent Day recommendations', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const testVenues: Venue[] = [
+    baseVenue,
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+    { ...baseVenue, seated: { available: true, rewardPercentage: 30, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+  ];
+  for (const v of testVenues) {
+    const rec = calculateBestStack(v, cards, true, { asOf: '2026-12-06', now });
+    const cap = rec.warnings.find((w) => w.code === 'rent-day-cap');
+    assert.ok(cap, `expected rent-day-cap warning for ${rec.primaryPlatform}`);
+    assert.match(cap.label, /1,000 pt cap/);
+    assert.match(cap.detail, /\$333\.33/);
+    assert.match(cap.detail, /\$692\.31/);
+    assert.match(cap.detail, /Amex Gold/);
+  }
+});
+
+test('calculateBestStack surfaces per-offer capNote warnings', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const venue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 20, bookingRequired: false, capNote: '$50 max reward per check' },
+  };
+  const rec = calculateBestStack(venue, cards, false, { asOf: '2026-12-06', now });
+  assert.ok(rec.warnings.some((w) => w.code === 'offer-cap' && w.label === '$50 max reward per check'));
+});
+
+test('detectVenueConflicts flags all mutually exclusive program pairs deterministically', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+
+  const inKindAndBilt = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    },
+    opts
+  );
+  assert.deepEqual(inKindAndBilt.map((c) => c.programs), [['inKind', 'Bilt']]);
+
+  const inKindAndSeated = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    },
+    opts
+  );
+  assert.deepEqual(inKindAndSeated.map((c) => c.programs), [['inKind', 'Seated']]);
+
+  const allThreeAndBooking = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      seated: { available: true, rewardPercentage: 30, bookingRequired: true },
+      bookingUrl: 'https://resy.com/cities/ny/test',
+    },
+    opts
+  );
+  assert.deepEqual(
+    allThreeAndBooking.map((c) => c.programs),
+    [
+      ['inKind', 'Bilt'],
+      ['inKind', 'Seated'],
+      ['Seated', 'Book'],
+    ]
+  );
+
+  // Walk-in Seated does not conflict with bookingUrl
+  const walkInSeated = detectVenueConflicts(
+    {
+      ...baseVenue,
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+      bookingUrl: 'https://resy.com/cities/ny/test',
+    },
+    opts
+  );
+  assert.deepEqual(walkInSeated, []);
+});
+
+test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer and exclude hidden offers when others are visible', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const mixedFallback: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  assert.equal(effectiveVerifiedAt(mixedFallback, '2026-11-01', now), '2026-11-01');
+  assert.match(venueRewardTermsLine(mixedFallback, '2026-11-01', now), /Nov 1, 2026 \(may be stale - re-verify\) · Seated \/ Bilt/);
+
+  const hiddenAndFresh: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  assert.equal(effectiveVerifiedAt(hiddenAndFresh, '2026-12-06', now), '2026-12-06');
+  const terms = venueRewardTermsLine(hiddenAndFresh, '2026-12-06', now);
+  assert.match(terms, /Dec 6, 2026 · Bilt$/);
+  assert.doesNotMatch(terms, /Sep 1|inKind/);
+});
+
+test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const noBiltCards: CardProfile[] = [
+    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
+    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: false },
+  ];
+  const rec = calculateBestStack(
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    noBiltCards,
+    true,
+    { asOf: '2026-12-06', now }
+  );
+  assert.ok(!rec.warnings.some((w) => w.code === 'rent-day-cap'));
+});

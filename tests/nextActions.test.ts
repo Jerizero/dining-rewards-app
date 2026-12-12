@@ -73,3 +73,65 @@ test('stale catalog hides program actions but keeps directions and booking', asy
     ['inKind', 'Seated', 'Go', 'Book']
   );
 });
+
+test('venueNextActions flags inKind against Bilt & Seated and flags Seated bookingRequired against third-party Book link', () => {
+  const venue = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: true, rewardPercentage: 15 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(venue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+
+  assert.equal(byProgram.inKind.exclusivityGroup, 'in-app-exclusive');
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Bilt', 'Seated']);
+  assert.match(byProgram.inKind.conflictNote ?? '', /forfeits card-linked rewards/i);
+
+  assert.equal(byProgram.Seated.exclusivityGroup, 'card-linked');
+  assert.deepEqual(byProgram.Seated.conflictsWith, ['inKind', 'Book']);
+  assert.match(byProgram.Seated.conflictNote ?? '', /third-party booking links/i);
+
+  assert.equal(byProgram.Bilt.exclusivityGroup, 'card-linked');
+  assert.deepEqual(byProgram.Bilt.conflictsWith, ['inKind']);
+
+  assert.equal(byProgram.Book.exclusivityGroup, 'venue');
+  assert.deepEqual(byProgram.Book.conflictsWith, ['Seated']);
+  assert.match(byProgram.Book.conflictNote ?? '', /skips Seated/i);
+});
+
+test('venueNextActions omits expired offers', () => {
+  const venue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(venue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  assert.deepEqual(
+    actions.map((a) => a.program),
+    ['Bilt', 'Go']
+  );
+  assert.equal(actions[0].conflictsWith, undefined);
+});
+
+test('venueNextActions omits individual offers whose verifiedAt is older than 45 days', () => {
+  const venue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(venue, 'https://maps.example.com', {
+    asOf: '2026-12-06',
+    now: new Date('2026-12-12T12:00:00Z'),
+  });
+  assert.deepEqual(actions.map((a) => a.program), ['Bilt', 'Go']);
+  assert.equal(actions[0].conflictsWith, undefined);
+});

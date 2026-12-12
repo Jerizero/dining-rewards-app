@@ -1,0 +1,157 @@
+import './domSetup';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { VenueCard } from '../src/components/VenueCard';
+import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import type { CardProfile, Venue } from '../src/types';
+
+const cards: CardProfile[] = [
+  { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+];
+
+const swagatVenue: Venue = {
+  id: 'swagat',
+  name: 'Swagat',
+  neighborhood: 'Upper West Side',
+  address: '411 Amsterdam Ave, New York, NY 10024',
+  lat: 40.7834,
+  lng: -73.9776,
+  cuisine: 'Indian',
+  priceRange: '$$',
+  description: 'Classic Upper West Side Indian dining.',
+  hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+  inKind: { available: true, bonusPercentage: 20 },
+  seated: { available: true, rewardPercentage: 30, bookingRequired: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bookingUrl: 'https://resy.com/cities/ny/swagat',
+};
+
+async function withMounted(el: React.ReactElement, check: (container: HTMLDivElement) => Promise<void> | void) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(el));
+  try {
+    await check(container);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}
+
+describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts', () => {
+  it('withholds all reward percentages in VenueCard when catalog is older than 45 days', async () => {
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay onHideVenue={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /%/, 'stale VenueCard must not display any reward percentage');
+        assert.match(text, /too stale to show\. Re-verify before relying/i);
+      }
+    );
+  });
+
+  it('withholds all reward percentages in VenueCard when offer expiresAt is in the past', async () => {
+    const expiredVenue: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+    };
+    await withMounted(
+      <VenueCard venue={expiredVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /%/, 'expired VenueCard must not display any reward percentage');
+        assert.match(text, /Re-verify before relying/i);
+      }
+    );
+  });
+
+  it('renders inline Rent Day cap and conflict pills and expanded crossover details in VenueCard', async () => {
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        const collapsedText = container.textContent ?? '';
+        assert.match(collapsedText, /1,000 pt cap \(\$333 max\)/);
+        assert.match(collapsedText, /Conflict: inKind forfeits Bilt & Seated/);
+
+        const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+        assert.ok(expandBtn, 'expand button exists');
+        await act(async () => expandBtn.click());
+
+        const expandedText = container.textContent ?? '';
+        assert.match(expandedText, /\$333\.33/);
+        assert.match(expandedText, /\$692\.31/);
+        assert.match(expandedText, /Amex Gold/);
+        assert.match(expandedText, /Pay in-app with inKind OR swipe a linked card/);
+      }
+    );
+  });
+
+  it('withholds all reward percentages in VenueDetailModal when stale', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /%/, 'stale VenueDetailModal must not display any reward percentage');
+        assert.match(text, /Re-verify before relying/i);
+      }
+    );
+  });
+
+  it('groups stackable vs mutually exclusive actions and shows Rent Day cap in VenueDetailModal', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /1,000 pt cap/);
+        assert.match(text, /\$333\.33/);
+        assert.match(text, /\$692\.31/);
+        assert.match(text, /Stackable with card/i);
+        assert.match(text, /Mutually exclusive/i);
+        assert.match(text, /forfeits card-linked Bilt & Seated rewards/i);
+      }
+    );
+  });
+
+  it('does not render mutually exclusive panel when inKind overlaps only with Blackbird', async () => {
+    const inKindBlackbird: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      blackbird: { available: true, flyEarn: 50 },
+    };
+    await withMounted(
+      <VenueDetailModal venue={inKindBlackbird} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Mutually exclusive/i);
+        assert.doesNotMatch(text, /forfeits card-linked/i);
+      }
+    );
+  });
+
+  it('hides stale individual offers and their dates in VenueDetailModal when another offer is fresh', async () => {
+    const mixedStale: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+    await withMounted(
+      <VenueDetailModal venue={mixedStale} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /20%/);
+        assert.doesNotMatch(text, /Sep 1, 2026/);
+        assert.doesNotMatch(text, /Mutually exclusive/i);
+        assert.match(text, /Dec 6, 2026/);
+        assert.match(text, /Bilt/);
+      }
+    );
+  });
+});
