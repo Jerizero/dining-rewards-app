@@ -73,22 +73,22 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 aria-pressed={isEnabled}
                 onClick={() => onToggleCard(card.id)}
-                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-left transition-[color,background-color,border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-left transition-[color,background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   isEnabled
                     ? 'bg-zinc-950 border-blue-500/50 shadow-sm'
-                    : 'bg-zinc-900/60 border-zinc-800/80 opacity-60'
+                    : 'bg-zinc-900 border-zinc-800'
                 }`}
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-white text-sm">{card.name}</span>
+                    <span className={`font-semibold text-sm ${isEnabled ? 'text-white' : 'text-zinc-300'}`}>{card.name}</span>
                     {card.rentDayMultiplier && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 tabular-nums">
                         {card.rentDayMultiplier}x Rent Day
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
+                  <p className={`text-xs mt-0.5 tabular-nums ${isEnabled ? 'text-zinc-400' : 'text-text-muted-neutral'}`}>
                     {card.diningMultiplier}x on dining ({card.pointType})
                   </p>
                 </div>

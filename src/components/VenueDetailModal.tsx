@@ -73,7 +73,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             <p className="text-xs text-zinc-400 mt-0.5">
               {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
             </p>
-            <p className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
+            <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
               <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
             </p>
           </div>
@@ -91,14 +91,14 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
-            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-zinc-500'}`}>
+            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
               <Clock className="w-3.5 h-3.5" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
             </span>
-            <span className="text-zinc-500">{formatHours(venue.hours)}</span>
+            <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
             {venue.rating !== undefined && (
               <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto tabular-nums">
                 <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> {venue.rating}
-                {venue.reviewCount !== undefined && <span className="text-zinc-500 font-normal">({venue.reviewCount})</span>}
+                {venue.reviewCount !== undefined && <span className="text-text-muted-neutral font-normal">({venue.reviewCount})</span>}
               </span>
             )}
           </div>
@@ -108,7 +108,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* Best stack */}
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Best way to pay</h3>
+              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
               {freshness !== 'hidden' && (
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
                   {stack.effectiveValue}
@@ -116,7 +116,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               )}
             </div>
             {freshness === 'hidden' ? (
-              <p className="text-xs text-zinc-400 italic text-pretty">{termsLine}</p>
+              <p className="text-xs text-text-muted-neutral italic text-pretty">{termsLine}</p>
             ) : (
               <>
                 <p className="text-sm font-bold text-white">{stack.headline}</p>
@@ -132,7 +132,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* Compare all programs (multi-program venues only) */}
           {rankedStacks.length >= 2 && freshness !== 'hidden' && (
             <section className="space-y-2" aria-label="Compare all programs">
-              <h3 className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Compare all programs</h3>
+              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {rankedStacks.map((item, idx) => {
                   const isBest = idx === 0;
@@ -172,9 +172,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* One next action per program */}
           <div>
-            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-2">Next actions</p>
+            <p className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-2">Next actions</p>
             {freshness === 'hidden' && (
-              <p className="text-[11px] text-zinc-500 italic mb-2 text-pretty">{termsLine}</p>
+              <p className="text-[11px] text-text-muted-neutral italic mb-2 text-pretty">{termsLine}</p>
             )}
             <ul className="space-y-1.5">
               {actions.map((a) => (
@@ -201,7 +201,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               ))}
             </ul>
             {freshness !== 'hidden' && (
-              <p className={`text-[10px] mt-2 text-pretty ${freshness === 'muted' ? 'text-amber-500/80' : 'text-zinc-600'}`}>
+              <p className={`text-[10px] mt-2 text-pretty ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted-neutral'}`}>
                 {termsLine}
               </p>
             )}
