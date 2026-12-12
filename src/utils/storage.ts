@@ -178,9 +178,10 @@ export function hideVenue(
   currentIdsOrVenueId: string[] | string,
   maybeVenueId?: string
 ): string[] {
+  const stored = getHiddenVenueIds();
   const current = Array.isArray(currentIdsOrVenueId)
-    ? currentIdsOrVenueId
-    : getHiddenVenueIds();
+    ? Array.from(new Set([...stored, ...currentIdsOrVenueId]))
+    : stored;
   const venueId = Array.isArray(currentIdsOrVenueId)
     ? (maybeVenueId as string)
     : currentIdsOrVenueId;
@@ -200,9 +201,10 @@ export function unhideVenue(
   currentIdsOrVenueId: string[] | string,
   maybeVenueId?: string
 ): string[] {
+  const stored = getHiddenVenueIds();
   const current = Array.isArray(currentIdsOrVenueId)
-    ? currentIdsOrVenueId
-    : getHiddenVenueIds();
+    ? Array.from(new Set([...stored, ...currentIdsOrVenueId]))
+    : stored;
   const venueId = Array.isArray(currentIdsOrVenueId)
     ? (maybeVenueId as string)
     : currentIdsOrVenueId;

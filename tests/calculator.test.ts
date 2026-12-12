@@ -554,3 +554,20 @@ test('getHiddenVenueIds handles corrupt JSON and non-array payloads safely', () 
     assert.deepEqual(getHiddenVenueIds(), ['v-1', 'v-2']);
   });
 });
+
+test('hideVenue and unhideVenue preserve venues hidden in another tab when called with a stale snapshot', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Tab 1 hides venue A
+    assert.deepEqual(hideVenue([], 'A'), ['A']);
+    assert.deepEqual(getHiddenVenueIds(), ['A']);
+
+    // Tab 2 still has stale state [] and hides venue B -> must keep A and add B
+    assert.deepEqual(hideVenue([], 'B'), ['A', 'B']);
+    assert.deepEqual(getHiddenVenueIds(), ['A', 'B']);
+
+    // Tab 1 has stale state ['A'] and unhides A -> must keep B
+    assert.deepEqual(unhideVenue(['A'], 'A'), ['B']);
+    assert.deepEqual(getHiddenVenueIds(), ['B']);
+  });
+});

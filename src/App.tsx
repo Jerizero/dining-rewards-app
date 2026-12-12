@@ -147,8 +147,7 @@ export const App: React.FC = () => {
   // Hide action with Undo toast
   const handleHideVenue = (id: string) => {
     const venue = VENUES.find((v) => v.id === id);
-    const updated = hideVenue(hiddenIds, id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => hideVenue(prev, id));
     if (venue) {
       setUndoToast({ id, name: venue.name });
     }
@@ -157,16 +156,15 @@ export const App: React.FC = () => {
   // Undo hide action
   const handleUndoHide = () => {
     if (undoToast) {
-      const updated = unhideVenue(hiddenIds, undoToast.id);
-      setHiddenIds(updated);
+      const venueId = undoToast.id;
+      setHiddenIds((prev) => unhideVenue(prev, venueId));
       setUndoToast(null);
     }
   };
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
-    const updated = unhideVenue(hiddenIds, id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => unhideVenue(prev, id));
   };
 
   // Restore all hidden action
