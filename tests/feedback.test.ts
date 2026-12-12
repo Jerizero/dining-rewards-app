@@ -13,6 +13,7 @@ import {
 } from '../src/utils/feedback';
 import {
   createFeedbackRateLimiter,
+  getClientIp,
   handleFeedbackRequest,
 } from '../src/utils/feedbackHandler';
 import { POST } from '../api/feedback';
@@ -380,6 +381,132 @@ describe('api/feedback serverless handler', () => {
     assert.equal(r2.status, 201);
     assert.equal(r3.status, 429);
     assert.ok(Number(r3.headers.get('retry-after')) >= 1);
+  });
+
+  it('prevents rate-limit bypass via spoofed leftmost x-forwarded-for when x-vercel-forwarded-for is set', async () => {
+    const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2 });
+    const fetchFn = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            teams: { nodes: [{ id: 'team-jer' }] },
+            issueCreate: { success: true, issue: { identifier: 'JER-901', url: 'https://linear.app/jeriel/issue/JER-901' } },
+          },
+        }),
+        { status: 200 }
+      )) as unknown as typeof fetch;
+
+    for (let i = 0; i < 2; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, {
+          headers: {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-forwarded-for': '198.51.100.10',
+          },
+        }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 1000 + i }
+      );
+      assert.equal(res.status, 201);
+    }
+
+    for (let i = 1; i <= 5; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, {
+          headers: {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-real-ip': '198.51.100.10',
+            'x-forwarded-for': `203.0.113.${i}, 198.51.100.10`,
+          },
+        }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 2000 + i }
+      );
+      assert.equal(res.status, 429);
+      assert.ok(Number(res.headers.get('retry-after')) >= 1);
+    }
+  });
+
+  it('uses rightmost x-forwarded-for entry when platform headers are absent', async () => {
+    const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2 });
+    const fetchFn = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            teams: { nodes: [{ id: 'team-jer' }] },
+            issueCreate: { success: true, issue: { identifier: 'JER-902', url: 'https://linear.app/jeriel/issue/JER-902' } },
+          },
+        }),
+        { status: 200 }
+      )) as unknown as typeof fetch;
+
+    for (let i = 0; i < 2; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, { ip: '198.51.100.10' }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 1000 + i }
+      );
+      assert.equal(res.status, 201);
+    }
+
+    for (let i = 1; i <= 5; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, {
+          ip: `203.0.113.${i}, 198.51.100.10`,
+        }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 2000 + i }
+      );
+      assert.equal(res.status, 429);
+      assert.ok(Number(res.headers.get('retry-after')) >= 1);
+    }
+  });
+
+  it('prefers x-vercel-forwarded-for over x-real-ip and x-forwarded-for, validating IP format', () => {
+    const vercelReq = new Request('https://example.test/api/feedback', {
+      headers: {
+        'x-vercel-forwarded-for': '198.51.100.10',
+        'x-real-ip': '203.0.113.5',
+        'x-forwarded-for': '203.0.113.99, 203.0.113.5',
+      },
+    });
+    assert.equal(getClientIp(vercelReq), '198.51.100.10');
+
+    const realIpReq = new Request('https://example.test/api/feedback', {
+      headers: {
+        'x-real-ip': '2001:DB8::1',
+        'x-forwarded-for': '203.0.113.99, 198.51.100.10',
+      },
+    });
+    assert.equal(getClientIp(realIpReq), '2001:db8::1');
+
+    const invalidReq = new Request('https://example.test/api/feedback', {
+      headers: {
+        'x-vercel-forwarded-for': 'not-an-ip',
+        'x-real-ip': '999.999.999.999',
+        'x-forwarded-for': '198.51.100.10, garbage',
+      },
+    });
+    assert.equal(getClientIp(invalidReq), 'unknown');
+
+    const emptyReq = new Request('https://example.test/api/feedback');
+    assert.equal(getClientIp(emptyReq), 'unknown');
+  });
+
+  it('does not evict active rate-limited buckets ahead of non-limited buckets during key floods', () => {
+    const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2, maxBuckets: 3 });
+    assert.equal(limiter.check('198.51.100.10', 1000).allowed, true);
+    assert.equal(limiter.check('198.51.100.10', 1001).allowed, true);
+    assert.equal(limiter.check('198.51.100.10', 1002).allowed, false);
+
+    // Flood with many distinct single-request keys beyond maxBuckets
+    for (let i = 1; i <= 10; i++) {
+      assert.equal(limiter.check(`203.0.113.${i}`, 1100 + i).allowed, true);
+    }
+
+    // Active rate-limited client must remain blocked until window expires
+    const stillBlocked = limiter.check('198.51.100.10', 2000);
+    assert.equal(stillBlocked.allowed, false);
+
+    // Once the window expires, the client is allowed again
+    const afterExpiry = limiter.check('198.51.100.10', 62_000);
+    assert.equal(afterExpiry.allowed, true);
   });
 
   it('returns clear non-200 error when LINEAR_API_KEY is missing without calling fetch', async () => {

@@ -38,6 +38,14 @@ export function createFeedbackRateLimiter(options?: {
         buckets.delete(k);
       }
     }
+    if (buckets.size >= maxBuckets) {
+      for (const [k, entry] of buckets) {
+        if (buckets.size < maxBuckets) break;
+        if (entry.count < maxRequests) {
+          buckets.delete(k);
+        }
+      }
+    }
     while (buckets.size >= maxBuckets) {
       const oldestKey = buckets.keys().next().value;
       if (oldestKey === undefined) break;
@@ -49,6 +57,9 @@ export function createFeedbackRateLimiter(options?: {
     check(key: string, now: number = Date.now()) {
       const existing = buckets.get(key);
       if (!existing || existing.resetAt <= now) {
+        if (existing) {
+          buckets.delete(key);
+        }
         if (buckets.size >= maxBuckets) {
           pruneExpired(now);
         }
@@ -89,14 +100,94 @@ function jsonResponse(
   });
 }
 
-function getClientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first.slice(0, 64);
+function isValidIpv4(value: string): boolean {
+  const octets = value.split('.');
+  if (octets.length !== 4) return false;
+  for (const octet of octets) {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(octet)) return false;
+    if (Number(octet) > 255) return false;
   }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp.slice(0, 64);
+  return true;
+}
+
+function isValidIpv6(value: string): boolean {
+  if (!value.includes(':') || value.length > 45 || value.includes(':::')) {
+    return false;
+  }
+  const halves = value.split('::');
+  if (halves.length > 2) return false;
+
+  const hasDoubleColon = halves.length === 2;
+  const leftGroups = halves[0] ? halves[0].split(':') : [];
+  const rightGroups = halves[1] ? halves[1].split(':') : [];
+
+  let embeddedIpv4 = false;
+  if (rightGroups.length > 0 && rightGroups[rightGroups.length - 1].includes('.')) {
+    const ipv4Candidate = rightGroups.pop()!;
+    if (!isValidIpv4(ipv4Candidate)) return false;
+    embeddedIpv4 = true;
+  } else if (!hasDoubleColon && leftGroups.length > 0 && leftGroups[leftGroups.length - 1].includes('.')) {
+    const ipv4Candidate = leftGroups.pop()!;
+    if (!isValidIpv4(ipv4Candidate)) return false;
+    embeddedIpv4 = true;
+  }
+
+  const allHexGroups = [...leftGroups, ...rightGroups];
+  for (const group of allHexGroups) {
+    if (!/^[0-9a-fA-F]{1,4}$/.test(group)) return false;
+  }
+
+  const totalGroups = allHexGroups.length + (embeddedIpv4 ? 2 : 0);
+  return hasDoubleColon ? totalGroups < 8 : totalGroups === 8;
+}
+
+function normalizeIp(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64) return null;
+
+  if (trimmed.startsWith('[')) {
+    const bracketed = /^\[([^\]]+)\](?::\d{1,5})?$/.exec(trimmed);
+    if (!bracketed) return null;
+    return isValidIpv6(bracketed[1]) ? bracketed[1].toLowerCase() : null;
+  }
+
+  if (isValidIpv4(trimmed)) {
+    return trimmed;
+  }
+
+  const ipv4WithPort = /^([^:]+):(\d{1,5})$/.exec(trimmed);
+  if (ipv4WithPort && isValidIpv4(ipv4WithPort[1])) {
+    return ipv4WithPort[1];
+  }
+
+  if (isValidIpv6(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
+  return null;
+}
+
+function extractRightmostIp(headerValue: string | null): string | null {
+  if (!headerValue) return null;
+  const entries = headerValue.split(',');
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const candidate = entries[i].trim();
+    if (!candidate) continue;
+    return normalizeIp(candidate);
+  }
+  return null;
+}
+
+export function getClientIp(request: Request): string {
+  const vercelIp = extractRightmostIp(request.headers.get('x-vercel-forwarded-for'));
+  if (vercelIp) return vercelIp;
+
+  const realIp = normalizeIp(request.headers.get('x-real-ip') ?? '');
+  if (realIp) return realIp;
+
+  const forwardedIp = extractRightmostIp(request.headers.get('x-forwarded-for'));
+  if (forwardedIp) return forwardedIp;
+
   return 'unknown';
 }
 
