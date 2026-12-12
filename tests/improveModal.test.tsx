@@ -1,4 +1,6 @@
 import './domSetup';
+import './storage.test';
+import './undoAndFocus.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
