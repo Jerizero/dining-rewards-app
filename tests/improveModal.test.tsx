@@ -1,6 +1,7 @@
 import './domSetup';
 import './venueUi.test';
 import './contrastTokens.test';
+import './targetSizes.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';

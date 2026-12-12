@@ -9,6 +9,7 @@ interface FilterBarProps {
   onCuisineChange: (c: CuisineType) => void;
   selectedNeighborhood: Neighborhood;
   onNeighborhoodChange: (n: Neighborhood) => void;
+  neighborhoods?: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
   platformFilter: string;
@@ -39,30 +40,6 @@ const CUISINES: CuisineType[] = [
   'Bakery & Coffee',
 ];
 
-const NEIGHBORHOODS: Neighborhood[] = [
-  'All',
-  'West Village',
-  'SoHo',
-  'Lower East Side',
-  'East Village',
-  'Flatiron & NoMad',
-  'Chelsea',
-  'Midtown',
-  "Hell's Kitchen",
-  'Upper East Side',
-  'Upper West Side',
-  'Tribeca & FiDi',
-  'Nolita',
-  'Chinatown & Little Italy',
-  'Williamsburg',
-  'Greenpoint',
-  'DUMBO & Heights',
-  'Park Slope & Boerum Hill',
-  'Bushwick',
-  'Astoria',
-  'Long Island City',
-];
-
 const PLATFORMS = [
   { value: 'all', label: 'All Programs' },
   { value: 'inKind', label: 'inKind' },
@@ -79,6 +56,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onCuisineChange,
   selectedNeighborhood,
   onNeighborhoodChange,
+  neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
   platformFilter,
@@ -112,13 +90,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-8 py-1.5 bg-[#141923] border border-slate-700/80 rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:border-emerald-400/60 focus-visible:ring-2 focus-visible:ring-emerald-400/40 transition-colors duration-150"
+              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] border border-slate-700/80 rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:border-emerald-400/60 focus-visible:ring-2 focus-visible:ring-emerald-400/40 transition-colors duration-150"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -164,7 +142,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] border-slate-700/80 text-slate-200'
             }`}
           >
-            {NEIGHBORHOODS.map((area) => (
+            {neighborhoods.map((area) => (
               <option key={area} value={area} className="bg-[#141923] text-slate-100">
                 {area === 'All' ? 'All Areas' : area}
               </option>
