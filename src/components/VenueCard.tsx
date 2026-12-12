@@ -151,7 +151,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
               )}
 
               <span className="text-zinc-700" aria-hidden="true">•</span>
-              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-zinc-500'}`}>
+              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
@@ -174,7 +174,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             <button
               type="button"
               onClick={() => onHideVenue(venue.id)}
-              className="p-1.5 text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Hide this place"
               aria-label={`Hide ${venue.name}`}
             >
@@ -228,7 +228,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             </span>
           )}
           <span
-            className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-slate-500'}`}
+            className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}
             title={termsLine}
           >
             {compactTerms}
