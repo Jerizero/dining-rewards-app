@@ -142,7 +142,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-zinc-200 hover:text-amber-300 font-medium inline-flex items-center gap-1 underline decoration-white/20 underline-offset-2 hover:decoration-amber-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+                className="min-h-6 min-w-6 py-1 text-zinc-200 hover:text-amber-300 font-medium inline-flex items-center gap-1 underline decoration-white/20 underline-offset-2 hover:decoration-amber-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
                 title={`Open ${venue.name} in Google Maps`}
               >
                 <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" aria-hidden="true" />
@@ -296,7 +296,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   All programs
                 </button>
