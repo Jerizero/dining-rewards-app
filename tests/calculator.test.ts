@@ -376,3 +376,53 @@ test('POINT_TYPE_CENTS_PER_POINT maps all supported CardProfile point types incl
   const direct = calculateBestStack(baseVenue, capOneCard, false);
   assert.equal(direct.rawPercentValue, 5.4);
 });
+
+test('Bilt Neighborhood Dining only combines Nx with Bilt Points cards and keeps other currencies separate', () => {
+  const biltVenue: Venue = {
+    ...baseVenue,
+    id: 'bilt-only',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+
+  // Cash-back card (Robinhood 3%) must not be summed as 5 + 3 = 8x
+  const robinhood = calculateBestStack(biltVenue, walletWithOnly(['robinhood']), false);
+  assert.equal(robinhood.primaryPlatform, 'Bilt');
+  assert.equal(robinhood.rawPercentValue, 12);
+  assert.equal(robinhood.headline, '5x Bilt + 3% Cash Back');
+  assert.equal(robinhood.effectiveValue, '~12% back');
+  assert.doesNotMatch(robinhood.headline, /\b8x\b/);
+  assert.doesNotMatch(robinhood.effectiveValue, /\b8x\b/);
+
+  // CapOne Miles (Savor 3x) must not be summed as 5 + 3 = 8x
+  const savorWallet: CardProfile[] = [
+    { id: 'savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles', enabled: true },
+  ];
+  const savor = calculateBestStack(biltVenue, savorWallet, false);
+  assert.equal(savor.primaryPlatform, 'Bilt');
+  assert.equal(savor.rawPercentValue, 14.4);
+  assert.equal(savor.headline, '5x Bilt + 3x CapOne Miles');
+  assert.equal(savor.effectiveValue, '~14.4% back');
+  assert.doesNotMatch(savor.headline, /\b8x\b/);
+
+  // Chase UR (CSR 3x) and Amex MR (Amex Gold 4x) keep Bilt bonus separate
+  const csr = calculateBestStack(biltVenue, walletWithOnly(['csr']), false);
+  assert.equal(csr.rawPercentValue, 15);
+  assert.equal(csr.headline, '5x Bilt + 3x Chase UR');
+  assert.equal(csr.effectiveValue, '~15% back');
+
+  const amex = calculateBestStack(biltVenue, walletWithOnly(['amex-gold']), false);
+  assert.equal(amex.rawPercentValue, 17);
+  assert.equal(amex.headline, '5x Bilt + 4x Amex MR');
+  assert.equal(amex.effectiveValue, '~17% back');
+
+  // Bilt Mastercard (Bilt Points) combines 5x + 3x = 8x (normal) and 5x + 6x = 11x (Rent Day)
+  const biltNormal = calculateBestStack(biltVenue, walletWithOnly(['bilt']), false);
+  assert.equal(biltNormal.rawPercentValue, 14.4);
+  assert.equal(biltNormal.headline, '8x Bilt Points (Bilt Card + Bilt Dining)');
+  assert.equal(biltNormal.effectiveValue, '8x (~14.4%)');
+
+  const biltRentDay = calculateBestStack(biltVenue, walletWithOnly(['bilt']), true);
+  assert.equal(biltRentDay.rawPercentValue, 19.8);
+  assert.equal(biltRentDay.headline, 'Rent Day Peak: 11x Bilt Points');
+  assert.equal(biltRentDay.effectiveValue, '11x (~19.8%)');
+});

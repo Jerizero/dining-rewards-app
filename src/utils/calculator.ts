@@ -242,19 +242,29 @@ export function calculateBestStack(
   // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked card — Amex Gold 4x + Bilt bonus beats Bilt Card 3x on non-Rent Days!)
   if (venue.bilt?.available) {
     const basePts = venue.bilt.baseMultiplier;
-    const cardMult = bestCardMultiplier;
-    const totalPts = basePts + cardMult;
+    const isBiltPointsCard =
+      bestCard?.pointType === 'Bilt Points' ||
+      (bestCard?.pointType as string | undefined) === 'Bilt';
+    const totalPts = isBiltPointsCard ? basePts + bestCardMultiplier : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
     const directive = useBiltCard
       ? `Pay with Bilt Card (${isRentDay ? 'Rent Day 2x, 1k bonus pt cap' : `${totalPts}x total Bilt pts`})`
       : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${basePts}x Bilt)`;
+    const headline = isBiltPointsCard
+      ? isRentDay && useBiltCard
+        ? `Rent Day Peak: ${totalPts}x Bilt Points`
+        : `${totalPts}x Bilt Points (${bestDiningCardShort} + Bilt Dining)`
+      : bestCard
+        ? `${basePts}x Bilt + ${defaultCardPoints}`
+        : `${basePts}x Bilt Dining`;
+    const effectiveValue = isBiltPointsCard
+      ? `${totalPts}x (~${formatPercent(rawVal)}%)`
+      : `~${formatPercent(rawVal)}% back`;
     candidates.push({
       primaryPlatform: 'Bilt',
-      headline: isRentDay && useBiltCard
-        ? `Rent Day Peak: ${totalPts}x Bilt Points`
-        : `${totalPts}x combined (${bestDiningCardShort} + Bilt Dining)`,
+      headline,
       directive,
-      effectiveValue: `${totalPts}x (~${formatPercent(rawVal)}%)`,
+      effectiveValue,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details: [
