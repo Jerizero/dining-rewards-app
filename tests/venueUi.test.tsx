@@ -117,4 +117,41 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('does not render mutually exclusive panel when inKind overlaps only with Blackbird', async () => {
+    const inKindBlackbird: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      blackbird: { available: true, flyEarn: 50 },
+    };
+    await withMounted(
+      <VenueDetailModal venue={inKindBlackbird} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Mutually exclusive/i);
+        assert.doesNotMatch(text, /forfeits card-linked/i);
+      }
+    );
+  });
+
+  it('hides stale individual offers and their dates in VenueDetailModal when another offer is fresh', async () => {
+    const mixedStale: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+    await withMounted(
+      <VenueDetailModal venue={mixedStale} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /20%/);
+        assert.doesNotMatch(text, /Sep 1, 2026/);
+        assert.doesNotMatch(text, /Mutually exclusive/i);
+        assert.match(text, /Dec 6, 2026/);
+        assert.match(text, /Bilt/);
+      }
+    );
+  });
 });

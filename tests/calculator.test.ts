@@ -376,9 +376,11 @@ test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorag
 
 // Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts
 import {
+  effectiveVerifiedAt,
   isOfferExpired,
   offerFreshnessState,
   venueFreshnessState,
+  venueRewardTermsLine,
 } from '../src/utils/freshness';
 import { detectVenueConflicts } from '../src/utils/calculator';
 
@@ -542,4 +544,40 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
     opts
   );
   assert.deepEqual(walkInSeated, []);
+});
+
+test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer and exclude hidden offers when others are visible', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const mixedFallback: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  assert.equal(effectiveVerifiedAt(mixedFallback, '2026-11-01', now), '2026-11-01');
+  assert.match(venueRewardTermsLine(mixedFallback, '2026-11-01', now), /Nov 1, 2026 \(may be stale - re-verify\) · Seated \/ Bilt/);
+
+  const hiddenAndFresh: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  assert.equal(effectiveVerifiedAt(hiddenAndFresh, '2026-12-06', now), '2026-12-06');
+  const terms = venueRewardTermsLine(hiddenAndFresh, '2026-12-06', now);
+  assert.match(terms, /Dec 6, 2026 · Bilt$/);
+  assert.doesNotMatch(terms, /Sep 1|inKind/);
+});
+
+test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const noBiltCards: CardProfile[] = [
+    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
+    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: false },
+  ];
+  const rec = calculateBestStack(
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    noBiltCards,
+    true,
+    { asOf: '2026-12-06', now }
+  );
+  assert.ok(!rec.warnings.some((w) => w.code === 'rent-day-cap'));
 });

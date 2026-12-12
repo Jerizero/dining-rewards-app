@@ -114,15 +114,8 @@ export const VenueCard: React.FC<VenueCardProps> = ({
 
   // JER-788: reward numbers always carry their data age and source; too-stale terms
   // are withheld instead of shown as bare numbers.
-  const rewardPrograms = [
-    venue.inKind?.available && 'inKind',
-    venue.seated?.available && 'Seated',
-    venue.bilt?.available && 'Bilt',
-    venue.blackbird?.available && 'Blackbird',
-    venue.resyRewards?.available && 'Resy Rewards',
-  ].filter(Boolean) as string[];
-  const termsLine = venueRewardTermsLine(venue, asOf, rewardPrograms, now);
-  const verifiedDate = effectiveVerifiedAt(venue, asOf);
+  const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const verifiedDate = effectiveVerifiedAt(venue, asOf, now);
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
@@ -312,8 +305,11 @@ export const VenueCard: React.FC<VenueCardProps> = ({
             </div>
             {(capWarnings.length > 0 || conflictPills.length > 0) && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {[...capWarnings.map((w) => w.label), ...conflictPills].map((label) => (
-                  <span key={label} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                {[
+                  ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
+                  ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
+                ].map(({ key, label }) => (
+                  <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
                     {label}
                   </span>
                 ))}
@@ -335,8 +331,8 @@ export const VenueCard: React.FC<VenueCardProps> = ({
         {/* Expandable Step-by-Step Breakdown (streamlined, zero redundant echo) */}
         {expanded && (
           <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
-            {capWarnings.map((w) => (
-              <p key={w.detail} className="text-xs leading-relaxed text-slate-300 text-pretty">
+            {capWarnings.map((w, idx) => (
+              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
                 <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
                 {w.detail}
               </p>

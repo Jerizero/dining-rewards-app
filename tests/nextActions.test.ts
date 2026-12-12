@@ -120,3 +120,18 @@ test('venueNextActions omits expired offers', () => {
   );
   assert.equal(actions[0].conflictsWith, undefined);
 });
+
+test('venueNextActions omits individual offers whose verifiedAt is older than 45 days', () => {
+  const venue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(venue, 'https://maps.example.com', {
+    asOf: '2026-12-06',
+    now: new Date('2026-12-12T12:00:00Z'),
+  });
+  assert.deepEqual(actions.map((a) => a.program), ['Bilt', 'Go']);
+  assert.equal(actions[0].conflictsWith, undefined);
+});

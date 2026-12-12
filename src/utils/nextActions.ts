@@ -6,8 +6,9 @@
 // Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
-import { Venue } from '../types';
-import { Freshness, isOfferExpired } from './freshness';
+import { RewardTermMetadata, Venue } from '../types';
+import { CATALOG_AS_OF } from '../data/venues';
+import { Freshness, offerFreshnessState } from './freshness';
 
 export interface ProgramAction {
   program: string;
@@ -24,6 +25,7 @@ export interface ProgramAction {
 }
 
 export interface NextActionsOptions {
+  asOf?: string | Date;
   now?: Date;
 }
 
@@ -32,14 +34,17 @@ export function venueNextActions(
   mapsUrl: string,
   options?: NextActionsOptions
 ): ProgramAction[] {
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
   const out: ProgramAction[] = [];
 
-  const hasInKind = Boolean(venue.inKind?.available) && !isOfferExpired(venue.inKind, now);
-  const hasSeated = Boolean(venue.seated?.available) && !isOfferExpired(venue.seated, now);
-  const hasBilt = Boolean(venue.bilt?.available) && !isOfferExpired(venue.bilt, now);
-  const hasResy = Boolean(venue.resyRewards?.available) && !isOfferExpired(venue.resyRewards, now);
-  const hasBlackbird = Boolean(venue.blackbird?.available) && !isOfferExpired(venue.blackbird, now);
+  const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
+    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const hasInKind = isOfferVisible(venue.inKind);
+  const hasSeated = isOfferVisible(venue.seated);
+  const hasBilt = isOfferVisible(venue.bilt);
+  const hasResy = isOfferVisible(venue.resyRewards);
+  const hasBlackbird = isOfferVisible(venue.blackbird);
   const hasBookingLink = Boolean(venue.bookingUrl);
   const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
 

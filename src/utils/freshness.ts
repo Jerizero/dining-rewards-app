@@ -43,10 +43,26 @@ export function offerFreshnessState(
   return freshnessState(offer?.verifiedAt ?? fallbackAsOf, now);
 }
 
-const activeOffers = (venue: Venue): RewardTermMetadata[] =>
-  ([venue.inKind, venue.seated, venue.bilt, venue.blackbird, venue.resyRewards] as Array<
-    (RewardTermMetadata & { available?: boolean }) | undefined
-  >).filter((o): o is RewardTermMetadata => Boolean(o?.available));
+const namedActiveOffers = (venue: Venue): Array<{ name: string; offer: RewardTermMetadata }> =>
+  ([
+    ['inKind', venue.inKind],
+    ['Seated', venue.seated],
+    ['Bilt', venue.bilt],
+    ['Blackbird', venue.blackbird],
+    ['Resy Rewards', venue.resyRewards],
+  ] as Array<[string, (RewardTermMetadata & { available?: boolean }) | undefined]>)
+    .filter((entry): entry is [string, RewardTermMetadata] => Boolean(entry[1]?.available))
+    .map(([name, offer]) => ({ name, offer }));
+
+const relevantOffers = (
+  venue: Venue,
+  fallbackAsOf: string | Date,
+  now: Date = new Date()
+): Array<{ name: string; offer: RewardTermMetadata }> => {
+  const all = namedActiveOffers(venue);
+  const visible = all.filter(({ offer }) => offerFreshnessState(offer, fallbackAsOf, now) !== 'hidden');
+  return visible.length > 0 ? visible : all;
+};
 
 /** Effective freshness across a venue's available offers. */
 export function venueFreshnessState(
@@ -54,18 +70,26 @@ export function venueFreshnessState(
   fallbackAsOf: string | Date,
   now: Date = new Date()
 ): Freshness {
-  const offers = activeOffers(venue);
+  const offers = namedActiveOffers(venue);
   if (offers.length === 0) return freshnessState(fallbackAsOf, now);
-  const nonHidden = offers.map((o) => offerFreshnessState(o, fallbackAsOf, now)).filter((s) => s !== 'hidden');
+  const nonHidden = offers
+    .map(({ offer }) => offerFreshnessState(offer, fallbackAsOf, now))
+    .filter((s) => s !== 'hidden');
   if (nonHidden.length === 0) return 'hidden';
   return nonHidden.includes('muted') ? 'muted' : 'fresh';
 }
 
-/** Earliest verifiedAt date among available offers, or fallbackAsOf. */
-export function effectiveVerifiedAt(venue: Venue, fallbackAsOf: string | Date): string | Date {
-  const dates = activeOffers(venue).map((o) => o.verifiedAt).filter((d): d is string => Boolean(d));
-  if (dates.length === 0) return fallbackAsOf;
-  return dates.reduce((oldest, curr) => (new Date(curr).getTime() < new Date(oldest).getTime() ? curr : oldest));
+/** Earliest verifiedAt (with fallbackAsOf) across visible offers, or all offers if all are hidden. */
+export function effectiveVerifiedAt(
+  venue: Venue,
+  fallbackAsOf: string | Date,
+  now: Date = new Date()
+): string | Date {
+  const offers = relevantOffers(venue, fallbackAsOf, now);
+  if (offers.length === 0) return fallbackAsOf;
+  return offers
+    .map(({ offer }) => offer.verifiedAt ?? fallbackAsOf)
+    .reduce((oldest, curr) => (new Date(curr).getTime() < new Date(oldest).getTime() ? curr : oldest));
 }
 
 /** "Oct 25, 2026" */
@@ -89,15 +113,15 @@ export function rewardTermsLine(asOf: string | Date, programs: string[], now?: D
   return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
 }
 
-/** Venue-aware terms line that accounts for per-offer expiry as well as catalog age. */
+/** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */
 export function venueRewardTermsLine(
   venue: Venue,
   fallbackAsOf: string | Date,
-  programs: string[],
   now: Date = new Date()
 ): string {
-  const asOf = effectiveVerifiedAt(venue, fallbackAsOf);
+  const asOf = effectiveVerifiedAt(venue, fallbackAsOf, now);
   const state = venueFreshnessState(venue, fallbackAsOf, now);
+  const programs = relevantOffers(venue, fallbackAsOf, now).map(({ name }) => name);
   const src = programs.length ? ` · ${programs.join(' / ')}` : '';
   if (state === 'hidden') {
     const asOfState = freshnessState(asOf, now);

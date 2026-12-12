@@ -151,14 +151,7 @@ export function calculateBestStack(
     : (bestAmex ? `${amexMult}x ${bestAmex.pointType}` : '3x Points');
 
   if (freshness === 'hidden') {
-    const enrolledPrograms = [
-      venue.inKind?.available && 'inKind',
-      venue.seated?.available && 'Seated',
-      venue.bilt?.available && 'Bilt',
-      venue.blackbird?.available && 'Blackbird',
-      venue.resyRewards?.available && 'Resy Rewards',
-    ].filter(Boolean) as string[];
-    const termsLine = venueRewardTermsLine(venue, asOf, enrolledPrograms, now);
+    const termsLine = venueRewardTermsLine(venue, asOf, now);
     return {
       primaryPlatform: 'Direct Card',
       headline: 'Reward terms too stale to show',
@@ -199,7 +192,7 @@ export function calculateBestStack(
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * 1.8);
 
   const warnings: RecommendationWarning[] = [];
-  if (isRentDay) {
+  if (isRentDay && bestBiltCard) {
     warnings.push(RENT_DAY_CAP_WARNING);
   }
   const activeOfferCaps: Array<{ program: string; capNote?: string }> = [

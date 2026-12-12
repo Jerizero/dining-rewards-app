@@ -40,15 +40,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const freshness = venueFreshnessState(venue, asOf, now);
   const stack = calculateBestStack(venue, userCards, isRentDay, { asOf, now });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, { now }), freshness);
-  const rewardPrograms = [
-    venue.inKind?.available && 'inKind',
-    venue.seated?.available && 'Seated',
-    venue.bilt?.available && 'Bilt',
-    venue.blackbird?.available && 'Blackbird',
-    venue.resyRewards?.available && 'Resy Rewards',
-  ].filter(Boolean) as string[];
-  const termsLine = venueRewardTermsLine(venue, asOf, rewardPrograms, now);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl, { asOf, now }), freshness);
+  const termsLine = venueRewardTermsLine(venue, asOf, now);
 
   const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
   const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
@@ -62,6 +55,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const venueUtilityActions = actions.filter((a) => a.exclusivityGroup === 'venue');
   const showGroupedActions =
     freshness !== 'hidden' &&
+    inKindConflictTargets.length > 0 &&
     cardLinkedActions.length > 0 &&
     inAppExclusiveActions.length > 0;
 
@@ -161,9 +155,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 {(capWarnings.length > 0 || stack.conflicts.length > 0) && (
                   <div className="mt-2 pt-2 border-t border-zinc-700/60 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {capWarnings.map((w) => (
+                      {capWarnings.map((w, idx) => (
                         <span
-                          key={w.label}
+                          key={`${w.code}-${idx}`}
                           className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300"
                         >
                           {w.label}
@@ -180,8 +174,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         </span>
                       )}
                     </div>
-                    {capWarnings.map((w) => (
-                      <p key={w.detail} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
+                    {capWarnings.map((w, idx) => (
+                      <p key={`${w.code}-${idx}`} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
                         <span className="font-semibold text-amber-300">
                           {w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}
                         </span>
