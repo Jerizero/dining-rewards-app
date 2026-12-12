@@ -56,7 +56,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onCuisineChange,
   selectedNeighborhood,
   onNeighborhoodChange,
-  neighborhoods,
+  neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
   platformFilter,
