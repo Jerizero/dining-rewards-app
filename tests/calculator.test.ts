@@ -6,6 +6,9 @@ import {
   calculateDistance,
   formatDistance,
   calculateBestStack,
+  getBestActiveDiningCard,
+  normalizeWalletCards,
+  toggleWalletCard,
 } from '../src/utils/calculator';
 import {
   getHiddenVenueIds,
@@ -174,7 +177,7 @@ test('requestLocation maps browser outcomes, never fabricates coordinates', asyn
 
 // JER-788 piece 3: data-layer venue dedupe
 import { normalizeVenueName, dedupeVenues } from '../src/utils/dedupe';
-import { VENUES, VENUE_DEDUPE_DROPS } from '../src/data/venues';
+import { VENUES, USER_CARDS, VENUE_DEDUPE_DROPS } from '../src/data/venues';
 
 test('normalizeVenueName folds case, punctuation and a trailing nyc', () => {
   assert.equal(normalizeVenueName('Pesce lulu Seafood Kitchen NYC'), 'pesce lulu seafood kitchen');
@@ -464,4 +467,130 @@ test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorag
   assert.equal(resolveSavedNeighborhood('   ', options), 'All');
   assert.equal(resolveSavedNeighborhood(null, options), 'All');
   assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
+});
+
+function withOnlyCardEnabled(cardId: string): CardProfile[] {
+  return USER_CARDS.map((c) => ({ ...c, enabled: c.id === cardId }));
+}
+
+test('single-card CSR-only wallet calculates Via Carota 8x (~15%) Chase UR and ranks Blackbird above Resy Rewards for Le Pavillon', () => {
+  const csrOnly = withOnlyCardEnabled('csr');
+  const viaCarota = VENUES.find((v) => v.id === 'via-carota');
+  const lePavillon = VENUES.find((v) => v.id === 'le-pavillon');
+  assert.ok(viaCarota, 'Via Carota exists in catalog');
+  assert.ok(lePavillon, 'Le Pavillon exists in catalog');
+
+  const viaStack = calculateBestStack(viaCarota, csrOnly, false);
+  assert.equal(viaStack.primaryPlatform, 'Bilt');
+  assert.equal(viaStack.effectiveValue, '8x (~15%)');
+  assert.equal(viaStack.rawPercentValue, 15);
+  assert.equal(viaStack.recommendedCard, 'Chase Sapphire Reserve');
+  assert.equal(
+    viaStack.directive,
+    'Pay with Chase Sapphire linked in Bilt Wallet (3x Chase UR + 5x Bilt)'
+  );
+  assert.ok(viaStack.details.some((d) => d.includes('3x Chase UR')));
+  assert.ok(!viaStack.directive.includes('4x MR'));
+  assert.ok(!viaStack.details.some((d) => d.includes('Amex')));
+
+  const lePavillonStack = calculateBestStack(lePavillon, csrOnly, false);
+  assert.equal(lePavillonStack.primaryPlatform, 'Blackbird');
+  assert.equal(lePavillonStack.recommendedCard, 'Chase Sapphire Reserve');
+  assert.ok(!lePavillonStack.details.some((d) => d.includes('Resy Rewards')));
+});
+
+test('single-card Robinhood-only and Bilt-only wallets compute accurate multipliers, valuations, and copy', () => {
+  const viaCarota = VENUES.find((v) => v.id === 'via-carota')!;
+
+  const robinhoodOnly = withOnlyCardEnabled('robinhood');
+  const rhVia = calculateBestStack(viaCarota, robinhoodOnly, false);
+  assert.equal(rhVia.primaryPlatform, 'Bilt');
+  assert.equal(rhVia.effectiveValue, '8x (~12%)');
+  assert.equal(rhVia.rawPercentValue, 12);
+  assert.equal(rhVia.recommendedCard, 'Robinhood Gold Card');
+  assert.equal(
+    rhVia.directive,
+    'Pay with Robinhood Gold linked in Bilt Wallet (3x Cash Back + 5x Bilt)'
+  );
+  const rhDirect = calculateBestStack(baseVenue, robinhoodOnly, false);
+  assert.equal(rhDirect.primaryPlatform, 'Direct Card');
+  assert.equal(rhDirect.rawPercentValue, 3);
+  assert.equal(rhDirect.recommendedCard, 'Robinhood Gold Card');
+
+  const biltOnly = withOnlyCardEnabled('bilt');
+  const biltRegular = calculateBestStack(viaCarota, biltOnly, false);
+  assert.equal(biltRegular.primaryPlatform, 'Bilt');
+  assert.equal(biltRegular.effectiveValue, '8x (~14%)');
+  assert.equal(biltRegular.rawPercentValue, 14);
+  assert.equal(biltRegular.recommendedCard, 'Bilt Mastercard');
+  assert.match(biltRegular.directive, /8x total Bilt pts/);
+
+  const biltRentDay = calculateBestStack(viaCarota, biltOnly, true);
+  assert.equal(biltRentDay.primaryPlatform, 'Bilt');
+  assert.equal(biltRentDay.effectiveValue, '11x (~20%)');
+  assert.equal(biltRentDay.rawPercentValue, 20);
+  assert.match(biltRentDay.headline, /Rent Day Peak: 11x Bilt Points/);
+});
+
+test('Rent Day without Bilt Mastercard enabled does not apply Rent Day boost', () => {
+  const csrOnly = withOnlyCardEnabled('csr');
+  const viaCarota = VENUES.find((v) => v.id === 'via-carota')!;
+
+  const stack = calculateBestStack(viaCarota, csrOnly, true);
+  assert.equal(stack.effectiveValue, '8x (~15%)');
+  assert.doesNotMatch(stack.headline, /Rent Day/i);
+  assert.doesNotMatch(stack.directive, /Rent Day/i);
+
+  const bestCard = getBestActiveDiningCard(csrOnly, true);
+  assert.equal(bestCard?.card.id, 'csr');
+  assert.equal(bestCard?.multiplier, 3);
+  assert.equal(bestCard?.isRentDayBoosted, false);
+});
+
+test('disabling American Express Gold yields zero Resy Rewards or Amex Gold recommendations across entire catalog', () => {
+  const noAmex = USER_CARDS.map((c) => ({
+    ...c,
+    enabled: c.id !== 'amex-gold',
+  }));
+
+  for (const venue of VENUES) {
+    const stack = calculateBestStack(venue, noAmex, false);
+    assert.notEqual(
+      stack.primaryPlatform,
+      'Resy Rewards',
+      `Venue ${venue.id} recommended Resy Rewards with Amex Gold disabled`
+    );
+    assert.notEqual(
+      stack.recommendedCard,
+      'American Express Gold',
+      `Venue ${venue.id} recommended American Express Gold when disabled`
+    );
+  }
+});
+
+test('wallet minimum-one guard blocks disabling last card, restores defaults on empty storage, and never silently re-enables disabled cards', () => {
+  const csrOnly = withOnlyCardEnabled('csr');
+
+  // Trying to disable the sole remaining active card is blocked
+  const blocked = toggleWalletCard(csrOnly, 'csr');
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.cards.filter((c) => c.enabled !== false).length, 1);
+  assert.equal(blocked.cards.find((c) => c.id === 'csr')?.enabled, true);
+
+  // Enabling another card while at minimum succeeds
+  const reenabled = toggleWalletCard(csrOnly, 'bilt');
+  assert.equal(reenabled.blocked, false);
+  assert.equal(reenabled.cards.filter((c) => c.enabled !== false).length, 2);
+
+  // Stale all-disabled localStorage payload restores default cards
+  const allDisabled = USER_CARDS.map((c) => ({ ...c, enabled: false }));
+  const restored = normalizeWalletCards(allDisabled, USER_CARDS);
+  assert.equal(restored.length, USER_CARDS.length);
+  assert.equal(restored.filter((c) => c.enabled !== false).length, USER_CARDS.length);
+
+  // Even if calculateBestStack is called directly with all cards disabled, it does not silently re-enable Amex Gold
+  const lePavillon = VENUES.find((v) => v.id === 'le-pavillon')!;
+  const noActiveStack = calculateBestStack(lePavillon, allDisabled, false);
+  assert.notEqual(noActiveStack.primaryPlatform, 'Resy Rewards');
+  assert.notEqual(noActiveStack.recommendedCard, 'American Express Gold');
 });

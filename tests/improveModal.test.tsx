@@ -6,10 +6,12 @@ import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal } from '../src/components/ImproveModal';
+import { WalletModal } from '../src/components/WalletModal';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
 import { USER_CARDS, VENUES } from '../src/data/venues';
+import { toggleWalletCard } from '../src/utils/calculator';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -243,5 +245,99 @@ describe('Landmarks, headings, and skip link', () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+});
+
+describe('WalletModal one-card minimum guard & VenueCard Bilt badge', () => {
+  it('keeps the last active card enabled and shows the inline notice and Min 1 badge', async () => {
+    const csrOnly = USER_CARDS.map((c) => ({ ...c, enabled: c.id === 'csr' }));
+
+    function Harness() {
+      const [cards, setCards] = useState(csrOnly);
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => {}}
+          cards={cards}
+          onToggleCard={(id) =>
+            setCards((prev) => toggleWalletCard(prev, id).cards)
+          }
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness />));
+
+    const notice = container.querySelector('[role="status"]');
+    assert.ok(notice, 'inline status notice renders when only one card is active');
+    assert.match(notice.textContent ?? '', /At least one card must remain active/i);
+
+    const csrButton = Array.from(container.querySelectorAll('button[aria-pressed]')).find((b) =>
+      b.textContent?.includes('Chase Sapphire Reserve')
+    ) as HTMLButtonElement | undefined;
+    assert.ok(csrButton, 'CSR button renders');
+    assert.equal(csrButton.getAttribute('aria-pressed'), 'true');
+    assert.match(csrButton.textContent ?? '', /Min 1/);
+
+    // Clicking the last active card keeps it enabled
+    await act(async () => csrButton.click());
+    assert.equal(csrButton.getAttribute('aria-pressed'), 'true');
+    assert.ok(container.querySelector('[role="status"]'), 'notice stays visible');
+
+    // Enabling another card clears the notice and Min 1 badge
+    const biltButton = Array.from(container.querySelectorAll('button[aria-pressed]')).find((b) =>
+      b.textContent?.includes('Bilt Mastercard')
+    ) as HTMLButtonElement | undefined;
+    assert.ok(biltButton, 'Bilt button renders');
+    await act(async () => biltButton.click());
+    assert.equal(biltButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(container.querySelector('[role="status"]'), null, 'notice hides once 2+ cards active');
+    assert.doesNotMatch(csrButton.textContent ?? '', /Min 1/);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('VenueCard Bilt badge reflects active wallet and suppresses Rent Day boost when Bilt Mastercard is disabled', async () => {
+    const viaCarota = VENUES.find((v) => v.id === 'via-carota')!;
+    const csrOnly = USER_CARDS.map((c) => ({ ...c, enabled: c.id === 'csr' }));
+    const biltOnly = USER_CARDS.map((c) => ({ ...c, enabled: c.id === 'bilt' }));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    // CSR-only on Rent Day: should show Bilt 8x, NOT 11x Rent Day
+    await act(async () =>
+      root.render(
+        <VenueCard
+          venue={viaCarota}
+          userCards={csrOnly}
+          isRentDay={true}
+          onHideVenue={() => {}}
+        />
+      )
+    );
+    assert.match(container.textContent ?? '', /Bilt 8x/);
+    assert.doesNotMatch(container.textContent ?? '', /Rent Day/);
+
+    // Bilt enabled on Rent Day: should show Bilt 11x Rent Day
+    await act(async () =>
+      root.render(
+        <VenueCard
+          venue={viaCarota}
+          userCards={biltOnly}
+          isRentDay={true}
+          onHideVenue={() => {}}
+        />
+      )
+    );
+    assert.match(container.textContent ?? '', /Bilt 11x Rent Day/);
+
+    await act(async () => root.unmount());
+    container.remove();
   });
 });

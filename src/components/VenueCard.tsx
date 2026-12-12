@@ -14,7 +14,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getBestActiveDiningCard } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 
@@ -45,6 +45,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
   const stack = passedStack ?? calculateBestStack(venue, userCards, isRentDay);
+  const bestActiveCard = getBestActiveDiningCard(userCards, isRentDay);
+  const biltBadgeTotal = venue.bilt?.available
+    ? venue.bilt.baseMultiplier + (bestActiveCard?.multiplier ?? 0)
+    : 0;
+  const showBiltRentDay = Boolean(bestActiveCard?.isRentDayBoosted);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
 
   // Determine the primary payment/claim mechanic
@@ -219,11 +224,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {venue.bilt?.available && (
             <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-              isRentDay
+              showBiltRentDay
                 ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
                 : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
             }`}>
-              Bilt {isRentDay ? `${venue.bilt.baseMultiplier + 6}x Rent Day` : `${venue.bilt.baseMultiplier + 3}x`}
+              Bilt {showBiltRentDay ? `${biltBadgeTotal}x Rent Day` : `${biltBadgeTotal}x`}
             </span>
           )}
 

@@ -66,31 +66,147 @@ export function formatDistance(miles: number): string {
   return `${miles.toFixed(1)} mi`;
 }
 
+export interface ActiveDiningCardSummary {
+  card: CardProfile;
+  shortName: string;
+  multiplier: number;
+  percentValue: number;
+  isRentDayBoosted: boolean;
+}
+
+export function getCardPointValuation(pointType: CardProfile['pointType'] | string): number {
+  switch (pointType) {
+    case 'Amex MR':
+    case 'MR':
+    case 'Chase UR':
+      return 2.0;
+    case 'Bilt Points':
+    case 'Bilt':
+    case 'CapOne Miles':
+      return 1.8;
+    case 'Cash Back':
+      return 1.0;
+    default:
+      return 1.0;
+  }
+}
+
+export function getCardDiningMultiplier(card: CardProfile, isRentDay: boolean): number {
+  if (isRentDay && card.rentDayMultiplier) {
+    return card.rentDayMultiplier;
+  }
+  return card.diningMultiplier;
+}
+
+export function getCardShortName(card: CardProfile): string {
+  switch (card.id) {
+    case 'bilt':
+      return 'Bilt Card';
+    case 'amex-gold':
+      return 'Amex Gold';
+    case 'csr':
+      return 'Chase Sapphire';
+    case 'robinhood':
+      return 'Robinhood Gold';
+    default:
+      return card.name;
+  }
+}
+
+export function getBestActiveDiningCard(
+  cards: CardProfile[],
+  isRentDay: boolean
+): ActiveDiningCardSummary | null {
+  const activeCards = cards.filter((c) => c.enabled !== false);
+  if (activeCards.length === 0) return null;
+
+  let best: ActiveDiningCardSummary | null = null;
+  let bestScore = -1;
+
+  for (const card of activeCards) {
+    const multiplier = getCardDiningMultiplier(card, isRentDay);
+    const valuation = getCardPointValuation(card.pointType);
+    const score = multiplier * valuation;
+    if (score > bestScore) {
+      bestScore = score;
+      best = {
+        card,
+        shortName: getCardShortName(card),
+        multiplier,
+        percentValue: Math.round(score),
+        isRentDayBoosted: Boolean(
+          isRentDay && card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier
+        ),
+      };
+    }
+  }
+
+  return best;
+}
+
+export function normalizeWalletCards(
+  saved: unknown,
+  defaultCards: CardProfile[]
+): CardProfile[] {
+  if (!Array.isArray(saved) || saved.length === 0) {
+    return defaultCards.map((c) => ({ ...c, enabled: c.enabled !== false }));
+  }
+  const validCards = saved.filter(
+    (c): c is CardProfile =>
+      Boolean(c) &&
+      typeof c === 'object' &&
+      typeof (c as CardProfile).id === 'string' &&
+      typeof (c as CardProfile).name === 'string' &&
+      typeof (c as CardProfile).diningMultiplier === 'number' &&
+      typeof (c as CardProfile).pointType === 'string'
+  );
+  const activeCount = validCards.filter((c) => c.enabled !== false).length;
+  if (validCards.length === 0 || activeCount === 0) {
+    return defaultCards.map((c) => ({ ...c, enabled: c.enabled !== false }));
+  }
+  return validCards;
+}
+
+export function toggleWalletCard(
+  cards: CardProfile[],
+  cardId: string
+): { cards: CardProfile[]; blocked: boolean } {
+  const target = cards.find((c) => c.id === cardId);
+  if (!target) {
+    return { cards, blocked: false };
+  }
+  const isCurrentlyEnabled = target.enabled !== false;
+  const activeCount = cards.filter((c) => c.enabled !== false).length;
+  if (isCurrentlyEnabled && activeCount <= 1) {
+    return { cards, blocked: true };
+  }
+  return {
+    cards: cards.map((c) =>
+      c.id === cardId ? { ...c, enabled: !isCurrentlyEnabled } : c
+    ),
+    blocked: false,
+  };
+}
+
 export function calculateBestStack(
   venue: Venue,
   cards: CardProfile[],
   isRentDay: boolean
 ): Recommendation {
   const activeCards = cards.filter((c) => c.enabled !== false);
-  const pool = activeCards.length > 0 ? activeCards : cards;
+  const bestActive = getBestActiveDiningCard(activeCards, isRentDay);
+  const bestAmex = activeCards.find((c) => c.id === 'amex-gold');
 
-  const bestBiltCard = pool.find((c) => c.id === 'bilt');
-  const bestAmex = pool.find((c) => c.id === 'amex-gold');
-  const bestChase = pool.find((c) => c.id === 'csr');
-  const bestRobinhood = pool.find((c) => c.id === 'robinhood');
-
-  const biltCardMultiplier = isRentDay ? (bestBiltCard?.rentDayMultiplier || 6) : (bestBiltCard?.diningMultiplier || 3);
-  const amexMult = bestAmex?.diningMultiplier || 4;
-  // On non-Rent Days, Amex Gold (4x MR ~8%) beats Bilt Card (3x ~5.4%) and STILL triggers Bilt Neighborhood Dining if linked!
-  const useBiltCard = Boolean(bestBiltCard && (isRentDay || !bestAmex));
-  const bestDiningCard = useBiltCard
-    ? (bestBiltCard?.name || 'Bilt Mastercard')
-    : (bestAmex?.name || bestChase?.name || bestRobinhood?.name || 'Amex Gold');
-  const bestDiningCardShort = useBiltCard ? 'Bilt Card' : (bestAmex ? 'Amex Gold' : bestChase ? 'Chase Sapphire' : bestDiningCard);
-  const bestDiningCardPct = useBiltCard ? Math.round(biltCardMultiplier * 1.8) : (bestAmex ? Math.round(amexMult * 2) : 6);
-  const defaultCardPoints = useBiltCard
-    ? `${biltCardMultiplier}x Bilt Points${isRentDay ? ' (Rent Day 2x, 1k pt cap)' : ''}`
-    : (bestAmex ? `${amexMult}x ${bestAmex.pointType}` : '3x Points');
+  const useBiltCard = Boolean(bestActive && bestActive.card.id === 'bilt');
+  const isRentDayBoosted = Boolean(bestActive?.isRentDayBoosted);
+  const bestDiningCard = bestActive ? bestActive.card.name : 'No active card';
+  const bestDiningCardShort = bestActive ? bestActive.shortName : 'your card';
+  const bestDiningCardMult = bestActive ? bestActive.multiplier : 0;
+  const bestDiningCardPct = bestActive ? bestActive.percentValue : 0;
+  const bestDiningPointType = bestActive ? bestActive.card.pointType : 'Points';
+  const defaultCardPoints = bestActive
+    ? `${bestDiningCardMult}x ${bestDiningPointType}${isRentDayBoosted ? ' (Rent Day 2x, 1k pt cap)' : ''}`
+    : '0x Points';
 
   const biltDiningBonusPts = venue.bilt?.available ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * 1.8);
@@ -145,10 +261,12 @@ export function calculateBestStack(
   }
 
   // 3. Resy Rewards (+4x MR with enrolled Amex Gold = 8x total, stackable with Bilt Neighborhood Dining)
-  if (venue.resyRewards?.available) {
+  if (venue.resyRewards?.available && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
-    const totalMr = (bestAmex ? amexMult : 4) + resyBonus;
-    const rawVal = Math.round(totalMr * 2) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const totalMr = bestAmex.diningMultiplier + resyBonus;
+    const rawVal =
+      Math.round(totalMr * getCardPointValuation(bestAmex.pointType)) +
+      (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     candidates.push({
       primaryPlatform: 'Resy Rewards',
@@ -156,26 +274,32 @@ export function calculateBestStack(
       directive: `Book in Resy iOS Rewards tab, pay with enrolled Amex Gold${biltClause}`,
       effectiveValue: `${totalMr}x MR (~${rawVal}%)`,
       rawPercentValue: rawVal,
-      recommendedCard: 'American Express Gold',
+      recommendedCard: bestAmex.name,
       details: [
         `Enroll Amex Gold in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
-        `Stacks with standard 4x Amex Gold dining = ${totalMr}x Membership Rewards`,
+        `Stacks with standard ${bestAmex.diningMultiplier}x Amex Gold dining = ${totalMr}x Membership Rewards`,
       ],
     });
   }
 
-  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked card — Amex Gold 4x + Bilt bonus beats Bilt Card 3x on non-Rent Days!)
+  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
   if (venue.bilt?.available) {
     const basePts = venue.bilt.baseMultiplier;
-    const cardMult = useBiltCard ? biltCardMultiplier : amexMult;
-    const totalPts = basePts + cardMult;
+    const totalPts = basePts + bestDiningCardMult;
     const rawVal = Math.round(basePts * 1.8) + bestDiningCardPct;
-    const directive = useBiltCard
-      ? `Pay with Bilt Card (${isRentDay ? 'Rent Day 2x, 1k bonus pt cap' : `${totalPts}x total Bilt pts`})`
-      : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${amexMult}x MR + ${basePts}x Bilt)`;
+    const directive = !bestActive
+      ? `Pay with a card linked in Bilt Wallet (${basePts}x Bilt)`
+      : useBiltCard
+        ? `Pay with Bilt Card (${isRentDayBoosted ? 'Rent Day 2x, 1k bonus pt cap' : `${totalPts}x total Bilt pts`})`
+        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${bestDiningCardMult}x ${bestDiningPointType} + ${basePts}x Bilt)`;
+    const cardEarnDetail = !bestActive
+      ? 'Enable a dining card in your wallet to calculate combined card earn'
+      : useBiltCard
+        ? `Earns ${bestDiningCardMult}x from Bilt Card (${isRentDayBoosted ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : `${bestDiningCardMult}x standard dining`})`
+        : `Earns ${bestDiningCardMult}x ${bestDiningPointType} from linked ${bestDiningCard}`;
     candidates.push({
       primaryPlatform: 'Bilt',
-      headline: isRentDay
+      headline: isRentDayBoosted
         ? `Rent Day Peak: ${totalPts}x Bilt Points`
         : `${totalPts}x combined (${bestDiningCardShort} + Bilt Dining)`,
       directive,
@@ -184,9 +308,7 @@ export function calculateBestStack(
       recommendedCard: bestDiningCard,
       details: [
         `+${basePts}x Bilt Neighborhood Dining bonus automatically via linked card`,
-        useBiltCard
-          ? `Earns ${biltCardMultiplier}x from Bilt Card (${isRentDay ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : '3x standard dining'})`
-          : `Earns ${amexMult}x Amex MR from linked Amex Gold (beats 3x Bilt Card on non-Rent Days)`,
+        cardEarnDetail,
       ],
     });
   }

@@ -9,7 +9,13 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
+import {
+  isOpenNow,
+  calculateDistance,
+  calculateBestStack,
+  normalizeWalletCards,
+  toggleWalletCard,
+} from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
@@ -59,9 +65,9 @@ export const App: React.FC = () => {
   const [cards, setCards] = useState<CardProfile[]>(() => {
     try {
       const saved = localStorage.getItem(CARDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : USER_CARDS;
+      return normalizeWalletCards(saved ? JSON.parse(saved) : null, USER_CARDS);
     } catch {
-      return USER_CARDS;
+      return normalizeWalletCards(null, USER_CARDS);
     }
   });
   const [isWalletOpen, setIsWalletOpen] = useState(false);
@@ -115,12 +121,13 @@ export const App: React.FC = () => {
     setHiddenIds(getHiddenVenueIds());
   }, []);
 
-  // Save cards to storage
+  // Save cards to storage (enforce at least one active card)
   const handleToggleCard = (cardId: string) => {
     setCards((prev) => {
-      const updated = prev.map((c) =>
-        c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
-      );
+      const { cards: updated, blocked } = toggleWalletCard(prev, cardId);
+      if (blocked) {
+        return prev;
+      }
       try {
         localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(updated));
       } catch (e) {

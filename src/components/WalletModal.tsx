@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, CreditCard, Check } from 'lucide-react';
+import { X, CreditCard, Check, Info, Lock } from 'lucide-react';
 import { CardProfile } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
@@ -27,6 +27,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   });
 
   if (!isOpen) return null;
+
+  const activeCount = cards.filter((c) => c.enabled !== false).length;
+  const isAtMinimum = activeCount <= 1;
 
   return (
     <div
@@ -65,26 +68,50 @@ export const WalletModal: React.FC<WalletModalProps> = ({
         </div>
 
         <div className="p-4 space-y-2.5 overflow-y-auto">
+          {isAtMinimum && (
+            <div
+              id="wallet-min-card-notice"
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-950/50 border border-amber-500/30 text-amber-200 text-xs leading-snug"
+            >
+              <Info className="w-3.5 h-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span className="font-medium text-pretty">
+                At least one card must remain active to calculate card stacks.
+              </span>
+            </div>
+          )}
+
           {cards.map((card) => {
             const isEnabled = card.enabled !== false;
+            const isOnlyActive = isEnabled && isAtMinimum;
             return (
               <button
                 key={card.id}
                 type="button"
                 aria-pressed={isEnabled}
+                aria-describedby={isOnlyActive ? 'wallet-min-card-notice' : undefined}
                 onClick={() => onToggleCard(card.id)}
-                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-left transition-[color,background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                  isEnabled
-                    ? 'bg-zinc-950 border-blue-500/50 shadow-sm'
-                    : 'bg-zinc-900 border-zinc-800'
+                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-left transition-[color,background-color,border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isOnlyActive
+                    ? 'bg-zinc-950 border-blue-500/80 shadow-[0_0_0_1px_rgba(37,99,235,0.2)]'
+                    : isEnabled
+                      ? 'bg-zinc-950 border-blue-500/50 shadow-sm'
+                      : 'bg-zinc-900/70 border-zinc-800/80 opacity-80 hover:opacity-100 hover:border-zinc-700'
                 }`}
               >
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 pr-3">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className={`font-semibold text-sm ${isEnabled ? 'text-white' : 'text-zinc-300'}`}>{card.name}</span>
                     {card.rentDayMultiplier && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 tabular-nums">
                         {card.rentDayMultiplier}x Rent Day
+                      </span>
+                    )}
+                    {isOnlyActive && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded bg-zinc-800 text-zinc-300 border border-zinc-700 leading-none">
+                        <Lock className="w-2.5 h-2.5 text-zinc-300" aria-hidden="true" />
+                        Min 1
                       </span>
                     )}
                   </div>
@@ -95,7 +122,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
                 <div
                   aria-hidden="true"
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors duration-150 ${
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center border shrink-0 transition-colors duration-150 ${
                     isEnabled
                       ? 'bg-blue-600 border-blue-500 text-white'
                       : 'border-zinc-700 bg-zinc-800 text-transparent'
