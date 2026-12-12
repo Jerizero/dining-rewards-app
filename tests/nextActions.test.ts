@@ -109,4 +109,32 @@ test('venueNextActions reflects active wallet and Rent Day for Bilt and Resy Rew
   const biltEmpty = emptyActions.find((a) => a.program === 'Bilt')!.action;
   assert.match(biltEmpty, /\+3x Bilt Dining bonus/);
   assert.doesNotMatch(biltEmpty, /Bilt Card|Chase Sapphire|Amex Gold/);
+
+  // Non-Rent Day with both Bilt and Amex Gold enabled -> matches calculateBestStack by preferring Amex Gold linked in Bilt
+  const nonRentDayFull = venueNextActions(comboVenue, 'https://maps.example.com', fullWallet, false);
+  const biltNonRentDay = nonRentDayFull.find((a) => a.program === 'Bilt')!.action;
+  assert.match(biltNonRentDay, /American Express Gold linked in Bilt/);
+  assert.doesNotMatch(biltNonRentDay, /\+3x on Bilt Card/);
+
+  // Cents-based card ranking: CSR (3x Chase UR = 6%) beats Robinhood Gold (3x Cash Back = 3%) even when Robinhood is first
+  const robinhoodFirstWallet: CardProfile[] = [
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+  ];
+  const centsRankedActions = venueNextActions(comboVenue, 'https://maps.example.com', robinhoodFirstWallet, false);
+  const biltCentsRanked = centsRankedActions.find((a) => a.program === 'Bilt')!.action;
+  assert.match(biltCentsRanked, /Chase Sapphire Reserve linked in Bilt/);
+  assert.doesNotMatch(biltCentsRanked, /Robinhood Gold Card/);
+
+  // Missing/undefined resyRewards.bonusMultiplier defaults to 4 without producing NaN
+  const missingBonusVenue = {
+    ...base,
+    resyRewards: { available: true },
+  } as unknown as Venue;
+  const missingBonusActions = venueNextActions(missingBonusVenue, 'https://maps.example.com', fullWallet, false);
+  const missingBonusResy = missingBonusActions.find((a) => a.program === 'Resy Rewards')!.action;
+  assert.match(missingBonusResy, /up to 8x total on the Gold Card/);
+  assert.doesNotMatch(missingBonusResy, /NaN/);
 });

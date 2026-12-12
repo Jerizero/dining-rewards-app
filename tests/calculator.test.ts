@@ -121,15 +121,29 @@ test('calculateBestStack respects disabled Bilt, disabled Amex Gold, Rent Day, a
   assert.doesNotMatch(biltNoBiltNoAmex.directive, /4x MR|Amex Gold|Bilt Card/i);
   assert.ok(biltNoBiltNoAmex.details.every((d) => !/4x MR|Amex Gold|Bilt Card/i.test(d)));
 
-  // Resy Rewards venue with Amex Gold disabled -> does not recommend Amex Gold or print 4x MR
+  // Resy Rewards + Bilt venue with CSR on and Amex Gold off -> Bilt + CSR wins instead of unattainable Resy
+  const resyAndBiltVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const resyAndBiltNoAmex = calculateBestStack(resyAndBiltVenue, noBiltNoAmex, false);
+  assert.equal(resyAndBiltNoAmex.primaryPlatform, 'Bilt');
+  assert.equal(resyAndBiltNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.equal(resyAndBiltNoAmex.rawPercentValue, 11);
+  assert.match(resyAndBiltNoAmex.directive, /Chase Sapphire/);
+  assert.doesNotMatch(resyAndBiltNoAmex.directive, /Resy|Amex/i);
+
+  // Resy-only venue with Amex Gold disabled -> falls back to achievable Direct Card play instead of Resy
   const resyVenue: Venue = {
     ...baseVenue,
     resyRewards: { available: true, bonusMultiplier: 4 },
   };
   const resyNoAmex = calculateBestStack(resyVenue, noAmexOnly, false);
-  assert.equal(resyNoAmex.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyNoAmex.primaryPlatform, 'Direct Card');
+  assert.equal(resyNoAmex.recommendedCard, 'Chase Sapphire Reserve');
   assert.doesNotMatch(resyNoAmex.recommendedCard, /Gold/i);
-  assert.doesNotMatch(resyNoAmex.directive, /Amex Gold|4x MR/i);
+  assert.doesNotMatch(resyNoAmex.directive, /Amex Gold|4x MR|enrolled Amex/i);
   assert.ok(resyNoAmex.details.every((d) => !/Amex Gold|4x MR/i.test(d)));
 
   // Empty wallet -> neutral direct-card fallback without disabled card names

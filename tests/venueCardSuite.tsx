@@ -142,7 +142,7 @@ describe('VenueCard', () => {
     assert.match(expandedText, /enrolled Amex Gold/i);
     await withAmex.unmount();
 
-    // With Amex Gold disabled
+    // With Amex Gold disabled, Resy Rewards is not scored as the winning play; falls back to achievable Direct Card
     const noAmex = defaultWallet.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
     const withoutAmex = await renderCard({
       venue: resyVenue,
@@ -156,8 +156,8 @@ describe('VenueCard', () => {
     });
     const expandedText2 = withoutAmex.container.textContent || '';
     const topStripText2 = (withoutAmex.container.querySelector('article > div:first-child')?.textContent) || '';
-    assert.match(topStripText2, /Book in Resy Rewards Tab/);
-    assert.doesNotMatch(topStripText2, /Amex Gold|4x MR|8x/);
+    assert.match(topStripText2, /Chase Sapphire/);
+    assert.doesNotMatch(topStripText2, /Book in Resy Rewards Tab|Amex Gold|4x MR|8x/);
     assert.doesNotMatch(expandedText2, /Amex Gold|8x/);
     await withoutAmex.unmount();
   });

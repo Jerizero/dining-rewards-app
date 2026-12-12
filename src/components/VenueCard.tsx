@@ -324,7 +324,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           )}
           {venue.resyRewards?.available && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Resy Rewards +{venue.resyRewards.bonusMultiplier}x MR
+              Resy Rewards +{venue.resyRewards.bonusMultiplier || 4}x MR
             </span>
           )}
           <span
