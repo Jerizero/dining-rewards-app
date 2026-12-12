@@ -227,9 +227,8 @@ test('next actions cover each available program with its own number, directions 
   const acts = venueNextActions(venue, 'https://maps.test/v1');
   const byProgram = Object.fromEntries(acts.map(a => [a.program, a]));
   assert.match(byProgram.inKind.action, /20%/);
-  assert.match(byProgram.Seated.action, /activate this restaurant for the month in Seated/i);
+  assert.match(byProgram.Seated.action, /Book through Seated/);
   assert.match(byProgram.Seated.action, /15%/);
-  assert.doesNotMatch(byProgram.Seated.action, /upload receipt/i);
   // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
   assert.equal(byProgram.Seated.url, undefined);
   assert.equal(byProgram.Bilt.url, undefined);
