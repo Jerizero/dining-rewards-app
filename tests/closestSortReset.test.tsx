@@ -329,4 +329,90 @@ describe('Closest toggle geolocation & unified reset', () => {
       await unmount();
     }
   });
+
+  it('does not switch to Closest if Reset is clicked while geolocation is pending, but still caches granted coordinates', async () => {
+    let pendingResolve: GeoSuccess | null = null;
+    const getCalls = installGeolocation((ok) => {
+      pendingResolve = ok;
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      await act(async () => {
+        setInputValue(searchInput, 'sushi');
+      });
+
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.equal(getCalls(), 1);
+      assert.ok(pendingResolve, 'geolocation request is pending');
+
+      const resetBtn = getFilterBarResetButton(container);
+      assert.ok(resetBtn, 'FilterBar Reset visible while search is active');
+      await act(async () => {
+        resetBtn.click();
+      });
+
+      assert.equal(searchInput.value, '');
+
+      // Grant after Reset was clicked
+      await act(async () => {
+        pendingResolve!({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+      });
+
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %', 'stays in Top % after Reset');
+      assert.match(getStatusBannerText(container), /sorted by highest reward/);
+      assert.equal(container.querySelector('[role="status"]'), null, 'no location notice shown');
+
+      // Toggling Closest later reuses the cached coordinates without re-prompting
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.equal(getCalls(), 1, 'cached userLocation avoids a second geolocation prompt');
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.match(getStatusBannerText(container), /sorted by proximity/);
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('does not show stale locationNotice if Reset is clicked while geolocation is pending and then denied', async () => {
+    let pendingReject: GeoError | null = null;
+    const getCalls = installGeolocation((_ok, err) => {
+      pendingReject = err;
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      await act(async () => {
+        setInputValue(searchInput, 'sushi');
+      });
+
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.equal(getCalls(), 1);
+      assert.ok(pendingReject, 'geolocation request is pending');
+
+      const resetBtn = getFilterBarResetButton(container);
+      assert.ok(resetBtn, 'FilterBar Reset visible while search is active');
+      await act(async () => {
+        resetBtn.click();
+      });
+
+      // Deny after Reset was clicked
+      await act(async () => {
+        pendingReject!({ code: 1, PERMISSION_DENIED: 1 });
+      });
+
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.match(getStatusBannerText(container), /sorted by highest reward/);
+      assert.equal(container.querySelector('[role="status"]'), null, 'suppressed stale locationNotice after Reset');
+    } finally {
+      await unmount();
+    }
+  });
 });

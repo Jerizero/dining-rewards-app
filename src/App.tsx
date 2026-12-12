@@ -60,6 +60,7 @@ export const App: React.FC = () => {
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const locationInFlightRef = useRef(false);
+  const locationRequestGenRef = useRef(0);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
@@ -110,14 +111,17 @@ export const App: React.FC = () => {
   const handleLocateMe = async () => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
+    const requestGen = ++locationRequestGenRef.current;
     setLocationLoading(true);
     try {
       const outcome = locationOutcome(await requestLocation(navigator.geolocation));
       if (outcome.userLocation) {
         setUserLocation(outcome.userLocation);
-        setSortMode('closest');
-        setLocationNotice(null);
-      } else {
+        if (locationRequestGenRef.current === requestGen) {
+          setSortMode('closest');
+          setLocationNotice(null);
+        }
+      } else if (locationRequestGenRef.current === requestGen) {
         setLocationNotice(outcome.notice);
       }
     } finally {
@@ -135,6 +139,7 @@ export const App: React.FC = () => {
   };
 
   const handleResetFilters = () => {
+    locationRequestGenRef.current += 1;
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
