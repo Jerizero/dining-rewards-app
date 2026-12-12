@@ -273,12 +273,61 @@ export async function createLinearFeedbackIssue(
   return { identifier, url, title };
 }
 
+function extractMediaType(contentType: string | null): string {
+  if (!contentType) return '';
+  return contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+}
+
+function parseOrigin(value: string): string | null {
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.origin === 'null' ? null : parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedOrigin(request: Request, allowedOrigins?: readonly string[]): boolean {
+  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  const originHeader = request.headers.get('origin');
+
+  if (originHeader !== null) {
+    const requestOrigin = parseOrigin(originHeader);
+    if (!requestOrigin) {
+      return false;
+    }
+
+    const expectedOrigin = parseOrigin(request.url);
+    if (expectedOrigin && requestOrigin === expectedOrigin) {
+      return true;
+    }
+
+    if (allowedOrigins?.length) {
+      for (const candidate of allowedOrigins) {
+        const normalized = parseOrigin(candidate);
+        if (normalized && normalized === requestOrigin) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  if (secFetchSite === 'cross-site') {
+    return false;
+  }
+
+  return true;
+}
+
 export interface FeedbackHandlerDeps {
   apiKey?: string;
   fetchFn?: typeof fetch;
   rateLimiter?: RateLimiter;
   now?: number;
   teamId?: string;
+  allowedOrigins?: readonly string[];
 }
 
 type BoundedReadResult =
@@ -344,6 +393,22 @@ export async function handleFeedbackRequest(
       { ok: false, error: 'Method not allowed. Use POST.', code: 'METHOD_NOT_ALLOWED' },
       { Allow: 'POST' }
     );
+  }
+
+  if (!isAllowedOrigin(request, deps.allowedOrigins)) {
+    return jsonResponse(403, {
+      ok: false,
+      error: 'Cross-origin feedback requests are not allowed.',
+      code: 'FORBIDDEN_ORIGIN',
+    });
+  }
+
+  if (extractMediaType(request.headers.get('content-type')) !== 'application/json') {
+    return jsonResponse(415, {
+      ok: false,
+      error: 'Content-Type must be application/json.',
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+    });
   }
 
   const rateLimiter = deps.rateLimiter ?? defaultRateLimiter;
