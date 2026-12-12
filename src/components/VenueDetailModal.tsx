@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight } from 'lucide-react';
-import { Venue, CardProfile } from '../types';
+import { Venue, CardProfile, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateBestStack } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -11,6 +11,7 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  valuations?: PointValuations;
   onClose: () => void;
 }
 
@@ -18,6 +19,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  valuations,
   onClose,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -33,7 +35,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   if (!venue) return null;
 
   const open = isOpenNow(venue.hours);
-  const stack = calculateBestStack(venue, userCards, isRentDay);
+  const stack = calculateBestStack(venue, userCards, isRentDay, valuations);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const freshness = freshnessState(CATALOG_AS_OF);
   const actions = visibleActions(venueNextActions(venue, mapsUrl), freshness);

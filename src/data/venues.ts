@@ -19,16 +19,34 @@ export const USER_CARDS: CardProfile[] = [
     pointType: 'Bilt Points',
   },
   {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+  },
+  {
     id: 'csr',
     name: 'Chase Sapphire Reserve',
     diningMultiplier: 3,
     pointType: 'Chase UR',
   },
   {
-    id: 'amex-gold',
-    name: 'American Express Gold',
-    diningMultiplier: 4,
-    pointType: 'Amex MR',
+    id: 'csp',
+    name: 'Chase Sapphire Preferred',
+    diningMultiplier: 3,
+    pointType: 'Chase UR',
+  },
+  {
+    id: 'capone-savor',
+    name: 'Capital One Savor',
+    diningMultiplier: 3,
+    pointType: 'CapOne Miles',
+  },
+  {
+    id: 'capone-vx',
+    name: 'Capital One Venture X',
+    diningMultiplier: 2,
+    pointType: 'CapOne Miles',
   },
   {
     id: 'robinhood',

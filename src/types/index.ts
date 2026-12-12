@@ -113,13 +113,18 @@ export interface Venue {
   bookingUrl?: string;
 }
 
+export type PointType = 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles';
+
+export type PointValuations = Record<PointType, number>;
+
 export interface CardProfile {
   id: string;
   name: string;
   diningMultiplier: number;
   rentDayMultiplier?: number;
-  pointType: 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles';
+  pointType: PointType;
   enabled?: boolean;
+  isCustom?: boolean;
 }
 
 export interface Recommendation {
