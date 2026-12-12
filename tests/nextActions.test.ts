@@ -130,31 +130,50 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
   assert.match(curatedBilt.action, /5x Bilt Dining bonus/);
 });
 
-test('regenerated catalog populates Seated ranges/activation flags and tags Bilt proxy vs curated provenance', async () => {
-  const { default: venues } = await import('../src/data/venues.json');
-  const all = venues as Venue[];
-  const seatedFromApi = all.filter((v) => v.seated?.available && v.seated.activationRequired);
-  assert.ok(seatedFromApi.length > 600, `expected >600 API Seated venues, got ${seatedFromApi.length}`);
-  assert.equal(
-    seatedFromApi.filter((v) => v.seated?.bookingRequired).length,
-    0,
-    'dine-in API Seated venues must not have bookingRequired: true'
-  );
-  assert.ok(
-    seatedFromApi.every(
-      (v) =>
-        typeof v.seated?.baseRewardPercentage === 'number' &&
-        typeof v.seated?.maxRewardPercentage === 'number' &&
-        v.seated.rewardPercentage === v.seated.baseRewardPercentage &&
-        v.seated.maxRewardPercentage >= v.seated.baseRewardPercentage
-    ),
-    'every API Seated venue must store valid base/max ranges and baseline rewardPercentage'
-  );
+test('catalog generator stores Seated ranges/activation flags and tags Bilt curated vs proxy provenance', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-gen-test-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'seated'), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, 'bilt'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'seated/all_seated_nyc.json'),
+      JSON.stringify([
+        { id: 's1', name: 'Test Seated Spot', baseReward: 10, maxReward: 30, isDineIn: false, latitude: 40.72, longitude: -74.0, address: '1 Main St, New York, NY' },
+      ])
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'bilt/all_bilt_nyc.json'),
+      JSON.stringify([
+        { id: 'b1', name: 'Charlie Bird', benefits: [{ value: '3' }], location: { latitude: 40.728, longitude: -74.003 } },
+        { id: 'b2', name: 'Proxy Bilt Spot', benefits: [{ value: '3' }], location: { latitude: 40.725, longitude: -74.001 } },
+      ])
+    );
+    const outPath = path.join(tmpDir, 'venues.json');
+    execFileSync(process.execPath, [path.resolve(process.cwd(), 'scripts/generate_full_catalog.cjs')], {
+      env: { ...process.env, DINING_RAW_DIR: tmpDir, DINING_OUTPUT_PATH: outPath },
+      stdio: 'pipe',
+    });
+    const generated = JSON.parse(fs.readFileSync(outPath, 'utf8')) as Venue[];
+    const seatedVenue = generated.find((v) => v.name === 'Test Seated Spot');
+    assert.ok(seatedVenue?.seated, 'missing generated Seated venue');
+    assert.equal(seatedVenue.seated.bookingRequired, false);
+    assert.equal(seatedVenue.seated.activationRequired, true);
+    assert.equal(seatedVenue.seated.baseRewardPercentage, 10);
+    assert.equal(seatedVenue.seated.maxRewardPercentage, 30);
+    assert.equal(seatedVenue.seated.rewardPercentage, 10);
 
-  const biltAll = all.filter((v) => v.bilt?.available);
-  const biltCurated = biltAll.filter((v) => v.bilt?.verified === true && v.bilt?.source === 'curated');
-  const biltProxy = biltAll.filter((v) => v.bilt?.verified === false && v.bilt?.source === 'rewards-network-proxy');
-  assert.ok(biltCurated.length >= 42, `expected >=42 curated Bilt venues, got ${biltCurated.length}`);
-  assert.ok(biltProxy.length > 1500, `expected >1500 proxy Bilt venues, got ${biltProxy.length}`);
-  assert.equal(biltCurated.length + biltProxy.length, biltAll.length, 'every Bilt venue must be tagged curated or proxy');
+    const curatedBilt = generated.find((v) => v.name === 'Charlie Bird');
+    assert.equal(curatedBilt?.bilt?.verified, true);
+    assert.equal(curatedBilt?.bilt?.source, 'curated');
+
+    const proxyBilt = generated.find((v) => v.name === 'Proxy Bilt Spot');
+    assert.equal(proxyBilt?.bilt?.verified, false);
+    assert.equal(proxyBilt?.bilt?.source, 'rewards-network-proxy');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

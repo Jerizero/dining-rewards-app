@@ -8,8 +8,9 @@ const biltPath = path.join(rawDir, 'bilt/all_bilt_nyc.json');
 const blackbirdPath = path.join(rawDir, 'blackbird/harvested_blackbird.json');
 const curatedPath = path.resolve(__dirname, 'curated_72_full.ts');
 
-const jsonOutputPath = path.resolve(__dirname, '../src/data/venues.json');
-const previousVenues = fs.existsSync(jsonOutputPath) ? JSON.parse(fs.readFileSync(jsonOutputPath, 'utf8')) : [];
+const defaultOutputPath = path.resolve(__dirname, '../src/data/venues.json');
+const jsonOutputPath = process.env.DINING_OUTPUT_PATH || defaultOutputPath;
+const previousVenues = fs.existsSync(defaultOutputPath) ? JSON.parse(fs.readFileSync(defaultOutputPath, 'utf8')) : [];
 const hasInkindRaw = fs.existsSync(inkindPath);
 const hasBlackbirdRaw = fs.existsSync(blackbirdPath);
 
