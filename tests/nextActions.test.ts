@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
 import { Venue } from '../src/types';
+import './storage.test';
 
 const base = {
   id: 'v1',
