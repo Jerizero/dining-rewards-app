@@ -1,5 +1,6 @@
 import './domSetup';
 import './contrastTokens.test';
+import './targetSizes.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -140,6 +141,7 @@ describe('Landmarks, headings, and skip link', () => {
           onCuisineChange={() => {}}
           selectedNeighborhood="All"
           onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
           openNowOnly={false}
           onToggleOpenNow={() => {}}
           platformFilter="all"

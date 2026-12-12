@@ -12,10 +12,12 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
+import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
+const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [
@@ -32,14 +34,10 @@ export const App: React.FC = () => {
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
   // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
-  // when it still names a real neighborhood in the catalog.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() => {
-    const saved = getSavedNeighborhood();
-    if (saved && (saved === 'All' || VENUES.some((v) => v.neighborhood === saved))) {
-      return saved as Neighborhood;
-    }
-    return 'All';
-  });
+  // when it resolves to an option actually rendered in the neighborhood dropdown.
+  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
+    resolveSavedNeighborhood(getSavedNeighborhood(), NEIGHBORHOOD_OPTIONS)
+  );
   const setSelectedNeighborhood = (n: Neighborhood) => {
     setSelectedNeighborhoodState(n);
     saveNeighborhood(n);
@@ -215,7 +213,12 @@ export const App: React.FC = () => {
       if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) continue;
 
       // 3. Neighborhood filter
-      if (selectedNeighborhood !== 'All' && venue.neighborhood !== selectedNeighborhood) continue;
+      if (
+        selectedNeighborhood !== 'All' &&
+        normalizeNeighborhood(venue.neighborhood) !== selectedNeighborhood
+      ) {
+        continue;
+      }
 
       // 4. Platform filter
       if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
@@ -301,6 +304,7 @@ export const App: React.FC = () => {
         onCuisineChange={setSelectedCuisine}
         selectedNeighborhood={selectedNeighborhood}
         onNeighborhoodChange={setSelectedNeighborhood}
+        neighborhoods={NEIGHBORHOOD_OPTIONS}
         openNowOnly={openNowOnly}
         onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
         platformFilter={platformFilter}
