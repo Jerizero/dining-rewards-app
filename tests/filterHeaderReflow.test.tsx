@@ -42,11 +42,12 @@ describe('Header mobile reflow', () => {
     assert.ok(headerClasses.includes('sm:h-14'), 'header preserves sm:h-14 on desktop');
     assert.ok(!headerClasses.includes('h-14'), 'header does not fix h-14 on mobile');
     assert.ok(headerClasses.includes('flex-wrap'), 'header wraps on narrow viewports');
+    assert.ok(headerClasses.includes('sm:flex-nowrap'), 'header prevents wrapping at sm: where sm:h-14 is fixed');
 
     const heading = container.querySelector('h1');
     assert.ok(heading, 'h1 renders');
     assert.equal(heading.textContent?.trim(), 'Dining Arbitrage');
-    assert.ok(!getClassTokens(heading).includes('truncate'), 'h1 is not truncated');
+    assert.ok(!getClassTokens(heading).includes('truncate'), 'h1 is not truncated on mobile');
 
     await act(async () => root.unmount());
     container.remove();
@@ -76,7 +77,9 @@ describe('Header mobile reflow', () => {
     const buttons = container.querySelectorAll('header button');
     assert.equal(buttons.length, 5, 'renders all five header action buttons when hiddenCount > 0');
     const actionRow = buttons[0].parentElement!;
-    assert.ok(getClassTokens(actionRow).includes('flex-wrap'), 'action button row allows wrapping');
+    const actionRowClasses = getClassTokens(actionRow);
+    assert.ok(actionRowClasses.includes('flex-wrap'), 'action button row allows wrapping on mobile');
+    assert.ok(actionRowClasses.includes('sm:flex-nowrap'), 'action button row prevents wrapping at sm: where sm:h-14 is fixed');
 
     await act(async () => root.unmount());
     container.remove();
