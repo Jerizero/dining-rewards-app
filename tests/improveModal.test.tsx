@@ -80,6 +80,133 @@ describe('ImproveModal', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ ok: true, issue: { identifier: 'JER-1' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      const hint = document.querySelector<HTMLParagraphElement>('#improve-note-hint')!;
+      const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+      assert.ok(textarea, 'note textarea renders');
+      assert.ok(hint, 'persistent helper instructions render');
+      assert.match(hint.textContent ?? '', /quick option/i);
+      assert.match(hint.textContent ?? '', /2 characters/i);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-required'), 'true');
+      assert.equal(submitBtn.disabled, false, 'Submit remains activatable when input is empty');
+      assert.equal(document.querySelector('#improve-note-error'), null);
+
+      // Submit empty form via button click
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.equal(fetchCalls, 0, 'empty submit must not call fetch');
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-error improve-note-hint');
+      const errorEl = document.querySelector<HTMLParagraphElement>('#improve-note-error');
+      assert.ok(errorEl, 'inline validation error renders');
+      assert.equal(errorEl.getAttribute('role'), 'alert');
+      assert.match(errorEl.textContent ?? '', /at least 2 characters/i);
+      assert.equal(document.activeElement, textarea, 'invalid submit focuses the note textarea');
+
+      // Whitespace-only and padded 1-character notes keep the validation error
+      await act(async () => typeInto(textarea, '   '));
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.ok(document.querySelector('#improve-note-error'));
+
+      await act(async () => typeInto(textarea, ' a '));
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.ok(document.querySelector('#improve-note-error'));
+
+      // Typing a second character clears the error immediately
+      await act(async () => typeInto(textarea, 'ab'));
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+      assert.equal(document.querySelector('#improve-note-error'), null);
+
+      // Clearing back to 1 character and triggering Cmd/Ctrl+Enter shows validation error without fetch
+      await act(async () => typeInto(textarea, 'x'));
+      await act(async () => {
+        textarea.dispatchEvent(
+          new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
+        );
+      });
+      assert.equal(fetchCalls, 0, 'Ctrl+Enter with 1-char note must not call fetch');
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.ok(document.querySelector('#improve-note-error'));
+
+      // Selecting a quick option chip clears the error and aria-required
+      const chipBtn = document.querySelector<HTMLButtonElement>('fieldset button[aria-pressed]')!;
+      await act(async () => {
+        chipBtn.click();
+      });
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-required'), null);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+      assert.equal(document.querySelector('#improve-note-error'), null);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('clears validation error when reopened for a different target', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-1" itemLabel="Spot One" />
+        )
+      );
+
+      const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => {
+        submitBtn.click();
+      });
+      assert.ok(document.querySelector('#improve-note-error'), 'validation error shows on invalid submit');
+
+      // Switch to a different venue
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-2" itemLabel="Spot Two" />
+        )
+      );
+
+      const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      assert.equal(document.querySelector('#improve-note-error'), null, 'stale validation error clears for new target');
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {
