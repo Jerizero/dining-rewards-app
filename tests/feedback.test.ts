@@ -13,8 +13,10 @@ import {
 } from '../src/utils/feedback';
 import {
   createFeedbackRateLimiter,
+  getClientIp,
   handleFeedbackRequest,
 } from '../src/utils/feedbackHandler';
+import { POST } from '../api/feedback';
 
 describe('feedback payload formatting & sanitization', () => {
   it('builds structured payload for venue-card with quick chips and free text', () => {
@@ -166,6 +168,183 @@ describe('api/feedback serverless handler', () => {
     assert.equal(json.code, 'PAYLOAD_TOO_LARGE');
   });
 
+  it('cancels oversized streaming request without Content-Length before buffering full stream (413)', async () => {
+    const chunkSize = 16 * 1024;
+    let chunksPulled = 0;
+    let bytesPulled = 0;
+    let streamCancelled = false;
+
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunksPulled >= 64) {
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(chunkSize).fill(0x61);
+        chunksPulled += 1;
+        bytesPulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    const req = new Request('http://127.0.0.1/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await POST(req);
+    assert.equal(res.status, 413);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'PAYLOAD_TOO_LARGE');
+    assert.equal(streamCancelled, true);
+    assert.ok(
+      bytesPulled <= MAX_PAYLOAD_BYTES + chunkSize,
+      `expected bytesPulled (${bytesPulled}) <= ${MAX_PAYLOAD_BYTES + chunkSize}`
+    );
+  });
+
+  it('cancels oversized streaming request even when Content-Length is spoofed small (413)', async () => {
+    const chunkSize = 8 * 1024;
+    let chunksPulled = 0;
+    let bytesPulled = 0;
+    let streamCancelled = false;
+
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunksPulled >= 32) {
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(chunkSize).fill(0x62);
+        chunksPulled += 1;
+        bytesPulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': '10',
+        'x-forwarded-for': '5.6.7.8',
+      },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await handleFeedbackRequest(req, {
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 413);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'PAYLOAD_TOO_LARGE');
+    assert.equal(streamCancelled, true);
+    assert.ok(
+      bytesPulled <= MAX_PAYLOAD_BYTES + chunkSize,
+      `expected bytesPulled (${bytesPulled}) <= ${MAX_PAYLOAD_BYTES + chunkSize}`
+    );
+  });
+
+  it('decodes multi-byte UTF-8 characters split across stream chunks', async () => {
+    const payload = { ...validPayload, text: 'Great ramen 🍜 in Nolita' };
+    const encoded = new TextEncoder().encode(JSON.stringify(payload));
+    // Find the 4-byte UTF-8 sequence for 🍜 (0xF0 0x9F 0x8D 0x9C) and split right in the middle
+    const splitIndex = encoded.indexOf(0xf0) + 2;
+    assert.ok(splitIndex > 2, 'expected 4-byte emoji in encoded payload');
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoded.subarray(0, splitIndex));
+        controller.enqueue(encoded.subarray(splitIndex));
+        controller.close();
+      },
+    });
+
+    let capturedDescription = '';
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { input?: { description?: string } };
+      };
+      if (parsed.variables.input?.description) {
+        capturedDescription = parsed.variables.input.description;
+      }
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-901', url: 'https://linear.app/jeriel/issue/JER-901' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '2.3.4.5' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await handleFeedbackRequest(req, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 201);
+    assert.match(capturedDescription, /Great ramen 🍜 in Nolita/);
+  });
+
+  it('returns 400 INVALID_JSON when POST request has null body', async () => {
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '3.4.5.6' },
+    });
+    assert.equal(req.body, null);
+
+    const res = await handleFeedbackRequest(req, {
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 400);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'INVALID_JSON');
+  });
+
+  it('returns 400 INVALID_BODY when request stream errors', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(new Error('stream aborted'));
+      },
+    });
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '4.5.6.7' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = await handleFeedbackRequest(req, {
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 400);
+    const json = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(json.ok, false);
+    assert.equal(json.code, 'INVALID_BODY');
+  });
+
   it('enforces per-IP rate limiting (429)', async () => {
     const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2 });
     const fetchFn = (async () =>
@@ -202,6 +381,132 @@ describe('api/feedback serverless handler', () => {
     assert.equal(r2.status, 201);
     assert.equal(r3.status, 429);
     assert.ok(Number(r3.headers.get('retry-after')) >= 1);
+  });
+
+  it('prevents rate-limit bypass via spoofed leftmost x-forwarded-for when x-vercel-forwarded-for is set', async () => {
+    const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2 });
+    const fetchFn = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            teams: { nodes: [{ id: 'team-jer' }] },
+            issueCreate: { success: true, issue: { identifier: 'JER-901', url: 'https://linear.app/jeriel/issue/JER-901' } },
+          },
+        }),
+        { status: 200 }
+      )) as unknown as typeof fetch;
+
+    for (let i = 0; i < 2; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, {
+          headers: {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-forwarded-for': '198.51.100.10',
+          },
+        }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 1000 + i }
+      );
+      assert.equal(res.status, 201);
+    }
+
+    for (let i = 1; i <= 5; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, {
+          headers: {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-real-ip': '198.51.100.10',
+            'x-forwarded-for': `203.0.113.${i}, 198.51.100.10`,
+          },
+        }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 2000 + i }
+      );
+      assert.equal(res.status, 429);
+      assert.ok(Number(res.headers.get('retry-after')) >= 1);
+    }
+  });
+
+  it('uses rightmost x-forwarded-for entry when platform headers are absent', async () => {
+    const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2 });
+    const fetchFn = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            teams: { nodes: [{ id: 'team-jer' }] },
+            issueCreate: { success: true, issue: { identifier: 'JER-902', url: 'https://linear.app/jeriel/issue/JER-902' } },
+          },
+        }),
+        { status: 200 }
+      )) as unknown as typeof fetch;
+
+    for (let i = 0; i < 2; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, { ip: '198.51.100.10' }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 1000 + i }
+      );
+      assert.equal(res.status, 201);
+    }
+
+    for (let i = 1; i <= 5; i++) {
+      const res = await handleFeedbackRequest(
+        makeReq(validPayload, {
+          ip: `203.0.113.${i}, 198.51.100.10`,
+        }),
+        { apiKey: 'lin_secret_test', fetchFn, rateLimiter: limiter, now: 2000 + i }
+      );
+      assert.equal(res.status, 429);
+      assert.ok(Number(res.headers.get('retry-after')) >= 1);
+    }
+  });
+
+  it('prefers x-vercel-forwarded-for over x-real-ip and x-forwarded-for, validating IP format', () => {
+    const vercelReq = new Request('https://example.test/api/feedback', {
+      headers: {
+        'x-vercel-forwarded-for': '198.51.100.10',
+        'x-real-ip': '203.0.113.5',
+        'x-forwarded-for': '203.0.113.99, 203.0.113.5',
+      },
+    });
+    assert.equal(getClientIp(vercelReq), '198.51.100.10');
+
+    const realIpReq = new Request('https://example.test/api/feedback', {
+      headers: {
+        'x-real-ip': '2001:DB8::1',
+        'x-forwarded-for': '203.0.113.99, 198.51.100.10',
+      },
+    });
+    assert.equal(getClientIp(realIpReq), '2001:db8::1');
+
+    const invalidReq = new Request('https://example.test/api/feedback', {
+      headers: {
+        'x-vercel-forwarded-for': 'not-an-ip',
+        'x-real-ip': '999.999.999.999',
+        'x-forwarded-for': '198.51.100.10, garbage',
+      },
+    });
+    assert.equal(getClientIp(invalidReq), 'unknown');
+
+    const emptyReq = new Request('https://example.test/api/feedback');
+    assert.equal(getClientIp(emptyReq), 'unknown');
+  });
+
+  it('does not evict active rate-limited buckets ahead of non-limited buckets during key floods', () => {
+    const limiter = createFeedbackRateLimiter({ windowMs: 60_000, maxRequests: 2, maxBuckets: 3 });
+    assert.equal(limiter.check('198.51.100.10', 1000).allowed, true);
+    assert.equal(limiter.check('198.51.100.10', 1001).allowed, true);
+    assert.equal(limiter.check('198.51.100.10', 1002).allowed, false);
+
+    // Flood with many distinct single-request keys beyond maxBuckets
+    for (let i = 1; i <= 10; i++) {
+      assert.equal(limiter.check(`203.0.113.${i}`, 1100 + i).allowed, true);
+    }
+
+    // Active rate-limited client must remain blocked until window expires
+    const stillBlocked = limiter.check('198.51.100.10', 2000);
+    assert.equal(stillBlocked.allowed, false);
+
+    // Once the window expires, the client is allowed again
+    const afterExpiry = limiter.check('198.51.100.10', 62_000);
+    assert.equal(afterExpiry.allowed, true);
   });
 
   it('returns clear non-200 error when LINEAR_API_KEY is missing without calling fetch', async () => {
