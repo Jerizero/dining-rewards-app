@@ -245,3 +245,5 @@ describe('Landmarks, headings, and skip link', () => {
     }
   });
 });
+
+import './closestSortReset.test';
