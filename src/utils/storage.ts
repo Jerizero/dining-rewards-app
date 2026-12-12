@@ -1,4 +1,5 @@
 import type { CuisineType, Neighborhood, SortMode } from '../types';
+import { normalizeNeighborhood } from './neighborhoods';
 
 const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
@@ -67,8 +68,14 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
   };
 }
 
-function isValidNeighborhood(value: unknown, validSet: Set<string>): value is Neighborhood {
-  return typeof value === 'string' && (value === 'All' || validSet.has(value));
+function resolveNeighborhoodValue(value: unknown, validSet: Set<string>): Neighborhood | null {
+  if (typeof value !== 'string') return null;
+  const normalized = normalizeNeighborhood(value);
+  if (!normalized) return null;
+  if (normalized === 'All' || validSet.has(normalized)) {
+    return normalized as Neighborhood;
+  }
+  return null;
 }
 
 export function hasSavedRentDay(): boolean {
@@ -100,8 +107,11 @@ export function loadViewState(
 
   // First-time migration from legacy neighborhood key when unified key is absent
   if (raw === null) {
-    const legacyNeighborhood = getSavedNeighborhood();
-    if (isValidNeighborhood(legacyNeighborhood, validNeighborhoodSet)) {
+    const legacyNeighborhood = resolveNeighborhoodValue(
+      getSavedNeighborhood(),
+      validNeighborhoodSet
+    );
+    if (legacyNeighborhood) {
       return {
         ...defaults,
         selectedNeighborhood: legacyNeighborhood,
@@ -123,9 +133,9 @@ export function loadViewState(
         typeof obj.selectedCuisine === 'string' && VALID_CUISINE_SET.has(obj.selectedCuisine)
           ? (obj.selectedCuisine as CuisineType)
           : defaults.selectedCuisine,
-      selectedNeighborhood: isValidNeighborhood(obj.selectedNeighborhood, validNeighborhoodSet)
-        ? obj.selectedNeighborhood
-        : defaults.selectedNeighborhood,
+      selectedNeighborhood:
+        resolveNeighborhoodValue(obj.selectedNeighborhood, validNeighborhoodSet) ??
+        defaults.selectedNeighborhood,
       openNowOnly: typeof obj.openNowOnly === 'boolean' ? obj.openNowOnly : defaults.openNowOnly,
       platformFilter:
         typeof obj.platformFilter === 'string' && VALID_PLATFORM_SET.has(obj.platformFilter)
