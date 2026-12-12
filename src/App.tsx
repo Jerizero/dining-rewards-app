@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -8,7 +8,7 @@ import { WalletModal } from './components/WalletModal';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -19,9 +19,19 @@ import { Utensils, RotateCcw } from 'lucide-react';
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
+const VENUE_SEARCH_TEXT = new Map<string, string>(
+  VENUES.map((v) => [
+    v.id,
+    [v.name || '', v.cuisine || '', v.neighborhood || '', ...(v.tags ?? []), v.description || '']
+      .join('\0')
+      .toLowerCase(),
+  ])
+);
+
 export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
   // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
   // when it resolves to an option actually rendered in the neighborhood dropdown.
@@ -72,6 +82,23 @@ export const App: React.FC = () => {
 
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
+  const [now, setNow] = useState(() => new Date());
+
+  // Keep open/closed status fresh every minute and when returning to the tab
+  useEffect(() => {
+    const refreshNow = () => setNow(new Date());
+    const intervalId = window.setInterval(refreshNow, 60_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNow();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   // Reset pagination on filter change
   useEffect(() => {
@@ -150,14 +177,22 @@ export const App: React.FC = () => {
   };
 
   // Hide action with Undo toast
-  const handleHideVenue = (id: string) => {
+  const handleHideVenue = useCallback((id: string) => {
     const venue = VENUES.find((v) => v.id === id);
     const updated = hideVenue(id);
     setHiddenIds(updated);
     if (venue) {
       setUndoToast({ id, name: venue.name });
     }
-  };
+  }, []);
+
+  const handleFlagVenue = useCallback((venue: Venue) => {
+    setFeedbackTarget({ surface: 'venue-card', venue });
+  }, []);
+
+  const handleShowDetails = useCallback((venue: Venue) => {
+    setDetailVenue(venue);
+  }, []);
 
   // Undo hide action
   const handleUndoHide = () => {
@@ -181,54 +216,64 @@ export const App: React.FC = () => {
     setIsModalOpen(false);
   };
 
+  const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+
+  const venueStacks = useMemo(() => {
+    const stacks = new Map<string, Recommendation>();
+    for (const venue of VENUES) {
+      stacks.set(venue.id, calculateBestStack(venue, cards, isRentDay));
+    }
+    return stacks;
+  }, [cards, isRentDay]);
+
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
-    const result = VENUES.filter((venue) => {
+    const query = deferredSearchQuery.trim() ? deferredSearchQuery.toLowerCase() : '';
+    const result: Array<{
+      venue: Venue;
+      distance: number | undefined;
+      stack: Recommendation;
+      isOpen: boolean;
+    }> = [];
+
+    for (const venue of VENUES) {
       // 1. Exclude hidden venues
-      if (hiddenIds.includes(venue.id)) return false;
+      if (hiddenIdSet.has(venue.id)) continue;
 
-      // 2. Open now check
-      if (openNowOnly && !isOpenNow(venue.hours)) return false;
+      // 2. Cuisine filter
+      if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) continue;
 
-      // 3. Cuisine filter
-      if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) return false;
-
-      // 4. Neighborhood filter
+      // 3. Neighborhood filter
       if (
         selectedNeighborhood !== 'All' &&
         normalizeNeighborhood(venue.neighborhood) !== selectedNeighborhood
       ) {
-        return false;
+        continue;
       }
 
-      // 5. Platform filter
-      if (platformFilter === 'inKind' && !venue.inKind?.available) return false;
-      if (platformFilter === 'Seated' && !venue.seated?.available) return false;
-      if (platformFilter === 'Bilt' && !venue.bilt?.available) return false;
-      if (platformFilter === 'Blackbird' && !venue.blackbird?.available) return false;
-      if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) return false;
+      // 4. Platform filter
+      if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
+      if (platformFilter === 'Seated' && !venue.seated?.available) continue;
+      if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
+      if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
+      if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
-      // 6. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesName = venue.name.toLowerCase().includes(q);
-        const matchesCuisine = venue.cuisine.toLowerCase().includes(q);
-        const matchesArea = venue.neighborhood.toLowerCase().includes(q);
-        const matchesTags = venue.tags?.some((t) => t.toLowerCase().includes(q));
-        const matchesDesc = venue.description.toLowerCase().includes(q);
-        if (!matchesName && !matchesCuisine && !matchesArea && !matchesTags && !matchesDesc) {
-          return false;
-        }
+      // 5. Search query
+      if (query) {
+        const haystack = VENUE_SEARCH_TEXT.get(venue.id) ?? '';
+        if (!haystack.includes(query)) continue;
       }
 
-      return true;
-    }).map((venue) => {
-      const dist = userLocation
+      // 6. Open now check (single Date per filter pass)
+      const isOpen = isOpenNow(venue.hours, now);
+      if (openNowOnly && !isOpen) continue;
+
+      const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
-      const stack = calculateBestStack(venue, cards, isRentDay);
-      return { venue, distance: dist, stack };
-    });
+      const stack = venueStacks.get(venue.id)!;
+      result.push({ venue, distance, stack, isOpen });
+    }
 
     // Sorting
     result.sort((a, b) => {
@@ -242,21 +287,21 @@ export const App: React.FC = () => {
 
     return result;
   }, [
-    hiddenIds,
+    hiddenIdSet,
     openNowOnly,
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
-    searchQuery,
+    deferredSearchQuery,
     userLocation,
-    cards,
-    isRentDay,
+    venueStacks,
     effectiveSortMode,
+    now,
   ]);
 
   const hiddenVenuesList = useMemo(() => {
-    return VENUES.filter((v) => hiddenIds.includes(v.id));
-  }, [hiddenIds]);
+    return VENUES.filter((v) => hiddenIdSet.has(v.id));
+  }, [hiddenIdSet]);
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -354,16 +399,18 @@ export const App: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3.5">
-            {filteredVenues.slice(0, visibleCount).map(({ venue, distance }) => (
+            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, isOpen }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
                 distance={distance}
+                stack={stack}
+                isOpen={isOpen}
                 onHideVenue={handleHideVenue}
-                onFlagVenue={(v) => setFeedbackTarget({ surface: 'venue-card', venue: v })}
-                onShowDetails={setDetailVenue}
+                onFlagVenue={handleFlagVenue}
+                onShowDetails={handleShowDetails}
               />
             ))}
 

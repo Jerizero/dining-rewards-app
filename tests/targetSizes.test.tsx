@@ -50,6 +50,7 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
           onCuisineChange={() => {}}
           selectedNeighborhood="All"
           onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
           openNowOnly={false}
           onToggleOpenNow={() => {}}
           platformFilter="all"
