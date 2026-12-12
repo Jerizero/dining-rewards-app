@@ -12,8 +12,18 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
-import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
+import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
+import {
+  HIDDEN_KEY,
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  loadViewState,
+  saveViewState,
+  hasSavedRentDay,
+  getLocalDateKey,
+} from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
@@ -29,29 +39,34 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
 );
 
 export const App: React.FC = () => {
-  // State
-  const [searchQuery, setSearchQuery] = useState('');
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
-  // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
-  // when it resolves to an option actually rendered in the neighborhood dropdown.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
-    resolveSavedNeighborhood(getSavedNeighborhood(), NEIGHBORHOOD_OPTIONS)
-  );
-  const setSelectedNeighborhood = (n: Neighborhood) => {
-    setSelectedNeighborhoodState(n);
-    saveNeighborhood(n);
-  };
-  const [openNowOnly, setOpenNowOnly] = useState(false);
-  const [platformFilter, setPlatformFilter] = useState('all');
-  const [sortMode, setSortMode] = useState<SortMode>('top-reward');
-  
-  // Rent Day calculation (1st of current month)
-  const isActualRentDay = new Date().getDate() === 1;
-  const [isRentDay, setIsRentDay] = useState(isActualRentDay);
+  // Rent Day default calculation (1st of current month)
+  const [initialDate] = useState(() => new Date());
+  const isActualRentDay = initialDate.getDate() === 1;
 
-  // Hidden places & Toast
-  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  // Lazily hydrate unified view state once before first render
+  const [initialViewState] = useState(() =>
+    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
+  );
+  const [rentDayOverrideDate, setRentDayOverrideDate] = useState<string | null>(() =>
+    hasSavedRentDay(initialDate) ? getLocalDateKey(initialDate) : null
+  );
+
+  // State
+  const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
+    initialViewState.selectedCuisine
+  );
+  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(
+    initialViewState.selectedNeighborhood
+  );
+  const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
+  const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
+  const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+
+  // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
 
@@ -110,10 +125,39 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
-  // Load hidden IDs on mount
+  // Sync hidden venues across tabs when another tab hides, unhides, or restores all
   useEffect(() => {
-    setHiddenIds(getHiddenVenueIds());
+    const handleStorage = (e: StorageEvent) => {
+      if (e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e.key === HIDDEN_KEY || e.key === null) {
+        setHiddenIds(getHiddenVenueIds());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
   }, []);
+
+  // Persist unified view state whenever any control changes
+  useEffect(() => {
+    saveViewState({
+      searchQuery,
+      selectedCuisine,
+      selectedNeighborhood,
+      openNowOnly,
+      platformFilter,
+      sortMode,
+      ...(rentDayOverrideDate ? { isRentDay, rentDayDate: rentDayOverrideDate } : {}),
+    });
+  }, [
+    searchQuery,
+    selectedCuisine,
+    selectedNeighborhood,
+    openNowOnly,
+    platformFilter,
+    sortMode,
+    isRentDay,
+    rentDayOverrideDate,
+  ]);
 
   // Save cards to storage
   const handleToggleCard = (cardId: string) => {
@@ -148,8 +192,7 @@ export const App: React.FC = () => {
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
     const venue = VENUES.find((v) => v.id === id);
-    const updated = hideVenue(id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => hideVenue(prev, id));
     if (venue) {
       setUndoToast({ id, name: venue.name });
     }
@@ -166,16 +209,15 @@ export const App: React.FC = () => {
   // Undo hide action
   const handleUndoHide = () => {
     if (undoToast) {
-      const updated = unhideVenue(undoToast.id);
-      setHiddenIds(updated);
+      const venueId = undoToast.id;
+      setHiddenIds((prev) => unhideVenue(prev, venueId));
       setUndoToast(null);
     }
   };
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
-    const updated = unhideVenue(id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => unhideVenue(prev, id));
   };
 
   // Restore all hidden action
@@ -289,7 +331,10 @@ export const App: React.FC = () => {
         locationLoading={locationLoading}
         onLocateMe={handleLocateMe}
         isRentDay={isRentDay}
-        onToggleRentDay={() => setIsRentDay(!isRentDay)}
+        onToggleRentDay={() => {
+          setRentDayOverrideDate(getLocalDateKey());
+          setIsRentDay((prev) => !prev);
+        }}
         hiddenCount={hiddenIds.length}
         onOpenHiddenModal={() => setIsModalOpen(true)}
         onOpenWalletModal={() => setIsWalletOpen(true)}
