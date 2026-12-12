@@ -5,6 +5,7 @@ import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { UndoToast } from '../src/components/UndoToast';
 import { App } from '../src/App';
+import { HIDDEN_KEY, getHiddenVenueIds } from '../src/utils/storage';
 
 function createMemoryStorage(options?: { throwOnSet?: boolean }) {
   const store = new Map<string, string>();
@@ -301,5 +302,97 @@ describe('App LIFO undo stack, storage fallback, and focus return', () => {
     assert.equal(document.activeElement, trigger, 'focus returns to connected hidden-places trigger');
 
     await act(async () => root.unmount());
+  });
+
+  it('syncs hidden venues from cross-tab storage events so hiding in another tab is not overwritten', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    // Simulate Tab A hiding venue 'v1' in localStorage and firing a cross-tab storage event.
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(['v1']));
+    const syncEvent = new window.StorageEvent('storage', { key: HIDDEN_KEY });
+    await act(async () => {
+      window.dispatchEvent(syncEvent);
+    });
+
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+
+    // Now Tab B hides another venue; both 'v1' and the newly hidden venue must be saved.
+    await act(async () => getHideButtons()[0].click());
+
+    const persisted = getHiddenVenueIds();
+    assert.equal(persisted.length, 2, 'preserves venue hidden by Tab A alongside Tab B hide');
+    assert.ok(persisted.includes('v1'), 'Tab A hidden venue remains persisted');
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
+
+    // Simulate another tab calling localStorage.clear() (storage event with key === null).
+    localStorage.clear();
+    const clearEvent = new window.StorageEvent('storage', { key: null });
+    await act(async () => {
+      window.dispatchEvent(clearEvent);
+    });
+
+    assert.equal(getHiddenTrigger(), null, 'clears hidden state on storage clear event');
+    assert.equal(getUndoButton(), null, 'clears stale undo toast when hidden state is cleared');
+
+    await act(async () => root.unmount());
+  });
+
+  it('falls back to an enabled header button when Near Me is disabled during location lookup', async () => {
+    const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+    let resolvePosition: ((pos: GeolocationPosition) => void) | null = null;
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        getCurrentPosition(success: (pos: GeolocationPosition) => void) {
+          resolvePosition = success;
+        },
+      },
+      configurable: true,
+    });
+
+    try {
+      const root = createRoot(container);
+      await act(async () => root.render(<App />));
+
+      // Hide one venue.
+      await act(async () => getHideButtons()[0].click());
+
+      // Start a pending geolocation lookup so the Near Me button becomes disabled.
+      const nearMeBtn = getNearMeButton()!;
+      await act(async () => nearMeBtn.click());
+      assert.equal(nearMeBtn.disabled, true, 'Near Me button is disabled while locating');
+
+      // Open HiddenPlacesModal from the header trigger.
+      const trigger = getHiddenTrigger()!;
+      trigger.focus();
+      await act(async () => trigger.click());
+
+      // Unhide the only venue so the header trigger unmounts.
+      const unhideBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+        (b) => b.textContent?.trim() === 'Unhide'
+      )!;
+      await act(async () => unhideBtn.click());
+      assert.equal(getHiddenTrigger(), null, 'header trigger unmounted');
+
+      // Close the modal while Near Me is still disabled -> focus should land on an enabled header button (Improve), not body or disabled Near Me.
+      const closeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Close hidden places dialog"]')!;
+      await act(async () => closeBtn.click());
+
+      const improveBtn = container.querySelector<HTMLButtonElement>('header button[aria-label="Improve"]')!;
+      assert.equal(document.activeElement, improveBtn, 'focus falls back to enabled Improve button while Near Me is disabled');
+
+      // Clean up pending callback before unmount.
+      resolvePosition?.({
+        coords: { latitude: 40.7128, longitude: -74.006 } as GeolocationCoordinates,
+        timestamp: Date.now(),
+      } as GeolocationPosition);
+      await act(async () => root.unmount());
+    } finally {
+      if (originalGeolocation) {
+        Object.defineProperty(navigator, 'geolocation', originalGeolocation);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).geolocation;
+      }
+    }
   });
 });

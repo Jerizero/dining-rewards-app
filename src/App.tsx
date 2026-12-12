@@ -12,7 +12,7 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
+import { HIDDEN_KEY, getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
@@ -87,9 +87,20 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
-  // Load hidden IDs on mount
+  // Load hidden IDs on mount and stay in sync with changes made in other tabs
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === HIDDEN_KEY) {
+        const synced = getHiddenVenueIds();
+        setHiddenIds(synced);
+        setUndoStack((prev) => prev.filter((entry) => synced.includes(entry.id)));
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   // Save cards to storage

@@ -1,4 +1,4 @@
-const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
+export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 
 export function getHiddenVenueIds(): string[] {
   try {
