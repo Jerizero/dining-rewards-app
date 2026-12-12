@@ -104,7 +104,7 @@ export const App: React.FC = () => {
 
   // Read latest cards from storage before toggling so stale tabs don't clobber edits
   const handleToggleCard = (cardId: string) => {
-    setCards(toggleSavedCard(cardId, USER_CARDS));
+    setCards(toggleSavedCard(cardId, USER_CARDS, cards));
   };
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the

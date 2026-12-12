@@ -35,17 +35,26 @@ export function getSavedCards(defaultCards: CardProfile[]): CardProfile[] {
   }
 }
 
-export function toggleSavedCard(cardId: string, defaultCards: CardProfile[]): CardProfile[] {
-  const current = getSavedCards(defaultCards);
-  const updated = current.map((c) =>
+function toggleCardInList(cards: CardProfile[], cardId: string): CardProfile[] {
+  return cards.map((c) =>
     c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
   );
+}
+
+export function toggleSavedCard(
+  cardId: string,
+  defaultCards: CardProfile[],
+  currentCards: CardProfile[] = defaultCards
+): CardProfile[] {
+  const stored = getSavedCards(defaultCards);
+  const updated = toggleCardInList(stored, cardId);
   try {
     localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(updated));
+    return updated;
   } catch (e) {
     console.error('Failed to save cards to localStorage', e);
+    return toggleCardInList(currentCards, cardId);
   }
-  return updated;
 }
 
 export function getHiddenVenueIds(): string[] {

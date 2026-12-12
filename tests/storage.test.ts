@@ -126,9 +126,19 @@ test('toggleSavedCard reads latest storage before writing so concurrent tabs do 
 test('toggleSavedCard returns toggled list even when localStorage.setItem throws', () => {
   installMockStorage({ throwOnSet: true });
 
-  const updated = toggleSavedCard('bilt', DEFAULT_CARDS);
+  const updated = toggleSavedCard('bilt', DEFAULT_CARDS, DEFAULT_CARDS);
   assert.equal(updated.find((c) => c.id === 'bilt')?.enabled, false);
   assert.equal(updated.find((c) => c.id === 'amex-gold')?.enabled, undefined);
+
+  // Toggling a different card preserves the earlier in-memory toggle instead of resetting from defaults
+  const afterSecondCard = toggleSavedCard('amex-gold', DEFAULT_CARDS, updated);
+  assert.equal(afterSecondCard.find((c) => c.id === 'bilt')?.enabled, false);
+  assert.equal(afterSecondCard.find((c) => c.id === 'amex-gold')?.enabled, false);
+
+  // Toggling Bilt again re-enables it from in-memory state even though storage writes keep failing
+  const afterReEnable = toggleSavedCard('bilt', DEFAULT_CARDS, afterSecondCard);
+  assert.equal(afterReEnable.find((c) => c.id === 'bilt')?.enabled, true);
+  assert.equal(afterReEnable.find((c) => c.id === 'amex-gold')?.enabled, false);
 });
 
 test('getHiddenVenueIds falls back to [] on corrupt JSON, non-array, or non-string entries', () => {

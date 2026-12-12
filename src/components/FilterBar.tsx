@@ -9,7 +9,7 @@ interface FilterBarProps {
   onCuisineChange: (c: CuisineType) => void;
   selectedNeighborhood: Neighborhood;
   onNeighborhoodChange: (n: Neighborhood) => void;
-  neighborhoods?: readonly Neighborhood[];
+  neighborhoods: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
   platformFilter: string;
