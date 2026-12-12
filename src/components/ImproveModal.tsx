@@ -275,10 +275,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
             <div className="p-4 space-y-3.5 overflow-y-auto">
               {/* 1-tap Quick Chips */}
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-2">
+              <fieldset className="border-0 p-0 m-0">
+                <legend className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-2">
                   Quick options
-                </p>
+                </legend>
                 <div className="flex flex-wrap gap-2">
                   {chips.map((chip) => {
                     const active = selectedChips.includes(chip);
@@ -300,7 +300,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               {/* Free-text note */}
               <div>
@@ -335,12 +335,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                       ? 'Add details (e.g. actually Thai, moved to SoHo, Bilt dropped to 3x)...'
                       : 'What is broken, missing, or annoying?'
                   }
-                  className="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/40 resize-none"
+                  className="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-text-muted focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/40 resize-none"
                 />
               </div>
 
               {/* Metadata line */}
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-text-muted">
                 <span className="truncate">
                   {app} · {surface} · {itemId}
                 </span>
@@ -392,7 +392,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
             {/* Footer */}
             <div className="px-4 py-3 bg-[#10141D] border-t border-slate-800/90 flex items-center justify-between gap-2">
-              <span className="hidden sm:inline text-[11px] text-slate-500">
+              <span className="hidden sm:inline text-[11px] text-text-muted">
                 Cmd/Ctrl+Enter to send
               </span>
               <div className="flex items-center gap-2 ml-auto">
