@@ -12,24 +12,22 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue } from './types
 import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
+import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
+const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
 export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
   // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
-  // when it still names a real neighborhood in the catalog.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() => {
-    const saved = getSavedNeighborhood();
-    if (saved && (saved === 'All' || VENUES.some((v) => v.neighborhood === saved))) {
-      return saved as Neighborhood;
-    }
-    return 'All';
-  });
+  // when it resolves to an option actually rendered in the neighborhood dropdown.
+  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
+    resolveSavedNeighborhood(getSavedNeighborhood(), NEIGHBORHOOD_OPTIONS)
+  );
   const setSelectedNeighborhood = (n: Neighborhood) => {
     setSelectedNeighborhoodState(n);
     saveNeighborhood(n);
@@ -165,7 +163,12 @@ export const App: React.FC = () => {
       if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) return false;
 
       // 4. Neighborhood filter
-      if (selectedNeighborhood !== 'All' && venue.neighborhood !== selectedNeighborhood) return false;
+      if (
+        selectedNeighborhood !== 'All' &&
+        normalizeNeighborhood(venue.neighborhood) !== selectedNeighborhood
+      ) {
+        return false;
+      }
 
       // 5. Platform filter
       if (platformFilter === 'inKind' && !venue.inKind?.available) return false;
@@ -228,6 +231,13 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3.5 focus:py-2 rounded-lg bg-emerald-400 text-slate-950 font-semibold text-xs shadow-lg focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#0B0E14]"
+      >
+        Skip to main content
+      </a>
+
       {/* Top Header */}
       <Header
         userLocation={userLocation}
@@ -249,6 +259,7 @@ export const App: React.FC = () => {
         onCuisineChange={setSelectedCuisine}
         selectedNeighborhood={selectedNeighborhood}
         onNeighborhoodChange={setSelectedNeighborhood}
+        neighborhoods={NEIGHBORHOOD_OPTIONS}
         openNowOnly={openNowOnly}
         onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
         platformFilter={platformFilter}
@@ -258,7 +269,11 @@ export const App: React.FC = () => {
       />
 
       {/* Main Feed */}
-      <main className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-40 focus:outline-none"
+      >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
