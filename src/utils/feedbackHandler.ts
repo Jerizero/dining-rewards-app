@@ -198,35 +198,36 @@ function parseOrigin(value: string): string | null {
 
 function isAllowedOrigin(request: Request, allowedOrigins?: readonly string[]): boolean {
   const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  const originHeader = request.headers.get('origin');
+
+  if (originHeader !== null) {
+    const requestOrigin = parseOrigin(originHeader);
+    if (!requestOrigin) {
+      return false;
+    }
+
+    const expectedOrigin = parseOrigin(request.url);
+    if (expectedOrigin && requestOrigin === expectedOrigin) {
+      return true;
+    }
+
+    if (allowedOrigins?.length) {
+      for (const candidate of allowedOrigins) {
+        const normalized = parseOrigin(candidate);
+        if (normalized && normalized === requestOrigin) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
   if (secFetchSite === 'cross-site') {
     return false;
   }
 
-  const originHeader = request.headers.get('origin');
-  if (originHeader === null) {
-    return true;
-  }
-
-  const requestOrigin = parseOrigin(originHeader);
-  if (!requestOrigin) {
-    return false;
-  }
-
-  const expectedOrigin = parseOrigin(request.url);
-  if (expectedOrigin && requestOrigin === expectedOrigin) {
-    return true;
-  }
-
-  if (allowedOrigins?.length) {
-    for (const candidate of allowedOrigins) {
-      const normalized = parseOrigin(candidate);
-      if (normalized && normalized === requestOrigin) {
-        return true;
-      }
-    }
-  }
-
-  return false;
+  return true;
 }
 
 export interface FeedbackHandlerDeps {

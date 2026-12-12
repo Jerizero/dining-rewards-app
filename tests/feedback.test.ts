@@ -339,7 +339,6 @@ describe('api/feedback serverless handler', () => {
       makeReq(validPayload, {
         headers: {
           'Sec-Fetch-Site': 'cross-site',
-          Origin: 'https://example.test',
         },
       }),
       deps
@@ -442,5 +441,44 @@ describe('api/feedback serverless handler', () => {
       }
     );
     assert.equal(allowlistedRes.status, 201);
+
+    const crossSiteAllowlistedReq = new Request('https://app.example.com/api/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '1.2.3.4',
+        Origin: 'https://preview.vercel.app',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify(validPayload),
+    });
+    const crossSiteAllowlistedRes = await handleFeedbackRequest(crossSiteAllowlistedReq, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+      allowedOrigins: ['https://preview.vercel.app'],
+    });
+    assert.equal(crossSiteAllowlistedRes.status, 201);
+
+    const crossSiteNotAllowlistedReq = new Request('https://app.example.com/api/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '1.2.3.4',
+        Origin: 'https://other.vercel.app',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify(validPayload),
+    });
+    const crossSiteNotAllowlistedRes = await handleFeedbackRequest(crossSiteNotAllowlistedReq, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+      allowedOrigins: ['https://preview.vercel.app'],
+    });
+    assert.equal(crossSiteNotAllowlistedRes.status, 403);
+    const crossSiteNotAllowlistedJson = (await crossSiteNotAllowlistedRes.json()) as { ok: boolean; code: string };
+    assert.equal(crossSiteNotAllowlistedJson.ok, false);
+    assert.equal(crossSiteNotAllowlistedJson.code, 'FORBIDDEN_ORIGIN');
   });
 });
