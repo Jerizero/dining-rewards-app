@@ -73,3 +73,111 @@ test('stale catalog hides program actions but keeps directions and booking', asy
     ['inKind', 'Seated', 'Go', 'Book']
   );
 });
+
+test('Seated next action displays base-to-max range and monthly activation copy without receipt upload', () => {
+  const venue = {
+    ...base,
+    seated: {
+      available: true,
+      rewardPercentage: 10,
+      baseRewardPercentage: 10,
+      maxRewardPercentage: 30,
+      activationRequired: true,
+      bookingRequired: false,
+    },
+  } as unknown as Venue;
+  const actions = venueNextActions(venue, 'https://maps.example.com');
+  const seated = actions.find((a) => a.program === 'Seated');
+  assert.ok(seated, 'missing Seated action');
+  assert.equal(seated.url, undefined);
+  assert.match(seated.action, /10% to 30%/);
+  assert.match(seated.action, /activate this restaurant for the month in Seated/i);
+  assert.match(seated.action, /no receipt upload/i);
+});
+
+test('Bilt proxy venue includes app confirmation note while curated Bilt venue keeps verified copy', () => {
+  const proxyVenue = {
+    ...base,
+    bilt: {
+      available: true,
+      baseMultiplier: 3,
+      isNeighborhoodPartner: true,
+      source: 'rewards-network-proxy',
+      verified: false,
+    },
+  } as unknown as Venue;
+  const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.ok(proxyBilt, 'missing proxy Bilt action');
+  assert.equal(proxyBilt.url, undefined);
+  assert.match(proxyBilt.action, /Confirm enrollment in the Bilt app/i);
+  assert.match(proxyBilt.action, /~3x/);
+  assert.match(proxyBilt.action, /~6x total/);
+
+  const curatedVenue = {
+    ...base,
+    bilt: {
+      available: true,
+      baseMultiplier: 5,
+      isNeighborhoodPartner: true,
+      source: 'curated',
+      verified: true,
+    },
+  } as unknown as Venue;
+  const curatedBilt = venueNextActions(curatedVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.ok(curatedBilt, 'missing curated Bilt action');
+  assert.doesNotMatch(curatedBilt.action, /proxy/i);
+  assert.match(curatedBilt.action, /neighborhood partner/i);
+  assert.match(curatedBilt.action, /5x Bilt Dining bonus/);
+});
+
+test('catalog generator stores Seated ranges/activation flags and tags Bilt curated vs proxy provenance', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-gen-test-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'seated'), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, 'bilt'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'seated/all_seated_nyc.json'),
+      JSON.stringify([
+        { id: 's1', name: 'Test Seated Spot', baseReward: 10, maxReward: 30, isDineIn: false, latitude: 40.72, longitude: -74.0, address: '1 Main St, New York, NY' },
+      ])
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'bilt/all_bilt_nyc.json'),
+      JSON.stringify([
+        { id: 'b1', name: 'Charlie Bird', benefits: [{ value: '3' }], location: { latitude: 40.728, longitude: -74.003 } },
+        { id: 'b2', name: 'Proxy Bilt Spot', benefits: [{ value: '3' }], location: { latitude: 40.725, longitude: -74.001 } },
+      ])
+    );
+    const outPath = path.join(tmpDir, 'venues.json');
+    execFileSync(process.execPath, [path.resolve(process.cwd(), 'scripts/generate_full_catalog.cjs')], {
+      env: { ...process.env, DINING_RAW_DIR: tmpDir, DINING_OUTPUT_PATH: outPath },
+      stdio: 'pipe',
+    });
+    const generated = JSON.parse(fs.readFileSync(outPath, 'utf8')) as Venue[];
+    const seatedVenue = generated.find((v) => v.name === 'Test Seated Spot');
+    assert.ok(seatedVenue?.seated, 'missing generated Seated venue');
+    assert.equal(seatedVenue.seated.bookingRequired, false);
+    assert.equal(seatedVenue.seated.activationRequired, true);
+    assert.equal(seatedVenue.seated.baseRewardPercentage, 10);
+    assert.equal(seatedVenue.seated.maxRewardPercentage, 30);
+    assert.equal(seatedVenue.seated.rewardPercentage, 10);
+
+    const curatedBilt = generated.find((v) => v.name === 'Charlie Bird');
+    assert.equal(curatedBilt?.bilt?.verified, true);
+    assert.equal(curatedBilt?.bilt?.source, 'curated');
+
+    const proxyBilt = generated.find((v) => v.name === 'Proxy Bilt Spot');
+    assert.equal(proxyBilt?.bilt?.verified, false);
+    assert.equal(proxyBilt?.bilt?.source, 'rewards-network-proxy');
+
+    const preservedMulti = generated.find((v) => v.id === 'rosa-mexicano-union-square');
+    assert.equal(preservedMulti?.inKind?.available, true);
+    assert.equal(preservedMulti?.seated?.available, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
