@@ -34,7 +34,7 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
       program: 'Seated',
       kind: 'program',
       action: venue.seated.bookingRequired
-        ? `Book through Seated to earn ${rateText} back on the check.`
+        ? `Book through Seated with a linked card to earn ${rateText} back on the check (no receipt upload).`
         : `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
     });
   }

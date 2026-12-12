@@ -276,6 +276,10 @@ test('calculateBestStack ranks Seated by baseline rate, shows range, and never m
   assert.match(seatedStack.directive, /Activate in Seated monthly/i);
   assert.doesNotMatch(seatedStack.directive, /upload receipt/i);
   assert.ok(seatedStack.details.some((d) => /10% to 30%/.test(d) && /no receipt upload/i.test(d)));
+
+  const legacyBookingStack = calculateBestStack({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: true } }, cards, false);
+  assert.match(legacyBookingStack.directive, /Book through Seated/i);
+  assert.ok(legacyBookingStack.details.some((d) => /book through Seated/i.test(d) && /no receipt upload/i.test(d)));
 });
 
 test('calculateBestStack labels unverified Bilt proxy venues with app-confirmation copy', () => {

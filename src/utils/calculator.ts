@@ -129,9 +129,12 @@ export function calculateBestStack(
         ? `${bestDiningCardShort} (confirm Bilt in app)`
         : `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
       : bestDiningCardShort;
-    const directive = `Activate in Seated monthly, pay with ${cardClause}`;
+    const bookingRequired = Boolean(venue.seated.bookingRequired);
+    const directive = bookingRequired
+      ? `Book through Seated, pay with ${cardClause}`
+      : `Activate in Seated monthly, pay with ${cardClause}`;
     const details = [
-      `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
+      `${rateDisplay} back via Seated in brand gift cards — ${bookingRequired ? 'book through Seated' : 'activate restaurant monthly in Seated'} with a linked card (no receipt upload)`,
       `${defaultCardPoints} from ${bestDiningCardShort}`,
     ];
     if (stackBilt) {

@@ -88,10 +88,6 @@ if (!hasInkindRaw && previousVenues.length > 0) {
       continue;
     }
     const clone = { ...prev };
-    delete clone.seated;
-    delete clone.bilt;
-    delete clone.blackbird;
-    delete clone.resyRewards;
     seenIds.add(clone.id);
     finalVenues.push(clone);
     venuesByNormName.set(norm, clone);
@@ -353,10 +349,6 @@ if (!hasBlackbirdRaw && previousVenues.length > 0) {
       continue;
     }
     const clone = { ...prev };
-    delete clone.inKind;
-    delete clone.seated;
-    delete clone.bilt;
-    delete clone.resyRewards;
     seenIds.add(clone.id);
     finalVenues.push(clone);
     venuesByNormName.set(norm, clone);

@@ -173,6 +173,10 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
     const proxyBilt = generated.find((v) => v.name === 'Proxy Bilt Spot');
     assert.equal(proxyBilt?.bilt?.verified, false);
     assert.equal(proxyBilt?.bilt?.source, 'rewards-network-proxy');
+
+    const preservedMulti = generated.find((v) => v.id === 'rosa-mexicano-union-square');
+    assert.equal(preservedMulti?.inKind?.available, true);
+    assert.equal(preservedMulti?.seated?.available, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

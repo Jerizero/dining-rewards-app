@@ -54,8 +54,10 @@ export const VenueCard: React.FC<VenueCardProps> = ({
       case 'Seated':
         return {
           icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: 'Activate Monthly + Linked Card',
-          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
+          label: venue.seated?.bookingRequired ? 'Book via Seated + Linked Card' : 'Activate Monthly + Linked Card',
+          desc: venue.seated?.bookingRequired
+            ? 'Book through Seated with a linked card and pay normally (no receipt upload)'
+            : 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       case 'Bilt':
