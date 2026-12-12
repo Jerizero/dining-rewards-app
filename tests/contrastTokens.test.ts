@@ -55,6 +55,20 @@ const REQUIRED_MUTED_TOKENS = [
 ] as const;
 
 const WCAG_AA_NORMAL_TEXT_RATIO = 4.5;
+const WCAG_AA_NON_TEXT_RATIO = 3.0;
+
+const CONTROL_BORDER_SURFACES: Record<string, string> = {
+  'header / recessed control (#0B0E14)': '#0B0E14',
+  'filter fill / improve modal (#141923)': '#141923',
+  'wallet modal zinc-900 (#18181B)': '#18181B',
+  'wallet checkbox zinc-800 (#27272A)': '#27272A',
+};
+
+const REQUIRED_CONTROL_BORDER_TOKENS = [
+  '--color-control-border',
+  '--color-control-border-hover',
+  '--color-control-checkbox-border',
+] as const;
 
 test('semantic muted text tokens in src/index.css meet WCAG 2.2 AA (>= 4.5:1) on every dark surface', () => {
   const cssPath = resolve(process.cwd(), 'src/index.css');
@@ -73,4 +87,32 @@ test('semantic muted text tokens in src/index.css meet WCAG 2.2 AA (>= 4.5:1) on
       );
     }
   }
+});
+
+test('semantic control border tokens in src/index.css meet WCAG 2.2 SC 1.4.11 (>= 3.0:1) on every dark control surface', () => {
+  const cssPath = resolve(process.cwd(), 'src/index.css');
+  const css = readFileSync(cssPath, 'utf8');
+  const tokens = parseThemeTokens(css);
+
+  for (const tokenName of REQUIRED_CONTROL_BORDER_TOKENS) {
+    const borderHex = tokens[tokenName];
+    assert.ok(borderHex, `Expected ${tokenName} to be defined in @theme block in src/index.css`);
+
+    for (const [surfaceName, bgHex] of Object.entries(CONTROL_BORDER_SURFACES)) {
+      const ratio = contrastRatio(borderHex, bgHex);
+      assert.ok(
+        ratio >= WCAG_AA_NON_TEXT_RATIO,
+        `${tokenName} (${borderHex}) on ${surfaceName} (${bgHex}) has contrast ${ratio.toFixed(2)}:1, expected >= ${WCAG_AA_NON_TEXT_RATIO}:1`
+      );
+    }
+  }
+
+  assert.match(css, /\.control-field\s*\{/, 'Expected .control-field utility class in src/index.css');
+  assert.match(css, /\.control-toggle\s*\{/, 'Expected .control-toggle utility class in src/index.css');
+  assert.match(css, /\.control-checkbox\s*\{/, 'Expected .control-checkbox utility class in src/index.css');
+  assert.match(
+    css,
+    /@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[\s\S]*border-color:\s*ButtonText;[\s\S]*outline:[\s\S]*Highlight;[\s\S]*\}/,
+    'Expected @media (forced-colors: active) rule mapping control borders to ButtonText and focus outlines to Highlight'
+  );
 });
