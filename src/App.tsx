@@ -240,6 +240,13 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3.5 focus:py-2 rounded-lg bg-emerald-400 text-slate-950 font-semibold text-xs shadow-lg focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#0B0E14]"
+      >
+        Skip to main content
+      </a>
+
       {/* Top Header */}
       <Header
         userLocation={userLocation}
@@ -271,7 +278,11 @@ export const App: React.FC = () => {
       />
 
       {/* Main Feed */}
-      <main className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-40 focus:outline-none"
+      >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}

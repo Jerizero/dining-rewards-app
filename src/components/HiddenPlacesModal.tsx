@@ -70,7 +70,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         {/* Content list */}
         <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
           {hiddenVenues.length === 0 ? (
-            <div className="text-center py-8 text-zinc-500 text-sm text-pretty">
+            <div className="text-center py-8 text-text-muted-neutral text-sm text-pretty">
               No hidden places right now.
             </div>
           ) : (
