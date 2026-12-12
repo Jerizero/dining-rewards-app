@@ -297,6 +297,14 @@ test('single-card wallets (CSR, Robinhood, Amex, Bilt) compute accurate stacks a
   assert.doesNotMatch(rhBilt.headline + rhBilt.directive, /Rent Day Peak|Amex|MR|Bilt Card/i);
   assert.equal(calculateBestStack(seatedVenue, rhOnly, false).rawPercentValue, 18);
   assert.equal(calculateBestStack(resyVenue, rhOnly, false).primaryPlatform, 'Direct Card');
+  const rhInKindVsSeated = calculateBestStack(
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 14 }, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    rhOnly,
+    false
+  );
+  assert.equal(rhInKindVsSeated.primaryPlatform, 'Seated');
+  assert.equal(rhInKindVsSeated.rawPercentValue, 18);
+  assert.ok(rhInKindVsSeated.details.some((d) => d.includes('inKind (~17% back)')));
 
   // Amex-only on Rent Day: no Rent Day Peak or Bilt Card copy; Resy Rewards active
   const amexOnly = walletWithOnly(['amex-gold']);

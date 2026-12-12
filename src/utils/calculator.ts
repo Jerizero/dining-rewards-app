@@ -124,7 +124,7 @@ export function calculateBestStack(
   // 1. inKind
   if (venue.inKind?.available) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = bestCard ? bonus + 6 : bonus;
+    const rawVal = bestCard ? bonus + bestDiningCardPct : bonus;
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
