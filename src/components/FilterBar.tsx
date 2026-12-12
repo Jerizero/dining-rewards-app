@@ -99,7 +99,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     sortMode !== 'top-reward';
 
   const selectBase =
-    'rounded-lg text-xs font-medium px-2.5 py-1.5 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 cursor-pointer';
+    'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 cursor-pointer';
 
   return (
     <div className="sticky top-14 z-30 px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90">
@@ -169,7 +169,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         </div>
 
         {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
           <select
             aria-label="Neighborhood"
             value={selectedNeighborhood}
@@ -225,7 +225,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <button
               type="button"
               onClick={onResetFilters}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="col-span-3 justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
