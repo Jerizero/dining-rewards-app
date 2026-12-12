@@ -10,6 +10,7 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
 import { USER_CARDS, VENUES } from '../src/data/venues';
+import { HIDDEN_KEY, getHiddenVenueIds } from '../src/utils/storage';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -240,6 +241,58 @@ describe('Landmarks, headings, and skip link', () => {
       );
     } finally {
       globalThis.Date = RealDate;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('Cross-tab hidden venues sync', () => {
+  it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
+    const venueA = VENUES[0];
+    const venueB = VENUES[1];
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Verify initial hidden count reflects A and B
+      const hiddenBtnBefore = Array.from(container.querySelectorAll('header button')).find((b) =>
+        b.getAttribute('aria-label')?.includes('Hidden') || b.textContent?.includes('2')
+      );
+      assert.ok(hiddenBtnBefore, 'header shows hidden count when venues are hidden');
+
+      // Another tab clicks "restore all" (removes HIDDEN_KEY) and fires storage event
+      localStorage.removeItem(HIDDEN_KEY);
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: HIDDEN_KEY }));
+      });
+
+      // Now hide a visible venue in this tab; A and B must NOT be re-hidden
+      const hideBtn = container.querySelector<HTMLButtonElement>(
+        'main article button[aria-label*="Hide"], main article button[title*="Hide"]'
+      );
+      assert.ok(hideBtn, 'rendered venue card has a Hide button');
+      await act(async () => {
+        hideBtn.click();
+      });
+
+      const storedAfterHide = getHiddenVenueIds();
+      assert.equal(storedAfterHide.length, 1, 'only the newly hidden venue is stored');
+
+      // Another tab calls localStorage.clear() (fires storage event with key: null)
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+      });
+
+      assert.deepEqual(getHiddenVenueIds(), []);
+    } finally {
+      localStorage.clear();
       await act(async () => root.unmount());
       container.remove();
     }

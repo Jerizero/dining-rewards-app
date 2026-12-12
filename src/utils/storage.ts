@@ -1,7 +1,7 @@
 import type { CuisineType, Neighborhood, SortMode } from '../types';
 import { normalizeNeighborhood } from './neighborhoods';
 
-const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
+export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
 
@@ -54,6 +54,14 @@ export interface PersistedViewState {
 
 export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
   isRentDay?: boolean;
+  rentDayDate?: string;
+}
+
+export function getLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
@@ -78,13 +86,14 @@ function resolveNeighborhoodValue(value: unknown, validSet: Set<string>): Neighb
   return null;
 }
 
-export function hasSavedRentDay(): boolean {
+export function hasSavedRentDay(now: Date = new Date()): boolean {
   try {
     const raw = localStorage.getItem(VIEW_STATE_KEY);
     if (!raw) return false;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-    return typeof (parsed as Record<string, unknown>).isRentDay === 'boolean';
+    const obj = parsed as Record<string, unknown>;
+    return typeof obj.isRentDay === 'boolean' && obj.rentDayDate === getLocalDateKey(now);
   } catch {
     return false;
   }
@@ -92,9 +101,11 @@ export function hasSavedRentDay(): boolean {
 
 export function loadViewState(
   validNeighborhoods: Iterable<string>,
-  defaultIsRentDay: boolean = new Date().getDate() === 1
+  defaultIsRentDay?: boolean,
+  now: Date = new Date()
 ): PersistedViewState {
-  const defaults = getDefaultViewState(defaultIsRentDay);
+  const resolvedDefaultRentDay = defaultIsRentDay ?? now.getDate() === 1;
+  const defaults = getDefaultViewState(resolvedDefaultRentDay);
   const validNeighborhoodSet = new Set<string>(validNeighborhoods);
 
   let raw: string | null = null;
@@ -126,6 +137,8 @@ export function loadViewState(
       return defaults;
     }
     const obj = parsed as Record<string, unknown>;
+    const hasTodayRentDayOverride =
+      typeof obj.isRentDay === 'boolean' && obj.rentDayDate === getLocalDateKey(now);
 
     return {
       searchQuery: typeof obj.searchQuery === 'string' ? obj.searchQuery : defaults.searchQuery,
@@ -145,7 +158,7 @@ export function loadViewState(
         typeof obj.sortMode === 'string' && VALID_SORT_MODE_SET.has(obj.sortMode)
           ? (obj.sortMode as SortMode)
           : defaults.sortMode,
-      isRentDay: typeof obj.isRentDay === 'boolean' ? obj.isRentDay : defaults.isRentDay,
+      isRentDay: hasTodayRentDayOverride ? (obj.isRentDay as boolean) : defaults.isRentDay,
     };
   } catch (e) {
     console.error('Failed to parse view state from localStorage', e);
@@ -162,7 +175,9 @@ export function saveViewState(state: SaveViewStateInput): void {
       openNowOnly: state.openNowOnly,
       platformFilter: state.platformFilter,
       sortMode: state.sortMode,
-      ...(typeof state.isRentDay === 'boolean' ? { isRentDay: state.isRentDay } : {}),
+      ...(typeof state.isRentDay === 'boolean'
+        ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }
+        : {}),
     };
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
   } catch (e) {

@@ -14,6 +14,7 @@ import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import {
+  HIDDEN_KEY,
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
@@ -21,6 +22,7 @@ import {
   loadViewState,
   saveViewState,
   hasSavedRentDay,
+  getLocalDateKey,
 } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
@@ -38,13 +40,16 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
 
 export const App: React.FC = () => {
   // Rent Day default calculation (1st of current month)
-  const isActualRentDay = new Date().getDate() === 1;
+  const [initialDate] = useState(() => new Date());
+  const isActualRentDay = initialDate.getDate() === 1;
 
   // Lazily hydrate unified view state once before first render
   const [initialViewState] = useState(() =>
-    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay)
+    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
   );
-  const [hasExplicitRentDay, setHasExplicitRentDay] = useState(() => hasSavedRentDay());
+  const [rentDayOverrideDate, setRentDayOverrideDate] = useState<string | null>(() =>
+    hasSavedRentDay(initialDate) ? getLocalDateKey(initialDate) : null
+  );
 
   // State
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
@@ -120,6 +125,18 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
+  // Sync hidden venues across tabs when another tab hides, unhides, or restores all
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e.key === HIDDEN_KEY || e.key === null) {
+        setHiddenIds(getHiddenVenueIds());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   // Persist unified view state whenever any control changes
   useEffect(() => {
     saveViewState({
@@ -129,7 +146,7 @@ export const App: React.FC = () => {
       openNowOnly,
       platformFilter,
       sortMode,
-      ...(hasExplicitRentDay ? { isRentDay } : {}),
+      ...(rentDayOverrideDate ? { isRentDay, rentDayDate: rentDayOverrideDate } : {}),
     });
   }, [
     searchQuery,
@@ -139,7 +156,7 @@ export const App: React.FC = () => {
     platformFilter,
     sortMode,
     isRentDay,
-    hasExplicitRentDay,
+    rentDayOverrideDate,
   ]);
 
   // Save cards to storage
@@ -315,7 +332,7 @@ export const App: React.FC = () => {
         onLocateMe={handleLocateMe}
         isRentDay={isRentDay}
         onToggleRentDay={() => {
-          setHasExplicitRentDay(true);
+          setRentDayOverrideDate(getLocalDateKey());
           setIsRentDay((prev) => !prev);
         }}
         hiddenCount={hiddenIds.length}

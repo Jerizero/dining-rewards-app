@@ -348,6 +348,7 @@ import {
   loadViewState,
   saveViewState,
   hasSavedRentDay,
+  getLocalDateKey,
 } from '../src/utils/storage';
 import {
   normalizeNeighborhood,
@@ -554,6 +555,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
         platformFilter: 'Seated',
         sortMode: 'invalid-sort',
         isRentDay: true,
+        rentDayDate: getLocalDateKey(),
       })
     );
     assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
@@ -666,6 +668,56 @@ test('hideVenue and unhideVenue preserve venues hidden in another tab when calle
     // Tab 1 has stale state ['A'] and unhides A -> must keep B
     assert.deepEqual(unhideVenue(['A'], 'A'), ['B']);
     assert.deepEqual(getHiddenVenueIds(), ['B']);
+  });
+});
+
+test('saved isRentDay override applies only on the same local date and expires on later dates', () => {
+  const { storage } = createMockStorage();
+  const dec12 = new Date(2026, 11, 12, 14, 0, 0);
+  const dec13 = new Date(2026, 11, 13, 14, 0, 0);
+  const jan1 = new Date(2027, 0, 1, 14, 0, 0);
+
+  withMockStorage(storage, () => {
+    // Toggling Rent Day on then off on Dec 12 saves false with Dec 12 date
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+      rentDayDate: getLocalDateKey(dec12),
+    });
+
+    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, dec12).isRentDay, false);
+
+    // On Jan 1 (actual Rent Day), the stale Dec 12 override is ignored
+    assert.equal(hasSavedRentDay(jan1), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, jan1).isRentDay, true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, undefined, jan1).isRentDay, true);
+
+    // Leaving Rent Day on on Dec 12 does not keep it on on Dec 13
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: true,
+      rentDayDate: getLocalDateKey(dec12),
+    });
+    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec12).isRentDay, true);
+    assert.equal(hasSavedRentDay(dec13), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
+
+    // Undated legacy isRentDay payload is ignored so automatic detection is never stuck
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ isRentDay: true }));
+    assert.equal(hasSavedRentDay(dec13), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
   });
 });
 
