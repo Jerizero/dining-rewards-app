@@ -1,9 +1,16 @@
+import type { CardProfile } from '../types';
+
 const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
+const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
+const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 
 export function getHiddenVenueIds(): string[] {
   try {
     const raw = localStorage.getItem(HIDDEN_KEY);
-    return raw ? JSON.parse(raw) : [];
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
   } catch (e) {
     console.error('Failed to read hidden venues from localStorage', e);
     return [];
@@ -46,8 +53,6 @@ export function resetHiddenVenues(): string[] {
   }
 }
 
-const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
-
 // JER-788 piece 5: the neighborhood filter survives reloads. Read side never throws
 // and only ever returns a plain string; the caller validates it against the catalog.
 export function getSavedNeighborhood(): string | null {
@@ -67,5 +72,55 @@ export function saveNeighborhood(neighborhood: string): void {
     localStorage.setItem(NEIGHBORHOOD_KEY, JSON.stringify(neighborhood));
   } catch (e) {
     console.error('Failed to save neighborhood', e);
+  }
+}
+
+export function getSavedCards(defaults: CardProfile[]): CardProfile[] {
+  try {
+    const raw = localStorage.getItem(CARDS_STORAGE_KEY);
+    if (!raw) return defaults.map((card) => ({ ...card }));
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return defaults.map((card) => ({ ...card }));
+
+    const enabledById = new Map<string, boolean>();
+    for (const entry of parsed) {
+      if (entry && typeof entry === 'object') {
+        const record = entry as Record<string, unknown>;
+        if (
+          typeof record.id === 'string' &&
+          record.id.length > 0 &&
+          typeof record.enabled === 'boolean'
+        ) {
+          enabledById.set(record.id, record.enabled);
+        }
+      }
+    }
+
+    return defaults.map((card) =>
+      enabledById.has(card.id)
+        ? { ...card, enabled: enabledById.get(card.id) }
+        : { ...card }
+    );
+  } catch (e) {
+    console.error('Failed to read saved cards from localStorage', e);
+    return defaults.map((card) => ({ ...card }));
+  }
+}
+
+export function saveCards(cards: CardProfile[]): void {
+  try {
+    localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(cards));
+  } catch (e) {
+    console.error('Failed to save cards to localStorage', e);
+  }
+}
+
+export function clearAppStorage(): void {
+  try {
+    localStorage.removeItem(HIDDEN_KEY);
+    localStorage.removeItem(NEIGHBORHOOD_KEY);
+    localStorage.removeItem(CARDS_STORAGE_KEY);
+  } catch (e) {
+    console.error('Failed to clear app storage', e);
   }
 }

@@ -194,3 +194,6 @@ describe('Landmarks, headings, and skip link', () => {
     container.remove();
   });
 });
+
+import './appErrorBoundary.test';
+

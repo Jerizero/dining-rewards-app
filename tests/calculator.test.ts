@@ -249,7 +249,14 @@ test('venue with no programs still gets directions, and no booking action withou
 });
 
 // JER-788 piece 5: neighborhood filter persistence
-import { getSavedNeighborhood, saveNeighborhood } from '../src/utils/storage';
+import {
+  getSavedNeighborhood,
+  saveNeighborhood,
+  getSavedCards,
+  saveCards,
+  clearAppStorage,
+} from '../src/utils/storage';
+import { USER_CARDS } from '../src/data/venues';
 import {
   normalizeNeighborhood,
   buildNeighborhoodOptions,
@@ -265,6 +272,173 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '123');
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
+});
+
+test('getHiddenVenueIds validates array and string elements and tolerates storage errors', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  (globalThis as Record<string, unknown>).localStorage = mockStorage;
+
+  try {
+    // Missing key
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    // Malformed JSON
+    store.set('dining_arbitrage_hidden_venues_v1', '{bad json');
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    // Non-array JSON values
+    for (const raw of ['{}', '123', 'null', '"v-1"', 'true']) {
+      store.set('dining_arbitrage_hidden_venues_v1', raw);
+      assert.deepEqual(getHiddenVenueIds(), [], `expected [] for ${raw}`);
+    }
+
+    // Empty array
+    store.set('dining_arbitrage_hidden_venues_v1', '[]');
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    // Mixed invalid and valid elements
+    store.set(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify([123, null, '', '   ', {}, ['nested'], 'v-1', 'v-2'])
+    );
+    assert.deepEqual(getHiddenVenueIds(), ['v-1', 'v-2']);
+
+    // Storage throwing SecurityError
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    assert.deepEqual(getHiddenVenueIds(), []);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, and preserves new defaults', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  (globalThis as Record<string, unknown>).localStorage = mockStorage;
+
+  try {
+    // Missing key returns all USER_CARDS
+    const initial = getSavedCards(USER_CARDS);
+    assert.equal(initial.length, USER_CARDS.length);
+    assert.deepEqual(
+      initial.map((c) => c.id),
+      USER_CARDS.map((c) => c.id)
+    );
+
+    // Malformed JSON and non-array JSON return all defaults
+    for (const raw of ['{not json', '{}', '123', 'null', '"bilt"', '[]']) {
+      store.set('dining_arbitrage_cards_v1', raw);
+      const loaded = getSavedCards(USER_CARDS);
+      assert.equal(loaded.length, USER_CARDS.length, `expected full defaults for ${raw}`);
+      assert.ok(loaded.every((c) => c.enabled !== false));
+    }
+
+    // Round-trip saveCards -> getSavedCards
+    const toggled = USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
+    saveCards(toggled);
+    const roundTripped = getSavedCards(USER_CARDS);
+    assert.equal(roundTripped.find((c) => c.id === 'amex-gold')?.enabled, false);
+    assert.equal(roundTripped.find((c) => c.id === 'bilt')?.enabled, undefined);
+
+    // Mixed invalid elements, unknown IDs, stale metadata, and new default card entries
+    store.set(
+      'dining_arbitrage_cards_v1',
+      JSON.stringify([
+        null,
+        123,
+        'bilt',
+        { id: 42, enabled: false },
+        { id: 'csr', enabled: 'false' },
+        { id: 'unknown-card', name: 'Ghost Card', diningMultiplier: 99, enabled: false },
+        { id: 'bilt', name: 'Old Bilt Name', diningMultiplier: 1, enabled: false },
+      ])
+    );
+    const extendedDefaults: CardProfile[] = [
+      ...USER_CARDS,
+      { id: 'capone-savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles' },
+    ];
+    const merged = getSavedCards(extendedDefaults);
+    assert.equal(merged.length, extendedDefaults.length);
+    const bilt = merged.find((c) => c.id === 'bilt')!;
+    assert.equal(bilt.enabled, false);
+    assert.equal(bilt.name, 'Bilt Mastercard');
+    assert.equal(bilt.diningMultiplier, 3);
+    assert.equal(merged.find((c) => c.id === 'csr')?.enabled, undefined);
+    assert.ok(merged.some((c) => c.id === 'capone-savor'));
+    assert.ok(!merged.some((c) => c.id === 'unknown-card'));
+
+    // Storage throwing SecurityError / QuotaExceededError fails silently
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    assert.doesNotThrow(() => saveCards(USER_CARDS));
+    assert.equal(getSavedCards(USER_CARDS).length, USER_CARDS.length);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('clearAppStorage removes all three app storage keys and ignores storage errors', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>([
+    ['dining_arbitrage_hidden_venues_v1', '["v-1"]'],
+    ['dining_arbitrage_neighborhood_v1', '"West Village"'],
+    ['dining_arbitrage_cards_v1', '[]'],
+    ['unrelated_key', 'keep'],
+  ]);
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+
+  try {
+    clearAppStorage();
+    assert.equal(store.has('dining_arbitrage_hidden_venues_v1'), false);
+    assert.equal(store.has('dining_arbitrage_neighborhood_v1'), false);
+    assert.equal(store.has('dining_arbitrage_cards_v1'), false);
+    assert.equal(store.get('unrelated_key'), 'keep');
+
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    assert.doesNotThrow(() => clearAppStorage());
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
 });
 
 test('normalizeNeighborhood trims whitespace and maps known typos and venue-prefixed labels', () => {
