@@ -36,8 +36,10 @@ function getPriceRange(ratingOrStr) {
 function normalizeName(name) {
   return (name || '')
     .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/ nyc$/, '');
 }
 
 // 1. Initial curated venues
