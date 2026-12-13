@@ -547,7 +547,7 @@ test('next actions cover each available program with its own number, directions 
   const acts = venueNextActions(venue, 'https://maps.test/v1');
   const byProgram = Object.fromEntries(acts.map(a => [a.program, a]));
   assert.match(byProgram.inKind.action, /20%/);
-  assert.match(byProgram.Seated.action, /Book through Seated/);
+  assert.match(byProgram.Seated.action, /activate this restaurant for the month in Seated/i);
   assert.match(byProgram.Seated.action, /15%/);
   // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
   assert.equal(byProgram.Seated.url, undefined);
@@ -584,8 +584,8 @@ test('calculateBestStack ranks Seated by baseline rate, shows range, and never m
   assert.ok(seatedStack.details.some((d) => /10% to 30%/.test(d) && /no receipt upload/i.test(d)));
 
   const legacyBookingStack = calculateBestStack({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: true } }, cards, false);
-  assert.match(legacyBookingStack.directive, /Book through Seated/i);
-  assert.ok(legacyBookingStack.details.some((d) => /book through Seated/i.test(d) && /no receipt upload/i.test(d)));
+  assert.match(legacyBookingStack.directive, /Activate in Seated monthly/i);
+  assert.ok(legacyBookingStack.details.some((d) => /activate restaurant monthly in Seated/i.test(d) && /no receipt upload/i.test(d)));
 });
 
 test('calculateBestStack labels unverified Bilt proxy venues with app-confirmation copy', () => {

@@ -261,6 +261,15 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
     const preservedMulti = generated.find((v) => v.id === 'rosa-mexicano-union-square');
     assert.equal(preservedMulti?.inKind?.available, true);
     assert.equal(preservedMulti?.seated?.available, true);
+
+    const preservedCuratedMatch = generated.find((v) => v.id === 'scarpetta');
+    assert.equal(preservedCuratedMatch?.bilt?.verified, true);
+    assert.equal(preservedCuratedMatch?.inKind?.available, true);
+    assert.equal(preservedCuratedMatch?.seated?.available, true);
+
+    const preservedCuratedBlackbird = generated.find((v) => v.id === 'momofuku-noodle-bar');
+    assert.equal(preservedCuratedBlackbird?.inKind?.available, true);
+    assert.equal(preservedCuratedBlackbird?.blackbird?.available, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

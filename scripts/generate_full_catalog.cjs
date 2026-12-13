@@ -93,6 +93,14 @@ for (const v of existingVenues) {
   finalVenues.push(v);
 }
 
+function copyMissingPrograms(target, source) {
+  for (const key of ['inKind', 'seated', 'bilt', 'blackbird']) {
+    if (!target[key] && source[key]) {
+      target[key] = source[key];
+    }
+  }
+}
+
 // 2. inKind (1,306 venues) — fall back to existing catalog inKind entries if raw dump is absent
 if (!hasInkindRaw && previousVenues.length > 0) {
   let preservedInKind = 0;
@@ -101,7 +109,7 @@ if (!hasInkindRaw && previousVenues.length > 0) {
     const norm = normalizeName(prev.name);
     const match = venuesByNormName.get(norm);
     if (match) {
-      if (!match.inKind) match.inKind = prev.inKind;
+      copyMissingPrograms(match, prev);
       continue;
     }
     const clone = { ...prev };
@@ -364,7 +372,7 @@ if (!hasBlackbirdRaw && previousVenues.length > 0) {
     const norm = normalizeName(prev.name);
     const match = venuesByNormName.get(norm);
     if (match) {
-      if (!match.blackbird) match.blackbird = prev.blackbird;
+      copyMissingPrograms(match, prev);
       continue;
     }
     const clone = { ...prev };
