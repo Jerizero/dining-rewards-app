@@ -9,6 +9,7 @@ interface FilterBarProps {
   onCuisineChange: (c: CuisineType) => void;
   selectedNeighborhood: Neighborhood;
   onNeighborhoodChange: (n: Neighborhood) => void;
+  neighborhoods: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
   platformFilter: string;
@@ -39,30 +40,6 @@ const CUISINES: CuisineType[] = [
   'Bakery & Coffee',
 ];
 
-const NEIGHBORHOODS: Neighborhood[] = [
-  'All',
-  'West Village',
-  'SoHo',
-  'Lower East Side',
-  'East Village',
-  'Flatiron & NoMad',
-  'Chelsea',
-  'Midtown',
-  "Hell's Kitchen",
-  'Upper East Side',
-  'Upper West Side',
-  'Tribeca & FiDi',
-  'Nolita',
-  'Chinatown & Little Italy',
-  'Williamsburg',
-  'Greenpoint',
-  'DUMBO & Heights',
-  'Park Slope & Boerum Hill',
-  'Bushwick',
-  'Astoria',
-  'Long Island City',
-];
-
 const PLATFORMS = [
   { value: 'all', label: 'All Programs' },
   { value: 'inKind', label: 'inKind' },
@@ -79,6 +56,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onCuisineChange,
   selectedNeighborhood,
   onNeighborhoodChange,
+  neighborhoods,
   openNowOnly,
   onToggleOpenNow,
   platformFilter,
@@ -143,7 +121,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <button
             type="button"
             onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
-            aria-label={sortMode === 'top-reward' ? 'Sorted by top reward. Switch to closest' : 'Sorted by closest. Switch to top reward'}
+            aria-label={sortMode === 'top-reward' ? 'Top %, sorted by top reward. Switch to Closest' : 'Closest, sorted by distance. Switch to Top %'}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             title="Toggle sort order"
           >
@@ -164,7 +142,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] border-slate-700/80 text-slate-200'
             }`}
           >
-            {NEIGHBORHOODS.map((area) => (
+            {neighborhoods.map((area) => (
               <option key={area} value={area} className="bg-[#141923] text-slate-100">
                 {area === 'All' ? 'All Areas' : area}
               </option>
