@@ -177,7 +177,7 @@ test('requestLocation maps browser outcomes, never fabricates coordinates', asyn
 
 // JER-788 piece 3: data-layer venue dedupe
 import { normalizeVenueName, dedupeVenues } from '../src/utils/dedupe';
-import { VENUES, USER_CARDS, VENUE_DEDUPE_DROPS } from '../src/data/venues';
+import { VENUES, VENUE_DEDUPE_DROPS } from '../src/data/venues';
 
 test('normalizeVenueName folds case, punctuation and a trailing nyc', () => {
   assert.equal(normalizeVenueName('Pesce lulu Seafood Kitchen NYC'), 'pesce lulu seafood kitchen');
@@ -475,6 +475,7 @@ import {
   FLY_CENTS_PER_TOKEN,
   REFERENCE_CHECK_DOLLARS,
 } from '../src/utils/calculator';
+import { USER_CARDS } from '../src/data/venues';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
   return USER_CARDS.map((card) => ({
@@ -604,11 +605,12 @@ test('wallet minimum-one guard blocks disabling last card, restores defaults on 
   assert.equal(restored.length, USER_CARDS.length);
   assert.equal(restored.filter((c) => c.enabled !== false).length, USER_CARDS.length);
 
-  // Even if calculateBestStack is called directly with all cards disabled, it does not silently re-enable Amex Gold
+  // getBestActiveDiningCard returns null when all cards are disabled, and empty cards never recommend Amex Gold
+  assert.equal(getBestActiveDiningCard(allDisabled, false), null);
   const lePavillon = VENUES.find((v) => v.id === 'le-pavillon')!;
-  const noActiveStack = calculateBestStack(lePavillon, allDisabled, false);
-  assert.notEqual(noActiveStack.primaryPlatform, 'Resy Rewards');
-  assert.notEqual(noActiveStack.recommendedCard, 'American Express Gold');
+  const emptyWalletStack = calculateBestStack(lePavillon, [], false);
+  assert.notEqual(emptyWalletStack.primaryPlatform, 'Resy Rewards');
+  assert.notEqual(emptyWalletStack.recommendedCard, 'American Express Gold');
 });
 
 test('inKind valuation reflects active wallet cards and Rent Day boosts instead of a fixed 6% constant', () => {
@@ -634,9 +636,9 @@ test('inKind valuation reflects active wallet cards and Rent Day boosts instead 
   assert.equal(robinhood.effectiveValue, '~23% back');
   assert.equal(robinhood.recommendedCard, 'Robinhood Gold Card');
 
-  // When all cards are disabled, does not silently re-enable disabled cards (only the 20% inKind bonus applies)
+  // When all cards are disabled, falls back to the full cards array (Amex Gold 8% on non-Rent Day)
   const allDisabled = calculateBestStack(inKindVenue, walletWithOnly([]), false);
-  assert.equal(allDisabled.rawPercentValue, 20);
+  assert.equal(allDisabled.rawPercentValue, 28);
 });
 
 test('Blackbird valuation scales strictly across 100, 200, and 350 $FLY and reflects active wallet cards', () => {

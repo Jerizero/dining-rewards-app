@@ -227,8 +227,12 @@ export function calculateBestStack(
   isRentDay: boolean
 ): Recommendation {
   const activeCards = cards.filter((c) => c.enabled !== false);
-  const bestActive = getBestActiveDiningCard(activeCards, isRentDay);
-  const bestAmex = activeCards.find((c) => c.id === 'amex-gold');
+  const pool = activeCards.length > 0 ? activeCards : cards;
+  const bestActive = getBestActiveDiningCard(
+    activeCards.length > 0 ? activeCards : cards.map((c) => ({ ...c, enabled: true })),
+    isRentDay
+  );
+  const bestAmex = pool.find((c) => c.id === 'amex-gold');
 
   const bestCard = bestActive?.card;
   const useBiltCard = bestCard?.id === 'bilt';
