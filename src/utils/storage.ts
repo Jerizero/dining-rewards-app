@@ -168,7 +168,21 @@ export function loadViewState(
 
 export function saveViewState(state: SaveViewStateInput): void {
   try {
-    const payload: SaveViewStateInput = {
+    let existing: Record<string, unknown> = {};
+    const raw = localStorage.getItem(VIEW_STATE_KEY);
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existing = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore corrupt existing value and overwrite with clean payload
+      }
+    }
+
+    const payload: Record<string, unknown> = {
+      ...existing,
       searchQuery: state.searchQuery,
       selectedCuisine: state.selectedCuisine,
       selectedNeighborhood: state.selectedNeighborhood,

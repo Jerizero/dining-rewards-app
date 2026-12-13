@@ -949,6 +949,67 @@ test('saved isRentDay override applies only on the same local date and expires o
   });
 });
 
+test('saveViewState merges with existing stored object so omitted Rent Day override is not deleted', () => {
+  const { storage } = createMockStorage();
+  const today = getLocalDateKey();
+
+  withMockStorage(storage, () => {
+    // Tab 1 saves West Village + same-day Rent Day override
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: true,
+      rentDayDate: today,
+    });
+
+    // Another write without isRentDay/rentDayDate must preserve the stored Rent Day override
+    saveViewState({
+      searchQuery: 'pasta',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: true,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
+
+    assert.equal(hasSavedRentDay(), true);
+    const loaded = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(loaded.searchQuery, 'pasta');
+    assert.equal(loaded.selectedNeighborhood, 'West Village');
+    assert.equal(loaded.openNowOnly, true);
+    assert.equal(loaded.isRentDay, true);
+
+    // Explicit isRentDay still updates the stored override
+    saveViewState({
+      searchQuery: 'pasta',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: true,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+      rentDayDate: today,
+    });
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, false);
+
+    // Corrupt existing JSON is safely overwritten without throwing
+    storage.setItem(VIEW_STATE_KEY, '{broken');
+    saveViewState({
+      searchQuery: 'ramen',
+      selectedCuisine: 'Japanese',
+      selectedNeighborhood: 'SoHo',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).searchQuery, 'ramen');
+  });
+});
+
 test('normalizeNeighborhood trims whitespace and maps known typos and venue-prefixed labels', () => {
   assert.equal(normalizeNeighborhood('Husdon Yards'), 'Hudson Yards');
   assert.equal(normalizeNeighborhood('Hudon Yards'), 'Hudson Yards');

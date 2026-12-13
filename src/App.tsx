@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -15,6 +15,7 @@ import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import {
   HIDDEN_KEY,
+  VIEW_STATE_KEY,
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
@@ -125,12 +126,42 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
-  // Sync hidden venues across tabs when another tab hides, unhides, or restores all
+  const lastSyncedViewStateRef = useRef<{
+    searchQuery: string;
+    selectedCuisine: CuisineType;
+    selectedNeighborhood: Neighborhood;
+    openNowOnly: boolean;
+    platformFilter: string;
+    sortMode: SortMode;
+    isRentDay: boolean;
+    rentDayOverrideDate: string | null;
+  } | null>(null);
+
+  // Sync hidden venues and view state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
         setHiddenIds(getHiddenVenueIds());
+      }
+      if (e.key === VIEW_STATE_KEY || e.key === null) {
+        const syncDate = new Date();
+        const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
+        const nextRentDayOverrideDate = hasSavedRentDay(syncDate)
+          ? getLocalDateKey(syncDate)
+          : null;
+        lastSyncedViewStateRef.current = {
+          ...synced,
+          rentDayOverrideDate: nextRentDayOverrideDate,
+        };
+        setSearchQuery(synced.searchQuery);
+        setSelectedCuisine(synced.selectedCuisine);
+        setSelectedNeighborhood(synced.selectedNeighborhood);
+        setOpenNowOnly(synced.openNowOnly);
+        setPlatformFilter(synced.platformFilter);
+        setSortMode(synced.sortMode);
+        setIsRentDay(synced.isRentDay);
+        setRentDayOverrideDate(nextRentDayOverrideDate);
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -139,6 +170,22 @@ export const App: React.FC = () => {
 
   // Persist unified view state whenever any control changes
   useEffect(() => {
+    const synced = lastSyncedViewStateRef.current;
+    if (
+      synced &&
+      synced.searchQuery === searchQuery &&
+      synced.selectedCuisine === selectedCuisine &&
+      synced.selectedNeighborhood === selectedNeighborhood &&
+      synced.openNowOnly === openNowOnly &&
+      synced.platformFilter === platformFilter &&
+      synced.sortMode === sortMode &&
+      synced.isRentDay === isRentDay &&
+      synced.rentDayOverrideDate === rentDayOverrideDate
+    ) {
+      lastSyncedViewStateRef.current = null;
+      return;
+    }
+    lastSyncedViewStateRef.current = null;
     saveViewState({
       searchQuery,
       selectedCuisine,

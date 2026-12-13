@@ -11,7 +11,7 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
 import { USER_CARDS, VENUES } from '../src/data/venues';
-import { HIDDEN_KEY, getHiddenVenueIds } from '../src/utils/storage';
+import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -292,6 +292,69 @@ describe('Cross-tab hidden venues sync', () => {
       });
 
       assert.deepEqual(getHiddenVenueIds(), []);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('Cross-tab view state sync', () => {
+  it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Tab 1 selects West Village and enables same-day Rent Day override
+      const today = getLocalDateKey();
+      saveViewState({
+        searchQuery: '',
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'West Village',
+        openNowOnly: false,
+        platformFilter: 'all',
+        sortMode: 'top-reward',
+        isRentDay: true,
+        rentDayDate: today,
+      });
+
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
+      });
+
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Neighborhood"]'
+      );
+      assert.equal(neighborhoodSelect?.value, 'West Village');
+
+      // Tab 2 now toggles Open Now; West Village and Rent Day override must be preserved
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Open'
+      );
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => {
+        openNowBtn.click();
+      });
+
+      const savedAfterToggle = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(savedAfterToggle.openNowOnly, true);
+      assert.equal(savedAfterToggle.selectedNeighborhood, 'West Village');
+      assert.equal(savedAfterToggle.isRentDay, true);
+      assert.equal(savedAfterToggle.rentDayDate, today);
+
+      // Tab 1 clears localStorage (key: null) -> Tab 2 resets to defaults without re-writing cleared key
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+      });
+
+      assert.equal(neighborhoodSelect?.value, 'All');
+      assert.equal(localStorage.getItem(VIEW_STATE_KEY), null);
     } finally {
       localStorage.clear();
       await act(async () => root.unmount());
