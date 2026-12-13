@@ -1,4 +1,5 @@
 import './domSetup';
+import './filterFocusSuite';
 import './contrastTokens.test';
 import './targetSizes.test';
 import './filterBar.test';
