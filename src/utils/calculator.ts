@@ -54,7 +54,10 @@ export function getPointCpp(
 }
 
 export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean): number {
-  const raw = isRentDay && card.rentDayMultiplier ? card.rentDayMultiplier : card.diningMultiplier;
+  const raw =
+    isRentDay && card.rentDayMultiplier
+      ? Math.max(card.diningMultiplier, card.rentDayMultiplier)
+      : card.diningMultiplier;
   return clampMultiplier(raw);
 }
 

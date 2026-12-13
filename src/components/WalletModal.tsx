@@ -6,8 +6,6 @@ import {
   DEFAULT_POINT_VALUATIONS,
   MIN_MULTIPLIER,
   MAX_MULTIPLIER,
-  MIN_VALUATION_CPP,
-  MAX_VALUATION_CPP,
   clampMultiplier,
   clampValuation,
   getPointCpp,
@@ -68,6 +66,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [activeTab, setActiveTab] = useState<'cards' | 'valuations'>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
+  const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newMultiplier, setNewMultiplier] = useState('3');
@@ -111,13 +110,26 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     setShowAddForm(false);
   };
 
-  const handleCppChange = (pt: PointType, raw: string) => {
-    const parsed = parseFloat(raw);
-    if (!Number.isFinite(parsed)) return;
-    onUpdateValuations({
-      ...valuations,
-      [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]),
+  const clearCppDraft = (pt: PointType) => {
+    setCppDrafts((prev) => {
+      if (!(pt in prev)) return prev;
+      const next = { ...prev };
+      delete next[pt];
+      return next;
     });
+  };
+
+  const commitCppEdit = (pt: PointType) => {
+    const raw = cppDrafts[pt];
+    if (raw === undefined) return;
+    const parsed = parseFloat(raw);
+    if (Number.isFinite(parsed)) {
+      onUpdateValuations({
+        ...valuations,
+        [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]),
+      });
+    }
+    clearCppDraft(pt);
   };
 
   return (
@@ -398,7 +410,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 <button
                   key={preset.label}
                   type="button"
-                  onClick={() => onUpdateValuations({ ...preset.values })}
+                  onClick={() => {
+                    setCppDrafts({});
+                    onUpdateValuations({ ...preset.values });
+                  }}
                   className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   {preset.label}
@@ -406,7 +421,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               ))}
               <button
                 type="button"
-                onClick={() => onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS })}
+                onClick={() => {
+                  setCppDrafts({});
+                  onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
+                }}
                 className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -433,12 +451,17 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     <div className="flex items-center gap-1.5">
                       <input
                         id={inputId}
-                        type="number"
-                        min={MIN_VALUATION_CPP}
-                        max={MAX_VALUATION_CPP}
-                        step={0.1}
-                        value={valuations[pt]}
-                        onChange={(e) => handleCppChange(pt, e.target.value)}
+                        type="text"
+                        inputMode="decimal"
+                        value={cppDrafts[pt] ?? String(valuations[pt])}
+                        onChange={(e) =>
+                          setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
+                        }
+                        onBlur={() => commitCppEdit(pt)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitCppEdit(pt);
+                          if (e.key === 'Escape') clearCppDraft(pt);
+                        }}
                         className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                       <span className="text-xs text-zinc-400 w-8">¢/pt</span>

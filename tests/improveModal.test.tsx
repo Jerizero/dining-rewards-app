@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal } from '../src/components/ImproveModal';
+import { WalletModal } from '../src/components/WalletModal';
+import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
@@ -244,5 +246,51 @@ describe('Landmarks, headings, and skip link', () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+});
+
+describe('WalletModal Point Values (cpp) input', () => {
+  it('allows typing intermediate decimal strings like 1.5 and commits/clamps on blur or Enter', async () => {
+    const updates: Array<Record<string, number>> = [];
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      const noop = () => {};
+      return (
+        <WalletModal isOpen onClose={noop} cards={USER_CARDS} valuations={valuations}
+          onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => { updates.push({ ...next }); setValuations(next); }} />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness />));
+    await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+
+    const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+    assert.equal(amexInput.value, '2');
+    const setVal = (val: string) => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(amexInput, val);
+      amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+
+    for (const draft of ['1', '1.', '1.5']) {
+      await act(async () => setVal(draft));
+      assert.equal(amexInput.value, draft);
+      assert.equal(updates.length, 0);
+    }
+    await act(async () => { amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0]['Amex MR'], 1.5);
+    assert.equal(amexInput.value, '1.5');
+
+    await act(async () => setVal('9.5'));
+    await act(async () => { amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); });
+    assert.equal(updates.length, 2);
+    assert.equal(updates[1]['Amex MR'], 5);
+    assert.equal(amexInput.value, '5');
+
+    await act(async () => root.unmount());
+    container.remove();
   });
 });

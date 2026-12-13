@@ -976,3 +976,14 @@ test('storage migrates dining_arbitrage_cards_v1 to v2 while preserving toggles 
   assert.equal(loadedVals['Amex MR'], 1.5);
   assert.equal(loadedVals['Bilt Points'], 5.0);
 });
+
+test('Rent Day never drops a card below its edited diningMultiplier when diningMultiplier > rentDayMultiplier', () => {
+  const boostedBilt: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 8, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const offRentDay = calculateBestStack(baseVenue, boostedBilt, false);
+  const onRentDay = calculateBestStack(baseVenue, boostedBilt, true);
+  assert.equal(offRentDay.rawPercentValue, 14.4);
+  assert.equal(onRentDay.rawPercentValue, 14.4);
+  assert.doesNotMatch(onRentDay.directive, /Rent Day 2x/);
+});
