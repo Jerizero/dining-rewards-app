@@ -1,6 +1,7 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
+import { validateHttpUrl } from './nextActions';
 
 export interface CalculateOptions {
   asOf?: string | Date;
@@ -44,7 +45,8 @@ export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): 
   const hasInKind = active(venue.inKind);
   const hasBilt = active(venue.bilt);
   const hasSeated = active(venue.seated);
-  const hasSeatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(venue.bookingUrl);
+  const hasSeatedBookingConflict =
+    hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
 
   return PROGRAM_EXCLUSIVITY.filter(({ programs: [a, b] }) =>
     (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) ||
@@ -53,11 +55,68 @@ export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): 
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
 }
 
+const NYC_TIME_ZONE = 'America/New_York';
+
+const NYC_WEEKDAY_TO_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+const nycDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: NYC_TIME_ZONE,
+  weekday: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function getNycDateParts(date: Date): {
+  dayOfWeek: number;
+  dayOfMonth: number;
+  hour: number;
+  minute: number;
+} {
+  let weekday = '';
+  let dayOfMonth = 0;
+  let hour = 0;
+  let minute = 0;
+
+  for (const part of nycDateTimeFormatter.formatToParts(date)) {
+    if (part.type === 'weekday') {
+      weekday = part.value;
+    } else if (part.type === 'day') {
+      dayOfMonth = Number(part.value);
+    } else if (part.type === 'hour') {
+      const parsedHour = Number(part.value);
+      hour = parsedHour === 24 ? 0 : parsedHour;
+    } else if (part.type === 'minute') {
+      minute = Number(part.value);
+    }
+  }
+
+  return {
+    dayOfWeek: NYC_WEEKDAY_TO_INDEX[weekday] ?? 0,
+    dayOfMonth,
+    hour,
+    minute,
+  };
+}
+
+export function isNycRentDay(date: Date = new Date()): boolean {
+  return getNycDateParts(date).dayOfMonth === 1;
+}
+
 export function isOpenNow(hours: OperatingHours[], date: Date = new Date()): boolean {
   if (!hours || hours.length === 0) return true;
 
-  const dayOfWeek = date.getDay();
-  const currentHourDecimal = date.getHours() + date.getMinutes() / 60;
+  const { dayOfWeek, hour, minute } = getNycDateParts(date);
+  const currentHourDecimal = hour + minute / 60;
 
   for (const schedule of hours) {
     if (schedule.days.includes(dayOfWeek)) {

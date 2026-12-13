@@ -27,7 +27,47 @@ function hasStreetAddress(v: Venue): boolean {
 }
 
 function programCount(v: Venue): number {
-  return [v.inKind, v.seated, v.bilt, v.blackbird].filter(Boolean).length;
+  return [v.inKind, v.seated, v.bilt, v.blackbird, v.resyRewards].filter((p) => p?.available).length;
+}
+
+function mergeProgram<T extends { available: boolean }>(winnerVal?: T, loserVal?: T): T | undefined {
+  if (winnerVal?.available) return winnerVal;
+  if (loserVal?.available) return loserVal;
+  return winnerVal;
+}
+
+export function mergeVenues(winner: Venue, loser: Venue): Venue {
+  const merged: Venue = { ...winner };
+
+  const inKind = mergeProgram(winner.inKind, loser.inKind);
+  if (inKind !== undefined) merged.inKind = inKind;
+
+  const seated = mergeProgram(winner.seated, loser.seated);
+  if (seated !== undefined) merged.seated = seated;
+
+  const bilt = mergeProgram(winner.bilt, loser.bilt);
+  if (bilt !== undefined) merged.bilt = bilt;
+
+  const blackbird = mergeProgram(winner.blackbird, loser.blackbird);
+  if (blackbird !== undefined) merged.blackbird = blackbird;
+
+  const resyRewards = mergeProgram(winner.resyRewards, loser.resyRewards);
+  if (resyRewards !== undefined) merged.resyRewards = resyRewards;
+
+  if (!merged.bookingUrl && loser.bookingUrl) {
+    merged.bookingUrl = loser.bookingUrl;
+  }
+  if (merged.rating === undefined && loser.rating !== undefined) {
+    merged.rating = loser.rating;
+  }
+  if (merged.reviewCount === undefined && loser.reviewCount !== undefined) {
+    merged.reviewCount = loser.reviewCount;
+  }
+  if (winner.tags || loser.tags) {
+    merged.tags = Array.from(new Set([...(winner.tags ?? []), ...(loser.tags ?? [])]));
+  }
+
+  return merged;
 }
 
 export function richerVenue(a: Venue, b: Venue): Venue {
@@ -82,7 +122,7 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
 
     const winner = richerVenue(kept[twinIndex], v);
     const loser = winner === kept[twinIndex] ? v : kept[twinIndex];
-    kept[twinIndex] = winner;
+    kept[twinIndex] = mergeVenues(winner, loser);
     dropped.push({ keptId: winner.id, droppedId: loser.id, name: winner.name });
   }
   return { venues: kept, dropped };

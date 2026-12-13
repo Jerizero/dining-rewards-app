@@ -29,6 +29,21 @@ export interface NextActionsOptions {
   now?: Date;
 }
 
+export function validateHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function venueNextActions(
   venue: Venue,
   mapsUrl: string,
@@ -37,6 +52,7 @@ export function venueNextActions(
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
   const out: ProgramAction[] = [];
+  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
 
   const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
@@ -45,7 +61,7 @@ export function venueNextActions(
   const hasBilt = isOfferVisible(venue.bilt);
   const hasResy = isOfferVisible(venue.resyRewards);
   const hasBlackbird = isOfferVisible(venue.blackbird);
-  const hasBookingLink = Boolean(venue.bookingUrl);
+  const hasBookingLink = Boolean(safeBookingUrl);
   const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
 
   const cardLinkedConflictsForInKind = [
@@ -112,7 +128,7 @@ export function venueNextActions(
       program: 'Resy Rewards',
       kind: 'program',
       action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
-      url: venue.bookingUrl,
+      url: safeBookingUrl,
       exclusivityGroup: 'card-linked',
     });
   }
@@ -132,11 +148,11 @@ export function venueNextActions(
     kind: 'venue',
     exclusivityGroup: 'venue',
   });
-  if (venue.bookingUrl) {
+  if (safeBookingUrl) {
     out.push({
       program: 'Book',
       action: 'Grab a table on the venue booking page.',
-      url: venue.bookingUrl,
+      url: safeBookingUrl,
       kind: 'venue',
       exclusivityGroup: 'venue',
       ...(seatedBookingConflict
