@@ -246,3 +246,189 @@ describe('Landmarks, headings, and skip link', () => {
     }
   });
 });
+
+describe('Location notice dismiss control and retry guard', () => {
+  function setMockGeolocation(mockGeo: unknown) {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+    Object.defineProperty(navigator, 'geolocation', {
+      value: mockGeo,
+      configurable: true,
+      writable: true,
+    });
+    return () => {
+      if (originalDescriptor) {
+        Object.defineProperty(navigator, 'geolocation', originalDescriptor);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).geolocation;
+      }
+    };
+  }
+
+  it('dismisses locationNotice with a 24x24px accessible button without altering sort order and allows subsequent Near Me lookups', async () => {
+    let mode: 'deny' | 'grant' = 'deny';
+    const restoreGeo = setMockGeolocation({
+      getCurrentPosition(
+        ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
+        err: (e: { code: number; PERMISSION_DENIED: number }) => void
+      ) {
+        if (mode === 'deny') {
+          err({ code: 1, PERMISSION_DENIED: 1 });
+        } else {
+          ok({ coords: { latitude: 40.7282, longitude: -74.0006 } });
+        }
+      },
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement | null;
+      assert.ok(nearMeBtn, 'Near Me button renders');
+
+      await act(async () => {
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const notice = container.querySelector('main [role="status"]');
+      assert.ok(notice, 'location notice banner renders after denied geolocation');
+      assert.ok(notice.textContent?.includes('Location is off'), 'notice shows location-off copy');
+
+      const dismissBtn = notice.querySelector('button[aria-label="Dismiss location notice"]') as HTMLButtonElement | null;
+      assert.ok(dismissBtn, 'dismiss button renders inside location notice');
+      assert.equal(dismissBtn.getAttribute('type'), 'button');
+      const dismissClasses = dismissBtn.className.split(/\s+/);
+      for (const token of ['min-w-6', 'min-h-6', 'inline-flex', 'items-center', 'justify-center', 'focus-visible:ring-2']) {
+        assert.ok(dismissClasses.includes(token), `dismiss button includes ${token}`);
+      }
+
+      await act(async () => {
+        dismissBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(container.querySelector('main [role="status"]'), null, 'banner is dismissed on click');
+      assert.ok(
+        container.querySelector('main')?.textContent?.includes('sorted by highest reward'),
+        'sort order remains intact after dismissing banner'
+      );
+
+      // Subsequent Near Me click still works normally
+      mode = 'grant';
+      const nearMeAfterDismiss = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
+      await act(async () => {
+        nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(container.querySelector('main [role="status"]'), null, 'banner stays hidden after granted lookup');
+      assert.ok(
+        container.querySelector('main')?.textContent?.includes('sorted by proximity'),
+        'granted lookup after dismiss switches to proximity sort'
+      );
+    } finally {
+      restoreGeo();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('disables Try again while loading, gates concurrent retries to a single in-flight call, and ignores stale/post-unmount completions', async () => {
+    let callCount = 0;
+    const pending: Array<{
+      ok: (pos: { coords: { latitude: number; longitude: number } }) => void;
+      err: (e: { code: number; PERMISSION_DENIED: number }) => void;
+    }> = [];
+
+    const restoreGeo = setMockGeolocation({
+      getCurrentPosition(
+        ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
+        err: (e: { code: number; PERMISSION_DENIED: number }) => void
+      ) {
+        callCount += 1;
+        if (callCount === 1) {
+          err({ code: 1, PERMISSION_DENIED: 1 });
+        } else {
+          pending.push({ ok, err });
+        }
+      },
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // 1. Trigger initial denied lookup so the banner renders
+      const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
+      await act(async () => {
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(callCount, 1);
+
+      const getTryAgain = () =>
+        Array.from(container.querySelectorAll('main [role="status"] button')).find(
+          (btn) => btn.textContent?.trim() === 'Try again'
+        ) as HTMLButtonElement | undefined;
+
+      const tryAgainBtn = getTryAgain();
+      assert.ok(tryAgainBtn, 'Try again button renders');
+      assert.equal(tryAgainBtn.disabled, false);
+      assert.equal(tryAgainBtn.getAttribute('aria-busy'), 'false');
+
+      // 2. Click Try again twice rapidly and also click Near Me while in flight
+      await act(async () => {
+        tryAgainBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        tryAgainBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(callCount, 2, 'only a single geolocation lookup is issued while one is in flight');
+      assert.equal(pending.length, 1);
+
+      const busyTryAgain = getTryAgain();
+      assert.ok(busyTryAgain, 'Try again button remains mounted while loading');
+      assert.equal(busyTryAgain.disabled, true, 'Try again button is disabled while loading');
+      assert.equal(busyTryAgain.getAttribute('aria-busy'), 'true', 'Try again button sets aria-busy=true while loading');
+      assert.ok(
+        busyTryAgain.className.includes('disabled:opacity-50'),
+        'Try again button includes disabled opacity styling'
+      );
+
+      // 3. Resolve the in-flight retry with granted coordinates, then fire a stale error callback
+      await act(async () => {
+        pending[0].ok({ coords: { latitude: 40.7282, longitude: -74.0006 } });
+        pending[0].err({ code: 3, PERMISSION_DENIED: 1 });
+      });
+
+      assert.equal(container.querySelector('main [role="status"]'), null, 'stale error does not reopen location notice');
+      assert.ok(
+        container.querySelector('main')?.textContent?.includes('sorted by proximity'),
+        'proximity sort stays active after granted retry'
+      );
+
+      // 4. Start a new pending lookup and unmount before it settles
+      const nearMeReady = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
+      assert.equal(nearMeReady.disabled, false, 'Near Me re-enables after active lookup completes');
+      await act(async () => {
+        nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(callCount, 3);
+      assert.equal(pending.length, 2);
+
+      await act(async () => root.unmount());
+
+      // Settling after unmount must not throw or attempt state updates
+      await act(async () => {
+        pending[1].err({ code: 1, PERMISSION_DENIED: 1 });
+      });
+    } finally {
+      restoreGeo();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
