@@ -11,6 +11,7 @@ import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
 import {
   isOpenNow,
+  isNycRentDay,
   calculateDistance,
   calculateBestStack,
   normalizeWalletCards,
@@ -52,8 +53,8 @@ export const App: React.FC = () => {
   const [platformFilter, setPlatformFilter] = useState('all');
   const [sortMode, setSortMode] = useState<SortMode>('top-reward');
   
-  // Rent Day calculation (1st of current month)
-  const isActualRentDay = new Date().getDate() === 1;
+  // Rent Day calculation (1st of current month in America/New_York)
+  const isActualRentDay = isNycRentDay();
   const [isRentDay, setIsRentDay] = useState(isActualRentDay);
 
   // Hidden places & Toast
