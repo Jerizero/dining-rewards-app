@@ -9,7 +9,7 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateBestStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
@@ -39,9 +39,9 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
 );
 
 export const App: React.FC = () => {
-  // Rent Day default calculation (1st of current month)
+  // Rent Day default calculation (1st of current month in America/New_York)
   const [initialDate] = useState(() => new Date());
-  const isActualRentDay = initialDate.getDate() === 1;
+  const isActualRentDay = isNycRentDay(initialDate);
 
   // Lazily hydrate unified view state once before first render
   const [initialViewState] = useState(() =>
