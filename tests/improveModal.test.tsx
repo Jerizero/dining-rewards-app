@@ -198,7 +198,7 @@ describe('Landmarks, headings, and skip link', () => {
 
   it('refreshes card open/closed status when returning to the tab after closing time', async () => {
     const RealDate = globalThis.Date;
-    let fakeTime = new RealDate(2026, 5, 1, 19, 0, 0).getTime(); // Mon Jun 1, 2026 7:00 PM local
+    let fakeTime = new RealDate('2026-06-01T19:00:00-04:00').getTime(); // Mon Jun 1, 2026 7:00 PM EDT
     class MockDate extends RealDate {
       constructor(...args: ConstructorParameters<typeof Date>) {
         if (args.length === 0) {
@@ -228,8 +228,8 @@ describe('Landmarks, headings, and skip link', () => {
       const openAtDinner = countOpen();
       assert.ok(openAtDinner > 0, 'at least one rendered venue is open at 7:00 PM');
 
-      // Advance clock to 4:00 AM and simulate returning to the tab
-      fakeTime = new RealDate(2026, 5, 2, 4, 0, 0).getTime();
+      // Advance clock to 4:00 AM EDT and simulate returning to the tab
+      fakeTime = new RealDate('2026-06-02T04:00:00-04:00').getTime();
       await act(async () => {
         document.dispatchEvent(new window.Event('visibilitychange'));
       });
