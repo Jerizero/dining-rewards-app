@@ -18,6 +18,21 @@ export interface ProgramAction {
   kind: 'program' | 'venue';
 }
 
+export function validateHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function venueNextActions(
   venue: Venue,
   mapsUrl: string,
@@ -25,6 +40,7 @@ export function venueNextActions(
   isRentDay: boolean = false
 ): ProgramAction[] {
   const out: ProgramAction[] = [];
+  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const hasWallet = userCards !== undefined;
   const activeCards = hasWallet ? userCards.filter((c) => c.enabled !== false) : [];
   const activeAmexGold = hasWallet ? activeCards.find((c) => c.id === 'amex-gold') : undefined;
@@ -76,7 +92,7 @@ export function venueNextActions(
       program: 'Resy Rewards',
       kind: 'program',
       action: resyAction,
-      url: venue.bookingUrl,
+      url: safeBookingUrl,
     });
   }
   if (venue.blackbird?.available) {
@@ -88,8 +104,8 @@ export function venueNextActions(
   }
   // The venue itself: directions always work, reservation only when the record carries a link.
   out.push({ program: 'Go', action: 'Get directions.', url: mapsUrl, kind: 'venue' });
-  if (venue.bookingUrl) {
-    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: venue.bookingUrl, kind: 'venue' });
+  if (safeBookingUrl) {
+    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: safeBookingUrl, kind: 'venue' });
   }
   return out;
 }

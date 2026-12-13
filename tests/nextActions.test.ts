@@ -138,3 +138,87 @@ test('venueNextActions reflects active wallet and Rent Day for Bilt and Resy Rew
   assert.match(missingBonusResy, /up to 8x total on the Gold Card/);
   assert.doesNotMatch(missingBonusResy, /NaN/);
 });
+
+test('venueNextActions rejects non-HTTP(S) schemes and malformed bookingUrls', () => {
+  const disallowedUrls = [
+    'data:text/plain,marker',
+    'DATA:text/plain,marker',
+    '  data:text/html,<script>alert(1)</script>  ',
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    '  javascript:void(0)',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    'tel:+12125551234',
+    'mailto:book@example.com',
+    'customapp://reserve/123',
+    '//evil.example/book',
+    'not a valid url',
+    'http://',
+    '',
+    '   ',
+  ];
+
+  for (const badUrl of disallowedUrls) {
+    const venue = {
+      ...base,
+      bookingUrl: badUrl,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    } as unknown as Venue;
+    const actions = venueNextActions(venue, 'https://maps.example.com');
+    const resy = actions.find((a) => a.program === 'Resy Rewards');
+    assert.ok(resy, `missing Resy Rewards action for ${JSON.stringify(badUrl)}`);
+    assert.equal(resy.url, undefined, `Resy Rewards should clear url for ${JSON.stringify(badUrl)}`);
+    assert.equal(
+      actions.find((a) => a.program === 'Book'),
+      undefined,
+      `Book action should be omitted for ${JSON.stringify(badUrl)}`
+    );
+    assert.ok(
+      actions.every((a) => a.url !== badUrl),
+      `no action should carry disallowed url ${JSON.stringify(badUrl)}`
+    );
+  }
+});
+
+test('venueNextActions preserves valid http/https bookingUrls including URLs longer than 500 chars', () => {
+  const longQuery = 'x'.repeat(850);
+  const longGoogleReserveUrl = `https://www.google.com/maps/reserve/v/dine/c/example?source=pa&token=${longQuery}`;
+  assert.ok(longGoogleReserveUrl.length > 900);
+
+  const validCases: Array<{ input: string; expected: string }> = [
+    { input: 'http://www.leafbarandlounge.com/reservations', expected: 'http://www.leafbarandlounge.com/reservations' },
+    { input: 'https://resy.com/cities/ny/le-pavillon', expected: 'https://resy.com/cities/ny/le-pavillon' },
+    { input: '  HTTPS://resy.com/cities/ny/le-pavillon  ', expected: 'https://resy.com/cities/ny/le-pavillon' },
+    { input: longGoogleReserveUrl, expected: longGoogleReserveUrl },
+  ];
+
+  for (const { input, expected } of validCases) {
+    const venue = {
+      ...base,
+      bookingUrl: input,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    } as unknown as Venue;
+    const actions = venueNextActions(venue, 'https://maps.example.com');
+    assert.equal(actions.find((a) => a.program === 'Book')?.url, expected);
+    assert.equal(actions.find((a) => a.program === 'Resy Rewards')?.url, expected);
+  }
+});
+
+test('all existing catalog bookingUrls remain valid and untruncated in venueNextActions', async () => {
+  const { default: venues } = await import('../src/data/venues.json');
+  const withBooking = (venues as Venue[]).filter((v) => Boolean(v.bookingUrl));
+  assert.ok(withBooking.length > 0, 'expected catalog venues with bookingUrl');
+  let over500Count = 0;
+  for (const venue of withBooking) {
+    const actions = venueNextActions(venue, 'https://maps.example.com');
+    const book = actions.find((a) => a.program === 'Book');
+    assert.ok(book?.url, `expected Book action with valid url for ${venue.name}`);
+    assert.match(book.url, /^https?:\/\//);
+    if (venue.bookingUrl!.length > 500) {
+      over500Count++;
+      assert.ok(book.url.length > 500, `long bookingUrl for ${venue.name} should not be truncated`);
+    }
+  }
+  assert.ok(over500Count >= 4, 'expected at least 4 catalog bookingUrls longer than 500 chars');
+});
