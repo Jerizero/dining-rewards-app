@@ -32,6 +32,16 @@ interface SubmittedIssue {
   title?: string;
 }
 
+export function getImproveValidationError(textLength: number): string | null {
+  if (textLength < MIN_TEXT_LENGTH) {
+    return `Select a quick option or enter at least ${MIN_TEXT_LENGTH} characters before submitting.`;
+  }
+  if (textLength > MAX_TEXT_LENGTH) {
+    return `Feedback must be ${MAX_TEXT_LENGTH} characters or fewer.`;
+  }
+  return null;
+}
+
 export const ImproveModal: React.FC<ImproveModalProps> = ({
   isOpen,
   onClose,
@@ -81,7 +91,8 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const combinedText = buildFeedbackText(selectedChips, note);
   const isTextTooShort = combinedText.length < MIN_TEXT_LENGTH;
   const isTextTooLong = combinedText.length > MAX_TEXT_LENGTH;
-  const hasValidationError = showValidation && isTextTooShort;
+  const validationError = showValidation ? getImproveValidationError(combinedText.length) : null;
+  const hasValidationError = validationError !== null;
 
   const toggleChip = (chip: string) => {
     setSelectedChips((prev) =>
@@ -107,12 +118,11 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (submitting) return;
-    if (isTextTooShort) {
+    if (isTextTooShort || isTextTooLong) {
       setShowValidation(true);
       textareaRef.current?.focus();
       return;
     }
-    if (isTextTooLong) return;
 
     const payload = makeCurrentPayload();
     setShowValidation(false);
@@ -361,13 +371,13 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 <p id="improve-note-hint" className="mt-1.5 text-xs text-slate-400">
                   Select a quick option above or enter at least {MIN_TEXT_LENGTH} characters.
                 </p>
-                {hasValidationError && (
+                {validationError && (
                   <p
                     id="improve-note-error"
                     role="alert"
                     className="mt-1.5 text-xs font-medium text-rose-300"
                   >
-                    Select a quick option or enter at least {MIN_TEXT_LENGTH} characters before submitting.
+                    {validationError}
                   </p>
                 )}
               </div>
@@ -438,7 +448,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || isTextTooLong}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}

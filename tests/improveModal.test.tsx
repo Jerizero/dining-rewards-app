@@ -5,7 +5,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ImproveModal } from '../src/components/ImproveModal';
+import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
+import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
@@ -206,6 +207,19 @@ describe('ImproveModal', () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+
+  it('returns appropriate validation messages for under-min, valid, and over-max lengths', () => {
+    assert.match(
+      getImproveValidationError(MIN_TEXT_LENGTH - 1) ?? '',
+      new RegExp(`at least ${MIN_TEXT_LENGTH} characters`, 'i')
+    );
+    assert.equal(getImproveValidationError(MIN_TEXT_LENGTH), null);
+    assert.equal(getImproveValidationError(MAX_TEXT_LENGTH), null);
+    assert.match(
+      getImproveValidationError(MAX_TEXT_LENGTH + 1) ?? '',
+      new RegExp(`${MAX_TEXT_LENGTH} characters or fewer`, 'i')
+    );
   });
 });
 
