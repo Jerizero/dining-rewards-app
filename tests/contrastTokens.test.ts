@@ -115,4 +115,12 @@ test('semantic control border tokens in src/index.css meet WCAG 2.2 SC 1.4.11 (>
     /@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[\s\S]*border-color:\s*ButtonText;[\s\S]*outline:[\s\S]*Highlight;[\s\S]*\}/,
     'Expected @media (forced-colors: active) rule mapping control borders to ButtonText and focus outlines to Highlight'
   );
+
+  let braceDepth = 0;
+  for (const ch of css) {
+    if (ch === '{') braceDepth++;
+    if (ch === '}') braceDepth--;
+    assert.ok(braceDepth >= 0, 'Unexpected extra closing brace in src/index.css');
+  }
+  assert.equal(braceDepth, 0, 'Unclosed brace in src/index.css');
 });

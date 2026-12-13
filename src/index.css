@@ -8,6 +8,28 @@
   --color-control-checkbox-border: #75859d;
 }
 
+@layer base {
+  :root {
+    --font-serif: 'Instrument Serif', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #0c0c0e;
+    color: #f4f4f6;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    letter-spacing: -0.01em;
+  }
+  
+  input, textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
 @layer components {
   .control-field {
     border: 1px solid var(--color-control-border);
@@ -47,28 +69,6 @@
     border: 1px solid var(--color-control-checkbox-border);
     transition-property: color, background-color, border-color;
     transition-duration: 150ms;
-  }
-}
-
-@layer base {
-  :root {
-    --font-serif: 'Instrument Serif', Georgia, serif;
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  }
-
-  body {
-    font-family: var(--font-sans);
-    background-color: #0c0c0e;
-    color: #f4f4f6;
-    -webkit-tap-highlight-color: transparent;
-    user-select: none;
-    -webkit-user-select: none;
-    letter-spacing: -0.01em;
-  }
-  
-  input, textarea {
-    user-select: text;
-    -webkit-user-select: text;
   }
 }
 
