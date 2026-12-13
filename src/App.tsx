@@ -283,41 +283,44 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      {/* Top Header */}
-      <Header
-        userLocation={userLocation}
-        locationLoading={locationLoading}
-        onLocateMe={handleLocateMe}
-        isRentDay={isRentDay}
-        onToggleRentDay={() => setIsRentDay(!isRentDay)}
-        hiddenCount={hiddenIds.length}
-        onOpenHiddenModal={() => setIsModalOpen(true)}
-        onOpenWalletModal={() => setIsWalletOpen(true)}
-        onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
-      />
+      {/* Unified Sticky Top Chrome */}
+      <div className="sticky top-0 z-40">
+        {/* Top Header */}
+        <Header
+          userLocation={userLocation}
+          locationLoading={locationLoading}
+          onLocateMe={handleLocateMe}
+          isRentDay={isRentDay}
+          onToggleRentDay={() => setIsRentDay(!isRentDay)}
+          hiddenCount={hiddenIds.length}
+          onOpenHiddenModal={() => setIsModalOpen(true)}
+          onOpenWalletModal={() => setIsWalletOpen(true)}
+          onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+        />
 
-      {/* Smart Filters Sticky Bar */}
-      <FilterBar
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        selectedCuisine={selectedCuisine}
-        onCuisineChange={setSelectedCuisine}
-        selectedNeighborhood={selectedNeighborhood}
-        onNeighborhoodChange={setSelectedNeighborhood}
-        neighborhoods={NEIGHBORHOOD_OPTIONS}
-        openNowOnly={openNowOnly}
-        onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
-        platformFilter={platformFilter}
-        onPlatformFilterChange={setPlatformFilter}
-        sortMode={sortMode}
-        onSortModeChange={setSortMode}
-      />
+        {/* Smart Filters Bar */}
+        <FilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          selectedCuisine={selectedCuisine}
+          onCuisineChange={setSelectedCuisine}
+          selectedNeighborhood={selectedNeighborhood}
+          onNeighborhoodChange={setSelectedNeighborhood}
+          neighborhoods={NEIGHBORHOOD_OPTIONS}
+          openNowOnly={openNowOnly}
+          onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
+          platformFilter={platformFilter}
+          onPlatformFilterChange={setPlatformFilter}
+          sortMode={sortMode}
+          onSortModeChange={setSortMode}
+        />
+      </div>
 
       {/* Main Feed */}
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-40 focus:outline-none"
+        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-48 focus:outline-none"
       >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">

@@ -2,6 +2,7 @@ import './domSetup';
 import './contrastTokens.test';
 import './targetSizes.test';
 import './filterBar.test';
+import './headerLayoutSuite';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
