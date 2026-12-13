@@ -66,28 +66,58 @@ export function formatDistance(miles: number): string {
   return `${miles.toFixed(1)} mi`;
 }
 
-function pointCentsPerPoint(pointType: CardProfile['pointType']): number {
-  switch (pointType) {
-    case 'Amex MR':
-    case 'Chase UR':
-      return 2;
-    case 'Bilt Points':
-    case 'CapOne Miles':
-      return 1.8;
-    case 'Cash Back':
-      return 1;
-    default: {
-      // Handle abbreviated test fixtures like 'MR' or 'Bilt'
-      const normalized = String(pointType).toLowerCase();
-      if (normalized.includes('mr') || normalized.includes('ur')) return 2;
-      if (normalized.includes('bilt') || normalized.includes('mile')) return 1.8;
-      if (normalized.includes('cash')) return 1;
-      return 1.5;
-    }
+/**
+ * Documented cents-per-point (CPP) valuations for each supported CardProfile.pointType.
+ * Used to convert credit card dining multipliers into comparable percentage returns.
+ */
+export const POINT_TYPE_CENTS_PER_POINT: Record<CardProfile['pointType'], number> = {
+  'Amex MR': 2.0,
+  'Chase UR': 2.0,
+  'Bilt Points': 1.8,
+  'CapOne Miles': 1.8,
+  'Cash Back': 1.0,
+};
+
+/**
+ * Legacy shorthand aliases retained for backwards compatibility with older callers/tests.
+ */
+const LEGACY_POINT_TYPE_ALIASES: Record<string, number> = {
+  MR: POINT_TYPE_CENTS_PER_POINT['Amex MR'],
+  UR: POINT_TYPE_CENTS_PER_POINT['Chase UR'],
+  Bilt: POINT_TYPE_CENTS_PER_POINT['Bilt Points'],
+  CapOne: POINT_TYPE_CENTS_PER_POINT['CapOne Miles'],
+};
+
+/**
+ * Valuation of Blackbird $FLY in cents per token (100 $FLY = $1.00 = 1.0 cent/token).
+ */
+export const FLY_CENTS_PER_TOKEN = 1.0;
+
+/**
+ * Reference dining check size in USD used to convert flat $FLY check-in rewards into a percentage.
+ */
+export const REFERENCE_CHECK_DOLLARS = 100;
+
+function getPointValueCents(pointType: string): number {
+  if (pointType in POINT_TYPE_CENTS_PER_POINT) {
+    return POINT_TYPE_CENTS_PER_POINT[pointType as CardProfile['pointType']];
   }
+  if (pointType in LEGACY_POINT_TYPE_ALIASES) {
+    return LEGACY_POINT_TYPE_ALIASES[pointType];
+  }
+  return 1.0;
 }
 
-function shortCardName(card: CardProfile): string {
+function roundPercent(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function formatPercent(value: number): string {
+  const rounded = roundPercent(value);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
   if (card.id === 'amex-gold') return 'Amex Gold';
   if (card.id === 'csr') return 'Chase Sapphire';
@@ -108,9 +138,15 @@ export function pickBestDiningCard(
 ): EvaluatedCard | null {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
-    const isBiltRentDay = card.id === 'bilt' && isRentDay;
-    const multiplier = isBiltRentDay ? (card.rentDayMultiplier || 6) : card.diningMultiplier;
-    const pct = Math.round(multiplier * pointCentsPerPoint(card.pointType));
+    const multiplier =
+      isRentDay && card.rentDayMultiplier ? card.rentDayMultiplier : card.diningMultiplier;
+    const isBiltRentDay = Boolean(
+      card.id === 'bilt' &&
+        isRentDay &&
+        card.rentDayMultiplier &&
+        card.rentDayMultiplier > card.diningMultiplier
+    );
+    const pct = roundPercent(multiplier * getPointValueCents(card.pointType));
     return { card, multiplier, pct, isBiltRentDay };
   });
   evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
@@ -128,36 +164,43 @@ export function calculateBestStack(
   const activeAmexGold = activeCards.find((c) => c.id === 'amex-gold');
 
   const bestCardEntry = pickBestDiningCard(cards, isRentDay);
+  const bestCard = bestCardEntry?.card;
   const hasActiveCard = bestCardEntry !== null;
-  const useBiltCard = Boolean(bestCardEntry && bestCardEntry.card.id === 'bilt');
+  const useBiltCard = bestCard?.id === 'bilt';
+  const isRentDayBoosted = Boolean(
+    isRentDay &&
+      bestCard?.rentDayMultiplier &&
+      bestCard.rentDayMultiplier > bestCard.diningMultiplier
+  );
 
-  const bestDiningCard = bestCardEntry ? bestCardEntry.card.name : 'Any dining card';
-  const bestDiningCardShort = bestCardEntry ? shortCardName(bestCardEntry.card) : 'your dining card';
-  const bestDiningCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
+  const bestDiningCard = bestCard ? bestCard.name : 'Any dining card';
+  const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : 'your dining card';
+  const bestCardMultiplier = bestCardEntry ? bestCardEntry.multiplier : 0;
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
-  const bestCardPointType = bestCardEntry ? bestCardEntry.card.pointType : '';
-  const defaultCardPoints = bestCardEntry
-    ? useBiltCard
-      ? `${bestDiningCardMult}x ${bestCardPointType}${isRentDay ? ' (Rent Day 2x, 1k pt cap)' : ''}`
-      : `${bestDiningCardMult}x ${bestCardPointType}`
-    : 'standard card earn';
+  const defaultCardPoints = !bestCard
+    ? 'standard card earn'
+    : bestCard.pointType === 'Cash Back'
+      ? `${bestCardMultiplier}% Cash Back`
+      : useBiltCard && isRentDayBoosted
+        ? `${bestCardMultiplier}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
+        : `${bestCardMultiplier}x ${bestCard.pointType}`;
 
   const biltDiningBonusPts = venue.bilt?.available ? venue.bilt.baseMultiplier : 0;
-  const biltDiningBonusPct = Math.round(biltDiningBonusPts * 1.8);
+  const biltDiningBonusPct = Math.round(biltDiningBonusPts * POINT_TYPE_CENTS_PER_POINT['Bilt Points']);
 
   const candidates: Recommendation[] = [];
 
   // 1. inKind
   if (venue.inKind?.available) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = bonus + (hasActiveCard ? 6 : 0);
+    const rawVal = roundPercent(bonus + bestDiningCardPct);
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
       directive: hasActiveCard
         ? `Pay in-app with inKind credit (${bonus}% bonus + card earn on credit purchase)`
         : `Pay in-app with inKind credit (${bonus}% bonus)`,
-      effectiveValue: `~${rawVal}% back`,
+      effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details: [
@@ -173,7 +216,7 @@ export function calculateBestStack(
   if (venue.seated?.available) {
     const reward = venue.seated.rewardPercentage;
     const stackBilt = biltDiningBonusPts > 0;
-    const rawVal = reward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0);
+    const rawVal = roundPercent(reward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0));
     const cardClause = stackBilt
       ? `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
       : bestDiningCardShort;
@@ -193,7 +236,7 @@ export function calculateBestStack(
       primaryPlatform: 'Seated',
       headline: `Get ${reward}% back via Seated`,
       directive,
-      effectiveValue: `~${rawVal}% back`,
+      effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
@@ -206,14 +249,14 @@ export function calculateBestStack(
   if (venue.resyRewards?.available && activeAmexGold) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
-    const amexShort = shortCardName(activeAmexGold);
+    const amexShort = getCardShortName(activeAmexGold);
     const totalMr = activeAmexGold.diningMultiplier + resyBonus;
-    const rawVal = Math.round(totalMr * 2) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const rawVal = Math.round(totalMr * POINT_TYPE_CENTS_PER_POINT['Amex MR']) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
       directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}`,
-      effectiveValue: `${totalMr}x MR (~${rawVal}%)`,
+      effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: activeAmexGold.name,
       details: [
@@ -226,14 +269,14 @@ export function calculateBestStack(
   // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
   if (venue.bilt?.available) {
     const basePts = venue.bilt.baseMultiplier;
-    const rawVal = Math.round(basePts * 1.8) + bestDiningCardPct;
+    const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
 
-    if (!hasActiveCard) {
+    if (!bestCard) {
       candidates.push({
         primaryPlatform: 'Bilt',
         headline: `+${basePts}x Bilt Neighborhood Dining`,
         directive: `Link a dining card in Bilt Wallet for +${basePts}x Bilt bonus`,
-        effectiveValue: `+${basePts}x Bilt (~${rawVal}%)`,
+        effectiveValue: `+${basePts}x Bilt (~${formatPercent(rawVal)}%)`,
         rawPercentValue: rawVal,
         recommendedCard: 'Any linked dining card',
         details: [
@@ -242,23 +285,32 @@ export function calculateBestStack(
         ],
       });
     } else {
-      const totalPts = basePts + bestDiningCardMult;
-      const biltCardRentDayActive = useBiltCard && isRentDay;
+      const isBiltPointsCard =
+        bestCard.pointType === 'Bilt Points' ||
+        (bestCard.pointType as string | undefined) === 'Bilt';
+      const totalPts = isBiltPointsCard ? basePts + bestCardMultiplier : basePts;
+      const biltCardRentDayActive = useBiltCard && isRentDayBoosted;
       const directive = useBiltCard
         ? `Pay with Bilt Card (${biltCardRentDayActive ? 'Rent Day 2x, 1k bonus pt cap' : `${totalPts}x total Bilt pts`})`
-        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${bestDiningCardMult}x ${bestCardPointType} + ${basePts}x Bilt)`;
+        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${basePts}x Bilt)`;
+      const headline = isBiltPointsCard
+        ? biltCardRentDayActive
+          ? `Rent Day Peak: ${totalPts}x Bilt Points`
+          : `${totalPts}x Bilt Points (${bestDiningCardShort} + Bilt Dining)`
+        : `${basePts}x Bilt + ${defaultCardPoints}`;
+      const effectiveValue = isBiltPointsCard
+        ? `${totalPts}x (~${formatPercent(rawVal)}%)`
+        : `~${formatPercent(rawVal)}% back`;
       const secondaryDetail = useBiltCard
-        ? `Earns ${bestDiningCardMult}x from Bilt Card (${biltCardRentDayActive ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : `${activeBiltCard?.diningMultiplier ?? bestDiningCardMult}x standard dining`})`
+        ? `Earns ${bestCardMultiplier}x from Bilt Card (${biltCardRentDayActive ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : `${activeBiltCard?.diningMultiplier ?? bestCardMultiplier}x standard dining`})`
         : activeBiltCard
-          ? `Earns ${bestDiningCardMult}x ${bestCardPointType} from linked ${bestDiningCardShort} (beats ${activeBiltCard.diningMultiplier}x Bilt Card on non-Rent Days)`
-          : `Earns ${bestDiningCardMult}x ${bestCardPointType} from linked ${bestDiningCardShort}`;
+          ? `Earns ${defaultCardPoints} from linked ${bestDiningCardShort} (beats ${activeBiltCard.diningMultiplier}x Bilt Card on non-Rent Days)`
+          : `Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`;
       candidates.push({
         primaryPlatform: 'Bilt',
-        headline: biltCardRentDayActive
-          ? `Rent Day Peak: ${totalPts}x Bilt Points`
-          : `${totalPts}x combined (${bestDiningCardShort} + Bilt Dining)`,
+        headline,
         directive,
-        effectiveValue: `${totalPts}x (~${rawVal}%)`,
+        effectiveValue,
         rawPercentValue: rawVal,
         recommendedCard: bestDiningCard,
         details: [
@@ -272,18 +324,28 @@ export function calculateBestStack(
   // 5. Blackbird
   if (venue.blackbird?.available) {
     const fly = venue.blackbird.flyEarn;
-    const rawVal = 12 + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const flyPct = roundPercent((fly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS);
+    const stackBilt = biltDiningBonusPts > 0;
+    const rawVal = roundPercent(bestDiningCardPct + flyPct + (stackBilt ? biltDiningBonusPct : 0));
+    const cardClause = stackBilt
+      ? `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
+      : bestDiningCardShort;
+    const details = [
+      `Check in via Blackbird at table/counter to earn ${fly} $FLY (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
+      `${defaultCardPoints} from ${bestDiningCardShort}`,
+      venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks',
+    ];
+    if (stackBilt) {
+      details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks when ${bestDiningCardShort} is linked in Bilt Wallet`);
+    }
     candidates.push({
       primaryPlatform: 'Blackbird',
       headline: `Earn ${fly} $FLY + In-app perk`,
-      directive: `Tap Blackbird puck at host/table, pay with ${bestDiningCardShort}`,
-      effectiveValue: `${fly} $FLY (~${rawVal}%)`,
+      directive: `Tap Blackbird puck at host/table, pay with ${cardClause}`,
+      effectiveValue: `${fly} $FLY (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
-      details: [
-        `Check in via Blackbird at table/counter to earn ${fly} $FLY`,
-        venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks',
-      ],
+      details,
     });
   }
 
@@ -308,7 +370,7 @@ export function calculateBestStack(
       primaryPlatform: 'Direct Card',
       headline: 'Pay directly with highest multiplier card',
       directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
-      effectiveValue: `~${bestDiningCardPct}% back`,
+      effectiveValue: `~${formatPercent(bestDiningCardPct)}% back`,
       rawPercentValue: bestDiningCardPct,
       recommendedCard: bestDiningCard,
       details: [
