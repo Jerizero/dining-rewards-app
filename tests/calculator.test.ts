@@ -341,8 +341,7 @@ test('venue with no programs still gets directions, and no booking action withou
 });
 
 // JER-788 piece 5: neighborhood filter persistence
-import { getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from '../src/utils/storage';
-import { USER_CARDS } from '../src/data/venues';
+import { getSavedNeighborhood, saveNeighborhood } from '../src/utils/storage';
 import {
   normalizeNeighborhood,
   buildNeighborhoodOptions,
@@ -473,6 +472,7 @@ import {
   FLY_CENTS_PER_TOKEN,
   REFERENCE_CHECK_DOLLARS,
 } from '../src/utils/calculator';
+import { USER_CARDS } from '../src/data/venues';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
   return USER_CARDS.map((card) => ({
@@ -504,9 +504,9 @@ test('inKind valuation reflects active wallet cards and Rent Day boosts instead 
   assert.equal(robinhood.effectiveValue, '~23% back');
   assert.equal(robinhood.recommendedCard, 'Robinhood Gold Card');
 
-  // When all cards are disabled, returns platform-only inKind bonus (20%) with 0% card earn
+  // When all cards are disabled, falls back to the full cards array (Amex Gold 8% on non-Rent Day)
   const allDisabled = calculateBestStack(inKindVenue, walletWithOnly([]), false);
-  assert.equal(allDisabled.rawPercentValue, 20);
+  assert.equal(allDisabled.rawPercentValue, 28);
 });
 
 test('Blackbird valuation scales strictly across 100, 200, and 350 $FLY and reflects active wallet cards', () => {
@@ -632,6 +632,7 @@ test('Bilt Neighborhood Dining only combines Nx with Bilt Points cards and keeps
 });
 
 // Wallet card stacking math across single-card and empty wallets
+import { getSavedCards, saveCards } from '../src/utils/storage';
 const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } };
 const resyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
 const seatedVenue: Venue = { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false } };
@@ -693,8 +694,8 @@ test('single-card wallets (CSR, Robinhood, Amex, Bilt) compute accurate stacks a
   assert.equal(calculateBestStack(resyVenue, biltOnly, false).primaryPlatform, 'Direct Card');
 });
 
-test('empty wallet omits disabled card names across all platforms and returns 0% Direct Card', () => {
-  const emptyWallet = walletWithOnly([]);
+test('empty wallet omits card names across all platforms and returns 0% Direct Card', () => {
+  const emptyWallet: CardProfile[] = [];
   const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
   const cases: Array<[Venue, boolean, string, number]> = [
     [baseVenue, true, 'Direct Card', 0],

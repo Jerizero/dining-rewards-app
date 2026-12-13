@@ -131,15 +131,16 @@ export function calculateBestStack(
   isRentDay: boolean
 ): Recommendation {
   const activeCards = cards.filter((c) => c.enabled !== false);
-  const bestBiltCard = activeCards.find((c) => c.id === 'bilt');
-  const bestAmex = activeCards.find((c) => c.id === 'amex-gold');
+  const pool = activeCards.length > 0 ? activeCards : cards;
+  const bestBiltCard = pool.find((c) => c.id === 'bilt');
+  const bestAmex = pool.find((c) => c.id === 'amex-gold');
 
-  // Evaluate each enabled card using Rent Day multiplier when applicable
+  // Evaluate each card in the active pool using Rent Day multiplier when applicable
   let bestCard: CardProfile | undefined;
   let bestCardMultiplier = 0;
   let bestDiningCardPct = 0;
 
-  for (const card of activeCards) {
+  for (const card of pool) {
     const multiplier = isRentDay && card.rentDayMultiplier ? card.rentDayMultiplier : card.diningMultiplier;
     const pct = roundPercent(multiplier * getPointValueCents(card.pointType));
     if (!bestCard || pct > bestDiningCardPct) {
