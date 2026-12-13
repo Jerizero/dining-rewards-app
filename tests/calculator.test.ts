@@ -211,6 +211,98 @@ test('the shipped catalog drops the Pesce Lulu duplicate and keeps the 53rd St r
   assert.ok(VENUE_DEDUPE_DROPS.some(d => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
 });
 
+test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, centroids, and scales linearly', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'short',
+    hours: [],
+  };
+  const branch1: Venue = {
+    ...base,
+    id: 'chain-1',
+    name: 'Sweetgreen',
+    address: '100 Lexington Ave, New York, NY',
+    lat: 40.742,
+    lng: -73.982,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const branch2Thin: Venue = {
+    ...base,
+    id: 'chain-2-thin',
+    name: 'Sweetgreen NYC',
+    address: '500 W 42nd St, New York, NY',
+    lat: 40.759,
+    lng: -73.995,
+  };
+  const branch2Rich: Venue = {
+    ...base,
+    id: 'chain-2-rich',
+    name: 'Sweetgreen',
+    address: '500 W 42nd St, New York, NY',
+    lat: 40.7591,
+    lng: -73.9951,
+    description: 'richer branch description',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const centroidNearBranch1: Venue = {
+    ...base,
+    id: 'chain-1-centroid',
+    name: 'Sweetgreen NYC',
+    address: 'Sweetgreen, Midtown',
+    lat: 40.748,
+    lng: -73.982,
+  };
+
+  const res = dedupeVenues([branch1, branch2Thin, branch2Rich, centroidNearBranch1]);
+  assert.deepEqual(
+    res.venues.map((v) => v.id),
+    ['chain-1', 'chain-2-rich']
+  );
+  assert.deepEqual(res.dropped, [
+    { keptId: 'chain-2-rich', droppedId: 'chain-2-thin', name: 'Sweetgreen' },
+    { keptId: 'chain-1', droppedId: 'chain-1-centroid', name: 'Sweetgreen' },
+  ]);
+
+  // Linear-time regression guard: 4,000 distinct venues + duplicates should complete well under 250ms
+  const largeBatch: Venue[] = [];
+  for (let i = 0; i < 4000; i++) {
+    largeBatch.push({
+      ...base,
+      id: `perf-${i}`,
+      name: `Venue ${i}`,
+      address: `${i + 1} Broadway, New York, NY`,
+      lat: 40.7 + (i % 100) * 0.001,
+      lng: -74.0 + Math.floor(i / 100) * 0.001,
+    });
+  }
+  largeBatch.push({ ...largeBatch[1234], id: 'perf-1234-dup', description: 'longer winning description' });
+  const t0 = performance.now();
+  const largeRes = dedupeVenues(largeBatch);
+  const elapsed = performance.now() - t0;
+  assert.equal(largeRes.venues.length, 4000);
+  assert.equal(largeRes.dropped.length, 1);
+  assert.equal(largeRes.dropped[0].keptId, 'perf-1234-dup');
+  assert.equal(largeRes.dropped[0].droppedId, 'perf-1234');
+  assert.ok(elapsed < 250, `Expected linear-time dedupe under 250ms, got ${elapsed.toFixed(1)}ms`);
+});
+
+test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
+  const sharedNow = new Date(2026, 10, 14, 1, 30); // Saturday Nov 14 2026, 1:30 AM
+  const originalTime = sharedNow.getTime();
+  const lateFriday = [{ days: [5], openHour: 18, closeHour: 26 }]; // Fri 6 PM -> Sat 2 AM
+  const satLunch = [{ days: [6], openHour: 11.5, closeHour: 15 }]; // Sat 11:30 AM -> 3 PM
+  const emptyHours: { days: number[]; openHour: number; closeHour: number }[] = [];
+
+  for (let i = 0; i < 5; i++) {
+    assert.equal(isOpenNow(lateFriday, sharedNow), true);
+    assert.equal(isOpenNow(satLunch, sharedNow), false);
+    assert.equal(isOpenNow(emptyHours, sharedNow), true);
+  }
+  assert.equal(sharedNow.getTime(), originalTime);
+});
+
 // JER-788 piece 4: one next action per available program
 import { venueNextActions } from '../src/utils/nextActions';
 
@@ -240,36 +332,22 @@ test('next actions cover each available program with its own number, directions 
 });
 
 test('calculateBestStack ranks Seated by baseline rate, shows range, and never mentions receipt upload', () => {
-  const venueWithRange: Venue = {
-    ...baseVenue,
-    inKind: { available: true, bonusPercentage: 20 },
-    seated: {
-      available: true,
-      rewardPercentage: 10,
-      baseRewardPercentage: 10,
-      maxRewardPercentage: 30,
-      activationRequired: true,
-      bookingRequired: false,
-    },
+  const seatedRange = {
+    available: true,
+    rewardPercentage: 10,
+    baseRewardPercentage: 10,
+    maxRewardPercentage: 30,
+    activationRequired: true,
+    bookingRequired: false,
   };
-  // inKind (20 + 6 = 26%) beats Seated baseline (10 + 8 = 18%), even though off-peak max is 30%
+  const venueWithRange: Venue = { ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: seatedRange };
+  // inKind (20 + 8 = 28%) beats Seated baseline (10 + 8 = 18%), even though off-peak max is 30%
   const winner = calculateBestStack(venueWithRange, cards, false);
   assert.equal(winner.primaryPlatform, 'inKind');
-  assert.equal(winner.rawPercentValue, 26);
+  assert.equal(winner.rawPercentValue, 28);
 
   // Seated-only venue displays base-to-max range and monthly activation copy without receipt upload
-  const seatedOnly: Venue = {
-    ...baseVenue,
-    seated: {
-      available: true,
-      rewardPercentage: 10,
-      baseRewardPercentage: 10,
-      maxRewardPercentage: 30,
-      activationRequired: true,
-      bookingRequired: false,
-    },
-  };
-  const seatedStack = calculateBestStack(seatedOnly, cards, false);
+  const seatedStack = calculateBestStack({ ...baseVenue, seated: seatedRange }, cards, false);
   assert.equal(seatedStack.primaryPlatform, 'Seated');
   assert.equal(seatedStack.rawPercentValue, 18); // 10% base + 8% Amex Gold
   assert.match(seatedStack.headline, /10% to 30%/);
@@ -283,23 +361,11 @@ test('calculateBestStack ranks Seated by baseline rate, shows range, and never m
 });
 
 test('calculateBestStack labels unverified Bilt proxy venues with app-confirmation copy', () => {
+  const proxyBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, source: 'rewards-network-proxy' as const, verified: false };
   const seatedAndProxyBilt: Venue = {
     ...baseVenue,
-    seated: {
-      available: true,
-      rewardPercentage: 10,
-      baseRewardPercentage: 10,
-      maxRewardPercentage: 30,
-      activationRequired: true,
-      bookingRequired: false,
-    },
-    bilt: {
-      available: true,
-      baseMultiplier: 3,
-      isNeighborhoodPartner: true,
-      source: 'rewards-network-proxy',
-      verified: false,
-    },
+    seated: { available: true, rewardPercentage: 10, baseRewardPercentage: 10, maxRewardPercentage: 30, activationRequired: true, bookingRequired: false },
+    bilt: proxyBilt,
   };
   const stacked = calculateBestStack(seatedAndProxyBilt, cards, false);
   assert.equal(stacked.primaryPlatform, 'Seated');
@@ -308,22 +374,18 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   assert.match(stacked.directive, /confirm Bilt in app/i);
   assert.ok(stacked.details.some((d) => /unverified proxy/i.test(d)));
 
-  const proxyBiltOnly: Venue = {
-    ...baseVenue,
-    bilt: {
-      available: true,
-      baseMultiplier: 3,
-      isNeighborhoodPartner: true,
-      source: 'rewards-network-proxy',
-      verified: false,
-    },
-  };
+  const proxyBiltOnly: Venue = { ...baseVenue, bilt: proxyBilt };
   const biltStack = calculateBestStack(proxyBiltOnly, cards, false);
   assert.equal(biltStack.primaryPlatform, 'Bilt');
-  assert.match(biltStack.headline, /~7x.*unverified/i);
+  assert.match(biltStack.headline, /~3x Bilt \+ 4x MR \(unverified\)/);
   assert.match(biltStack.directive, /confirm Bilt in app/i);
-  assert.match(biltStack.effectiveValue, /^~7x/);
+  assert.equal(biltStack.effectiveValue, '~13% back');
   assert.ok(biltStack.details.some((d) => /confirm enrollment in the Bilt app/i.test(d)));
+
+  const biltCardOnly = cards.filter((c) => c.id === 'bilt');
+  const biltCardStack = calculateBestStack(proxyBiltOnly, biltCardOnly, false);
+  assert.match(biltCardStack.headline, /~6x Bilt Points.*unverified/i);
+  assert.match(biltCardStack.effectiveValue, /^~6x/);
 });
 
 test('venue with no programs still gets directions, and no booking action without a bookingUrl', () => {
@@ -337,6 +399,11 @@ test('venue with no programs still gets directions, and no booking action withou
 
 // JER-788 piece 5: neighborhood filter persistence
 import { getSavedNeighborhood, saveNeighborhood } from '../src/utils/storage';
+import {
+  normalizeNeighborhood,
+  buildNeighborhoodOptions,
+  resolveSavedNeighborhood,
+} from '../src/utils/neighborhoods';
 
 test('neighborhood filter round-trips through storage; junk falls back to null', () => {
   assert.equal(getSavedNeighborhood(), null);
@@ -347,4 +414,276 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '123');
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
+});
+
+test('normalizeNeighborhood trims whitespace and maps known typos and venue-prefixed labels', () => {
+  assert.equal(normalizeNeighborhood('Husdon Yards'), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Hudon Yards'), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('  Husdon Yards  '), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Upper West Side 440'), 'Upper West Side');
+  assert.equal(normalizeNeighborhood('Upper West Side (Broadway)'), 'Upper West Side');
+  assert.equal(
+    normalizeNeighborhood('Pera Mediterranean Brasserie - Bryant Park'),
+    'Bryant Park'
+  );
+  assert.equal(
+    normalizeNeighborhood('Thai Pavilion NYC - Midtown West'),
+    'Midtown'
+  );
+  assert.equal(normalizeNeighborhood('  Brooklyn  '), 'Brooklyn');
+  assert.equal(normalizeNeighborhood('West Village'), 'West Village');
+  assert.equal(normalizeNeighborhood(''), '');
+  assert.equal(normalizeNeighborhood('   \t\n  '), '');
+});
+
+test('buildNeighborhoodOptions skips blank values, deduplicates normalized areas, prepends All, and sorts alphabetically', () => {
+  const options = buildNeighborhoodOptions([
+    { neighborhood: 'SoHo' },
+    { neighborhood: 'Husdon Yards' },
+    { neighborhood: 'Hudon Yards' },
+    { neighborhood: 'Hudson Yards' },
+    { neighborhood: '' },
+    { neighborhood: '   ' },
+    { neighborhood: 'Brooklyn' },
+    { neighborhood: 'All' },
+    { neighborhood: 'Astoria' },
+  ]);
+
+  assert.deepEqual(options, ['All', 'Astoria', 'Brooklyn', 'Hudson Yards', 'SoHo']);
+});
+
+test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alphabetical order after All', () => {
+  const options = buildNeighborhoodOptions(VENUES);
+  assert.equal(options[0], 'All');
+
+  const areas = options.slice(1);
+  const expectedSorted = [...areas].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(areas, expectedSorted);
+  assert.equal(new Set(areas).size, areas.length);
+
+  // Every deduplicated venue must match an option in the dropdown
+  const optionSet = new Set<string>(areas);
+  const uncovered = VENUES.filter(
+    (v) => !optionSet.has(normalizeNeighborhood(v.neighborhood))
+  );
+  assert.equal(uncovered.length, 0);
+
+  // Previously unlisted neighborhoods are now selectable
+  for (const area of [
+    'Brooklyn',
+    'Queens',
+    'The Bronx',
+    'Staten Island',
+    'Flatiron',
+    'Harlem',
+    'Hudson Yards',
+    'Bryant Park',
+  ]) {
+    assert.ok(optionSet.has(area), `Expected ${area} to be selectable`);
+  }
+
+  // Known typos and venue-prefixed labels are collapsed into canonical names
+  for (const alias of [
+    'Husdon Yards',
+    'Hudon Yards',
+    'Upper West Side 440',
+    'Upper West Side (Broadway)',
+    'Pera Mediterranean Brasserie - Bryant Park',
+    'Thai Pavilion NYC - Midtown West',
+  ]) {
+    assert.ok(!optionSet.has(alias), `Expected alias ${alias} to be normalized away`);
+  }
+});
+
+test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorage values', () => {
+  const options = buildNeighborhoodOptions(VENUES);
+
+  assert.equal(resolveSavedNeighborhood('All', options), 'All');
+  assert.equal(resolveSavedNeighborhood('Brooklyn', options), 'Brooklyn');
+  assert.equal(resolveSavedNeighborhood('  Queens  ', options), 'Queens');
+
+  // Legacy aliased values resolve to their canonical selectable option
+  assert.equal(resolveSavedNeighborhood('Husdon Yards', options), 'Hudson Yards');
+  assert.equal(resolveSavedNeighborhood('Hudon Yards', options), 'Hudson Yards');
+  assert.equal(resolveSavedNeighborhood('Upper West Side 440', options), 'Upper West Side');
+  assert.equal(
+    resolveSavedNeighborhood('Pera Mediterranean Brasserie - Bryant Park', options),
+    'Bryant Park'
+  );
+  assert.equal(
+    resolveSavedNeighborhood('Thai Pavilion NYC - Midtown West', options),
+    'Midtown'
+  );
+
+  // Invalid, removed, blank, or null values fall back cleanly to 'All'
+  assert.equal(resolveSavedNeighborhood('Atlantis', options), 'All');
+  assert.equal(resolveSavedNeighborhood('', options), 'All');
+  assert.equal(resolveSavedNeighborhood('   ', options), 'All');
+  assert.equal(resolveSavedNeighborhood(null, options), 'All');
+  assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
+});
+
+// Dynamic wallet and $FLY valuation tests
+import {
+  POINT_TYPE_CENTS_PER_POINT,
+  FLY_CENTS_PER_TOKEN,
+  REFERENCE_CHECK_DOLLARS,
+} from '../src/utils/calculator';
+import { USER_CARDS } from '../src/data/venues';
+
+function walletWithOnly(enabledIds: string[]): CardProfile[] {
+  return USER_CARDS.map((card) => ({
+    ...card,
+    enabled: enabledIds.includes(card.id),
+  }));
+}
+
+test('inKind valuation reflects active wallet cards and Rent Day boosts instead of a fixed 6% constant', () => {
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  const amex = calculateBestStack(inKindVenue, walletWithOnly(['amex-gold']), false);
+  const csr = calculateBestStack(inKindVenue, walletWithOnly(['csr']), false);
+  const bilt = calculateBestStack(inKindVenue, walletWithOnly(['bilt']), false);
+  const biltRentDay = calculateBestStack(inKindVenue, walletWithOnly(['bilt']), true);
+  const robinhood = calculateBestStack(inKindVenue, walletWithOnly(['robinhood']), false);
+
+  assert.equal(amex.rawPercentValue, 28);
+  assert.equal(csr.rawPercentValue, 26);
+  assert.equal(bilt.rawPercentValue, 25.4);
+  assert.equal(biltRentDay.rawPercentValue, 30.8);
+  assert.equal(robinhood.rawPercentValue, 23);
+
+  assert.equal(amex.effectiveValue, '~28% back');
+  assert.equal(robinhood.effectiveValue, '~23% back');
+  assert.equal(robinhood.recommendedCard, 'Robinhood Gold Card');
+
+  // When all cards are disabled, falls back to the full cards array (Amex Gold 8% on non-Rent Day)
+  const allDisabled = calculateBestStack(inKindVenue, walletWithOnly([]), false);
+  assert.equal(allDisabled.rawPercentValue, 28);
+});
+
+test('Blackbird valuation scales strictly across 100, 200, and 350 $FLY and reflects active wallet cards', () => {
+  const fly100: Venue = { ...baseVenue, id: 'bb-100', blackbird: { available: true, flyEarn: 100 } };
+  const fly200: Venue = { ...baseVenue, id: 'bb-200', blackbird: { available: true, flyEarn: 200 } };
+  const fly350: Venue = { ...baseVenue, id: 'bb-350', blackbird: { available: true, flyEarn: 350 } };
+
+  const amexWallet = walletWithOnly(['amex-gold']);
+  const robinhoodWallet = walletWithOnly(['robinhood']);
+
+  const r100 = calculateBestStack(fly100, amexWallet, false);
+  const r200 = calculateBestStack(fly200, amexWallet, false);
+  const r350 = calculateBestStack(fly350, amexWallet, false);
+
+  const expectedFly100 = (100 * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS;
+  const expectedFly200 = (200 * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS;
+  const expectedFly350 = (350 * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS;
+
+  assert.equal(r100.rawPercentValue, 8 + expectedFly100);
+  assert.equal(r200.rawPercentValue, 8 + expectedFly200);
+  assert.equal(r350.rawPercentValue, 8 + expectedFly350);
+  assert.ok(r350.rawPercentValue > r200.rawPercentValue);
+  assert.ok(r200.rawPercentValue > r100.rawPercentValue);
+
+  // Switching wallet from Amex Gold (8%) to Robinhood Gold (3%) lowers Blackbird return by 5%
+  const r350Robinhood = calculateBestStack(fly350, robinhoodWallet, false);
+  assert.equal(r350Robinhood.rawPercentValue, 3 + expectedFly350);
+  assert.ok(r350Robinhood.rawPercentValue < r350.rawPercentValue);
+});
+
+test('Rent Day with Bilt Mastercard boosts Blackbird-only and Blackbird+Bilt overlap venues', () => {
+  const blackbirdOnly: Venue = {
+    ...baseVenue,
+    id: 'bb-only',
+    blackbird: { available: true, flyEarn: 250 },
+  };
+  const normalOnly = calculateBestStack(blackbirdOnly, USER_CARDS, false);
+  const rentDayOnly = calculateBestStack(blackbirdOnly, USER_CARDS, true);
+  assert.equal(normalOnly.primaryPlatform, 'Blackbird');
+  assert.equal(rentDayOnly.primaryPlatform, 'Blackbird');
+  assert.ok(rentDayOnly.rawPercentValue > normalOnly.rawPercentValue);
+
+  // Catalog venues: crown-shy (350 $FLY + 8x Bilt) > cervos (250 $FLY) > abracadabra-nyc (100 $FLY)
+  const crownShy = VENUES.find((v) => v.id === 'crown-shy');
+  const cervos = VENUES.find((v) => v.id === 'cervos');
+  const abracadabra = VENUES.find((v) => v.id === 'abracadabra-nyc');
+  assert.ok(crownShy && cervos && abracadabra);
+
+  const crownNormal = calculateBestStack(crownShy, USER_CARDS, false);
+  const crownRentDay = calculateBestStack(crownShy, USER_CARDS, true);
+  const cervosNormal = calculateBestStack(cervos, USER_CARDS, false);
+  const abraNormal = calculateBestStack(abracadabra, USER_CARDS, false);
+
+  assert.equal(crownNormal.primaryPlatform, 'Blackbird');
+  assert.equal(crownRentDay.primaryPlatform, 'Blackbird');
+  assert.ok(crownRentDay.rawPercentValue > crownNormal.rawPercentValue);
+  assert.ok(crownNormal.rawPercentValue > cervosNormal.rawPercentValue);
+  assert.ok(cervosNormal.rawPercentValue > abraNormal.rawPercentValue);
+});
+
+test('POINT_TYPE_CENTS_PER_POINT maps all supported CardProfile point types including CapOne Miles', () => {
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Amex MR'], 2.0);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Chase UR'], 2.0);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Bilt Points'], 1.8);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['CapOne Miles'], 1.8);
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Cash Back'], 1.0);
+
+  const capOneCard: CardProfile[] = [
+    { id: 'savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles', enabled: true },
+  ];
+  const direct = calculateBestStack(baseVenue, capOneCard, false);
+  assert.equal(direct.rawPercentValue, 5.4);
+});
+
+test('Bilt Neighborhood Dining only combines Nx with Bilt Points cards and keeps other currencies separate', () => {
+  const biltVenue: Venue = {
+    ...baseVenue,
+    id: 'bilt-only',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+
+  // Cash-back card (Robinhood 3%) must not be summed as 5 + 3 = 8x
+  const robinhood = calculateBestStack(biltVenue, walletWithOnly(['robinhood']), false);
+  assert.equal(robinhood.primaryPlatform, 'Bilt');
+  assert.equal(robinhood.rawPercentValue, 12);
+  assert.equal(robinhood.headline, '5x Bilt + 3% Cash Back');
+  assert.equal(robinhood.effectiveValue, '~12% back');
+  assert.doesNotMatch(robinhood.headline, /\b8x\b/);
+  assert.doesNotMatch(robinhood.effectiveValue, /\b8x\b/);
+
+  // CapOne Miles (Savor 3x) must not be summed as 5 + 3 = 8x
+  const savorWallet: CardProfile[] = [
+    { id: 'savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles', enabled: true },
+  ];
+  const savor = calculateBestStack(biltVenue, savorWallet, false);
+  assert.equal(savor.primaryPlatform, 'Bilt');
+  assert.equal(savor.rawPercentValue, 14.4);
+  assert.equal(savor.headline, '5x Bilt + 3x CapOne Miles');
+  assert.equal(savor.effectiveValue, '~14.4% back');
+  assert.doesNotMatch(savor.headline, /\b8x\b/);
+
+  // Chase UR (CSR 3x) and Amex MR (Amex Gold 4x) keep Bilt bonus separate
+  const csr = calculateBestStack(biltVenue, walletWithOnly(['csr']), false);
+  assert.equal(csr.rawPercentValue, 15);
+  assert.equal(csr.headline, '5x Bilt + 3x Chase UR');
+  assert.equal(csr.effectiveValue, '~15% back');
+
+  const amex = calculateBestStack(biltVenue, walletWithOnly(['amex-gold']), false);
+  assert.equal(amex.rawPercentValue, 17);
+  assert.equal(amex.headline, '5x Bilt + 4x Amex MR');
+  assert.equal(amex.effectiveValue, '~17% back');
+
+  // Bilt Mastercard (Bilt Points) combines 5x + 3x = 8x (normal) and 5x + 6x = 11x (Rent Day)
+  const biltNormal = calculateBestStack(biltVenue, walletWithOnly(['bilt']), false);
+  assert.equal(biltNormal.rawPercentValue, 14.4);
+  assert.equal(biltNormal.headline, '8x Bilt Points (Bilt Card + Bilt Dining)');
+  assert.equal(biltNormal.effectiveValue, '8x (~14.4%)');
+
+  const biltRentDay = calculateBestStack(biltVenue, walletWithOnly(['bilt']), true);
+  assert.equal(biltRentDay.rawPercentValue, 19.8);
+  assert.equal(biltRentDay.headline, 'Rent Day Peak: 11x Bilt Points');
+  assert.equal(biltRentDay.effectiveValue, '11x (~19.8%)');
 });

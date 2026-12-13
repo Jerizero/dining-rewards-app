@@ -47,18 +47,39 @@ export interface DedupeDrop {
 export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: DedupeDrop[] } {
   const kept: Venue[] = [];
   const dropped: DedupeDrop[] = [];
+  const byNormalizedName = new Map<string, number[]>();
+
   for (const v of venues) {
     const norm = normalizeVenueName(v.name);
-    const twinIndex = kept.findIndex((k) => {
-      if (normalizeVenueName(k.name) !== norm) return false;
-      const miles = calculateDistance(k.lat, k.lng, v.lat, v.lng);
-      if (miles <= DUPLICATE_RADIUS_MILES) return true;
-      return (!hasStreetAddress(k) || !hasStreetAddress(v)) && miles <= CENTROID_RADIUS_MILES;
-    });
+    const bucket = byNormalizedName.get(norm);
+    const vHasStreet = hasStreetAddress(v);
+
+    let twinIndex = -1;
+    if (bucket) {
+      for (const idx of bucket) {
+        const k = kept[idx];
+        const miles = calculateDistance(k.lat, k.lng, v.lat, v.lng);
+        if (
+          miles <= DUPLICATE_RADIUS_MILES ||
+          ((!hasStreetAddress(k) || !vHasStreet) && miles <= CENTROID_RADIUS_MILES)
+        ) {
+          twinIndex = idx;
+          break;
+        }
+      }
+    }
+
     if (twinIndex === -1) {
+      const nextIndex = kept.length;
       kept.push(v);
+      if (bucket) {
+        bucket.push(nextIndex);
+      } else {
+        byNormalizedName.set(norm, [nextIndex]);
+      }
       continue;
     }
+
     const winner = richerVenue(kept[twinIndex], v);
     const loser = winner === kept[twinIndex] ? v : kept[twinIndex];
     kept[twinIndex] = winner;

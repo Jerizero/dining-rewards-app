@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+function hexToRgb(hex: string): [number, number, number] {
+  const normalized = hex.trim().replace(/^#/, '');
+  assert.match(normalized, /^[0-9a-fA-F]{6}$/, `Expected 6-digit hex color, got: ${hex}`);
+  return [
+    parseInt(normalized.slice(0, 2), 16),
+    parseInt(normalized.slice(2, 4), 16),
+    parseInt(normalized.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(fgHex: string, bgHex: string): number {
+  const l1 = relativeLuminance(fgHex);
+  const l2 = relativeLuminance(bgHex);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function parseThemeTokens(css: string): Record<string, string> {
+  const themeMatch = css.match(/@theme\s*\{([\s\S]*?)\}/);
+  assert.ok(themeMatch, 'Expected @theme block in src/index.css');
+  const tokens: Record<string, string> = {};
+  const tokenRegex = /(--color-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g;
+  for (const match of themeMatch[1].matchAll(tokenRegex)) {
+    tokens[match[1]] = match[2];
+  }
+  return tokens;
+}
+
+const DARK_SURFACES: Record<string, string> = {
+  'body base (#0c0c0e)': '#0c0c0e',
+  'input / modal recessed (#0B0E14)': '#0B0E14',
+  'card / modal footer (#10141D)': '#10141D',
+  'venue card / improve modal (#141923)': '#141923',
+  'zinc-900 modal (#18181b)': '#18181b',
+  'zinc-800/60 over zinc-900 (#212124)': '#212124',
+};
+
+const REQUIRED_MUTED_TOKENS = [
+  '--color-text-muted',
+  '--color-text-muted-neutral',
+] as const;
+
+const WCAG_AA_NORMAL_TEXT_RATIO = 4.5;
+
+test('semantic muted text tokens in src/index.css meet WCAG 2.2 AA (>= 4.5:1) on every dark surface', () => {
+  const cssPath = resolve(process.cwd(), 'src/index.css');
+  const css = readFileSync(cssPath, 'utf8');
+  const tokens = parseThemeTokens(css);
+
+  for (const tokenName of REQUIRED_MUTED_TOKENS) {
+    const fgHex = tokens[tokenName];
+    assert.ok(fgHex, `Expected ${tokenName} to be defined in @theme block in src/index.css`);
+
+    for (const [surfaceName, bgHex] of Object.entries(DARK_SURFACES)) {
+      const ratio = contrastRatio(fgHex, bgHex);
+      assert.ok(
+        ratio >= WCAG_AA_NORMAL_TEXT_RATIO,
+        `${tokenName} (${fgHex}) on ${surfaceName} (${bgHex}) has contrast ${ratio.toFixed(2)}:1, expected >= ${WCAG_AA_NORMAL_TEXT_RATIO}:1`
+      );
+    }
+  }
+});
