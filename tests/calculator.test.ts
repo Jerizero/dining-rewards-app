@@ -173,7 +173,7 @@ test('requestLocation maps browser outcomes, never fabricates coordinates', asyn
 });
 
 // JER-788 piece 3: data-layer venue dedupe
-import { normalizeVenueName, dedupeVenues } from '../src/utils/dedupe';
+import { normalizeVenueName, dedupeVenues, mergeVenues, richerVenue } from '../src/utils/dedupe';
 import { VENUES, VENUE_DEDUPE_DROPS } from '../src/data/venues';
 
 test('normalizeVenueName folds case, punctuation and a trailing nyc', () => {
@@ -203,12 +203,195 @@ test('same place within 300m collapses to the richer record; far twins survive',
   assert.equal(r4.venues.length, 2);   // two real street addresses: a chain keeps both
 });
 
+test('dedupeVenues merges active programs, bookingUrl, rating, reviewCount, and unique tags without mutating inputs', () => {
+  const winnerInput: Venue = {
+    ...baseVenue,
+    id: 'dup-winner',
+    name: 'Merge Bistro',
+    address: '100 Spring St, New York, NY 10012',
+    lat: 40.722,
+    lng: -73.998,
+    description: 'Winner description with street address',
+    hours: [],
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    inKind: { available: true, bonusPercentage: 25 },
+    tags: ['Italian', 'SoHo'],
+  };
+  const loserInput: Venue = {
+    ...baseVenue,
+    id: 'dup-loser',
+    name: 'Merge Bistro NYC',
+    address: 'Merge Bistro NYC, SoHo',
+    lat: 40.7221,
+    lng: -73.9981,
+    description: 'Loser centroid row',
+    hours: [],
+    inKind: { available: true, bonusPercentage: 15 },
+    seated: { available: true, rewardPercentage: 22, bookingRequired: false },
+    blackbird: { available: true, flyEarn: 200 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bookingUrl: 'https://resy.com/cities/ny/merge-bistro',
+    rating: 4.7,
+    reviewCount: 312,
+    tags: ['SoHo', 'Cocktails'],
+  };
+
+  const res = dedupeVenues([loserInput, winnerInput]);
+  assert.equal(res.venues.length, 1);
+  assert.deepEqual(res.dropped, [
+    { keptId: 'dup-winner', droppedId: 'dup-loser', name: 'Merge Bistro' },
+  ]);
+
+  const merged = res.venues[0];
+  assert.notEqual(merged, winnerInput);
+  assert.equal(merged.id, 'dup-winner');
+  assert.equal(merged.address, '100 Spring St, New York, NY 10012');
+  // Keeps winner terms when both have an active entry for the same program
+  assert.equal(merged.inKind?.bonusPercentage, 25);
+  // Copies missing active programs from loser
+  assert.equal(merged.bilt?.baseMultiplier, 5);
+  assert.equal(merged.seated?.rewardPercentage, 22);
+  assert.equal(merged.blackbird?.flyEarn, 200);
+  assert.equal(merged.resyRewards?.bonusMultiplier, 4);
+  // Fills missing bookingUrl, rating, reviewCount and combines unique tags
+  assert.equal(merged.bookingUrl, 'https://resy.com/cities/ny/merge-bistro');
+  assert.equal(merged.rating, 4.7);
+  assert.equal(merged.reviewCount, 312);
+  assert.deepEqual(merged.tags, ['Italian', 'SoHo', 'Cocktails']);
+  // Original winnerInput was not mutated
+  assert.equal(winnerInput.seated, undefined);
+  assert.equal(winnerInput.bookingUrl, undefined);
+  assert.deepEqual(winnerInput.tags, ['Italian', 'SoHo']);
+});
+
+test('richerVenue counts resyRewards and ignores disabled reward objects', () => {
+  const base: Venue = {
+    ...baseVenue,
+    address: '50 Greene St, New York, NY 10013',
+    description: 'same length',
+    hours: [],
+  };
+  const withResy: Venue = {
+    ...base,
+    id: 'with-resy',
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const withDisabled: Venue = {
+    ...base,
+    id: 'with-disabled',
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    inKind: { available: false, bonusPercentage: 20 },
+    seated: { available: false, rewardPercentage: 15, bookingRequired: false },
+    blackbird: { available: false, flyEarn: 100 },
+  };
+  assert.equal(richerVenue(withDisabled, withResy).id, 'with-resy');
+  assert.equal(richerVenue(withResy, withDisabled).id, 'with-resy');
+
+  // Active program on loser replaces disabled program on winner; disabled program on loser is not copied
+  const merged = mergeVenues(
+    {
+      ...base,
+      id: 'w',
+      seated: { available: false, rewardPercentage: 10, bookingRequired: true },
+    },
+    {
+      ...base,
+      id: 'l',
+      seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+      blackbird: { available: false, flyEarn: 50 },
+    }
+  );
+  assert.equal(merged.seated?.available, true);
+  assert.equal(merged.seated?.rewardPercentage, 20);
+  assert.equal(merged.blackbird, undefined);
+});
+
+test('dedupeVenues preserves all programs across three chained duplicates', () => {
+  const common = {
+    ...baseVenue,
+    name: 'Triple Threat',
+    address: '200 Mercer St, New York, NY 10012',
+    lat: 40.727,
+    lng: -73.996,
+    description: 'desc',
+    hours: [],
+  };
+  const v1: Venue = {
+    ...common,
+    id: 'triple-1',
+    inKind: { available: true, bonusPercentage: 20 },
+    tags: ['Wine'],
+  };
+  const v2: Venue = {
+    ...common,
+    id: 'triple-2',
+    name: 'Triple Threat NYC',
+    seated: { available: true, rewardPercentage: 18, bookingRequired: false },
+    bookingUrl: 'https://www.opentable.com/r/triple-threat',
+    tags: ['Wine', 'Dinner'],
+  };
+  const v3: Venue = {
+    ...common,
+    id: 'triple-3',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    tags: ['Late Night'],
+  };
+
+  const res = dedupeVenues([v1, v2, v3]);
+  assert.equal(res.venues.length, 1);
+  assert.equal(res.dropped.length, 2);
+  const kept = res.venues[0];
+  assert.equal(kept.id, 'triple-3');
+  assert.equal(kept.inKind?.bonusPercentage, 20);
+  assert.equal(kept.seated?.rewardPercentage, 18);
+  assert.equal(kept.bilt?.baseMultiplier, 5);
+  assert.equal(kept.blackbird?.flyEarn, 200);
+  assert.equal(kept.resyRewards?.bonusMultiplier, 4);
+  assert.equal(kept.bookingUrl, 'https://www.opentable.com/r/triple-threat');
+  assert.deepEqual(kept.tags, ['Late Night', 'Wine', 'Dinner']);
+});
+
 test('the shipped catalog drops the Pesce Lulu duplicate and keeps the 53rd St record', () => {
   const ids = new Set(VENUES.map(v => v.id));
   assert.ok(ids.has('pesce-lulu-seafood-kitchen'));
   assert.ok(!ids.has('pesce-lulu-seafood-kitchen-nyc'));
   assert.ok(VENUES.length + VENUE_DEDUPE_DROPS.length > 3000);
   assert.ok(VENUE_DEDUPE_DROPS.some(d => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
+});
+
+test('shipped catalog merges duplicate programs and bookingUrl for Pesce Lulu, Salvaje Social Club, and Sip + Co', () => {
+  const byId = new Map(VENUES.map(v => [v.id, v]));
+
+  const pesceLulu = byId.get('pesce-lulu-seafood-kitchen');
+  assert.ok(pesceLulu);
+  assert.equal(pesceLulu.bilt?.available, true);
+  assert.equal(pesceLulu.bilt?.baseMultiplier, 3);
+  assert.equal(pesceLulu.blackbird?.available, true);
+  assert.equal(pesceLulu.blackbird?.flyEarn, 200);
+
+  const salvaje = byId.get('salvaje-social-club');
+  assert.ok(salvaje);
+  assert.equal(salvaje.bilt?.available, true);
+  assert.equal(salvaje.seated?.available, true);
+  assert.equal(salvaje.seated?.rewardPercentage, 26);
+  assert.equal(salvaje.bookingUrl, 'https://www.opentable.com/r/salvaje-queens?ref=1068');
+  const salvajeStack = calculateBestStack(salvaje, cards, false);
+  assert.equal(salvajeStack.primaryPlatform, 'Seated');
+  assert.ok(salvajeStack.rawPercentValue >= 39, `Expected Salvaje stack >= 39%, got ${salvajeStack.rawPercentValue}`);
+
+  const sipCo = byId.get('sip-co');
+  assert.ok(sipCo);
+  assert.equal(sipCo.inKind?.available, true);
+  assert.equal(sipCo.seated?.available, true);
+  assert.equal(sipCo.seated?.rewardPercentage, 21);
+  assert.equal(sipCo.bilt?.available, true);
+  assert.equal(sipCo.bilt?.baseMultiplier, 3);
+  const sipCoStack = calculateBestStack(sipCo, cards, false);
+  assert.equal(sipCoStack.primaryPlatform, 'Seated');
+  assert.ok(sipCoStack.rawPercentValue >= 34, `Expected Sip + Co stack >= 34%, got ${sipCoStack.rawPercentValue}`);
 });
 
 test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, centroids, and scales linearly', () => {
