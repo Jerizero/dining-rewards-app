@@ -144,8 +144,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               locationLoading
                 ? 'Locating to sort by closest'
                 : sortMode === 'top-reward'
-                  ? 'Sorted by top reward. Switch to closest'
-                  : 'Sorted by closest. Switch to top reward'
+                  ? 'Top %, sorted by top reward. Switch to Closest'
+                  : 'Closest, sorted by distance. Switch to Top %'
             }
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               locationLoading ? 'opacity-70 cursor-wait' : ''

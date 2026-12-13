@@ -60,7 +60,7 @@ function parseDistanceMiles(text: string): number {
 
 function getSortButton(container: HTMLElement): HTMLButtonElement {
   const btn = container.querySelector<HTMLButtonElement>(
-    'button[aria-label*="Switch to closest"], button[aria-label*="Switch to top reward"], button[aria-label="Locating to sort by closest"]'
+    'button[aria-label*="Switch to Closest"], button[aria-label*="Switch to Top %"], button[aria-label="Locating to sort by closest"]'
   );
   assert.ok(btn, 'sort toggle button should exist');
   return btn;
