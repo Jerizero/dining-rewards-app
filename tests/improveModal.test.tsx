@@ -6,6 +6,7 @@ import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './targetSizes.test';
 import './filterBar.test';
+import './undoToast.test';
 import './venueCard.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
