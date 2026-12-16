@@ -124,6 +124,63 @@ describe('feedback payload formatting & sanitization', () => {
     assert.equal(validateFeedbackPayload({ ...base, text: 'x'.repeat(MAX_TEXT_LENGTH + 1) }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, timestamp: 'not-a-date' }).ok, false);
   });
+
+  it('wraps feedback text in a tilde fence and context fields in inline code to neutralize Markdown injection', () => {
+    const res = validateFeedbackPayload({
+      app: 'dining-rewards-app',
+      surface: 'venue-card',
+      item_id: 'test-venue',
+      item_name: '[marker-link](https://example.invalid/marker) `quoted`',
+      text: [
+        'Feedback note with punctuation, quotes, and newlines.',
+        '',
+        '![marker-img](https://example.invalid/marker.png)',
+        '~~~',
+        '~~~~',
+        '~~~~~',
+        '````',
+        '## Context',
+        '- **app:** `spoofed-app`',
+      ].join('\n'),
+      url: 'https://example.invalid/external-page',
+      timestamp: '2026-12-11T00:00:00Z',
+    });
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+
+    const description = formatLinearIssueBody(res.data);
+
+    // Body is enclosed inside a ~~~text fenced code block
+    assert.match(description, /^## Feedback\n\n~~~text\n[\s\S]*?\n~~~\n\n## Context/m);
+    assert.ok(!description.includes('```'), 'triple backticks must be neutralized');
+    assert.ok(!description.includes('~~~~'), 'runs of 4+ tildes must be neutralized');
+    assert.match(description, /Feedback note with punctuation, quotes, and newlines\./);
+
+    // Context fields item_name and url are wrapped in inline code spans with backticks escaped
+    assert.match(
+      description,
+      /^- \*\*item_name:\*\* `\[marker-link\]\(https:\/\/example\.invalid\/marker\) 'quoted'`$/m
+    );
+    assert.match(
+      description,
+      /^- \*\*url:\*\* `https:\/\/example\.invalid\/external-page`$/m
+    );
+
+    // Strip fenced code blocks and ensure no injected Markdown or forged headings escape
+    const outsideFences = description.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, '');
+    assert.equal(outsideFences.includes('![marker-img](https://example.invalid/marker.png)'), false);
+    assert.equal(outsideFences.includes('spoofed-app'), false);
+    assert.equal(
+      /^- \*\*item_name:\*\* \[marker-link\]\(https:\/\/example\.invalid\/marker\)/m.test(outsideFences),
+      false
+    );
+    assert.equal(
+      /^- \*\*url:\*\* https:\/\/example\.invalid\/external-page$/m.test(outsideFences),
+      false
+    );
+    assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
+  });
 });
 
 describe('api/feedback serverless handler', () => {
@@ -595,5 +652,249 @@ describe('api/feedback serverless handler', () => {
     assert.match(issueInput.description, /venue-card/);
     assert.match(issueInput.description, /grotta-azzurra/);
     assert.match(issueInput.description, /2026-11-26T20:30:00\.000Z/);
+  });
+
+  it('rejects non-JSON Content-Type (text/plain or missing) with 415 without calling Linear', async () => {
+    const fetchMock = mock.fn();
+
+    const textPlainRes = await handleFeedbackRequest(
+      makeReq(validPayload, { headers: { 'Content-Type': 'text/plain;charset=UTF-8' } }),
+      {
+        apiKey: 'lin_api_valid',
+        fetchFn: fetchMock as unknown as typeof fetch,
+        rateLimiter: createFeedbackRateLimiter(),
+      }
+    );
+    assert.equal(textPlainRes.status, 415);
+    const textPlainJson = (await textPlainRes.json()) as { ok: boolean; code: string };
+    assert.equal(textPlainJson.ok, false);
+    assert.equal(textPlainJson.code, 'UNSUPPORTED_MEDIA_TYPE');
+
+    const missingCtReq = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '1.2.3.4' },
+      body: JSON.stringify(validPayload),
+    });
+    missingCtReq.headers.delete('content-type');
+    const missingCtRes = await handleFeedbackRequest(missingCtReq, {
+      apiKey: 'lin_api_valid',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(missingCtRes.status, 415);
+    const missingCtJson = (await missingCtRes.json()) as { ok: boolean; code: string };
+    assert.equal(missingCtJson.ok, false);
+    assert.equal(missingCtJson.code, 'UNSUPPORTED_MEDIA_TYPE');
+
+    assert.equal(fetchMock.mock.callCount(), 0);
+  });
+
+  it('rejects cross-site Sec-Fetch-Site and mismatched or null Origin with 403 without calling Linear', async () => {
+    const fetchMock = mock.fn();
+    const deps = {
+      apiKey: 'lin_api_valid',
+      fetchFn: fetchMock as unknown as typeof fetch,
+      rateLimiter: createFeedbackRateLimiter(),
+    };
+
+    const crossSiteRes = await handleFeedbackRequest(
+      makeReq(validPayload, {
+        headers: {
+          'Sec-Fetch-Site': 'cross-site',
+        },
+      }),
+      deps
+    );
+    assert.equal(crossSiteRes.status, 403);
+    const crossSiteJson = (await crossSiteRes.json()) as { ok: boolean; code: string };
+    assert.equal(crossSiteJson.ok, false);
+    assert.equal(crossSiteJson.code, 'FORBIDDEN_ORIGIN');
+
+    const mismatchedOriginRes = await handleFeedbackRequest(
+      makeReq(validPayload, {
+        headers: {
+          Origin: 'https://untrusted.example',
+        },
+      }),
+      deps
+    );
+    assert.equal(mismatchedOriginRes.status, 403);
+    const mismatchedJson = (await mismatchedOriginRes.json()) as { ok: boolean; code: string };
+    assert.equal(mismatchedJson.ok, false);
+    assert.equal(mismatchedJson.code, 'FORBIDDEN_ORIGIN');
+
+    const nullOriginRes = await handleFeedbackRequest(
+      makeReq(validPayload, {
+        headers: {
+          Origin: 'null',
+        },
+      }),
+      deps
+    );
+    assert.equal(nullOriginRes.status, 403);
+    const nullOriginJson = (await nullOriginRes.json()) as { ok: boolean; code: string };
+    assert.equal(nullOriginJson.ok, false);
+    assert.equal(nullOriginJson.code, 'FORBIDDEN_ORIGIN');
+
+    const csrfNoCorsRes = await handleFeedbackRequest(
+      makeReq(validPayload, {
+        headers: {
+          'Content-Type': 'text/plain;charset=UTF-8',
+          Origin: 'https://untrusted.example',
+          'Sec-Fetch-Site': 'cross-site',
+          'Sec-Fetch-Mode': 'no-cors',
+        },
+      }),
+      deps
+    );
+    assert.ok(csrfNoCorsRes.status === 403 || csrfNoCorsRes.status === 415);
+    const csrfJson = (await csrfNoCorsRes.json()) as { ok: boolean; code: string };
+    assert.equal(csrfJson.ok, false);
+
+    assert.equal(fetchMock.mock.callCount(), 0);
+  });
+
+  it('accepts same-origin application/json requests with charset parameter and allowlisted origins', async () => {
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as { query: string };
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1001', url: 'https://linear.app/jeriel/issue/JER-1001' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const sameOriginRes = await handleFeedbackRequest(
+      makeReq(validPayload, {
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          Origin: 'https://example.test',
+          'Sec-Fetch-Site': 'same-origin',
+        },
+      }),
+      {
+        apiKey: 'lin_api_valid',
+        fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      }
+    );
+    assert.equal(sameOriginRes.status, 201);
+    const sameOriginJson = (await sameOriginRes.json()) as { ok: boolean; issue: { identifier: string } };
+    assert.equal(sameOriginJson.ok, true);
+    assert.equal(sameOriginJson.issue.identifier, 'JER-1001');
+
+    const allowlistedRes = await handleFeedbackRequest(
+      makeReq(validPayload, {
+        headers: {
+          'Content-Type': 'APPLICATION/JSON; charset=UTF-8',
+          Origin: 'https://preview.example.test',
+          'Sec-Fetch-Site': 'same-site',
+        },
+      }),
+      {
+        apiKey: 'lin_api_valid',
+        fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+        allowedOrigins: ['https://preview.example.test'],
+      }
+    );
+    assert.equal(allowlistedRes.status, 201);
+
+    const crossSiteAllowlistedReq = new Request('https://app.example.com/api/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '1.2.3.4',
+        Origin: 'https://preview.vercel.app',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify(validPayload),
+    });
+    const crossSiteAllowlistedRes = await handleFeedbackRequest(crossSiteAllowlistedReq, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+      allowedOrigins: ['https://preview.vercel.app'],
+    });
+    assert.equal(crossSiteAllowlistedRes.status, 201);
+
+    const crossSiteNotAllowlistedReq = new Request('https://app.example.com/api/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '1.2.3.4',
+        Origin: 'https://other.vercel.app',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify(validPayload),
+    });
+    const crossSiteNotAllowlistedRes = await handleFeedbackRequest(crossSiteNotAllowlistedReq, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+      allowedOrigins: ['https://preview.vercel.app'],
+    });
+    assert.equal(crossSiteNotAllowlistedRes.status, 403);
+    const crossSiteNotAllowlistedJson = (await crossSiteNotAllowlistedRes.json()) as { ok: boolean; code: string };
+    assert.equal(crossSiteNotAllowlistedJson.ok, false);
+    assert.equal(crossSiteNotAllowlistedJson.code, 'FORBIDDEN_ORIGIN');
+  });
+
+  it('sends inert Markdown in Linear issueCreate descriptions when feedback contains injection payloads', async () => {
+    const inertPayload = {
+      app: 'dining-rewards-app',
+      surface: 'venue-card',
+      item_id: 'test-venue',
+      item_name: '[marker-link](https://example.invalid/marker)',
+      text: 'Feedback note\n\n![marker-img](https://example.invalid/marker.png)\n\n~~~~\n\n## Context\n- **app:** `spoofed-app`',
+      url: 'https://example.invalid/external-page',
+      timestamp: '2026-12-11T00:00:00Z',
+    };
+
+    let capturedDescription = '';
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { input?: { description?: string } };
+      };
+      if (parsed.variables.input?.description) {
+        capturedDescription = parsed.variables.input.description;
+      }
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1002', url: 'https://linear.app/jeriel/issue/JER-1002' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const res = await handleFeedbackRequest(makeReq(inertPayload), {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+
+    assert.equal(res.status, 201);
+    assert.ok(capturedDescription.length > 0, 'expected issueCreate description to be captured');
+
+    const outsideFences = capturedDescription.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, '');
+    assert.equal(outsideFences.includes('![marker-img](https://example.invalid/marker.png)'), false);
+    assert.equal(
+      /^- \*\*item_name:\*\* \[marker-link\]\(https:\/\/example\.invalid\/marker\)$/m.test(outsideFences),
+      false
+    );
+    assert.equal(
+      /^- \*\*url:\*\* https:\/\/example\.invalid\/external-page$/m.test(outsideFences),
+      false
+    );
+    assert.equal(outsideFences.includes('spoofed-app'), false);
+    assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
   });
 });

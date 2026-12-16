@@ -1,37 +1,34 @@
 import type { CardProfile } from '../types';
+import { USER_CARDS } from '../data/venues';
 
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 export const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 
-function isValidCardProfile(value: unknown): value is CardProfile {
-  if (typeof value !== 'object' || value === null) return false;
-  const card = value as Record<string, unknown>;
-  return (
-    typeof card.id === 'string' &&
-    card.id.length > 0 &&
-    typeof card.name === 'string' &&
-    typeof card.diningMultiplier === 'number' &&
-    Number.isFinite(card.diningMultiplier) &&
-    typeof card.pointType === 'string' &&
-    (card.enabled === undefined || typeof card.enabled === 'boolean') &&
-    (card.rentDayMultiplier === undefined ||
-      (typeof card.rentDayMultiplier === 'number' && Number.isFinite(card.rentDayMultiplier)))
-  );
-}
-
-export function getSavedCards(defaultCards: CardProfile[]): CardProfile[] {
+export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
   try {
     const raw = localStorage.getItem(CARDS_STORAGE_KEY);
-    if (!raw) return defaultCards;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isValidCardProfile)) {
-      return defaultCards;
+    if (!raw) return defaultCards.map((c) => ({ ...c }));
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return defaultCards.map((c) => ({ ...c }));
+    const enabledById = new Map<string, boolean>();
+    for (const item of parsed) {
+      if (item && typeof item === 'object' && typeof item.id === 'string' && typeof item.enabled === 'boolean') {
+        enabledById.set(item.id, item.enabled);
+      }
     }
-    return parsed;
+    return defaultCards.map((c) => (enabledById.has(c.id) ? { ...c, enabled: enabledById.get(c.id) } : { ...c }));
   } catch (e) {
     console.error('Failed to read saved cards from localStorage', e);
-    return defaultCards;
+    return defaultCards.map((c) => ({ ...c }));
+  }
+}
+
+export function saveCards(cards: CardProfile[]): void {
+  try {
+    localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(cards));
+  } catch (e) {
+    console.error('Failed to save cards', e);
   }
 }
 
@@ -43,7 +40,7 @@ function toggleCardInList(cards: CardProfile[], cardId: string): CardProfile[] {
 
 export function toggleSavedCard(
   cardId: string,
-  defaultCards: CardProfile[],
+  defaultCards: CardProfile[] = USER_CARDS,
   currentCards: CardProfile[] = defaultCards
 ): CardProfile[] {
   const stored = getSavedCards(defaultCards);
