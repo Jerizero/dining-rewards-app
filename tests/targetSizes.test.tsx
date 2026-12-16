@@ -91,7 +91,7 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
     container.remove();
   });
 
-  it('enlarges VenueCard neighborhood link and All programs button to at least 24x24px', async () => {
+  it('renders VenueCard neighborhood as non-interactive text and keeps All programs button at least 24x24px', async () => {
     let detailsVenue: Venue | null = null;
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -113,10 +113,10 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
 
     const links = Array.from(container.querySelectorAll('a'));
     const neighborhoodLink = links.find((a) => a.textContent?.includes(sampleVenue.neighborhood));
-    assert.ok(neighborhoodLink, 'neighborhood link renders');
-    assert.ok(
-      hasTokens(neighborhoodLink, ['min-h-6', 'min-w-6', 'py-1', 'inline-flex', 'items-center']),
-      'neighborhood link applies 24x24px minimum target size and inline-flex layout'
+    assert.equal(
+      neighborhoodLink,
+      undefined,
+      'neighborhood is no longer rendered as a redundant anchor target'
     );
 
     const expandBtn = container.querySelector(`button[aria-label="Expand details for ${sampleVenue.name}"]`);

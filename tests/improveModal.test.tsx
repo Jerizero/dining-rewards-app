@@ -1,15 +1,19 @@
 import './domSetup';
+import './filterFocusSuite';
 import './stickyChromeOffset.test';
+import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './storage.test';
 import './targetSizes.test';
 import './filterBar.test';
-import './undoAndFocus.test';
+import './undoStack.test';
+import './venueCard.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ImproveModal } from '../src/components/ImproveModal';
+import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
+import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
@@ -83,6 +87,223 @@ describe('ImproveModal', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('renders the fallback feedback report <pre> as a keyboard-focusable labeled region', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('Network unavailable');
+    }) as typeof fetch;
+
+    let closeCalls = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal
+            isOpen
+            onClose={() => {
+              closeCalls += 1;
+            }}
+            surface="header"
+            itemId="global"
+          />
+        )
+      );
+
+      const textarea = document.querySelector('textarea')!;
+      assert.ok(textarea, 'modal textarea renders');
+      await act(async () => typeInto(textarea, 'fallback report test note'));
+
+      const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      assert.ok(submitBtn, 'submit button renders');
+      assert.equal(submitBtn.disabled, false, 'submit button is enabled after typing a note');
+
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      const alert = document.querySelector('[role="alert"]');
+      assert.ok(alert, 'fallback alert renders after failed fetch');
+
+      const pre = alert.querySelector('pre');
+      assert.ok(pre, 'fallback report <pre> renders inside alert');
+      assert.equal(pre.getAttribute('tabindex'), '0', 'fallback <pre> is keyboard focusable');
+      assert.equal(pre.getAttribute('role'), 'region', 'fallback <pre> has region role');
+      assert.equal(
+        pre.getAttribute('aria-label'),
+        'Fallback feedback report',
+        'fallback <pre> has accessible label'
+      );
+      assert.ok(pre.className.includes('select-all'), 'fallback <pre> preserves select-all');
+      assert.ok(
+        pre.className.includes('focus-visible:outline-none'),
+        'fallback <pre> removes default outline on focus-visible'
+      );
+      assert.ok(
+        pre.className.includes('focus-visible:ring-2'),
+        'fallback <pre> applies focus-visible ring width'
+      );
+      assert.ok(
+        pre.className.includes('focus-visible:ring-emerald-400'),
+        'fallback <pre> applies emerald focus-visible ring color'
+      );
+
+      pre.focus();
+      assert.equal(document.activeElement, pre, 'fallback <pre> receives focus');
+
+      await act(async () =>
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
+      );
+      assert.equal(closeCalls, 1, 'Escape still closes the modal while fallback <pre> is focused');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ ok: true, issue: { identifier: 'JER-1' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      const hint = document.querySelector<HTMLParagraphElement>('#improve-note-hint')!;
+      const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+      assert.ok(textarea, 'note textarea renders');
+      assert.ok(hint, 'persistent helper instructions render');
+      assert.match(hint.textContent ?? '', /quick option/i);
+      assert.match(hint.textContent ?? '', /2 characters/i);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-required'), 'true');
+      assert.equal(submitBtn.disabled, false, 'Submit remains activatable when input is empty');
+      assert.equal(document.querySelector('#improve-note-error'), null);
+
+      // Submit empty form via button click
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.equal(fetchCalls, 0, 'empty submit must not call fetch');
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-error improve-note-hint');
+      const errorEl = document.querySelector<HTMLParagraphElement>('#improve-note-error');
+      assert.ok(errorEl, 'inline validation error renders');
+      assert.equal(errorEl.getAttribute('role'), 'alert');
+      assert.match(errorEl.textContent ?? '', /at least 2 characters/i);
+      assert.equal(document.activeElement, textarea, 'invalid submit focuses the note textarea');
+
+      // Whitespace-only and padded 1-character notes keep the validation error
+      await act(async () => typeInto(textarea, '   '));
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.ok(document.querySelector('#improve-note-error'));
+
+      await act(async () => typeInto(textarea, ' a '));
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.ok(document.querySelector('#improve-note-error'));
+
+      // Typing a second character clears the error immediately
+      await act(async () => typeInto(textarea, 'ab'));
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+      assert.equal(document.querySelector('#improve-note-error'), null);
+
+      // Clearing back to 1 character and triggering Cmd/Ctrl+Enter shows validation error without fetch
+      await act(async () => typeInto(textarea, 'x'));
+      await act(async () => {
+        textarea.dispatchEvent(
+          new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
+        );
+      });
+      assert.equal(fetchCalls, 0, 'Ctrl+Enter with 1-char note must not call fetch');
+      assert.equal(textarea.getAttribute('aria-invalid'), 'true');
+      assert.ok(document.querySelector('#improve-note-error'));
+
+      // Selecting a quick option chip clears the error and aria-required
+      const chipBtn = document.querySelector<HTMLButtonElement>('fieldset button[aria-pressed]')!;
+      await act(async () => {
+        chipBtn.click();
+      });
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-required'), null);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+      assert.equal(document.querySelector('#improve-note-error'), null);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('clears validation error when reopened for a different target', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-1" itemLabel="Spot One" />
+        )
+      );
+
+      const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => {
+        submitBtn.click();
+      });
+      assert.ok(document.querySelector('#improve-note-error'), 'validation error shows on invalid submit');
+
+      // Switch to a different venue
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-2" itemLabel="Spot Two" />
+        )
+      );
+
+      const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      assert.equal(document.querySelector('#improve-note-error'), null, 'stale validation error clears for new target');
+      assert.equal(textarea.getAttribute('aria-invalid'), null);
+      assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('returns appropriate validation messages for under-min, valid, and over-max lengths', () => {
+    assert.match(
+      getImproveValidationError(MIN_TEXT_LENGTH - 1) ?? '',
+      new RegExp(`at least ${MIN_TEXT_LENGTH} characters`, 'i')
+    );
+    assert.equal(getImproveValidationError(MIN_TEXT_LENGTH), null);
+    assert.equal(getImproveValidationError(MAX_TEXT_LENGTH), null);
+    assert.match(
+      getImproveValidationError(MAX_TEXT_LENGTH + 1) ?? '',
+      new RegExp(`${MAX_TEXT_LENGTH} characters or fewer`, 'i')
+    );
   });
 });
 
@@ -244,6 +465,192 @@ describe('Landmarks, headings, and skip link', () => {
       );
     } finally {
       globalThis.Date = RealDate;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('Location notice dismiss control and retry guard', () => {
+  function setMockGeolocation(mockGeo: unknown) {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+    Object.defineProperty(navigator, 'geolocation', {
+      value: mockGeo,
+      configurable: true,
+      writable: true,
+    });
+    return () => {
+      if (originalDescriptor) {
+        Object.defineProperty(navigator, 'geolocation', originalDescriptor);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).geolocation;
+      }
+    };
+  }
+
+  it('dismisses locationNotice with a 24x24px accessible button without altering sort order and allows subsequent Near Me lookups', async () => {
+    let mode: 'deny' | 'grant' = 'deny';
+    const restoreGeo = setMockGeolocation({
+      getCurrentPosition(
+        ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
+        err: (e: { code: number; PERMISSION_DENIED: number }) => void
+      ) {
+        if (mode === 'deny') {
+          err({ code: 1, PERMISSION_DENIED: 1 });
+        } else {
+          ok({ coords: { latitude: 40.7282, longitude: -74.0006 } });
+        }
+      },
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement | null;
+      assert.ok(nearMeBtn, 'Near Me button renders');
+
+      await act(async () => {
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const notice = container.querySelector('main [role="status"]');
+      assert.ok(notice, 'location notice banner renders after denied geolocation');
+      assert.ok(notice.textContent?.includes('Location is off'), 'notice shows location-off copy');
+
+      const dismissBtn = notice.querySelector('button[aria-label="Dismiss location notice"]') as HTMLButtonElement | null;
+      assert.ok(dismissBtn, 'dismiss button renders inside location notice');
+      assert.equal(dismissBtn.getAttribute('type'), 'button');
+      const dismissClasses = dismissBtn.className.split(/\s+/);
+      for (const token of ['min-w-6', 'min-h-6', 'inline-flex', 'items-center', 'justify-center', 'focus-visible:ring-2']) {
+        assert.ok(dismissClasses.includes(token), `dismiss button includes ${token}`);
+      }
+
+      await act(async () => {
+        dismissBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(container.querySelector('main [role="status"]'), null, 'banner is dismissed on click');
+      assert.ok(
+        container.querySelector('main')?.textContent?.includes('sorted by highest reward'),
+        'sort order remains intact after dismissing banner'
+      );
+
+      // Subsequent Near Me click still works normally
+      mode = 'grant';
+      const nearMeAfterDismiss = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
+      await act(async () => {
+        nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(container.querySelector('main [role="status"]'), null, 'banner stays hidden after granted lookup');
+      assert.ok(
+        container.querySelector('main')?.textContent?.includes('sorted by proximity'),
+        'granted lookup after dismiss switches to proximity sort'
+      );
+    } finally {
+      restoreGeo();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('disables Try again while loading, gates concurrent retries to a single in-flight call, and ignores stale/post-unmount completions', async () => {
+    let callCount = 0;
+    const pending: Array<{
+      ok: (pos: { coords: { latitude: number; longitude: number } }) => void;
+      err: (e: { code: number; PERMISSION_DENIED: number }) => void;
+    }> = [];
+
+    const restoreGeo = setMockGeolocation({
+      getCurrentPosition(
+        ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
+        err: (e: { code: number; PERMISSION_DENIED: number }) => void
+      ) {
+        callCount += 1;
+        if (callCount === 1) {
+          err({ code: 1, PERMISSION_DENIED: 1 });
+        } else {
+          pending.push({ ok, err });
+        }
+      },
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // 1. Trigger initial denied lookup so the banner renders
+      const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
+      await act(async () => {
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(callCount, 1);
+
+      const getTryAgain = () =>
+        Array.from(container.querySelectorAll('main [role="status"] button')).find(
+          (btn) => btn.textContent?.trim() === 'Try again'
+        ) as HTMLButtonElement | undefined;
+
+      const tryAgainBtn = getTryAgain();
+      assert.ok(tryAgainBtn, 'Try again button renders');
+      assert.equal(tryAgainBtn.disabled, false);
+      assert.equal(tryAgainBtn.getAttribute('aria-busy'), 'false');
+
+      // 2. Click Try again twice rapidly and also click Near Me while in flight
+      await act(async () => {
+        tryAgainBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        tryAgainBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(callCount, 2, 'only a single geolocation lookup is issued while one is in flight');
+      assert.equal(pending.length, 1);
+
+      const busyTryAgain = getTryAgain();
+      assert.ok(busyTryAgain, 'Try again button remains mounted while loading');
+      assert.equal(busyTryAgain.disabled, true, 'Try again button is disabled while loading');
+      assert.equal(busyTryAgain.getAttribute('aria-busy'), 'true', 'Try again button sets aria-busy=true while loading');
+      assert.ok(
+        busyTryAgain.className.includes('disabled:opacity-50'),
+        'Try again button includes disabled opacity styling'
+      );
+
+      // 3. Resolve the in-flight retry with granted coordinates, then fire a stale error callback
+      await act(async () => {
+        pending[0].ok({ coords: { latitude: 40.7282, longitude: -74.0006 } });
+        pending[0].err({ code: 3, PERMISSION_DENIED: 1 });
+      });
+
+      assert.equal(container.querySelector('main [role="status"]'), null, 'stale error does not reopen location notice');
+      assert.ok(
+        container.querySelector('main')?.textContent?.includes('sorted by proximity'),
+        'proximity sort stays active after granted retry'
+      );
+
+      // 4. Start a new pending lookup and unmount before it settles
+      const nearMeReady = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
+      assert.equal(nearMeReady.disabled, false, 'Near Me re-enables after active lookup completes');
+      await act(async () => {
+        nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(callCount, 3);
+      assert.equal(pending.length, 2);
+
+      await act(async () => root.unmount());
+
+      // Settling after unmount must not throw or attempt state updates
+      await act(async () => {
+        pending[1].err({ code: 1, PERMISSION_DENIED: 1 });
+      });
+    } finally {
+      restoreGeo();
       await act(async () => root.unmount());
       container.remove();
     }
