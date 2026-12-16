@@ -57,13 +57,19 @@ export interface OperatingHours {
   closeHour: number;
 }
 
-export interface InKindReward {
+export interface RewardTermMetadata {
+  verifiedAt?: string;
+  expiresAt?: string;
+  capNote?: string;
+}
+
+export interface InKindReward extends RewardTermMetadata {
   available: boolean;
   bonusPercentage: number;
   tierNote?: string;
 }
 
-export interface SeatedReward {
+export interface SeatedReward extends RewardTermMetadata {
   available: boolean;
   rewardPercentage: number;
   baseRewardPercentage?: number;
@@ -73,7 +79,7 @@ export interface SeatedReward {
   notes?: string;
 }
 
-export interface BiltReward {
+export interface BiltReward extends RewardTermMetadata {
   available: boolean;
   baseMultiplier: number;
   isNeighborhoodPartner: boolean;
@@ -81,7 +87,7 @@ export interface BiltReward {
   verified?: boolean;
 }
 
-export interface BlackbirdReward {
+export interface BlackbirdReward extends RewardTermMetadata {
   available: boolean;
   flyEarn: number;
   perkTitle?: string;
@@ -89,7 +95,7 @@ export interface BlackbirdReward {
   hasOpenTableHook?: boolean;
 }
 
-export interface ResyRewardsOffer {
+export interface ResyRewardsOffer extends RewardTermMetadata {
   available: boolean;
   bonusMultiplier: number; // 4 extra Membership Rewards points per dollar; up to 8x total on Amex Gold
   source?: string;
@@ -127,6 +133,19 @@ export interface CardProfile {
   enabled?: boolean;
 }
 
+export interface RecommendationWarning {
+  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms';
+  label: string;
+  detail: string;
+}
+
+export interface ProgramConflict {
+  code: 'inkind-vs-card-linked' | 'seated-booking-vs-third-party';
+  programs: [string, string];
+  label: string;
+  detail: string;
+}
+
 export interface Recommendation {
   primaryPlatform: 'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards' | 'Direct Card';
   headline: string;
@@ -135,4 +154,7 @@ export interface Recommendation {
   rawPercentValue: number; // For sorting by highest yield
   recommendedCard: string;
   details: string[];
+  warnings: RecommendationWarning[];
+  conflicts: ProgramConflict[];
+  freshness?: 'fresh' | 'muted' | 'hidden';
 }

@@ -1,10 +1,12 @@
 import './domSetup';
+import './venueUi.test';
 import './filterFocusSuite';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './targetSizes.test';
 import './filterBar.test';
+import './undoToast.test';
 import './venueCard.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -157,6 +159,311 @@ describe('ImproveModal', () => {
         window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
       );
       assert.equal(closeCalls, 1, 'Escape still closes the modal while fallback <pre> is focused');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  function createDeferred<T>() {
+    let resolve!: (value: T | PromiseLike<T>) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function makeJsonResponse(body: unknown, status = 200): Response {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: {
+        get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/json' : null),
+      },
+      json: async () => body,
+    } as unknown as Response;
+  }
+
+  it('submits feedback normally and shows confirmation or non-abort network errors', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const firstCall = createDeferred<Response>();
+      const capturedSignals: (AbortSignal | undefined)[] = [];
+      let callCount = 0;
+
+      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+        capturedSignals.push(init?.signal ?? undefined);
+        callCount += 1;
+        if (callCount === 1) return firstCall.promise;
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+
+      const textarea = document.querySelector('textarea')!;
+      await act(async () => typeInto(textarea, 'Bilt rate changed to 3x'));
+
+      const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
+      assert.equal(submitBtn.disabled, false);
+
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.equal(capturedSignals.length, 1);
+      assert.ok(capturedSignals[0] instanceof AbortSignal, 'fetch receives an AbortSignal');
+      assert.equal(capturedSignals[0]?.aborted, false);
+      assert.ok(document.body.textContent?.includes('Sending...'), 'shows submitting state');
+
+      await act(async () => {
+        firstCall.resolve(
+          makeJsonResponse({
+            ok: true,
+            issue: { identifier: 'JER-401', url: 'https://linear.app/jer/issue/JER-401' },
+          })
+        );
+        await firstCall.promise;
+      });
+
+      assert.ok(document.body.textContent?.includes('Submitted as'), 'shows confirmation banner');
+      assert.ok(document.body.textContent?.includes('JER-401'), 'displays returned issue identifier');
+
+      // Switch to another venue and verify a real network error shows the fallback alert.
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
+        )
+      );
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Hours are wrong'));
+      await act(async () => {
+        (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+      });
+
+      const alert = document.querySelector('[role="alert"]');
+      assert.ok(alert, 'renders fallback alert on non-abort network error');
+      assert.ok(alert.textContent?.includes('Network error while sending report.'));
+      assert.ok(
+        (document.querySelector('button[type="submit"]') as HTMLButtonElement).textContent?.includes('Retry submit')
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('aborts pending request on close and ignores late response after reopening for another venue', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const deferred = createDeferred<Response>();
+      let capturedSignal: AbortSignal | undefined;
+
+      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return deferred.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue A is closed'));
+      await act(async () => {
+        (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+      });
+
+      assert.ok(capturedSignal, 'request received an AbortSignal');
+      assert.equal(capturedSignal.aborted, false);
+
+      // Close modal while Venue A request is still pending.
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen={false} onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+      assert.equal(capturedSignal.aborted, true, 'closing the modal aborts the in-flight request');
+
+      // Reopen for Venue B and start typing a draft.
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
+        )
+      );
+
+      const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
+      assert.ok(!submitBtn.textContent?.includes('Sending...'), 'submitting state was reset');
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue B draft note'));
+
+      // Simulate a non-standard/late-resolving fetch that resolves despite abort().
+      await act(async () => {
+        deferred.resolve(
+          makeJsonResponse({
+            ok: true,
+            issue: { identifier: 'JER-999' },
+          })
+        );
+        await deferred.promise;
+      });
+
+      assert.equal(
+        document.querySelector('textarea')?.value,
+        'Venue B draft note',
+        'late response from closed modal does not overwrite Venue B draft'
+      );
+      assert.ok(!document.body.textContent?.includes('JER-999'), 'no stale confirmation banner appears');
+      assert.equal(document.querySelector('[role="alert"]'), null, 'no error banner appears');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('aborts pending request and ignores late response when switching targets while open', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const deferred = createDeferred<Response>();
+      let capturedSignal: AbortSignal | undefined;
+
+      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return deferred.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue A issue'));
+      await act(async () => {
+        (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+      });
+
+      assert.ok(capturedSignal && !capturedSignal.aborted);
+
+      // Switch directly to a different venue while keeping isOpen=true.
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
+        )
+      );
+
+      assert.equal(capturedSignal.aborted, true, 'target switch aborts the previous request');
+      assert.equal(document.querySelector('textarea')?.value, '', 'note resets for new target');
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue B draft'));
+
+      // Late error response from Venue A must be ignored.
+      await act(async () => {
+        deferred.resolve(makeJsonResponse({ ok: false, error: 'Stale 502 error' }, 502));
+        await deferred.promise;
+      });
+
+      assert.equal(document.querySelector('textarea')?.value, 'Venue B draft', 'active draft is preserved');
+      assert.equal(document.querySelector('[role="alert"]'), null, 'stale failure does not show alert');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('aborts pending request on unmount and ignores late settlement', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const deferred = createDeferred<Response>();
+      let capturedSignal: AbortSignal | undefined;
+
+      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return deferred.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Feedback before unmount'));
+      await act(async () => {
+        (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+      });
+
+      assert.ok(capturedSignal && !capturedSignal.aborted);
+
+      await act(async () => root.unmount());
+      assert.equal(capturedSignal.aborted, true, 'unmounting aborts the in-flight request');
+
+      // Settling after unmount should not throw or leave DOM artifacts.
+      await act(async () => {
+        deferred.resolve(makeJsonResponse({ ok: true, issue: { identifier: 'JER-777' } }));
+        await deferred.promise;
+      });
+
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+    } finally {
+      globalThis.fetch = originalFetch;
+      container.remove();
+    }
+  });
+
+  it('ignores AbortError rejections without flashing an error alert', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      globalThis.fetch = (() => {
+        const abortErr = Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+        return Promise.reject(abortErr);
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Check abort error handling'));
+      await act(async () => {
+        (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+      });
+
+      assert.equal(document.querySelector('[role="alert"]'), null, 'AbortError does not show an error alert');
+      const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
+      assert.equal(submitBtn.disabled, false, 'submitting state resets to false after AbortError');
+      assert.equal(submitBtn.textContent?.trim(), 'Submit');
     } finally {
       globalThis.fetch = originalFetch;
       await act(async () => root.unmount());
@@ -655,4 +962,5 @@ describe('Location notice dismiss control and retry guard', () => {
   });
 });
 
+import './appErrorBoundary.test';
 import './closestSortReset.test';
