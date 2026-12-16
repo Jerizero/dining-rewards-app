@@ -305,10 +305,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       aria-pressed={isEnabled}
                       aria-label={`${isEnabled ? 'Disable' : 'Enable'} ${card.name}`}
                       onClick={() => onToggleCard(card.id)}
-                      className={`w-6 h-6 rounded-md flex items-center justify-center border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      className={`w-6 h-6 rounded-md flex items-center justify-center control-checkbox focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                         isEnabled
                           ? 'bg-blue-600 border-blue-500 text-white'
-                          : 'border-zinc-700 bg-zinc-800 text-transparent hover:border-zinc-500'
+                          : 'bg-zinc-800 text-transparent'
                       }`}
                     >
                       <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
