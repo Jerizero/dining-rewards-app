@@ -1,4 +1,5 @@
 import './domSetup';
+import './venueUi.test';
 import './filterFocusSuite';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';

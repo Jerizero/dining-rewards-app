@@ -14,7 +14,12 @@ import {
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
-import { freshnessState, rewardTermsLine } from '../utils/freshness';
+import {
+  effectiveVerifiedAt,
+  offerFreshnessState,
+  venueFreshnessState,
+  venueRewardTermsLine,
+} from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 
 interface VenueCardProps {
@@ -28,6 +33,8 @@ interface VenueCardProps {
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
+  asOf?: string | Date;
+  now?: Date;
 }
 
 export const VenueCard: React.FC<VenueCardProps> = React.memo(({
@@ -41,13 +48,32 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   onHideVenue,
   onFlagVenue,
   onShowDetails,
+  asOf = CATALOG_AS_OF,
+  now,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay);
+  const freshness = venueFreshnessState(venue, asOf, now);
+  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const neighborhood = (venue.neighborhood || '').trim();
+
+  const inKindVisible =
+    Boolean(venue.inKind?.available) &&
+    offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
+  const seatedVisible =
+    Boolean(venue.seated?.available) &&
+    offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
+  const biltVisible =
+    Boolean(venue.bilt?.available) &&
+    offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
+  const blackbirdVisible =
+    Boolean(venue.blackbird?.available) &&
+    offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
+  const resyVisible =
+    Boolean(venue.resyRewards?.available) &&
+    offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -103,15 +129,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
   // JER-788: reward numbers always carry their data age and source; too-stale terms
   // are withheld instead of shown as bare numbers.
-  const rewardPrograms = [
-    venue.inKind?.available && 'inKind',
-    venue.seated?.available && 'Seated',
-    venue.bilt?.available && 'Bilt',
-    venue.blackbird?.available && 'Blackbird',
-    venue.resyRewards?.available && 'Resy Rewards',
-  ].filter(Boolean) as string[];
-  const freshness = freshnessState(CATALOG_AS_OF);
-  const termsLine = rewardTermsLine(CATALOG_AS_OF, rewardPrograms);
+  const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const verifiedDate = effectiveVerifiedAt(venue, asOf, now);
+  const verifiedDateStr = typeof verifiedDate === 'string'
+    ? verifiedDate
+    : verifiedDate.toISOString().slice(0, 10);
   // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
   const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
   const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
@@ -119,7 +141,27 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
-    : `Terms ${CATALOG_AS_OF.slice(5).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
+    : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
+
+  const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
+  const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
+  const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
+  const seatedBookingConflict = stack.conflicts.find(
+    (c) => c.code === 'seated-booking-vs-third-party'
+  );
+  const conflictPills: string[] = [];
+  if (inKindConflictTargets.length > 0) {
+    conflictPills.push(`Conflict: inKind forfeits ${inKindConflictTargets.join(' & ')}`);
+  }
+  if (seatedBookingConflict) {
+    conflictPills.push(seatedBookingConflict.label);
+  }
+  const conflictWarningSummary =
+    inKindConflictTargets.length === 2
+      ? 'Pay in-app with inKind OR swipe a linked card for Seated + Bilt.'
+      : inKindConflictTargets.length === 1
+        ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
+        : null;
 
   return (
     <article
@@ -215,13 +257,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
           ) : (
           <>
-          {venue.inKind?.available && (
+          {inKindVisible && venue.inKind && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
               inKind {venue.inKind.bonusPercentage}%
             </span>
           )}
 
-          {venue.seated?.available && (() => {
+          {seatedVisible && venue.seated && (() => {
             const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
             const max = venue.seated.maxRewardPercentage;
             const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
@@ -232,7 +274,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             );
           })()}
 
-          {venue.bilt?.available && (() => {
+          {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
             const rawMultText = showBiltRentDay
               ? `${venue.bilt.baseMultiplier + (biltCard?.rentDayMultiplier ?? 6)}x Rent Day`
@@ -256,12 +298,12 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             );
           })()}
 
-          {venue.blackbird?.available && (
+          {blackbirdVisible && venue.blackbird && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
               Blackbird {venue.blackbird.flyEarn} $FLY
             </span>
           )}
-          {venue.resyRewards?.available && (
+          {resyVisible && venue.resyRewards && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
               Resy Rewards +{venue.resyRewards.bonusMultiplier}x MR
             </span>
@@ -277,30 +319,39 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         </div>
       </div>
 
-      {/* Directive Action Forefront: tells you exactly what to do in one glance */}
+      {/* Directive Action Forefront: gated when effective freshness is hidden */}
+      {freshness === 'hidden' ? (
+        <div className="bg-[#10141D] border-t border-slate-800/90 px-4 py-3">
+          <p className="text-xs text-slate-400 italic text-pretty">{termsLine}</p>
+        </div>
+      ) : (
       <div className="bg-[#10141D] border-t border-slate-800/90 p-3.5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
-            {freshness === 'hidden' ? (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-medium text-slate-400 italic">
-                  Reward terms withheld — re-verify before paying
-                </span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span
-                  className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
-                    freshness === 'muted'
-                      ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
-                      : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
-                  }`}
-                >
-                  {stack.effectiveValue}
-                </span>
-                <span className="text-xs font-semibold text-slate-50 leading-snug">
-                  {stack.directive}
-                </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
+                  freshness === 'muted'
+                    ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                    : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                }`}
+              >
+                {stack.effectiveValue}
+              </span>
+              <span className="text-xs font-semibold text-slate-50 leading-snug">
+                {stack.directive}
+              </span>
+            </div>
+            {(capWarnings.length > 0 || conflictPills.length > 0) && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {[
+                  ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
+                  ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
+                ].map(({ key, label }) => (
+                  <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                    {label}
+                  </span>
+                ))}
               </div>
             )}
           </div>
@@ -317,7 +368,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         </div>
 
         {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
-        {higherOverallStack && freshness !== 'hidden' && (
+        {higherOverallStack && (
           <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap text-[11px]">
             <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
               Higher offer:{' '}
@@ -340,6 +391,24 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         {/* Expandable Step-by-Step Breakdown (streamlined, zero redundant echo) */}
         {expanded && (
           <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
+            {capWarnings.map((w, idx) => (
+              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
+                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
+                {w.detail}
+              </p>
+            ))}
+            {conflictWarningSummary && (
+              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
+                <span className="font-semibold text-amber-400">Conflict Warning: </span>
+                {conflictWarningSummary}
+              </p>
+            )}
+            {seatedBookingConflict && (
+              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
+                <span className="font-semibold text-amber-400">Booking Warning: </span>
+                {seatedBookingConflict.detail}
+              </p>
+            )}
             <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
               {mechanic.desc}
             </p>
@@ -373,6 +442,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           </div>
         )}
       </div>
+      )}
     </article>
   );
 });
