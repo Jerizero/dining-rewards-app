@@ -92,12 +92,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 aria-pressed={isEnabled}
                 aria-describedby={isOnlyActive ? 'wallet-min-card-notice' : undefined}
                 onClick={() => onToggleCard(card.id)}
-                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-left transition-[color,background-color,border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`w-full flex items-center justify-between p-3.5 rounded-xl control-toggle text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   isOnlyActive
                     ? 'bg-zinc-950 border-blue-500/80 shadow-[0_0_0_1px_rgba(37,99,235,0.2)]'
                     : isEnabled
                       ? 'bg-zinc-950 border-blue-500/50 shadow-sm'
-                      : 'bg-zinc-900/70 border-zinc-800/80 opacity-80 hover:opacity-100 hover:border-zinc-700'
+                      : 'bg-zinc-900'
                 }`}
               >
                 <div className="min-w-0 pr-3">
@@ -122,10 +122,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
                 <div
                   aria-hidden="true"
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center border shrink-0 transition-colors duration-150 ${
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 control-checkbox ${
                     isEnabled
                       ? 'bg-blue-600 border-blue-500 text-white'
-                      : 'border-zinc-700 bg-zinc-800 text-transparent'
+                      : 'bg-zinc-800 text-transparent'
                   }`}
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
