@@ -1,5 +1,6 @@
 import './domSetup';
 import './filterFocusSuite';
+import './stickyChromeOffset.test';
 import './contrastTokens.test';
 import './targetSizes.test';
 import './filterBar.test';
