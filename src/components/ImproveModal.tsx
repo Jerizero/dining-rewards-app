@@ -310,10 +310,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => toggleChip(chip)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                           active
                             ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
-                            : 'bg-[#0B0E14] border-slate-700/80 text-slate-300 hover:text-slate-100 hover:border-slate-600'
+                            : 'bg-[#0B0E14] text-slate-300 hover:text-slate-100'
                         }`}
                       >
                         {active && <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />}
@@ -362,10 +362,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                       ? 'Add details (e.g. actually Thai, moved to SoHo, Bilt dropped to 3x)...'
                       : 'What is broken, missing, or annoying?'
                   }
-                  className={`w-full rounded-xl bg-[#0B0E14] border px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-text-muted focus:outline-none focus:ring-2 resize-none ${
+                  className={`w-full rounded-xl bg-[#0B0E14] control-field px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 resize-none ${
                     hasValidationError
-                      ? 'border-rose-400/70 focus:border-rose-400 focus:ring-rose-400/40'
-                      : 'border-slate-700/80 focus:border-emerald-400/70 focus:ring-emerald-400/40'
+                      ? 'border-rose-400/70 hover:border-rose-400 focus-visible:border-rose-400 focus-visible:ring-rose-400'
+                      : 'focus-visible:ring-emerald-400'
                   }`}
                 />
                 <p id="improve-note-hint" className="mt-1.5 text-xs text-slate-400">
