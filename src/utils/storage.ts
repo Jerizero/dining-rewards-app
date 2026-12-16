@@ -205,7 +205,8 @@ export function getHiddenVenueIds(): string[] {
     const raw = localStorage.getItem(HIDDEN_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
   } catch (e) {
     console.error('Failed to read hidden venues from localStorage', e);
     return [];
@@ -313,5 +314,16 @@ export function saveCards(cards: CardProfile[]): void {
     localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(cards));
   } catch (e) {
     console.error('Failed to save cards', e);
+  }
+}
+
+export function clearAppStorage(): void {
+  try {
+    localStorage.removeItem(HIDDEN_KEY);
+    localStorage.removeItem(NEIGHBORHOOD_KEY);
+    localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(VIEW_STATE_KEY);
+  } catch (e) {
+    console.error('Failed to clear app storage', e);
   }
 }
