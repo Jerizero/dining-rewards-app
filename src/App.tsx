@@ -277,7 +277,7 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <div ref={stickyChromeRef} className="sticky top-0 z-40">
+      <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
           userLocation={userLocation}
