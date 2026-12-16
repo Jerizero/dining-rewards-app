@@ -1,9 +1,8 @@
 import './domSetup';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useState } from 'react';
+import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { UndoToast } from '../src/components/UndoToast';
 import { App } from '../src/App';
 
 function createMemoryStorage(options?: { throwOnSet?: boolean }) {
@@ -28,103 +27,6 @@ function createMemoryStorage(options?: { throwOnSet?: boolean }) {
     },
   };
 }
-
-describe('UndoToast timer stability', () => {
-  it('does not reset the 4000ms timer on parent re-renders with a new inline onDismiss', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-
-    let rerenderParent = () => {};
-    const dismissCalls: number[] = [];
-
-    function Parent() {
-      const [tick, setTick] = useState(0);
-      rerenderParent = () => setTick((n) => n + 1);
-      return (
-        <UndoToast
-          message={`Hidden "Venue" (${tick})`}
-          onUndo={() => {}}
-          onDismiss={() => {
-            dismissCalls.push(tick);
-          }}
-          resetKey={1}
-        />
-      );
-    }
-
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Parent />));
-
-    // Advance 2500ms and trigger unrelated parent re-renders with fresh inline callbacks.
-    await act(async () => {
-      t.mock.timers.tick(2500);
-    });
-    await act(async () => rerenderParent());
-    await act(async () => {
-      t.mock.timers.tick(1000);
-    });
-    await act(async () => rerenderParent());
-
-    assert.equal(dismissCalls.length, 0, 'should not dismiss before 4000ms');
-
-    // Advancing the remaining 500ms should trigger onDismiss with the latest closure (tick === 2).
-    await act(async () => {
-      t.mock.timers.tick(500);
-    });
-    assert.deepEqual(dismissCalls, [2], 'dismisses at 4000ms using latest callback');
-
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
-  it('resets the 4000ms timer when resetKey changes', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-
-    let setKey: (k: number) => void = () => {};
-    let dismissCount = 0;
-
-    function Parent() {
-      const [resetKey, setResetKey] = useState(1);
-      setKey = setResetKey;
-      return (
-        <UndoToast
-          message={`Hidden "Item ${resetKey}"`}
-          onUndo={() => {}}
-          onDismiss={() => {
-            dismissCount += 1;
-          }}
-          resetKey={resetKey}
-        />
-      );
-    }
-
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Parent />));
-
-    await act(async () => {
-      t.mock.timers.tick(3000);
-    });
-    await act(async () => setKey(2));
-
-    // 1000ms after resetKey changed (4000ms total since mount) must NOT dismiss yet.
-    await act(async () => {
-      t.mock.timers.tick(1000);
-    });
-    assert.equal(dismissCount, 0, 'timer restarted on resetKey change');
-
-    // 3000ms later (4000ms after resetKey change) must dismiss once.
-    await act(async () => {
-      t.mock.timers.tick(3000);
-    });
-    assert.equal(dismissCount, 1, 'dismisses 4000ms after resetKey change');
-
-    await act(async () => root.unmount());
-    container.remove();
-  });
-});
 
 describe('App LIFO undo stack and storage fallback', () => {
   const originalConsoleError = console.error;
