@@ -1,4 +1,5 @@
 import './domSetup';
+import './filterFocusSuite';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
