@@ -73,6 +73,7 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const mainRef = useRef<HTMLElement>(null);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -311,6 +312,7 @@ export const App: React.FC = () => {
 
       {/* Main Feed */}
       <main
+        ref={mainRef}
         id="main-content"
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
@@ -359,6 +361,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                mainRef.current?.focus();
                 setSearchQuery('');
                 setSelectedCuisine('All');
                 setSelectedNeighborhood('All');

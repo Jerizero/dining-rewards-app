@@ -1,9 +1,11 @@
 import './domSetup';
+import './filterFocusSuite';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './targetSizes.test';
 import './filterBar.test';
+import './venueCard.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';

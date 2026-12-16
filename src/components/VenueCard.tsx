@@ -48,6 +48,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const open = isOpen ?? isOpenNow(venue.hours);
   const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const neighborhood = (venue.neighborhood || '').trim();
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -152,26 +153,23 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </div>
 
             <div className="flex items-center gap-2 mt-2 text-xs text-zinc-400 flex-wrap">
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="min-h-6 min-w-6 py-1 text-zinc-200 hover:text-amber-300 font-medium inline-flex items-center gap-1 underline decoration-white/20 underline-offset-2 hover:decoration-amber-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
-                title={`Open ${venue.name} in Google Maps`}
-              >
-                <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" aria-hidden="true" />
-                {venue.neighborhood}
-              </a>
+              {neighborhood && (
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" aria-hidden="true" />
+                  {neighborhood}
+                </span>
+              )}
 
               {distance !== undefined && (
                 <>
-                  <span className="text-zinc-700" aria-hidden="true">•</span>
+                  {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
                   <span className="text-zinc-300 font-mono text-[11px] tabular-nums">{formatDistance(distance)}</span>
                 </>
               )}
 
-              <span className="text-zinc-700" aria-hidden="true">•</span>
+              {(neighborhood || distance !== undefined) && (
+                <span className="text-zinc-700" aria-hidden="true">•</span>
+              )}
               <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
