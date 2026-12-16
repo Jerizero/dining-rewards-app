@@ -8,25 +8,20 @@ import { WalletModal } from './components/WalletModal';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { VENUES, USER_CARDS } from './data/venues';
+import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
-import { Utensils, RotateCcw } from 'lucide-react';
+import { buildVenueSearchText, matchesVenueSearch, normalizeSearchQuery } from './utils/search';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import { Utensils, RotateCcw, X } from 'lucide-react';
 
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [
-    v.id,
-    [v.name || '', v.cuisine || '', v.neighborhood || '', ...(v.tags ?? []), v.description || '']
-      .join('\0')
-      .toLowerCase(),
-  ])
+  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
 );
 
 export const App: React.FC = () => {
@@ -57,22 +52,16 @@ export const App: React.FC = () => {
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
 
   // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => {
-    try {
-      const saved = localStorage.getItem(CARDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : USER_CARDS;
-    } catch {
-      return USER_CARDS;
-    }
-  });
+  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
-  const locationInFlightRef = useRef(false);
-  const locationRequestGenRef = useRef(0);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const locationInFlightRef = useRef(false);
+  const locationRequestIdRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
@@ -84,6 +73,7 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const mainRef = useRef<HTMLElement>(null);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -114,6 +104,14 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
+  // Track mount status to avoid state updates after unmount
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // Load hidden IDs on mount
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
@@ -125,11 +123,7 @@ export const App: React.FC = () => {
       const updated = prev.map((c) =>
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
-      try {
-        localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
+      saveCards(updated);
       return updated;
     });
   };
@@ -139,22 +133,28 @@ export const App: React.FC = () => {
   const handleLocateMe = async () => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
-    const requestGen = ++locationRequestGenRef.current;
+    const requestId = ++locationRequestIdRef.current;
     setLocationLoading(true);
     try {
       const outcome = locationOutcome(await requestLocation(navigator.geolocation));
+      if (!isMountedRef.current) {
+        return;
+      }
+      const isCurrent = requestId === locationRequestIdRef.current;
       if (outcome.userLocation) {
         setUserLocation(outcome.userLocation);
-        if (locationRequestGenRef.current === requestGen) {
+        if (isCurrent) {
           setSortMode('closest');
           setLocationNotice(null);
         }
-      } else if (locationRequestGenRef.current === requestGen) {
+      } else if (isCurrent) {
         setLocationNotice(outcome.notice);
       }
     } finally {
       locationInFlightRef.current = false;
-      setLocationLoading(false);
+      if (isMountedRef.current) {
+        setLocationLoading(false);
+      }
     }
   };
 
@@ -167,7 +167,7 @@ export const App: React.FC = () => {
   };
 
   const handleResetFilters = () => {
-    locationRequestGenRef.current += 1;
+    locationRequestIdRef.current += 1;
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -229,7 +229,7 @@ export const App: React.FC = () => {
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
-    const query = deferredSearchQuery.trim() ? deferredSearchQuery.toLowerCase() : '';
+    const normalizedQuery = normalizeSearchQuery(deferredSearchQuery);
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
@@ -261,9 +261,11 @@ export const App: React.FC = () => {
       if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
       // 5. Search query
-      if (query) {
-        const haystack = VENUE_SEARCH_TEXT.get(venue.id) ?? '';
-        if (!haystack.includes(query)) continue;
+      if (
+        normalizedQuery &&
+        !matchesVenueSearch(venue, normalizedQuery, VENUE_SEARCH_TEXT.get(venue.id))
+      ) {
+        continue;
       }
 
       // 6. Open now check (single Date per filter pass)
@@ -318,7 +320,7 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <div ref={stickyChromeRef} className="sticky top-0 z-40">
+      <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
           userLocation={userLocation}
@@ -354,6 +356,7 @@ export const App: React.FC = () => {
 
       {/* Main Feed */}
       <main
+        ref={mainRef}
         id="main-content"
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
@@ -374,15 +377,26 @@ export const App: React.FC = () => {
               aria-live="polite"
               className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
             >
-              <span className="text-pretty">{locationNotice}</span>
-              <button
-                type="button"
-                onClick={handleLocateMe}
-                disabled={locationLoading}
-                className="shrink-0 font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-60"
-              >
-                Try again
-              </button>
+              <span className="min-w-0 text-pretty">{locationNotice}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleLocateMe}
+                  disabled={locationLoading}
+                  aria-busy={locationLoading}
+                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocationNotice(null)}
+                  aria-label="Dismiss location notice"
+                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-200 hover:bg-amber-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
           {openNowOnly && (
@@ -402,7 +416,10 @@ export const App: React.FC = () => {
             </p>
             <button
               type="button"
-              onClick={handleResetFilters}
+              onClick={() => {
+                mainRef.current?.focus();
+                handleResetFilters();
+              }}
               className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
