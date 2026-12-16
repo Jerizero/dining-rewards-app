@@ -137,9 +137,10 @@ describe('Header wrapping and unified sticky chrome (WCAG 2.2 SC 1.4.10 & 1.4.12
 
     const main = container.querySelector('main#main-content');
     assert.ok(main, 'main landmark renders');
+    const mainClasses = getClassTokens(main);
     assert.ok(
-      getClassTokens(main).includes('scroll-mt-48'),
-      'main uses scroll-mt-48 so skip link clears a two-row header plus FilterBar'
+      !mainClasses.some((cls) => cls.startsWith('scroll-mt-')),
+      'main delegates scroll-margin-top to dynamic --sticky-chrome-offset without hardcoded scroll-mt-* overrides'
     );
 
     await act(async () => root.unmount());
