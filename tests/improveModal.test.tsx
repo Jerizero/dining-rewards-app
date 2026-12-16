@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
+import { UndoToast } from '../src/components/UndoToast';
 import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
@@ -302,6 +303,134 @@ describe('ImproveModal', () => {
       getImproveValidationError(MAX_TEXT_LENGTH + 1) ?? '',
       new RegExp(`${MAX_TEXT_LENGTH} characters or fewer`, 'i')
     );
+  });
+
+  it('allows ImproveModal heading, subtitle, and target metadata to wrap without truncate or whitespace-nowrap', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const getClasses = (el: Element) => (el.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean);
+
+    try {
+      for (const props of [
+        {
+          surface: 'venue-card' as const,
+          itemId: 'beyond-sushi-56th-street',
+          itemLabel: 'Beyond Sushi - 56th Street',
+          itemMeta: 'Midtown · Seafood',
+        },
+        {
+          surface: 'header' as const,
+          itemId: 'global',
+        },
+      ]) {
+        await act(async () =>
+          root.render(<ImproveModal isOpen onClose={() => {}} {...props} />)
+        );
+
+        const dialog = document.querySelector('[role="dialog"]');
+        assert.ok(dialog, `dialog renders for ${props.surface}`);
+
+        const heading = dialog.querySelector('#improve-modal-title');
+        assert.ok(heading, 'heading #improve-modal-title renders');
+        const headingClasses = getClasses(heading);
+        assert.ok(!headingClasses.includes('truncate'), 'heading does not apply truncate');
+        assert.ok(!headingClasses.includes('whitespace-nowrap'), 'heading does not apply whitespace-nowrap');
+        assert.ok(headingClasses.includes('items-start'), 'heading aligns icon to the top line of wrapped text');
+
+        const titleSpan = heading.querySelector('span');
+        assert.ok(titleSpan, 'inner title span renders');
+        const titleSpanClasses = getClasses(titleSpan);
+        assert.ok(!titleSpanClasses.includes('truncate'), 'inner title span does not apply truncate');
+        assert.ok(!titleSpanClasses.includes('whitespace-nowrap'), 'inner title span does not apply whitespace-nowrap');
+        assert.ok(titleSpanClasses.includes('break-words'), 'inner title span allows long words to wrap');
+
+        const subtitle = heading.nextElementSibling;
+        assert.ok(subtitle && subtitle.tagName === 'P', 'subtitle paragraph renders');
+        const subtitleClasses = getClasses(subtitle);
+        assert.ok(!subtitleClasses.includes('truncate'), 'subtitle does not apply truncate');
+        assert.ok(!subtitleClasses.includes('whitespace-nowrap'), 'subtitle does not apply whitespace-nowrap');
+
+        const closeBtn = dialog.querySelector('button[aria-label="Close feedback modal"]');
+        assert.ok(closeBtn, 'close button renders');
+        assert.ok(getClasses(closeBtn).includes('shrink-0'), 'close button retains shrink-0');
+
+        const metadataSpan = Array.from(dialog.querySelectorAll('span')).find((el) =>
+          el.textContent?.includes(props.itemId) && el.textContent?.includes(props.surface)
+        );
+        assert.ok(metadataSpan, `target metadata span renders for ${props.itemId}`);
+        const metadataClasses = getClasses(metadataSpan);
+        assert.ok(!metadataClasses.includes('truncate'), 'metadata span does not apply truncate');
+        assert.ok(!metadataClasses.includes('whitespace-nowrap'), 'metadata span does not apply whitespace-nowrap');
+        assert.ok(metadataClasses.includes('break-words'), 'metadata span wraps long hyphenated identifiers with break-words');
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('UndoToast', () => {
+  it('wraps long messages without truncate or whitespace-nowrap and keeps Undo button non-shrinking', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const getClasses = (el: Element) => (el.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean);
+
+    try {
+      let undoCalls = 0;
+      await act(async () =>
+        root.render(
+          <UndoToast
+            message='Hidden "Beyond Sushi - 56th Street"'
+            onUndo={() => {
+              undoCalls += 1;
+            }}
+            onDismiss={() => {}}
+          />
+        )
+      );
+
+      const status = container.querySelector('[role="status"]');
+      assert.ok(status, 'UndoToast renders with role="status"');
+      assert.equal(status.getAttribute('aria-live'), 'polite', 'UndoToast preserves aria-live="polite"');
+
+      const toastCard = status.firstElementChild;
+      assert.ok(toastCard, 'toast card container renders');
+      const cardClasses = getClasses(toastCard);
+      assert.ok(cardClasses.includes('flex-wrap'), 'toast card uses flex-wrap for narrow viewports');
+
+      const messageSpan = Array.from(status.querySelectorAll('span')).find((el) =>
+        el.textContent?.includes('Beyond Sushi - 56th Street')
+      );
+      assert.ok(messageSpan, 'toast message span renders full venue name');
+      const messageSpanClasses = getClasses(messageSpan);
+      assert.ok(!messageSpanClasses.includes('truncate'), 'message span does not apply truncate');
+      assert.ok(!messageSpanClasses.includes('whitespace-nowrap'), 'message span does not apply whitespace-nowrap');
+      assert.ok(messageSpanClasses.includes('break-words'), 'message span allows wrapping with break-words');
+
+      const messageWrapper = messageSpan.parentElement;
+      assert.ok(messageWrapper, 'message wrapper renders');
+      const wrapperClasses = getClasses(messageWrapper);
+      assert.ok(!wrapperClasses.includes('truncate'), 'message wrapper does not apply truncate');
+      assert.ok(!wrapperClasses.includes('whitespace-nowrap'), 'message wrapper does not apply whitespace-nowrap');
+      assert.ok(wrapperClasses.includes('min-w-0'), 'message wrapper uses min-w-0 for flex wrapping');
+
+      const undoBtn = status.querySelector('button[type="button"]') as HTMLButtonElement | null;
+      assert.ok(undoBtn, 'Undo button renders');
+      assert.ok(getClasses(undoBtn).includes('shrink-0'), 'Undo button retains shrink-0');
+
+      await act(async () => {
+        undoBtn.click();
+      });
+      assert.equal(undoCalls, 1, 'Undo button remains clickable');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });
 

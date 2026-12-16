@@ -230,19 +230,19 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       >
         {/* Header */}
         <div className="px-4 py-3.5 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2
               id="improve-modal-title"
-              className="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 truncate text-balance"
+              className="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-start gap-2 text-balance"
             >
               {isVenueSurface ? (
-                <Flag className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                <Flag className="w-4 h-4 text-amber-300 shrink-0 mt-1" aria-hidden="true" />
               ) : (
-                <MessageSquarePlus className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                <MessageSquarePlus className="w-4 h-4 text-emerald-300 shrink-0 mt-1" aria-hidden="true" />
               )}
-              <span className="truncate">{titleText}</span>
+              <span className="min-w-0 break-words">{titleText}</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5 truncate text-pretty">{subtitleText}</p>
+            <p className="text-xs text-slate-400 mt-0.5 text-pretty break-words">{subtitleText}</p>
           </div>
 
           <button
@@ -257,7 +257,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
         {/* Body */}
         {submittedIssue ? (
-          <div className="p-4 space-y-4">
+          <div className="p-4 space-y-4 overflow-y-auto">
             <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 p-3.5 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-emerald-200">
                 <Check className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
@@ -279,7 +279,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed text-pretty">
-                Captured for <span className="font-mono text-slate-200">{itemId}</span> ({surface}).
+                Captured for <span className="font-mono text-slate-200 break-words">{itemId}</span> ({surface}).
               </p>
             </div>
 
@@ -383,8 +383,8 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
               </div>
 
               {/* Metadata line */}
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-text-muted">
-                <span className="truncate">
+              <div className="text-[11px] font-mono text-text-muted leading-relaxed">
+                <span className="block break-words">
                   {app} · {surface} · {itemId}
                 </span>
               </div>
