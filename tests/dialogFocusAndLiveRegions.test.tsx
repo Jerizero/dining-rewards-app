@@ -72,6 +72,11 @@ describe('Fallback focus restoration and persistent live regions', () => {
         statusRegion.textContent?.includes(firstName),
         'persistent live region announces hidden venue name'
       );
+      assert.equal(
+        view.container.querySelectorAll('[role="status"]').length,
+        1,
+        'only App persistent live region has role="status" while UndoToast is mounted'
+      );
 
       // Click Undo in UndoToast -> restores venue and returns focus to its primary link
       const undoBtn = Array.from(view.container.querySelectorAll<HTMLButtonElement>('button')).find(

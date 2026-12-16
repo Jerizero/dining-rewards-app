@@ -32,6 +32,12 @@ interface SubmittedIssue {
   title?: string;
 }
 
+const isAbortError = (err: unknown): boolean =>
+  typeof err === 'object' &&
+  err !== null &&
+  'name' in err &&
+  (err as { name?: unknown }).name === 'AbortError';
+
 export function getImproveValidationError(textLength: number): string | null {
   if (textLength < MIN_TEXT_LENGTH) {
     return `Select a quick option or enter at least ${MIN_TEXT_LENGTH} characters before submitting.`;
@@ -66,7 +72,17 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const doneButtonRef = useRef<HTMLButtonElement>(null);
+  const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
+
+  const cancelPendingRequest = () => {
+    requestIdRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  };
 
   useDialogA11y({
     isOpen,
@@ -75,9 +91,18 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     initialFocusRef: textareaRef,
   });
 
-  // Reset modal form state whenever opened for a new target.
+  // Reset modal form state whenever opened for a new target, and cancel any pending request
+  // on close, target change, or unmount.
   useEffect(() => {
-    if (!isOpen) return;
+    cancelPendingRequest();
+
+    if (!isOpen) {
+      setSubmitting(false);
+      return () => {
+        cancelPendingRequest();
+      };
+    }
+
     setSelectedChips([]);
     setNote('');
     setSubmitting(false);
@@ -87,6 +112,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setCopyFailed(false);
     setStatusMessage('');
     setShowValidation(false);
+
+    return () => {
+      cancelPendingRequest();
+    };
   }, [isOpen, surface, itemId]);
 
   useEffect(() => {
@@ -134,6 +163,11 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       return;
     }
 
+    cancelPendingRequest();
+    const requestId = requestIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const payload = makeCurrentPayload();
     setShowValidation(false);
     setSubmitting(true);
@@ -148,7 +182,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
+
+      if (requestIdRef.current !== requestId) return;
 
       const contentType = res.headers.get('content-type') || '';
       const json = contentType.includes('application/json')
@@ -158,6 +195,8 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
             issue?: SubmittedIssue;
           } | null)
         : null;
+
+      if (requestIdRef.current !== requestId) return;
 
       if (!res.ok || !json || json.ok !== true || !json.issue?.identifier) {
         const reason =
@@ -174,13 +213,25 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
       setSubmittedIssue(json.issue);
       setStatusMessage(`Submitted as ${json.issue.identifier}`);
-    } catch {
+    } catch (err) {
+      if (
+        requestIdRef.current !== requestId ||
+        controller.signal.aborted ||
+        isAbortError(err)
+      ) {
+        return;
+      }
       setFailedState({
         reason: 'Network error while sending report.',
         report: formatReportForCopy(payload),
       });
     } finally {
-      setSubmitting(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (requestIdRef.current === requestId) {
+        setSubmitting(false);
+      }
     }
   };
 
