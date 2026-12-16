@@ -16,7 +16,7 @@ import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesVenueSearch, normalizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
-import { Utensils, RotateCcw } from 'lucide-react';
+import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
@@ -59,6 +59,9 @@ export const App: React.FC = () => {
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const locationInFlightRef = useRef(false);
+  const locationRequestIdRef = useRef(0);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
@@ -100,6 +103,14 @@ export const App: React.FC = () => {
     isRentDay,
   ]);
 
+  // Track mount status to avoid state updates after unmount
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // Load hidden IDs on mount
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
@@ -119,15 +130,29 @@ export const App: React.FC = () => {
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
   // current sort and says so inline. Never invent a position.
   const handleLocateMe = async () => {
+    if (locationInFlightRef.current) return;
+    locationInFlightRef.current = true;
+    const requestId = ++locationRequestIdRef.current;
     setLocationLoading(true);
-    const outcome = locationOutcome(await requestLocation(navigator.geolocation));
-    setLocationLoading(false);
-    if (outcome.userLocation) {
-      setUserLocation(outcome.userLocation);
-      setSortMode('closest');
-      setLocationNotice(null);
-    } else {
-      setLocationNotice(outcome.notice);
+    try {
+      const outcome = locationOutcome(await requestLocation(navigator.geolocation));
+      if (!isMountedRef.current || requestId !== locationRequestIdRef.current) {
+        return;
+      }
+      if (outcome.userLocation) {
+        setUserLocation(outcome.userLocation);
+        setSortMode('closest');
+        setLocationNotice(null);
+      } else {
+        setLocationNotice(outcome.notice);
+      }
+    } finally {
+      if (requestId === locationRequestIdRef.current) {
+        locationInFlightRef.current = false;
+        if (isMountedRef.current) {
+          setLocationLoading(false);
+        }
+      }
     }
   };
 
@@ -331,14 +356,26 @@ export const App: React.FC = () => {
               aria-live="polite"
               className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
             >
-              <span className="text-pretty">{locationNotice}</span>
-              <button
-                type="button"
-                onClick={handleLocateMe}
-                className="shrink-0 font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-              >
-                Try again
-              </button>
+              <span className="min-w-0 text-pretty">{locationNotice}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleLocateMe}
+                  disabled={locationLoading}
+                  aria-busy={locationLoading}
+                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocationNotice(null)}
+                  aria-label="Dismiss location notice"
+                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-200 hover:bg-amber-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
           {openNowOnly && (
