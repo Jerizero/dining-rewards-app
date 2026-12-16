@@ -87,6 +87,83 @@ describe('ImproveModal', () => {
     container.remove();
   });
 
+  it('renders the fallback feedback report <pre> as a keyboard-focusable labeled region', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('Network unavailable');
+    }) as typeof fetch;
+
+    let closeCalls = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal
+            isOpen
+            onClose={() => {
+              closeCalls += 1;
+            }}
+            surface="header"
+            itemId="global"
+          />
+        )
+      );
+
+      const textarea = document.querySelector('textarea')!;
+      assert.ok(textarea, 'modal textarea renders');
+      await act(async () => typeInto(textarea, 'fallback report test note'));
+
+      const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      assert.ok(submitBtn, 'submit button renders');
+      assert.equal(submitBtn.disabled, false, 'submit button is enabled after typing a note');
+
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      const alert = document.querySelector('[role="alert"]');
+      assert.ok(alert, 'fallback alert renders after failed fetch');
+
+      const pre = alert.querySelector('pre');
+      assert.ok(pre, 'fallback report <pre> renders inside alert');
+      assert.equal(pre.getAttribute('tabindex'), '0', 'fallback <pre> is keyboard focusable');
+      assert.equal(pre.getAttribute('role'), 'region', 'fallback <pre> has region role');
+      assert.equal(
+        pre.getAttribute('aria-label'),
+        'Fallback feedback report',
+        'fallback <pre> has accessible label'
+      );
+      assert.ok(pre.className.includes('select-all'), 'fallback <pre> preserves select-all');
+      assert.ok(
+        pre.className.includes('focus-visible:outline-none'),
+        'fallback <pre> removes default outline on focus-visible'
+      );
+      assert.ok(
+        pre.className.includes('focus-visible:ring-2'),
+        'fallback <pre> applies focus-visible ring width'
+      );
+      assert.ok(
+        pre.className.includes('focus-visible:ring-emerald-400'),
+        'fallback <pre> applies emerald focus-visible ring color'
+      );
+
+      pre.focus();
+      assert.equal(document.activeElement, pre, 'fallback <pre> receives focus');
+
+      await act(async () =>
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
+      );
+      assert.equal(closeCalls, 1, 'Escape still closes the modal while fallback <pre> is focused');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', async () => {
     const originalFetch = globalThis.fetch;
     let fetchCalls = 0;
