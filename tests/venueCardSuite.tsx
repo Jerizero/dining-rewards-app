@@ -82,7 +82,7 @@ describe('VenueCard', () => {
 
     const text = container.textContent || '';
     const valueIdx = text.indexOf('~43% back');
-    const directiveIdx = text.indexOf('Pay with Amex Gold (linked in Bilt for +3x), then upload receipt to Seated');
+    const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
     assert.ok(valueIdx >= 0, 'renders effectiveValue');
@@ -171,8 +171,8 @@ describe('VenueCard', () => {
       onHideVenue: () => {},
     });
     const text = rendered.container.textContent || '';
-    assert.match(text, /Standard earn/);
-    assert.match(text, /Pay directly with your preferred dining card/);
+    assert.match(text, /0% back/);
+    assert.match(text, /No active cards in wallet/);
     assert.doesNotMatch(text, /Amex Gold|Bilt Card|Chase Sapphire|Robinhood/);
     await rendered.unmount();
   });

@@ -54,16 +54,20 @@ export function venueNextActions(
     });
   }
   if (venue.seated?.available) {
+    const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+    const max = venue.seated.maxRewardPercentage;
+    const rateText = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
     out.push({
       program: 'Seated',
       kind: 'program',
-      action: venue.seated.bookingRequired
-        ? `Book through Seated to earn ${venue.seated.rewardPercentage}% back on the check.`
-        : `Pay with Seated linked to earn ${venue.seated.rewardPercentage}% back on the check.`,
+      action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
     });
   }
   if (venue.bilt?.available) {
-    const partnerLabel = venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
+    const isProxy = venue.bilt.verified === false;
+    const tilde = isProxy ? '~' : '';
+    const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
+    const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
     let biltAction: string;
     if (!hasWallet || bestCardEntry?.card.id === 'bilt') {
       const biltCardMult = bestCardEntry
@@ -71,11 +75,11 @@ export function venueNextActions(
         : (isRentDay ? 6 : 3);
       const total = venue.bilt.baseMultiplier + biltCardMult;
       const rentDayLabel = isRentDay ? ' Rent Day' : '';
-      biltAction = `Pay with a Bilt-linked card${partnerLabel} to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on Bilt Card${rentDayLabel} = ${total}x total).`;
+      biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on Bilt Card${rentDayLabel} = ${tilde}${total}x total).`;
     } else if (bestCardEntry) {
-      biltAction = `Pay with ${bestCardEntry.card.name} linked in Bilt${partnerLabel} to earn +${venue.bilt.baseMultiplier}x Bilt Dining bonus on top of ${bestCardEntry.multiplier}x ${bestCardEntry.card.pointType}.`;
+      biltAction = `${leadIn} with ${bestCardEntry.card.name} linked in Bilt${partnerLabel} to earn ${tilde}+${venue.bilt.baseMultiplier}x Bilt Dining bonus on top of ${bestCardEntry.multiplier}x ${bestCardEntry.card.pointType}.`;
     } else {
-      biltAction = `Pay with a Bilt-linked card${partnerLabel} to earn +${venue.bilt.baseMultiplier}x Bilt Dining bonus.`;
+      biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}+${venue.bilt.baseMultiplier}x Bilt Dining bonus.`;
     }
     out.push({
       program: 'Bilt',

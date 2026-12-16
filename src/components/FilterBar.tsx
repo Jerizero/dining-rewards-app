@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 
@@ -64,6 +64,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   sortMode,
   onSortModeChange,
 }) => {
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedCuisine !== 'All' ||
@@ -81,10 +83,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     >
       <div className="max-w-2xl mx-auto space-y-2">
         {/* Row 1: Search + Open Now + Sort */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[140px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
             <input
+              ref={searchInputRef}
               type="text"
               aria-label="Search spot, dish, or neighborhood"
               value={searchQuery}
@@ -95,7 +98,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
+                onClick={() => {
+                  searchInputRef.current?.focus();
+                  onSearchChange('');
+                }}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
@@ -131,7 +137,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         </div>
 
         {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
           <select
             aria-label="Neighborhood"
             value={selectedNeighborhood}
@@ -187,13 +193,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <button
               type="button"
               onClick={() => {
+                searchInputRef.current?.focus();
                 onSearchChange('');
                 onCuisineChange('All');
                 onNeighborhoodChange('All');
                 if (openNowOnly) onToggleOpenNow();
                 onPlatformFilterChange('all');
               }}
-              className="col-span-3 justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
