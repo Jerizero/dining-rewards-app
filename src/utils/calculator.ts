@@ -1,10 +1,67 @@
 import { Venue, OperatingHours, CardProfile, Recommendation } from '../types';
 
+const NYC_TIME_ZONE = 'America/New_York';
+
+const NYC_WEEKDAY_TO_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+const nycDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: NYC_TIME_ZONE,
+  weekday: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function getNycDateParts(date: Date): {
+  dayOfWeek: number;
+  dayOfMonth: number;
+  hour: number;
+  minute: number;
+} {
+  let weekday = '';
+  let dayOfMonth = 0;
+  let hour = 0;
+  let minute = 0;
+
+  for (const part of nycDateTimeFormatter.formatToParts(date)) {
+    if (part.type === 'weekday') {
+      weekday = part.value;
+    } else if (part.type === 'day') {
+      dayOfMonth = Number(part.value);
+    } else if (part.type === 'hour') {
+      const parsedHour = Number(part.value);
+      hour = parsedHour === 24 ? 0 : parsedHour;
+    } else if (part.type === 'minute') {
+      minute = Number(part.value);
+    }
+  }
+
+  return {
+    dayOfWeek: NYC_WEEKDAY_TO_INDEX[weekday] ?? 0,
+    dayOfMonth,
+    hour,
+    minute,
+  };
+}
+
+export function isNycRentDay(date: Date = new Date()): boolean {
+  return getNycDateParts(date).dayOfMonth === 1;
+}
+
 export function isOpenNow(hours: OperatingHours[], date: Date = new Date()): boolean {
   if (!hours || hours.length === 0) return true;
 
-  const dayOfWeek = date.getDay();
-  const currentHourDecimal = date.getHours() + date.getMinutes() / 60;
+  const { dayOfWeek, hour, minute } = getNycDateParts(date);
+  const currentHourDecimal = hour + minute / 60;
 
   for (const schedule of hours) {
     if (schedule.days.includes(dayOfWeek)) {
@@ -66,6 +123,11 @@ export function formatDistance(miles: number): string {
   return `${miles.toFixed(1)} mi`;
 }
 
+export function getPlatformDisplayName(platform: string): string {
+  if (platform === 'Bilt') return 'Bilt Dining';
+  return platform;
+}
+
 /**
  * Documented cents-per-point (CPP) valuations for each supported CardProfile.pointType.
  * Used to convert credit card dining multipliers into comparable percentage returns.
@@ -125,11 +187,11 @@ function getCardShortName(card: CardProfile): string {
   return card.name;
 }
 
-export function calculateBestStack(
+export function calculateRankedStacks(
   venue: Venue,
   cards: CardProfile[],
   isRentDay: boolean
-): Recommendation {
+): Recommendation[] {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const pool = activeCards.length > 0 ? activeCards : cards;
 
@@ -306,29 +368,47 @@ export function calculateBestStack(
 
   // If no platform, direct card
   if (candidates.length === 0) {
-    return {
-      primaryPlatform: 'Direct Card',
-      headline: 'Pay directly with highest multiplier card',
-      directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
-      effectiveValue: `~${formatPercent(bestDiningCardPct)}% back`,
-      rawPercentValue: bestDiningCardPct,
-      recommendedCard: bestDiningCard,
-      details: [
-        'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
-        `Use ${bestDiningCardShort} for ${defaultCardPoints}`,
-      ],
-    };
+    return [
+      {
+        primaryPlatform: 'Direct Card',
+        headline: 'Pay directly with highest multiplier card',
+        directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
+        effectiveValue: `~${formatPercent(bestDiningCardPct)}% back`,
+        rawPercentValue: bestDiningCardPct,
+        recommendedCard: bestDiningCard,
+        details: [
+          'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
+          `Use ${bestDiningCardShort} for ${defaultCardPoints}`,
+        ],
+      },
+    ];
   }
 
-  // Sort candidates by highest rawPercentValue
+  // Sort candidates by highest rawPercentValue descending
   candidates.sort((a, b) => b.rawPercentValue - a.rawPercentValue);
-  const winner = candidates[0];
+  return candidates;
+}
 
-  // If there are other available platforms, append arbitrage comparison note!
-  if (candidates.length > 1) {
-    const runnersUp = candidates.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
+export function selectScopedStack(
+  rankedStacks: Recommendation[],
+  platformFilter: string
+): { stack: Recommendation; higherOverallStack?: Recommendation } {
+  const overallBest = rankedStacks[0];
+  if (platformFilter === 'all') return { stack: overallBest };
+  const stack = rankedStacks.find((s) => s.primaryPlatform === platformFilter) ?? overallBest;
+  const higherOverallStack =
+    overallBest && overallBest.primaryPlatform !== stack.primaryPlatform && overallBest.rawPercentValue > stack.rawPercentValue
+      ? overallBest
+      : undefined;
+  return { stack, higherOverallStack };
+}
+
+export function calculateBestStack(venue: Venue, cards: CardProfile[], isRentDay: boolean): Recommendation {
+  const ranked = calculateRankedStacks(venue, cards, isRentDay);
+  const winner: Recommendation = { ...ranked[0], details: [...ranked[0].details] };
+  if (ranked.length > 1) {
+    const runnersUp = ranked.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
     winner.details.push(`Also on: ${runnersUp}.`);
   }
-
   return winner;
 }
