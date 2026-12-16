@@ -59,9 +59,12 @@ export const App: React.FC = () => {
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [locationStatusMessage, setLocationStatusMessage] = useState('');
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
+  const locateButtonRef = useRef<HTMLButtonElement>(null);
+  const locationNoticeRef = useRef<HTMLDivElement>(null);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
@@ -73,6 +76,8 @@ export const App: React.FC = () => {
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
   const mainRef = useRef<HTMLElement>(null);
+  const feedListRef = useRef<HTMLDivElement>(null);
+  const pendingFocusIndexRef = useRef<number | null>(null);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -92,6 +97,7 @@ export const App: React.FC = () => {
 
   // Reset pagination on filter change
   useEffect(() => {
+    pendingFocusIndexRef.current = null;
     setVisibleCount(40);
   }, [
     searchQuery,
@@ -102,6 +108,21 @@ export const App: React.FC = () => {
     sortMode,
     isRentDay,
   ]);
+
+  // Transfer keyboard focus to the first newly revealed card after Load More
+  useEffect(() => {
+    const targetIndex = pendingFocusIndexRef.current;
+    if (targetIndex === null) return;
+    pendingFocusIndexRef.current = null;
+
+    const articles = feedListRef.current?.querySelectorAll('article');
+    const targetLink = articles?.[targetIndex]?.querySelector<HTMLAnchorElement>('h2 a');
+    if (targetLink) {
+      targetLink.focus();
+    } else {
+      mainRef.current?.focus();
+    }
+  }, [visibleCount]);
 
   // Track mount status to avoid state updates after unmount
   useEffect(() => {
@@ -129,22 +150,33 @@ export const App: React.FC = () => {
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
   // current sort and says so inline. Never invent a position.
-  const handleLocateMe = async () => {
+  const handleLocateMe = async (options?: { restoreFocusToLocate?: boolean }) => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
     const requestId = ++locationRequestIdRef.current;
     setLocationLoading(true);
+    setLocationStatusMessage('Locating nearby venues...');
     try {
       const outcome = locationOutcome(await requestLocation(navigator.geolocation));
       if (!isMountedRef.current || requestId !== locationRequestIdRef.current) {
         return;
       }
       if (outcome.userLocation) {
+        if (
+          options?.restoreFocusToLocate &&
+          (!document.activeElement ||
+            document.activeElement === document.body ||
+            locationNoticeRef.current?.contains(document.activeElement))
+        ) {
+          locateButtonRef.current?.focus();
+        }
         setUserLocation(outcome.userLocation);
         setSortMode('closest');
         setLocationNotice(null);
+        setLocationStatusMessage('Sorted by nearest spots.');
       } else {
         setLocationNotice(outcome.notice);
+        setLocationStatusMessage(outcome.notice ?? 'Unable to determine your location.');
       }
     } finally {
       if (requestId === locationRequestIdRef.current) {
@@ -306,7 +338,8 @@ export const App: React.FC = () => {
         <Header
           userLocation={userLocation}
           locationLoading={locationLoading}
-          onLocateMe={handleLocateMe}
+          onLocateMe={() => handleLocateMe()}
+          locateButtonRef={locateButtonRef}
           isRentDay={isRentDay}
           onToggleRentDay={() => setIsRentDay(!isRentDay)}
           hiddenCount={hiddenIds.length}
@@ -340,6 +373,14 @@ export const App: React.FC = () => {
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="sr-only"
+        >
+          {locationStatusMessage}
+        </div>
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
@@ -352,15 +393,15 @@ export const App: React.FC = () => {
           </span>
           {locationNotice && (
             <div
-              role="status"
-              aria-live="polite"
+              ref={locationNoticeRef}
+              data-testid="location-notice"
               className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
             >
               <span className="min-w-0 text-pretty">{locationNotice}</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={handleLocateMe}
+                  onClick={() => handleLocateMe({ restoreFocusToLocate: true })}
                   disabled={locationLoading}
                   aria-busy={locationLoading}
                   className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
@@ -411,7 +452,7 @@ export const App: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div ref={feedListRef} className="space-y-3.5">
             {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
               <VenueCard
                 key={venue.id}
@@ -432,7 +473,10 @@ export const App: React.FC = () => {
               <div className="pt-4 text-center">
                 <button
                   type="button"
-                  onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
+                  onClick={() => {
+                    pendingFocusIndexRef.current = Math.min(visibleCount, filteredVenues.length);
+                    setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length));
+                  }}
                   className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>

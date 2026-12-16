@@ -5,6 +5,7 @@ interface HeaderProps {
   userLocation: { lat: number; lng: number } | null;
   locationLoading: boolean;
   onLocateMe: () => void;
+  locateButtonRef?: React.Ref<HTMLButtonElement>;
   isRentDay: boolean;
   onToggleRentDay: () => void;
   hiddenCount: number;
@@ -17,6 +18,7 @@ export const Header: React.FC<HeaderProps> = ({
   userLocation,
   locationLoading,
   onLocateMe,
+  locateButtonRef,
   isRentDay,
   onToggleRentDay,
   hiddenCount,
@@ -89,13 +91,18 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         <button
+          ref={locateButtonRef}
           type="button"
-          onClick={onLocateMe}
-          disabled={locationLoading}
+          onClick={() => {
+            if (!locationLoading) {
+              onLocateMe();
+            }
+          }}
+          aria-disabled={locationLoading}
           aria-busy={locationLoading}
           aria-label={locationLoading ? 'Locating nearby venues' : 'Near Me'}
           title="Near Me"
-          className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+          className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 aria-disabled:opacity-70 aria-disabled:cursor-wait ${
             userLocation
               ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
               : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
