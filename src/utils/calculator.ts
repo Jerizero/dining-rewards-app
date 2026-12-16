@@ -178,6 +178,11 @@ export function formatDistance(miles: number): string {
   return `${miles.toFixed(1)} mi`;
 }
 
+export function getPlatformDisplayName(platform: string): string {
+  if (platform === 'Bilt') return 'Bilt Dining';
+  return platform;
+}
+
 /**
  * Documented cents-per-point (CPP) valuations for each supported CardProfile.pointType.
  * Used to convert credit card dining multipliers into comparable percentage returns.
@@ -237,16 +242,15 @@ function getCardShortName(card: CardProfile): string {
   return card.name;
 }
 
-export function calculateBestStack(
+export function calculateRankedStacks(
   venue: Venue,
   cards: CardProfile[],
   isRentDay: boolean,
   options?: CalculateOptions
-): Recommendation {
+): Recommendation[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
   const freshness = venueFreshnessState(venue, asOf, now);
-
   const activeCards = cards.filter((c) => c.enabled !== false);
   const pool = activeCards.length > 0 ? activeCards : cards;
 
@@ -287,24 +291,26 @@ export function calculateBestStack(
 
   if (freshness === 'hidden') {
     const termsLine = venueRewardTermsLine(venue, asOf, now);
-    return {
-      primaryPlatform: 'Direct Card',
-      headline: 'Reward terms too stale to show',
-      directive: termsLine,
-      effectiveValue: 'Re-verify',
-      rawPercentValue: 0,
-      recommendedCard: bestDiningCard,
-      details: [termsLine],
-      warnings: [
-        {
-          code: 'stale-terms',
-          label: 'Terms stale — re-verify',
-          detail: termsLine,
-        },
-      ],
-      conflicts: [],
-      freshness: 'hidden',
-    };
+    return [
+      {
+        primaryPlatform: 'Direct Card',
+        headline: 'Reward terms too stale to show',
+        directive: termsLine,
+        effectiveValue: 'Re-verify',
+        rawPercentValue: 0,
+        recommendedCard: bestDiningCard,
+        details: [termsLine],
+        warnings: [
+          {
+            code: 'stale-terms',
+            label: 'Terms stale — re-verify',
+            detail: termsLine,
+          },
+        ],
+        conflicts: [],
+        freshness: 'hidden',
+      },
+    ];
   }
 
   const inKindActive =
@@ -499,32 +505,55 @@ export function calculateBestStack(
 
   // If no platform, direct card
   if (candidates.length === 0) {
-    return {
-      primaryPlatform: 'Direct Card',
-      headline: 'Pay directly with highest multiplier card',
-      directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
-      effectiveValue: `~${formatPercent(bestDiningCardPct)}% back`,
-      rawPercentValue: bestDiningCardPct,
-      recommendedCard: bestDiningCard,
-      details: [
-        'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
-        `Use ${bestDiningCardShort} for ${defaultCardPoints}`,
-      ],
-      warnings,
-      conflicts,
-      freshness,
-    };
+    return [
+      {
+        primaryPlatform: 'Direct Card',
+        headline: 'Pay directly with highest multiplier card',
+        directive: `Pay directly with ${bestDiningCardShort} (${defaultCardPoints})`,
+        effectiveValue: `~${formatPercent(bestDiningCardPct)}% back`,
+        rawPercentValue: bestDiningCardPct,
+        recommendedCard: bestDiningCard,
+        details: [
+          'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
+          `Use ${bestDiningCardShort} for ${defaultCardPoints}`,
+        ],
+        warnings,
+        conflicts,
+        freshness,
+      },
+    ];
   }
 
-  // Sort candidates by highest rawPercentValue
+  // Sort candidates by highest rawPercentValue descending
   candidates.sort((a, b) => b.rawPercentValue - a.rawPercentValue);
-  const winner = candidates[0];
+  return candidates;
+}
 
-  // If there are other available platforms, append arbitrage comparison note!
-  if (candidates.length > 1) {
-    const runnersUp = candidates.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
+export function selectScopedStack(
+  rankedStacks: Recommendation[],
+  platformFilter: string
+): { stack: Recommendation; higherOverallStack?: Recommendation } {
+  const overallBest = rankedStacks[0];
+  if (platformFilter === 'all') return { stack: overallBest };
+  const stack = rankedStacks.find((s) => s.primaryPlatform === platformFilter) ?? overallBest;
+  const higherOverallStack =
+    overallBest && overallBest.primaryPlatform !== stack.primaryPlatform && overallBest.rawPercentValue > stack.rawPercentValue
+      ? overallBest
+      : undefined;
+  return { stack, higherOverallStack };
+}
+
+export function calculateBestStack(
+  venue: Venue,
+  cards: CardProfile[],
+  isRentDay: boolean,
+  options?: CalculateOptions
+): Recommendation {
+  const ranked = calculateRankedStacks(venue, cards, isRentDay, options);
+  const winner: Recommendation = { ...ranked[0], details: [...ranked[0].details] };
+  if (ranked.length > 1) {
+    const runnersUp = ranked.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');
     winner.details.push(`Also on: ${runnersUp}.`);
   }
-
   return winner;
 }
