@@ -1,5 +1,7 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   FEEDBACK_APP_ID,
   MAX_PAYLOAD_BYTES,
@@ -896,5 +898,69 @@ describe('api/feedback serverless handler', () => {
     );
     assert.equal(outsideFences.includes('spoofed-app'), false);
     assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
+  });
+});
+
+describe('vercel.json security headers', () => {
+  interface VercelHeaderEntry {
+    key: string;
+    value: string;
+  }
+
+  interface VercelHeaderRule {
+    source: string;
+    headers: VercelHeaderEntry[];
+  }
+
+  interface VercelConfig {
+    headers?: VercelHeaderRule[];
+  }
+
+  const readVercelConfig = (): VercelConfig => {
+    const raw = readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8');
+    return JSON.parse(raw) as VercelConfig;
+  };
+
+  it('defines baseline HTTP security headers on /(.*) including anti-clickjacking protections', () => {
+    const config = readVercelConfig();
+    assert.ok(Array.isArray(config.headers), 'vercel.json must define a headers array');
+
+    const catchAllRule = config.headers.find((rule) => rule.source === '/(.*)');
+    assert.ok(catchAllRule, 'vercel.json must contain a catch-all /(.*) header rule');
+
+    const headerMap = new Map(
+      catchAllRule.headers.map((entry) => [entry.key.toLowerCase(), entry.value])
+    );
+
+    const csp = headerMap.get('content-security-policy');
+    assert.ok(csp, 'Content-Security-Policy header must be configured');
+    assert.equal(
+      csp,
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+    );
+    const directives = csp.split(';').map((part) => part.trim());
+    assert.ok(directives.includes("frame-ancestors 'none'"), "CSP must include frame-ancestors 'none'");
+    assert.ok(directives.includes("script-src 'self'"), "CSP must restrict script-src to 'self'");
+    assert.doesNotMatch(csp, /unsafe-eval/);
+
+    assert.equal(headerMap.get('x-frame-options'), 'DENY');
+    assert.equal(headerMap.get('x-content-type-options'), 'nosniff');
+    assert.equal(headerMap.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(
+      headerMap.get('permissions-policy'),
+      'camera=(), microphone=(), geolocation=(self)'
+    );
+  });
+
+  it('preserves Cache-Control no-cache rules for /sw.js and /index.html', () => {
+    const config = readVercelConfig();
+    assert.ok(Array.isArray(config.headers));
+
+    for (const source of ['/sw.js', '/index.html']) {
+      const rule = config.headers.find((r) => r.source === source);
+      assert.ok(rule, `vercel.json must preserve header rule for ${source}`);
+      const cacheControl = rule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
+      assert.equal(cacheControl?.value, 'no-cache, no-store, must-revalidate');
+    }
   });
 });
