@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 
@@ -64,6 +64,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   sortMode,
   onSortModeChange,
 }) => {
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedCuisine !== 'All' ||
@@ -85,6 +87,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <div className="relative flex-1 min-w-[140px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
             <input
+              ref={searchInputRef}
               type="text"
               aria-label="Search spot, dish, or neighborhood"
               value={searchQuery}
@@ -95,7 +98,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
+                onClick={() => {
+                  searchInputRef.current?.focus();
+                  onSearchChange('');
+                }}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
@@ -187,6 +193,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <button
               type="button"
               onClick={() => {
+                searchInputRef.current?.focus();
                 onSearchChange('');
                 onCuisineChange('All');
                 onNeighborhoodChange('All');
