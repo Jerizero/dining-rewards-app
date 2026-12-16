@@ -7,6 +7,7 @@ import {
   FeedbackPayload,
   FeedbackSurface,
   MAX_TEXT_LENGTH,
+  MIN_TEXT_LENGTH,
   QUICK_CHIPS_BY_SURFACE,
   buildFeedbackPayload,
   buildFeedbackText,
@@ -31,6 +32,16 @@ interface SubmittedIssue {
   title?: string;
 }
 
+export function getImproveValidationError(textLength: number): string | null {
+  if (textLength < MIN_TEXT_LENGTH) {
+    return `Select a quick option or enter at least ${MIN_TEXT_LENGTH} characters before submitting.`;
+  }
+  if (textLength > MAX_TEXT_LENGTH) {
+    return `Feedback must be ${MAX_TEXT_LENGTH} characters or fewer.`;
+  }
+  return null;
+}
+
 export const ImproveModal: React.FC<ImproveModalProps> = ({
   isOpen,
   onClose,
@@ -49,6 +60,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [failedState, setFailedState] = useState<{ reason: string; report: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [showValidation, setShowValidation] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -71,12 +83,16 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setFailedState(null);
     setCopied(false);
     setCopyFailed(false);
+    setShowValidation(false);
   }, [isOpen, surface, itemId]);
 
   if (!isOpen) return null;
 
   const combinedText = buildFeedbackText(selectedChips, note);
-  const canSubmit = !submitting && combinedText.length >= 2 && combinedText.length <= MAX_TEXT_LENGTH;
+  const isTextTooShort = combinedText.length < MIN_TEXT_LENGTH;
+  const isTextTooLong = combinedText.length > MAX_TEXT_LENGTH;
+  const validationError = showValidation ? getImproveValidationError(combinedText.length) : null;
+  const hasValidationError = validationError !== null;
 
   const toggleChip = (chip: string) => {
     setSelectedChips((prev) =>
@@ -101,9 +117,15 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!canSubmit) return;
+    if (submitting) return;
+    if (isTextTooShort || isTextTooLong) {
+      setShowValidation(true);
+      textareaRef.current?.focus();
+      return;
+    }
 
     const payload = makeCurrentPayload();
+    setShowValidation(false);
     setSubmitting(true);
     setFailedState(null);
     setSubmittedIssue(null);
@@ -288,10 +310,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => toggleChip(chip)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                           active
                             ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
-                            : 'bg-[#0B0E14] border-slate-700/80 text-slate-300 hover:text-slate-100 hover:border-slate-600'
+                            : 'bg-[#0B0E14] text-slate-300 hover:text-slate-100'
                         }`}
                       >
                         {active && <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />}
@@ -325,18 +347,39 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSubmit) {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !submitting) {
                       e.preventDefault();
                       handleSubmit();
                     }
                   }}
+                  aria-describedby={
+                    hasValidationError ? 'improve-note-error improve-note-hint' : 'improve-note-hint'
+                  }
+                  aria-invalid={hasValidationError ? 'true' : undefined}
+                  aria-required={selectedChips.length === 0 ? 'true' : undefined}
                   placeholder={
                     isVenueSurface
                       ? 'Add details (e.g. actually Thai, moved to SoHo, Bilt dropped to 3x)...'
                       : 'What is broken, missing, or annoying?'
                   }
-                  className="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-text-muted focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/40 resize-none"
+                  className={`w-full rounded-xl bg-[#0B0E14] control-field px-3 py-2.5 text-base sm:text-sm text-slate-100 placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 resize-none ${
+                    hasValidationError
+                      ? 'border-rose-400/70 hover:border-rose-400 focus-visible:border-rose-400 focus-visible:ring-rose-400'
+                      : 'focus-visible:ring-emerald-400'
+                  }`}
                 />
+                <p id="improve-note-hint" className="mt-1.5 text-xs text-slate-400">
+                  Select a quick option above or enter at least {MIN_TEXT_LENGTH} characters.
+                </p>
+                {validationError && (
+                  <p
+                    id="improve-note-error"
+                    role="alert"
+                    className="mt-1.5 text-xs font-medium text-rose-300"
+                  >
+                    {validationError}
+                  </p>
+                )}
               </div>
 
               {/* Metadata line */}
@@ -405,7 +448,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={!canSubmit}
+                  disabled={submitting || isTextTooLong}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}
