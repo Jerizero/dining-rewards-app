@@ -105,7 +105,7 @@ describe('Header wrapping and unified sticky chrome (WCAG 2.2 SC 1.4.10 & 1.4.12
     container.remove();
   });
 
-  it('wraps Header and FilterBar in one sticky top-0 z-40 container below the focus:z-50 skip link', async () => {
+  it('wraps Header and FilterBar in one sm:sticky sm:top-0 z-40 container below the focus:z-50 skip link', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -131,8 +131,8 @@ describe('Header wrapping and unified sticky chrome (WCAG 2.2 SC 1.4.10 & 1.4.12
     assert.equal(search.parentElement, stickyWrapper, 'Header and FilterBar share the same sticky wrapper');
 
     const wrapperClasses = getClassTokens(stickyWrapper);
-    assert.ok(wrapperClasses.includes('sticky'), 'shared wrapper is sticky');
-    assert.ok(wrapperClasses.includes('top-0'), 'shared wrapper pins to top-0');
+    assert.ok(wrapperClasses.includes('sm:sticky'), 'shared wrapper is sticky from sm: breakpoint');
+    assert.ok(wrapperClasses.includes('sm:top-0'), 'shared wrapper pins to sm:top-0');
     assert.ok(wrapperClasses.includes('z-40'), 'shared wrapper uses z-40 below skip link and modals');
 
     const main = container.querySelector('main#main-content');
