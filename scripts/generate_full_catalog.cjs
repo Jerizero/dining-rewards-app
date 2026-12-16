@@ -36,8 +36,25 @@ function getPriceRange(ratingOrStr) {
 function normalizeName(name) {
   return (name || '')
     .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/ nyc$/, '');
+}
+
+function validateHttpUrl(raw) {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 // 1. Initial curated venues
@@ -169,11 +186,13 @@ for (const s of seatedRaw) {
     notes: `${Math.round(rewardRate)}% back via Seated (gift cards for Amazon/Lyft)`,
   };
 
+  const validBookingUrl = validateHttpUrl(s.primaryBookingProvider?.url);
+
   if (match) {
     match.seated = seatedReward;
     if (s.placesRating && !match.rating) match.rating = s.placesRating;
     if (s.placesReviewCount && !match.reviewCount) match.reviewCount = s.placesReviewCount;
-    if (s.primaryBookingProvider && !match.bookingUrl) match.bookingUrl = s.primaryBookingProvider.url;
+    if (validBookingUrl && !match.bookingUrl) match.bookingUrl = validBookingUrl;
     seatedMerged++;
     continue;
   }
@@ -213,7 +232,7 @@ for (const s of seatedRaw) {
     rating: s.placesRating || s.yelpRating || undefined,
     reviewCount: s.placesReviewCount || s.yelpReviewCount || undefined,
     mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
-    bookingUrl: s.primaryBookingProvider?.url || undefined,
+    bookingUrl: validBookingUrl,
   };
 
   finalVenues.push(newV);

@@ -5,6 +5,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Header } from '../src/components/Header';
 import { FilterBar } from '../src/components/FilterBar';
+import { App } from '../src/App';
 
 function getClassTokens(el: Element): string[] {
   return (el.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean);
@@ -35,8 +36,6 @@ describe('Header mobile reflow', () => {
     const header = container.querySelector('header');
     assert.ok(header, 'header element renders');
     const headerClasses = getClassTokens(header);
-    assert.ok(headerClasses.includes('sm:sticky'), 'header uses sm:sticky');
-    assert.ok(headerClasses.includes('sm:top-0'), 'header uses sm:top-0');
     assert.ok(!headerClasses.includes('sticky'), 'header does not use bare sticky on mobile');
     assert.ok(headerClasses.includes('min-h-14'), 'header uses min-h-14');
     assert.ok(headerClasses.includes('sm:h-14'), 'header preserves sm:h-14 on desktop');
@@ -115,8 +114,6 @@ describe('FilterBar mobile reflow', () => {
     const outerWrapper = container.firstElementChild;
     assert.ok(outerWrapper, 'outer wrapper renders');
     const outerClasses = getClassTokens(outerWrapper);
-    assert.ok(outerClasses.includes('sm:sticky'), 'FilterBar uses sm:sticky');
-    assert.ok(outerClasses.includes('sm:top-14'), 'FilterBar uses sm:top-14');
     assert.ok(!outerClasses.includes('sticky'), 'FilterBar does not use bare sticky on mobile');
 
     const searchInput = container.querySelector('input[type="text"]');
@@ -148,6 +145,26 @@ describe('FilterBar mobile reflow', () => {
       b.textContent?.includes('Reset')
     );
     assert.ok(resetButton, 'Reset button renders inside Row 2 when filters are active');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('scopes the App sticky chrome container to sm:sticky sm:top-0', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => root.render(<App />));
+
+    const header = container.querySelector('header');
+    assert.ok(header, 'header renders in App');
+    const stickyChrome = header.parentElement;
+    assert.ok(stickyChrome, 'sticky chrome wrapper renders around header and filter bar');
+    const wrapperClasses = getClassTokens(stickyChrome);
+    assert.ok(wrapperClasses.includes('sm:sticky'), 'sticky chrome wrapper uses sm:sticky');
+    assert.ok(wrapperClasses.includes('sm:top-0'), 'sticky chrome wrapper uses sm:top-0');
+    assert.ok(!wrapperClasses.includes('sticky'), 'sticky chrome wrapper does not use bare sticky on mobile');
 
     await act(async () => root.unmount());
     container.remove();
