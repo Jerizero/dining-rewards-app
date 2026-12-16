@@ -1,4 +1,5 @@
 import type { Venue } from '../types';
+import { normalizeNeighborhood } from './neighborhoods';
 
 export type SearchableVenue = Pick<
   Venue,
@@ -6,27 +7,60 @@ export type SearchableVenue = Pick<
 >;
 
 /**
- * Trims outer whitespace, collapses internal whitespace runs to a single space,
- * and lowercases the query for case- and spacing-insensitive matching.
+ * Folds Unicode diacritics via NFD decomposition and lowercases the text
+ * so ASCII queries match accented venue names and descriptions.
  */
-export function normalizeSearchQuery(query: string): string {
-  return (query ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+export function normalizeSearchText(text: string): string {
+  return (text ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 /**
- * Builds a normalized, NUL-delimited search string across a venue's searchable fields.
- * Using NUL ('\0') as the field delimiter prevents cross-field substring false positives.
+ * Trims outer whitespace, collapses internal whitespace runs to a single space,
+ * folds diacritics, and lowercases the query for case- and spacing-insensitive matching.
+ */
+export function normalizeSearchQuery(query: string): string {
+  return normalizeSearchText((query ?? '').trim().replace(/\s+/g, ' '));
+}
+
+/**
+ * Normalizes, trims, and splits a search query on whitespace into non-empty tokens.
+ */
+export function tokenizeSearchQuery(query: string): string[] {
+  const normalized = normalizeSearchText(query).trim();
+  if (!normalized) return [];
+  return normalized.split(/\s+/);
+}
+
+/**
+ * Builds a normalized, NUL-delimited search string across a venue's searchable fields,
+ * including its canonical neighborhood name. Using NUL ('\0') as the field delimiter
+ * prevents accidental single-token matches across field boundaries.
  */
 export function buildVenueSearchText(venue: SearchableVenue): string {
   return [
     venue.name || '',
     venue.cuisine || '',
     venue.neighborhood || '',
+    normalizeNeighborhood(venue.neighborhood),
     ...(venue.tags ?? []),
     venue.description || '',
   ]
     .map((field) => normalizeSearchQuery(field))
     .join('\0');
+}
+
+/**
+ * Returns true when tokens is empty or every token appears in haystack.
+ */
+export function matchesSearchTokens(
+  haystack: string,
+  tokens: readonly string[]
+): boolean {
+  if (tokens.length === 0) return true;
+  return tokens.every((token) => haystack.includes(token));
 }
 
 /**

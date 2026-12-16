@@ -14,7 +14,7 @@ import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, sele
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
-import { buildVenueSearchText, matchesVenueSearch, normalizeSearchQuery } from './utils/search';
+import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
@@ -208,7 +208,7 @@ export const App: React.FC = () => {
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
-    const normalizedQuery = normalizeSearchQuery(deferredSearchQuery);
+    const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
@@ -241,8 +241,8 @@ export const App: React.FC = () => {
 
       // 5. Search query
       if (
-        normalizedQuery &&
-        !matchesVenueSearch(venue, normalizedQuery, VENUE_SEARCH_TEXT.get(venue.id))
+        searchTokens.length > 0 &&
+        !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
       ) {
         continue;
       }
