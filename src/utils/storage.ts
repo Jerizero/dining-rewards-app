@@ -1,4 +1,5 @@
 import type { CardProfile } from '../types';
+import { USER_CARDS } from '../data/venues';
 
 const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
@@ -75,12 +76,12 @@ export function saveNeighborhood(neighborhood: string): void {
   }
 }
 
-export function getSavedCards(defaults: CardProfile[]): CardProfile[] {
+export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
   try {
     const raw = localStorage.getItem(CARDS_STORAGE_KEY);
-    if (!raw) return defaults.map((card) => ({ ...card }));
+    if (!raw) return defaultCards.map((card) => ({ ...card }));
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return defaults.map((card) => ({ ...card }));
+    if (!Array.isArray(parsed)) return defaultCards.map((card) => ({ ...card }));
 
     const enabledById = new Map<string, boolean>();
     for (const entry of parsed) {
@@ -96,14 +97,14 @@ export function getSavedCards(defaults: CardProfile[]): CardProfile[] {
       }
     }
 
-    return defaults.map((card) =>
+    return defaultCards.map((card) =>
       enabledById.has(card.id)
         ? { ...card, enabled: enabledById.get(card.id) }
         : { ...card }
     );
   } catch (e) {
     console.error('Failed to read saved cards from localStorage', e);
-    return defaults.map((card) => ({ ...card }));
+    return defaultCards.map((card) => ({ ...card }));
   }
 }
 
