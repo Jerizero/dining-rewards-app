@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -7,16 +7,16 @@ import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
-import { VENUES, USER_CARDS } from './data/venues';
+import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
+import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, calculateDistance, calculateBestStack } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood } from './utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw } from 'lucide-react';
 
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
@@ -46,8 +46,8 @@ export const App: React.FC = () => {
   const [platformFilter, setPlatformFilter] = useState('all');
   const [sortMode, setSortMode] = useState<SortMode>('top-reward');
   
-  // Rent Day calculation (1st of current month)
-  const isActualRentDay = new Date().getDate() === 1;
+  // Rent Day calculation (1st of current month in America/New_York)
+  const isActualRentDay = isNycRentDay();
   const [isRentDay, setIsRentDay] = useState(isActualRentDay);
 
   // Hidden places & Toast
@@ -56,14 +56,7 @@ export const App: React.FC = () => {
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
 
   // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => {
-    try {
-      const saved = localStorage.getItem(CARDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : USER_CARDS;
-    } catch {
-      return USER_CARDS;
-    }
-  });
+  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
 
   // Geolocation
@@ -121,11 +114,7 @@ export const App: React.FC = () => {
       const updated = prev.map((c) =>
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
-      try {
-        localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
+      saveCards(updated);
       return updated;
     });
   };
@@ -187,10 +176,10 @@ export const App: React.FC = () => {
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
-  const venueStacks = useMemo(() => {
-    const stacks = new Map<string, Recommendation>();
+  const venueRankedStacks = useMemo(() => {
+    const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateBestStack(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
     }
     return stacks;
   }, [cards, isRentDay]);
@@ -202,6 +191,7 @@ export const App: React.FC = () => {
       venue: Venue;
       distance: number | undefined;
       stack: Recommendation;
+      higherOverallStack?: Recommendation;
       isOpen: boolean;
     }> = [];
 
@@ -240,8 +230,9 @@ export const App: React.FC = () => {
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
-      const stack = venueStacks.get(venue.id)!;
-      result.push({ venue, distance, stack, isOpen });
+      const rankedStacks = venueRankedStacks.get(venue.id)!;
+      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
+      result.push({ venue, distance, stack, higherOverallStack, isOpen });
     }
 
     // Sorting
@@ -265,7 +256,7 @@ export const App: React.FC = () => {
     platformFilter,
     deferredSearchQuery,
     userLocation,
-    venueStacks,
+    venueRankedStacks,
     sortMode,
     now,
   ]);
@@ -273,6 +264,9 @@ export const App: React.FC = () => {
   const hiddenVenuesList = useMemo(() => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
+
+  const stickyChromeRef = useRef<HTMLDivElement>(null);
+  useStickyChromeOffset(stickyChromeRef);
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -283,47 +277,53 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      {/* Top Header */}
-      <Header
-        userLocation={userLocation}
-        locationLoading={locationLoading}
-        onLocateMe={handleLocateMe}
-        isRentDay={isRentDay}
-        onToggleRentDay={() => setIsRentDay(!isRentDay)}
-        hiddenCount={hiddenIds.length}
-        onOpenHiddenModal={() => setIsModalOpen(true)}
-        onOpenWalletModal={() => setIsWalletOpen(true)}
-        onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
-      />
+      <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
+        {/* Top Header */}
+        <Header
+          userLocation={userLocation}
+          locationLoading={locationLoading}
+          onLocateMe={handleLocateMe}
+          isRentDay={isRentDay}
+          onToggleRentDay={() => setIsRentDay(!isRentDay)}
+          hiddenCount={hiddenIds.length}
+          onOpenHiddenModal={() => setIsModalOpen(true)}
+          onOpenWalletModal={() => setIsWalletOpen(true)}
+          onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+        />
 
-      {/* Smart Filters Sticky Bar */}
-      <FilterBar
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        selectedCuisine={selectedCuisine}
-        onCuisineChange={setSelectedCuisine}
-        selectedNeighborhood={selectedNeighborhood}
-        onNeighborhoodChange={setSelectedNeighborhood}
-        neighborhoods={NEIGHBORHOOD_OPTIONS}
-        openNowOnly={openNowOnly}
-        onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
-        platformFilter={platformFilter}
-        onPlatformFilterChange={setPlatformFilter}
-        sortMode={sortMode}
-        onSortModeChange={setSortMode}
-      />
+        {/* Smart Filters Sticky Bar */}
+        <FilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          selectedCuisine={selectedCuisine}
+          onCuisineChange={setSelectedCuisine}
+          selectedNeighborhood={selectedNeighborhood}
+          onNeighborhoodChange={setSelectedNeighborhood}
+          neighborhoods={NEIGHBORHOOD_OPTIONS}
+          openNowOnly={openNowOnly}
+          onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
+          platformFilter={platformFilter}
+          onPlatformFilterChange={setPlatformFilter}
+          sortMode={sortMode}
+          onSortModeChange={setSortMode}
+        />
+      </div>
 
       {/* Main Feed */}
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 scroll-mt-40 focus:outline-none"
+        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {sortMode === 'closest' ? ' sorted by proximity' : ' sorted by highest reward'}
+            {sortMode === 'closest'
+              ? ' sorted by proximity'
+              : platformFilter !== 'all'
+                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
+                : ' sorted by highest reward'}
           </span>
           {locationNotice && (
             <div
@@ -374,7 +374,7 @@ export const App: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3.5">
-            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, isOpen }) => (
+            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
@@ -382,6 +382,7 @@ export const App: React.FC = () => {
                 isRentDay={isRentDay}
                 distance={distance}
                 stack={stack}
+                higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
@@ -420,6 +421,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal
