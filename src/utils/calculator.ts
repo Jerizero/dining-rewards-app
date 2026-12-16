@@ -27,7 +27,7 @@ export const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
     code: 'inkind-vs-card-linked',
     programs: ['inKind', 'Seated'],
     label: 'Conflict: inKind forfeits Seated',
-    detail: 'Paying in-app with inKind settles via app credit and forfeits Seated card/receipt rewards.',
+    detail: 'Paying in-app with inKind settles via app credit and forfeits Seated card-linked rewards.',
   },
   {
     code: 'seated-booking-vs-third-party',
