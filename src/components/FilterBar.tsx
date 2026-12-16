@@ -9,7 +9,7 @@ interface FilterBarProps {
   onCuisineChange: (c: CuisineType) => void;
   selectedNeighborhood: Neighborhood;
   onNeighborhoodChange: (n: Neighborhood) => void;
-  neighborhoods: readonly Neighborhood[];
+  neighborhoods?: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
   platformFilter: string;
@@ -56,7 +56,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onCuisineChange,
   selectedNeighborhood,
   onNeighborhoodChange,
-  neighborhoods,
+  neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
   platformFilter,
@@ -72,12 +72,12 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     platformFilter !== 'all';
 
   const selectBase =
-    'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 cursor-pointer';
+    'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
 
   return (
     <search
       aria-label="Search and filter spots"
-      className="sticky top-14 z-30 px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90"
+      className="px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90"
     >
       <div className="max-w-2xl mx-auto space-y-2">
         {/* Row 1: Search + Open Now + Sort */}
@@ -90,7 +90,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] border border-slate-700/80 rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:border-emerald-400/60 focus-visible:ring-2 focus-visible:ring-emerald-400/40 transition-colors duration-150"
+              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (
               <button
@@ -108,10 +108,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             type="button"
             aria-pressed={openNowOnly}
             onClick={onToggleOpenNow}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border shrink-0 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               openNowOnly
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                : 'bg-[#141923] border-slate-700/80 text-slate-300 hover:text-white'
+                : 'bg-[#141923] text-slate-300 hover:text-white'
             }`}
           >
             <Clock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -121,8 +121,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <button
             type="button"
             onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
-            aria-label={sortMode === 'top-reward' ? 'Sorted by top reward. Switch to closest' : 'Sorted by closest. Switch to top reward'}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] border border-slate-700/80 text-slate-200 hover:text-white shrink-0 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            aria-label={sortMode === 'top-reward' ? 'Top %, sorted by top reward. Switch to Closest' : 'Closest, sorted by distance. Switch to Top %'}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             title="Toggle sort order"
           >
             <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
@@ -139,7 +139,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             className={`${selectBase} ${
               selectedNeighborhood !== 'All'
                 ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                : 'bg-[#141923] border-slate-700/80 text-slate-200'
+                : 'bg-[#141923] text-slate-200'
             }`}
           >
             {neighborhoods.map((area) => (
@@ -156,7 +156,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             className={`${selectBase} ${
               selectedCuisine !== 'All'
                 ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                : 'bg-[#141923] border-slate-700/80 text-slate-200'
+                : 'bg-[#141923] text-slate-200'
             }`}
           >
             {CUISINES.map((c) => (
@@ -173,7 +173,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             className={`${selectBase} ${
               platformFilter !== 'all'
                 ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                : 'bg-[#141923] border-slate-700/80 text-slate-200'
+                : 'bg-[#141923] text-slate-200'
             }`}
           >
             {PLATFORMS.map((p) => (
