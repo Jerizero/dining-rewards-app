@@ -280,4 +280,101 @@ describe('UndoToast', () => {
 
     await view.unmount();
   });
+
+  it('resets optional timer when resetKey changes while remaining persistent when autoDismissMs is omitted', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let setKey: (next: number) => void = () => {};
+    let dismissCalls = 0;
+
+    function TimedParent() {
+      const [resetKey, setResetKey] = useState(1);
+      setKey = setResetKey;
+      return (
+        <UndoToast
+          message={`Hidden "Spot ${resetKey}"`}
+          onUndo={() => {}}
+          onDismiss={() => {
+            dismissCalls += 1;
+          }}
+          autoDismissMs={1000}
+          resetKey={resetKey}
+        />
+      );
+    }
+
+    const timedView = await renderIntoBody(<TimedParent />);
+
+    await act(async () => {
+      t.mock.timers.tick(700);
+    });
+    await act(async () => setKey(2));
+
+    await act(async () => {
+      t.mock.timers.tick(500);
+    });
+    assert.equal(dismissCalls, 0, 'timer resets on resetKey change');
+
+    await act(async () => {
+      t.mock.timers.tick(550);
+    });
+    assert.equal(dismissCalls, 1, 'dismisses after full duration following resetKey change');
+
+    await timedView.unmount();
+
+    // Without autoDismissMs, changing resetKey still keeps the toast persistent
+    let persistentDismissCalls = 0;
+    let setPersistentKey: (next: number) => void = () => {};
+    function PersistentParent() {
+      const [resetKey, setResetKey] = useState(1);
+      setPersistentKey = setResetKey;
+      return (
+        <UndoToast
+          message={`Hidden "Spot ${resetKey}"`}
+          onUndo={() => {}}
+          onDismiss={() => {
+            persistentDismissCalls += 1;
+          }}
+          resetKey={resetKey}
+        />
+      );
+    }
+
+    const persistentView = await renderIntoBody(<PersistentParent />);
+    await act(async () => setPersistentKey(2));
+    await act(async () => {
+      t.mock.timers.tick(10000);
+    });
+    assert.equal(persistentDismissCalls, 0, 'remains persistent across resetKey updates when autoDismissMs is omitted');
+
+    await persistentView.unmount();
+  });
+
+  it('omits role="status" and aria-live when announce={false} so an external persistent live region can own announcements', async () => {
+    let dismissCalls = 0;
+
+    const view = await renderIntoBody(
+      <UndoToast
+        message='Hidden "Swagat"'
+        onUndo={() => {}}
+        onDismiss={() => {
+          dismissCalls += 1;
+        }}
+        announce={false}
+      />
+    );
+
+    assert.equal(view.container.querySelector('[role="status"]'), null, 'omits role="status" when announce={false}');
+    assert.equal(view.container.querySelector('[aria-live]'), null, 'omits aria-live when announce={false}');
+
+    const dismissButton = view.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notification"]'
+    );
+    assert.ok(dismissButton, 'still renders accessible Dismiss button');
+    await act(async () => {
+      dismissButton.click();
+    });
+    assert.equal(dismissCalls, 1, 'still dismisses on button click');
+
+    await view.unmount();
+  });
 });

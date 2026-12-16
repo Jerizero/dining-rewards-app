@@ -6,6 +6,8 @@ export interface UndoToastProps {
   onUndo: () => void;
   onDismiss: () => void;
   autoDismissMs?: number | null;
+  resetKey?: string | number;
+  announce?: boolean;
 }
 
 function isPositiveTimeout(value: number | null | undefined): value is number {
@@ -17,6 +19,8 @@ export const UndoToast: React.FC<UndoToastProps> = ({
   onUndo,
   onDismiss,
   autoDismissMs = null,
+  resetKey,
+  announce = true,
 }) => {
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -89,7 +93,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     return () => {
       clearTimer();
     };
-  }, [autoDismissMs, clearTimer, startTimer]);
+  }, [autoDismissMs, resetKey, clearTimer, startTimer]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -134,8 +138,8 @@ export const UndoToast: React.FC<UndoToastProps> = ({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role={announce ? 'status' : undefined}
+      aria-live={announce ? 'polite' : undefined}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onFocus={handleFocus}
