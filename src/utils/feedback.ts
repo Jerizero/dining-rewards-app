@@ -236,11 +236,13 @@ export function formatLinearIssueTitle(payload: FeedbackPayload): string {
 }
 
 export function formatLinearIssueBody(payload: FeedbackPayload): string {
-  const safeBodyText = payload.text.replace(/```/g, "'''");
+  const safeBodyText = payload.text.replace(/`{3,}|~{3,}/g, "'''");
   const lines = [
     '## Feedback',
     '',
+    '~~~text',
     safeBodyText,
+    '~~~',
     '',
     '## Context',
     `- **app:** \`${escapeInlineCode(payload.app)}\``,
@@ -250,10 +252,10 @@ export function formatLinearIssueBody(payload: FeedbackPayload): string {
   ];
 
   if (payload.item_name) {
-    lines.push(`- **item_name:** ${escapeInlineCode(payload.item_name)}`);
+    lines.push(`- **item_name:** \`${escapeInlineCode(payload.item_name)}\``);
   }
   if (payload.url) {
-    lines.push(`- **url:** ${escapeInlineCode(payload.url)}`);
+    lines.push(`- **url:** \`${escapeInlineCode(payload.url)}\``);
   }
   if (payload.viewport) {
     lines.push(`- **viewport:** \`${escapeInlineCode(payload.viewport)}\``);

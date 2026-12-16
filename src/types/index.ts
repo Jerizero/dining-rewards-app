@@ -66,6 +66,9 @@ export interface InKindReward {
 export interface SeatedReward {
   available: boolean;
   rewardPercentage: number;
+  baseRewardPercentage?: number;
+  maxRewardPercentage?: number;
+  activationRequired?: boolean;
   bookingRequired: boolean;
   notes?: string;
 }
@@ -74,6 +77,8 @@ export interface BiltReward {
   available: boolean;
   baseMultiplier: number;
   isNeighborhoodPartner: boolean;
+  source?: 'curated' | 'rewards-network-proxy';
+  verified?: boolean;
 }
 
 export interface BlackbirdReward {
