@@ -960,3 +960,5 @@ describe('Location notice dismiss control and retry guard', () => {
     }
   });
 });
+
+import './appErrorBoundary.test';
