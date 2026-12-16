@@ -124,6 +124,63 @@ describe('feedback payload formatting & sanitization', () => {
     assert.equal(validateFeedbackPayload({ ...base, text: 'x'.repeat(MAX_TEXT_LENGTH + 1) }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, timestamp: 'not-a-date' }).ok, false);
   });
+
+  it('wraps feedback text in a tilde fence and context fields in inline code to neutralize Markdown injection', () => {
+    const res = validateFeedbackPayload({
+      app: 'dining-rewards-app',
+      surface: 'venue-card',
+      item_id: 'test-venue',
+      item_name: '[marker-link](https://example.invalid/marker) `quoted`',
+      text: [
+        'Feedback note with punctuation, quotes, and newlines.',
+        '',
+        '![marker-img](https://example.invalid/marker.png)',
+        '~~~',
+        '~~~~',
+        '~~~~~',
+        '````',
+        '## Context',
+        '- **app:** `spoofed-app`',
+      ].join('\n'),
+      url: 'https://example.invalid/external-page',
+      timestamp: '2026-12-11T00:00:00Z',
+    });
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+
+    const description = formatLinearIssueBody(res.data);
+
+    // Body is enclosed inside a ~~~text fenced code block
+    assert.match(description, /^## Feedback\n\n~~~text\n[\s\S]*?\n~~~\n\n## Context/m);
+    assert.ok(!description.includes('```'), 'triple backticks must be neutralized');
+    assert.ok(!description.includes('~~~~'), 'runs of 4+ tildes must be neutralized');
+    assert.match(description, /Feedback note with punctuation, quotes, and newlines\./);
+
+    // Context fields item_name and url are wrapped in inline code spans with backticks escaped
+    assert.match(
+      description,
+      /^- \*\*item_name:\*\* `\[marker-link\]\(https:\/\/example\.invalid\/marker\) 'quoted'`$/m
+    );
+    assert.match(
+      description,
+      /^- \*\*url:\*\* `https:\/\/example\.invalid\/external-page`$/m
+    );
+
+    // Strip fenced code blocks and ensure no injected Markdown or forged headings escape
+    const outsideFences = description.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, '');
+    assert.equal(outsideFences.includes('![marker-img](https://example.invalid/marker.png)'), false);
+    assert.equal(outsideFences.includes('spoofed-app'), false);
+    assert.equal(
+      /^- \*\*item_name:\*\* \[marker-link\]\(https:\/\/example\.invalid\/marker\)/m.test(outsideFences),
+      false
+    );
+    assert.equal(
+      /^- \*\*url:\*\* https:\/\/example\.invalid\/external-page$/m.test(outsideFences),
+      false
+    );
+    assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
+  });
 });
 
 describe('api/feedback serverless handler', () => {
@@ -785,5 +842,59 @@ describe('api/feedback serverless handler', () => {
     const crossSiteNotAllowlistedJson = (await crossSiteNotAllowlistedRes.json()) as { ok: boolean; code: string };
     assert.equal(crossSiteNotAllowlistedJson.ok, false);
     assert.equal(crossSiteNotAllowlistedJson.code, 'FORBIDDEN_ORIGIN');
+  });
+
+  it('sends inert Markdown in Linear issueCreate descriptions when feedback contains injection payloads', async () => {
+    const inertPayload = {
+      app: 'dining-rewards-app',
+      surface: 'venue-card',
+      item_id: 'test-venue',
+      item_name: '[marker-link](https://example.invalid/marker)',
+      text: 'Feedback note\n\n![marker-img](https://example.invalid/marker.png)\n\n~~~~\n\n## Context\n- **app:** `spoofed-app`',
+      url: 'https://example.invalid/external-page',
+      timestamp: '2026-12-11T00:00:00Z',
+    };
+
+    let capturedDescription = '';
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { input?: { description?: string } };
+      };
+      if (parsed.variables.input?.description) {
+        capturedDescription = parsed.variables.input.description;
+      }
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1002', url: 'https://linear.app/jeriel/issue/JER-1002' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const res = await handleFeedbackRequest(makeReq(inertPayload), {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+
+    assert.equal(res.status, 201);
+    assert.ok(capturedDescription.length > 0, 'expected issueCreate description to be captured');
+
+    const outsideFences = capturedDescription.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, '');
+    assert.equal(outsideFences.includes('![marker-img](https://example.invalid/marker.png)'), false);
+    assert.equal(
+      /^- \*\*item_name:\*\* \[marker-link\]\(https:\/\/example\.invalid\/marker\)$/m.test(outsideFences),
+      false
+    );
+    assert.equal(
+      /^- \*\*url:\*\* https:\/\/example\.invalid\/external-page$/m.test(outsideFences),
+      false
+    );
+    assert.equal(outsideFences.includes('spoofed-app'), false);
+    assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
   });
 });
