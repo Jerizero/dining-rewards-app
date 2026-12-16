@@ -1,5 +1,7 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   FEEDBACK_APP_ID,
   MAX_PAYLOAD_BYTES,
@@ -123,6 +125,63 @@ describe('feedback payload formatting & sanitization', () => {
     assert.equal(validateFeedbackPayload({ ...base, text: 'a' }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, text: 'x'.repeat(MAX_TEXT_LENGTH + 1) }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, timestamp: 'not-a-date' }).ok, false);
+  });
+
+  it('wraps feedback text in a tilde fence and context fields in inline code to neutralize Markdown injection', () => {
+    const res = validateFeedbackPayload({
+      app: 'dining-rewards-app',
+      surface: 'venue-card',
+      item_id: 'test-venue',
+      item_name: '[marker-link](https://example.invalid/marker) `quoted`',
+      text: [
+        'Feedback note with punctuation, quotes, and newlines.',
+        '',
+        '![marker-img](https://example.invalid/marker.png)',
+        '~~~',
+        '~~~~',
+        '~~~~~',
+        '````',
+        '## Context',
+        '- **app:** `spoofed-app`',
+      ].join('\n'),
+      url: 'https://example.invalid/external-page',
+      timestamp: '2026-12-11T00:00:00Z',
+    });
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+
+    const description = formatLinearIssueBody(res.data);
+
+    // Body is enclosed inside a ~~~text fenced code block
+    assert.match(description, /^## Feedback\n\n~~~text\n[\s\S]*?\n~~~\n\n## Context/m);
+    assert.ok(!description.includes('```'), 'triple backticks must be neutralized');
+    assert.ok(!description.includes('~~~~'), 'runs of 4+ tildes must be neutralized');
+    assert.match(description, /Feedback note with punctuation, quotes, and newlines\./);
+
+    // Context fields item_name and url are wrapped in inline code spans with backticks escaped
+    assert.match(
+      description,
+      /^- \*\*item_name:\*\* `\[marker-link\]\(https:\/\/example\.invalid\/marker\) 'quoted'`$/m
+    );
+    assert.match(
+      description,
+      /^- \*\*url:\*\* `https:\/\/example\.invalid\/external-page`$/m
+    );
+
+    // Strip fenced code blocks and ensure no injected Markdown or forged headings escape
+    const outsideFences = description.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, '');
+    assert.equal(outsideFences.includes('![marker-img](https://example.invalid/marker.png)'), false);
+    assert.equal(outsideFences.includes('spoofed-app'), false);
+    assert.equal(
+      /^- \*\*item_name:\*\* \[marker-link\]\(https:\/\/example\.invalid\/marker\)/m.test(outsideFences),
+      false
+    );
+    assert.equal(
+      /^- \*\*url:\*\* https:\/\/example\.invalid\/external-page$/m.test(outsideFences),
+      false
+    );
+    assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
   });
 });
 
@@ -785,5 +844,123 @@ describe('api/feedback serverless handler', () => {
     const crossSiteNotAllowlistedJson = (await crossSiteNotAllowlistedRes.json()) as { ok: boolean; code: string };
     assert.equal(crossSiteNotAllowlistedJson.ok, false);
     assert.equal(crossSiteNotAllowlistedJson.code, 'FORBIDDEN_ORIGIN');
+  });
+
+  it('sends inert Markdown in Linear issueCreate descriptions when feedback contains injection payloads', async () => {
+    const inertPayload = {
+      app: 'dining-rewards-app',
+      surface: 'venue-card',
+      item_id: 'test-venue',
+      item_name: '[marker-link](https://example.invalid/marker)',
+      text: 'Feedback note\n\n![marker-img](https://example.invalid/marker.png)\n\n~~~~\n\n## Context\n- **app:** `spoofed-app`',
+      url: 'https://example.invalid/external-page',
+      timestamp: '2026-12-11T00:00:00Z',
+    };
+
+    let capturedDescription = '';
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { input?: { description?: string } };
+      };
+      if (parsed.variables.input?.description) {
+        capturedDescription = parsed.variables.input.description;
+      }
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1002', url: 'https://linear.app/jeriel/issue/JER-1002' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const res = await handleFeedbackRequest(makeReq(inertPayload), {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+
+    assert.equal(res.status, 201);
+    assert.ok(capturedDescription.length > 0, 'expected issueCreate description to be captured');
+
+    const outsideFences = capturedDescription.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, '');
+    assert.equal(outsideFences.includes('![marker-img](https://example.invalid/marker.png)'), false);
+    assert.equal(
+      /^- \*\*item_name:\*\* \[marker-link\]\(https:\/\/example\.invalid\/marker\)$/m.test(outsideFences),
+      false
+    );
+    assert.equal(
+      /^- \*\*url:\*\* https:\/\/example\.invalid\/external-page$/m.test(outsideFences),
+      false
+    );
+    assert.equal(outsideFences.includes('spoofed-app'), false);
+    assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
+  });
+});
+
+describe('vercel.json security headers', () => {
+  interface VercelHeaderEntry {
+    key: string;
+    value: string;
+  }
+
+  interface VercelHeaderRule {
+    source: string;
+    headers: VercelHeaderEntry[];
+  }
+
+  interface VercelConfig {
+    headers?: VercelHeaderRule[];
+  }
+
+  const readVercelConfig = (): VercelConfig => {
+    const raw = readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8');
+    return JSON.parse(raw) as VercelConfig;
+  };
+
+  it('defines baseline HTTP security headers on /(.*) including anti-clickjacking protections', () => {
+    const config = readVercelConfig();
+    assert.ok(Array.isArray(config.headers), 'vercel.json must define a headers array');
+
+    const catchAllRule = config.headers.find((rule) => rule.source === '/(.*)');
+    assert.ok(catchAllRule, 'vercel.json must contain a catch-all /(.*) header rule');
+
+    const headerMap = new Map(
+      catchAllRule.headers.map((entry) => [entry.key.toLowerCase(), entry.value])
+    );
+
+    const csp = headerMap.get('content-security-policy');
+    assert.ok(csp, 'Content-Security-Policy header must be configured');
+    assert.equal(
+      csp,
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+    );
+    const directives = csp.split(';').map((part) => part.trim());
+    assert.ok(directives.includes("frame-ancestors 'none'"), "CSP must include frame-ancestors 'none'");
+    assert.ok(directives.includes("script-src 'self'"), "CSP must restrict script-src to 'self'");
+    assert.doesNotMatch(csp, /unsafe-eval/);
+
+    assert.equal(headerMap.get('x-frame-options'), 'DENY');
+    assert.equal(headerMap.get('x-content-type-options'), 'nosniff');
+    assert.equal(headerMap.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(
+      headerMap.get('permissions-policy'),
+      'camera=(), microphone=(), geolocation=(self)'
+    );
+  });
+
+  it('preserves Cache-Control no-cache rules for /sw.js and /index.html', () => {
+    const config = readVercelConfig();
+    assert.ok(Array.isArray(config.headers));
+
+    for (const source of ['/sw.js', '/index.html']) {
+      const rule = config.headers.find((r) => r.source === source);
+      assert.ok(rule, `vercel.json must preserve header rule for ${source}`);
+      const cacheControl = rule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
+      assert.equal(cacheControl?.value, 'no-cache, no-store, must-revalidate');
+    }
   });
 });
