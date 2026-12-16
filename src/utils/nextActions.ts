@@ -17,8 +17,24 @@ export interface ProgramAction {
   kind: 'program' | 'venue';
 }
 
+export function validateHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[] {
   const out: ProgramAction[] = [];
+  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   if (venue.inKind?.available) {
     out.push({
       program: 'inKind',
@@ -27,21 +43,26 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
     });
   }
   if (venue.seated?.available) {
+    const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+    const max = venue.seated.maxRewardPercentage;
+    const rateText = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
     out.push({
       program: 'Seated',
       kind: 'program',
-      action: venue.seated.bookingRequired
-        ? `Book through Seated to earn ${venue.seated.rewardPercentage}% back on the check.`
-        : `Pay with Seated linked to earn ${venue.seated.rewardPercentage}% back on the check.`,
+      action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
     });
   }
   if (venue.bilt?.available) {
+    const isProxy = venue.bilt.verified === false;
+    const total = venue.bilt.baseMultiplier + 3;
     out.push({
       program: 'Bilt',
       kind: 'program',
-      action: venue.bilt.isNeighborhoodPartner
-        ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`
-        : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${venue.bilt.baseMultiplier + 3}x total).`,
+      action: isProxy
+        ? `Confirm enrollment in the Bilt app (proxy listing), then pay with a Bilt-linked card to earn ~${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ~${total}x total).`
+        : venue.bilt.isNeighborhoodPartner
+          ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${total}x total).`
+          : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${total}x total).`,
     });
   }
   if (venue.resyRewards?.available) {
@@ -49,7 +70,7 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
       program: 'Resy Rewards',
       kind: 'program',
       action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
-      url: venue.bookingUrl,
+      url: safeBookingUrl,
     });
   }
   if (venue.blackbird?.available) {
@@ -61,8 +82,8 @@ export function venueNextActions(venue: Venue, mapsUrl: string): ProgramAction[]
   }
   // The venue itself: directions always work, reservation only when the record carries a link.
   out.push({ program: 'Go', action: 'Get directions.', url: mapsUrl, kind: 'venue' });
-  if (venue.bookingUrl) {
-    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: venue.bookingUrl, kind: 'venue' });
+  if (safeBookingUrl) {
+    out.push({ program: 'Book', action: 'Grab a table on the venue booking page.', url: safeBookingUrl, kind: 'venue' });
   }
   return out;
 }

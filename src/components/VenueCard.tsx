@@ -9,12 +9,11 @@ import {
   ChevronUp, 
   Navigation,
   Smartphone,
-  Camera,
   Radio,
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
 import { freshnessState, rewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 
@@ -24,6 +23,7 @@ interface VenueCardProps {
   isRentDay: boolean;
   distance?: number;
   stack?: Recommendation;
+  higherOverallStack?: Recommendation;
   isOpen?: boolean;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
@@ -35,7 +35,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   userCards,
   isRentDay,
   distance,
-  stack: passedStack,
+  stack: precomputedStack,
+  higherOverallStack,
   isOpen,
   onHideVenue,
   onFlagVenue,
@@ -44,8 +45,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
-  const stack = passedStack ?? calculateBestStack(venue, userCards, isRentDay);
+  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay);
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const neighborhood = (venue.neighborhood || '').trim();
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -59,16 +61,18 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         };
       case 'Seated':
         return {
-          icon: <Camera className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: venue.seated?.bookingRequired ? 'Book Ahead + Upload Receipt' : 'Walk-in + Upload Receipt',
-          desc: 'Pay bill normally with card, then upload photo of receipt in Seated app',
+          icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
+          label: 'Activate Monthly + Linked Card',
+          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       case 'Bilt':
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: 'Swipe Any Linked Card',
-          desc: 'Automatic background earn. No in-app booking or scanning required',
+          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: venue.bilt?.verified === false
+            ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
+            : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
       case 'Blackbird':
@@ -77,6 +81,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           label: 'NFC Puck Tap / In-App Pay',
           desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
+        };
+      case 'Resy Rewards':
+        return {
+          icon: <CreditCard className="w-3 h-3 text-rose-400" aria-hidden="true" />,
+          label: 'Book in Resy Rewards Tab',
+          desc: 'Reserve via the Rewards tab in the Resy iOS app and pay with your enrolled Amex card',
+          bg: 'bg-rose-950/60 border-rose-800/40 text-rose-300',
         };
       default:
         return {
@@ -103,6 +114,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const termsLine = rewardTermsLine(CATALOG_AS_OF, rewardPrograms);
   // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
   const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
+  const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
+  const showBiltRentDay = Boolean(biltCard) && isRentDay;
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
@@ -141,26 +154,23 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </div>
 
             <div className="flex items-center gap-2 mt-2 text-xs text-zinc-400 flex-wrap">
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="min-h-6 min-w-6 py-1 text-zinc-200 hover:text-amber-300 font-medium inline-flex items-center gap-1 underline decoration-white/20 underline-offset-2 hover:decoration-amber-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
-                title={`Open ${venue.name} in Google Maps`}
-              >
-                <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" aria-hidden="true" />
-                {venue.neighborhood}
-              </a>
+              {neighborhood && (
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <MapPin className="w-3.5 h-3.5 text-amber-400/80 shrink-0" aria-hidden="true" />
+                  {neighborhood}
+                </span>
+              )}
 
               {distance !== undefined && (
                 <>
-                  <span className="text-zinc-700" aria-hidden="true">•</span>
+                  {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
                   <span className="text-zinc-300 font-mono text-[11px] tabular-nums">{formatDistance(distance)}</span>
                 </>
               )}
 
-              <span className="text-zinc-700" aria-hidden="true">•</span>
+              {(neighborhood || distance !== undefined) && (
+                <span className="text-zinc-700" aria-hidden="true">•</span>
+              )}
               <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
@@ -211,21 +221,40 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </span>
           )}
 
-          {venue.seated?.available && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Seated {venue.seated.rewardPercentage}%
-            </span>
-          )}
+          {venue.seated?.available && (() => {
+            const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+            const max = venue.seated.maxRewardPercentage;
+            const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+            return (
+              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
+                Seated {rateLabel}
+              </span>
+            );
+          })()}
 
-          {venue.bilt?.available && (
-            <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-              isRentDay
-                ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
-            }`}>
-              Bilt {isRentDay ? `${venue.bilt.baseMultiplier + 6}x Rent Day` : `${venue.bilt.baseMultiplier + 3}x`}
-            </span>
-          )}
+          {venue.bilt?.available && (() => {
+            const isProxy = venue.bilt.verified === false;
+            const rawMultText = showBiltRentDay
+              ? `${venue.bilt.baseMultiplier + (biltCard?.rentDayMultiplier ?? 6)}x Rent Day`
+              : biltCard
+                ? `${venue.bilt.baseMultiplier + (biltCard.diningMultiplier ?? 3)}x`
+                : `+${venue.bilt.baseMultiplier}x`;
+            const multText = `${isProxy ? '~' : ''}${rawMultText}`;
+            return (
+              <span
+                className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
+                  showBiltRentDay
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
+                    : isProxy
+                      ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
+                      : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
+                }`}
+                title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
+              >
+                Bilt {multText}{isProxy ? ' · Unverified' : ''}
+              </span>
+            );
+          })()}
 
           {venue.blackbird?.available && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
@@ -252,14 +281,28 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       <div className="bg-[#10141D] border-t border-slate-800/90 p-3.5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/35 shrink-0 tabular-nums">
-                {stack.effectiveValue}
-              </span>
-              <span className="text-xs font-semibold text-slate-50 leading-snug">
-                {stack.directive}
-              </span>
-            </div>
+            {freshness === 'hidden' ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium text-slate-400 italic">
+                  Reward terms withheld — re-verify before paying
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
+                    freshness === 'muted'
+                      ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                      : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                  }`}
+                >
+                  {stack.effectiveValue}
+                </span>
+                <span className="text-xs font-semibold text-slate-50 leading-snug">
+                  {stack.directive}
+                </span>
+              </div>
+            )}
           </div>
 
           <button
@@ -272,6 +315,27 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
+
+        {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
+        {higherOverallStack && freshness !== 'hidden' && (
+          <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap text-[11px]">
+            <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
+              Higher offer:{' '}
+              <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
+                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+              </strong>
+            </span>
+            {onShowDetails && (
+              <button
+                type="button"
+                onClick={() => onShowDetails(venue)}
+                className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                All programs
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Expandable Step-by-Step Breakdown (streamlined, zero redundant echo) */}
         {expanded && (
