@@ -21,12 +21,24 @@ const nycDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 });
 
-function getNycDateParts(date: Date): {
+type NycDateParts = {
   dayOfWeek: number;
   dayOfMonth: number;
   hour: number;
   minute: number;
-} {
+};
+
+let cachedNycDateParts: { minuteBucket: number; parts: NycDateParts } | null = null;
+
+function getNycDateParts(date: Date): NycDateParts {
+  const timeMs = date.getTime();
+  const isValidTime = !Number.isNaN(timeMs);
+  const minuteBucket = isValidTime ? Math.floor(timeMs / 60_000) : Number.NaN;
+
+  if (isValidTime && cachedNycDateParts && cachedNycDateParts.minuteBucket === minuteBucket) {
+    return cachedNycDateParts.parts;
+  }
+
   let weekday = '';
   let dayOfMonth = 0;
   let hour = 0;
@@ -45,12 +57,18 @@ function getNycDateParts(date: Date): {
     }
   }
 
-  return {
+  const parts: NycDateParts = {
     dayOfWeek: NYC_WEEKDAY_TO_INDEX[weekday] ?? 0,
     dayOfMonth,
     hour,
     minute,
   };
+
+  if (isValidTime) {
+    cachedNycDateParts = { minuteBucket, parts };
+  }
+
+  return parts;
 }
 
 export function isNycRentDay(date: Date = new Date()): boolean {

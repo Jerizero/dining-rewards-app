@@ -1095,3 +1095,70 @@ test('getSavedCards validates localStorage and merges enabled flags onto USER_CA
   }
   localStorage.removeItem(key);
 });
+
+test('isOpenNow minute-bucket cache handles EST, EDT, DST transitions, and minute/midnight boundaries', () => {
+  const satLateNight = [{ days: [6], openHour: 22, closeHour: 26 }]; // Sat 10:00 PM -> Sun 2:00 AM ET
+  const sunEarlyMorning = [{ days: [0], openHour: 1, closeHour: 3 }]; // Sun 1:00 AM -> Sun 3:00 AM ET
+  const sunMidnightSlot = [{ days: [0], openHour: 0, closeHour: 0.5 }]; // Sun 12:00 AM -> 12:30 AM ET
+
+  // DST spring-forward (2026-03-08): 1:59 AM EST (06:59Z) jumps to 3:00 AM EDT (07:00Z)
+  assert.equal(isOpenNow(satLateNight, new Date('2026-03-08T06:59:00Z')), true);  // Sun 1:59:00 AM EST
+  assert.equal(isOpenNow(satLateNight, new Date('2026-03-08T06:59:59Z')), true);  // same minute bucket
+  assert.equal(isOpenNow(satLateNight, new Date('2026-03-08T07:00:00Z')), false); // Sun 3:00:00 AM EDT (past 2 AM close)
+  assert.equal(isOpenNow(sunEarlyMorning, new Date('2026-03-08T07:00:00Z')), true);  // Sun 3:00 AM EDT (inclusive close)
+  assert.equal(isOpenNow(sunEarlyMorning, new Date('2026-03-08T07:01:00Z')), false); // Sun 3:01 AM EDT (closed)
+
+  // DST fall-back (2026-11-01): 1:59 AM EDT (05:59Z) falls back to 1:00 AM EST (06:00Z)
+  assert.equal(isOpenNow(satLateNight, new Date('2026-11-01T05:59:59Z')), true);  // Sun 1:59 AM EDT
+  assert.equal(isOpenNow(satLateNight, new Date('2026-11-01T06:00:00Z')), true);  // Sun 1:00 AM EST (repeated hour)
+  assert.equal(isOpenNow(satLateNight, new Date('2026-11-01T07:00:00Z')), true);  // Sun 2:00 AM EST (inclusive close)
+  assert.equal(isOpenNow(satLateNight, new Date('2026-11-01T07:01:00Z')), false); // Sun 2:01 AM EST (closed)
+
+  // Midnight and minute-boundary invalidation in EST (UTC-5) and EDT (UTC-4)
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-12-13T04:59:00Z')), false); // Sat 11:59:00 PM EST
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-12-13T04:59:59Z')), false); // Sat 11:59:59 PM EST
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-12-13T05:00:00Z')), true);  // Sun 12:00:00 AM EST
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-12-13T05:30:59Z')), true);  // Sun 12:30:59 AM EST (minute=30)
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-12-13T05:31:00Z')), false); // Sun 12:31:00 AM EST
+
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-07-12T03:59:59Z')), false); // Sat 11:59:59 PM EDT
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-07-12T04:00:00Z')), true);  // Sun 12:00:00 AM EDT
+  assert.equal(isOpenNow(sunMidnightSlot, new Date('2026-07-12T04:31:00Z')), false); // Sun 12:31:00 AM EDT
+});
+
+test('isOpenNow handles empty hours and Invalid Date without poisoning the NYC date parts cache', () => {
+  const weekdayLunch = [{ days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 15 }];
+  const validOpen = new Date('2026-12-11T17:55:00Z'); // Fri 12:55 PM EST
+  const validClosed = new Date('2026-12-11T21:00:00Z'); // Fri 4:00 PM EST
+  const invalidDate = new Date(Number.NaN);
+
+  // Empty hours always return true, even with an invalid Date
+  assert.equal(isOpenNow([], invalidDate), true);
+  assert.equal(isOpenNow([], validClosed), true);
+
+  // Prime cache with a valid date, pass an Invalid Date, then verify subsequent calls stay accurate
+  assert.equal(isOpenNow(weekdayLunch, validOpen), true);
+  assert.throws(() => isOpenNow(weekdayLunch, invalidDate), RangeError);
+  assert.throws(() => isNycRentDay(invalidDate), RangeError);
+  assert.equal(isOpenNow(weekdayLunch, validOpen), true);
+  assert.equal(isOpenNow(weekdayLunch, validClosed), false);
+});
+
+test('isOpenNow completes a full pass across all shipped VENUES quickly with cached NYC date parts', () => {
+  const fixedNow = new Date('2026-12-11T18:30:00Z'); // Fri 1:30 PM EST
+  assert.ok(VENUES.length >= 3000, `Expected full catalog, got ${VENUES.length} venues`);
+
+  // Warm the minute bucket once and run a full pass across all VENUES
+  isOpenNow(VENUES[0].hours, fixedNow);
+  const t0 = performance.now();
+  let openCount = 0;
+  for (const venue of VENUES) {
+    if (isOpenNow(venue.hours, fixedNow)) {
+      openCount++;
+    }
+  }
+  const elapsed = performance.now() - t0;
+
+  assert.ok(openCount > 0 && openCount <= VENUES.length);
+  assert.ok(elapsed < 50, `Expected full-catalog isOpenNow pass under 50ms, got ${elapsed.toFixed(2)}ms`);
+});

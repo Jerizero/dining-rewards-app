@@ -206,6 +206,26 @@ export const App: React.FC = () => {
     return stacks;
   }, [cards, isRentDay]);
 
+  const venueOpenStatus = useMemo(() => {
+    const openStatus = new Map<string, boolean>();
+    for (const venue of VENUES) {
+      openStatus.set(venue.id, isOpenNow(venue.hours, now));
+    }
+    return openStatus;
+  }, [now]);
+
+  const venueDistances = useMemo(() => {
+    if (!userLocation) return null;
+    const distances = new Map<string, number>();
+    for (const venue of VENUES) {
+      distances.set(
+        venue.id,
+        calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
+      );
+    }
+    return distances;
+  }, [userLocation]);
+
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
     const normalizedQuery = normalizeSearchQuery(deferredSearchQuery);
@@ -247,13 +267,11 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 6. Open now check (single Date per filter pass)
-      const isOpen = isOpenNow(venue.hours, now);
+      // 6. Open now check (O(1) lookup from memoized status map)
+      const isOpen = venueOpenStatus.get(venue.id) ?? true;
       if (openNowOnly && !isOpen) continue;
 
-      const distance = userLocation
-        ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
-        : undefined;
+      const distance = venueDistances?.get(venue.id);
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       result.push({ venue, distance, stack, higherOverallStack, isOpen });
@@ -279,10 +297,10 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     platformFilter,
     deferredSearchQuery,
-    userLocation,
+    venueDistances,
     venueRankedStacks,
+    venueOpenStatus,
     sortMode,
-    now,
   ]);
 
   const hiddenVenuesList = useMemo(() => {
