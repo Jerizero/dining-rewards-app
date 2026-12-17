@@ -4,8 +4,10 @@ import './filterFocusSuite';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
+import './storage.test';
 import './targetSizes.test';
 import './filterBar.test';
+import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
 import { describe, it } from 'node:test';
@@ -964,6 +966,7 @@ describe('Location notice dismiss control and retry guard', () => {
 });
 
 import './appErrorBoundary.test';
+import './closestSortReset.test';
 
 describe('Cross-tab hidden venues sync', () => {
   it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {

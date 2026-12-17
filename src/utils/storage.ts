@@ -213,19 +213,18 @@ export function getHiddenVenueIds(): string[] {
   }
 }
 
-export function hideVenue(venueId: string): string[];
+export function hideVenue(venueId: string, currentIds?: string[]): string[];
 export function hideVenue(currentIds: string[], venueId: string): string[];
 export function hideVenue(
-  currentIdsOrVenueId: string[] | string,
-  maybeVenueId?: string
+  first: string | string[],
+  second?: string | string[]
 ): string[] {
+  const venueId = Array.isArray(first) ? (second as string) : first;
+  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
   const stored = getHiddenVenueIds();
-  const current = Array.isArray(currentIdsOrVenueId)
-    ? Array.from(new Set([...stored, ...currentIdsOrVenueId]))
+  const current = currentIds
+    ? Array.from(new Set([...stored, ...currentIds]))
     : stored;
-  const venueId = Array.isArray(currentIdsOrVenueId)
-    ? (maybeVenueId as string)
-    : currentIdsOrVenueId;
 
   const updated = current.includes(venueId) ? current : [...current, venueId];
   try {
@@ -236,19 +235,18 @@ export function hideVenue(
   return updated;
 }
 
-export function unhideVenue(venueId: string): string[];
+export function unhideVenue(venueId: string, currentIds?: string[]): string[];
 export function unhideVenue(currentIds: string[], venueId: string): string[];
 export function unhideVenue(
-  currentIdsOrVenueId: string[] | string,
-  maybeVenueId?: string
+  first: string | string[],
+  second?: string | string[]
 ): string[] {
+  const venueId = Array.isArray(first) ? (second as string) : first;
+  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
   const stored = getHiddenVenueIds();
-  const current = Array.isArray(currentIdsOrVenueId)
-    ? Array.from(new Set([...stored, ...currentIdsOrVenueId]))
+  const current = currentIds
+    ? Array.from(new Set([...stored, ...currentIds]))
     : stored;
-  const venueId = Array.isArray(currentIdsOrVenueId)
-    ? (maybeVenueId as string)
-    : currentIdsOrVenueId;
 
   const updated = current.filter((id) => id !== venueId);
   try {
