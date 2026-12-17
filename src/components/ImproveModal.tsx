@@ -66,8 +66,18 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [failedState, setFailedState] = useState<{ reason: string; report: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
+  const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
   const [showValidation, setShowValidation] = useState(false);
+
+  const announceStatus = (text: string) => {
+    setStatusAnnouncement((prev) => ({ text, seq: prev.seq + 1 }));
+  };
+  const clearStatus = () => {
+    setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+  };
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -98,6 +108,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
     if (!isOpen) {
       setSubmitting(false);
+      setSubmittedIssue(null);
+      setFailedState(null);
+      setCopied(false);
+      setCopyFailed(false);
+      clearStatus();
+      setShowValidation(false);
       return () => {
         cancelPendingRequest();
       };
@@ -110,7 +126,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setFailedState(null);
     setCopied(false);
     setCopyFailed(false);
-    setStatusMessage('');
+    clearStatus();
     setShowValidation(false);
 
     return () => {
@@ -175,7 +191,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setSubmittedIssue(null);
     setCopied(false);
     setCopyFailed(false);
-    setStatusMessage('');
+    clearStatus();
 
     try {
       const res = await fetch(endpoint, {
@@ -212,7 +228,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       }
 
       setSubmittedIssue(json.issue);
-      setStatusMessage(`Submitted as ${json.issue.identifier}`);
+      announceStatus(`Submitted as ${json.issue.identifier}`);
     } catch (err) {
       if (
         requestIdRef.current !== requestId ||
@@ -238,13 +254,13 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const handleCopyReport = async () => {
     if (!failedState) return;
     setCopyFailed(false);
-    setStatusMessage('');
+    clearStatus();
 
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(failedState.report);
         setCopied(true);
-        setStatusMessage('Copied report');
+        announceStatus('Copied report');
         return;
       }
     } catch {
@@ -268,7 +284,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       }
       if (ok) {
         setCopied(true);
-        setStatusMessage('Copied report');
+        announceStatus('Copied report');
         return;
       }
     } catch {
@@ -279,7 +295,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     }
 
     setCopyFailed(true);
-    setStatusMessage('Could not copy report. Select text above and press Cmd/Ctrl+C.');
+    announceStatus('Could not copy report. Select text above and press Cmd/Ctrl+C.');
   };
 
   const isVenueSurface = surface === 'venue-card';
@@ -304,7 +320,9 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
         className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
       >
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {statusMessage}
+          {statusAnnouncement.text ? (
+            <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
+          ) : null}
         </div>
 
         {/* Header */}

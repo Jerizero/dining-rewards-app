@@ -23,7 +23,10 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const unhideButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const [statusMessage, setStatusMessage] = useState('');
+  const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
   useDialogA11y({
@@ -36,7 +39,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
-      setStatusMessage('');
+      setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
       setPendingFocusIndex(null);
     }
   }, [isOpen]);
@@ -66,7 +69,10 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
 
   const handleUnhideClick = (venue: Venue, index: number) => {
     setPendingFocusIndex(index);
-    setStatusMessage(`Restored ${venue.name} to feed`);
+    setStatusAnnouncement((prev) => ({
+      text: `Restored ${venue.name} to feed`,
+      seq: prev.seq + 1,
+    }));
     onUnhide(venue.id);
   };
 
@@ -86,7 +92,9 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
       >
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {statusMessage}
+          {statusAnnouncement.text ? (
+            <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
+          ) : null}
         </div>
 
         {/* Header */}

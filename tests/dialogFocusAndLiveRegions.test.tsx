@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
+import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import { ImproveModal } from '../src/components/ImproveModal';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
 import { VENUES } from '../src/data/venues';
@@ -435,6 +436,200 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
       document.execCommand = originalExecCommand;
       await view.unmount();
+    }
+  });
+
+  it('replaces the live-region DOM node on consecutive identical hide and unhide announcements', async () => {
+    // 1. App persistent live region: hide venue A -> unhide via HiddenPlacesModal -> hide venue A again
+    //    (feedStatus still holds `Hidden "<name>"`, so the second hide sets the identical string).
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      const appStatusRegion = view.container.querySelector(
+        '[role="status"][aria-live="polite"][aria-atomic="true"]'
+      )!;
+      assert.ok(appStatusRegion, 'App persistent live region is mounted');
+
+      const firstCard = view.container.querySelector<HTMLElement>('main article')!;
+      const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const firstHideBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
+
+      await act(async () => {
+        firstHideBtn.click();
+      });
+      const firstHideNode = appStatusRegion.querySelector('span');
+      assert.ok(firstHideNode, 'first hide renders a keyed span inside the persistent live region');
+      assert.equal(firstHideNode.textContent, `Hidden "${venueName}"`);
+
+      // Restore the venue via HiddenPlacesModal (without dismissing UndoToast or changing App feedStatus)
+      const hiddenTrigger = view.container.querySelector<HTMLButtonElement>(
+        'header button[aria-label*="hidden"]'
+      )!;
+      await act(async () => {
+        hiddenTrigger.click();
+      });
+      const modalUnhideBtn = view.container.querySelector<HTMLButtonElement>(
+        `[role="dialog"] button[aria-label="Unhide ${venueName}"]`
+      )!;
+      await act(async () => {
+        modalUnhideBtn.click();
+      });
+      const modalCloseBtn = view.container.querySelector<HTMLButtonElement>(
+        '[role="dialog"] button[aria-label="Close hidden places dialog"]'
+      )!;
+      await act(async () => {
+        modalCloseBtn.click();
+      });
+
+      // Hide the same venue again -> identical text, must mount a new keyed span
+      const secondHideBtn = view.container.querySelector<HTMLButtonElement>(
+        `main article button[aria-label="Hide ${venueName}"]`
+      )!;
+      await act(async () => {
+        secondHideBtn.click();
+      });
+      const secondHideNode = appStatusRegion.querySelector('span');
+      assert.ok(secondHideNode, 'second hide renders a keyed span inside the persistent live region');
+      assert.equal(secondHideNode.textContent, `Hidden "${venueName}"`);
+      assert.notEqual(
+        secondHideNode,
+        firstHideNode,
+        'consecutive identical hide message replaces the live-region child node so screen readers announce it'
+      );
+    } finally {
+      await view.unmount();
+    }
+
+    // 2. HiddenPlacesModal persistent live region: unhide two same-named chain branches in a row
+    const baseVenue = VENUES[0];
+    const duplicateBranchA = { ...baseVenue, id: 'dup-branch-a', name: "Joe's Pizza" };
+    const duplicateBranchB = { ...baseVenue, id: 'dup-branch-b', name: "Joe's Pizza" };
+
+    function DuplicateModalHarness() {
+      const [hidden, setHidden] = useState([duplicateBranchA, duplicateBranchB]);
+      return (
+        <HiddenPlacesModal
+          isOpen
+          onClose={() => {}}
+          hiddenVenues={hidden}
+          onUnhide={(id) => setHidden((prev) => prev.filter((v) => v.id !== id))}
+          onRestoreAll={() => setHidden([])}
+        />
+      );
+    }
+
+    const modalView = mount(<DuplicateModalHarness />);
+    await modalView.render();
+
+    try {
+      const dialog = modalView.container.querySelector<HTMLElement>('[role="dialog"]')!;
+      const modalLiveRegion = dialog.querySelector(
+        '[role="status"][aria-live="polite"][aria-atomic="true"]'
+      )!;
+      const unhideButtons = () =>
+        Array.from(
+          dialog.querySelectorAll<HTMLButtonElement>('button[aria-label="Unhide Joe\'s Pizza"]')
+        );
+      assert.equal(unhideButtons().length, 2, 'both same-named branches render in HiddenPlacesModal');
+
+      await act(async () => {
+        unhideButtons()[0].click();
+      });
+      const firstUnhideNode = modalLiveRegion.querySelector('span');
+      assert.ok(firstUnhideNode, 'first unhide renders a keyed span inside modal live region');
+      assert.equal(firstUnhideNode.textContent, "Restored Joe's Pizza to feed");
+
+      await act(async () => {
+        unhideButtons()[0].click();
+      });
+      const secondUnhideNode = modalLiveRegion.querySelector('span');
+      assert.ok(secondUnhideNode, 'second unhide renders a keyed span inside modal live region');
+      assert.equal(secondUnhideNode.textContent, "Restored Joe's Pizza to feed");
+      assert.notEqual(
+        secondUnhideNode,
+        firstUnhideNode,
+        'unhiding a second same-named venue replaces the modal live-region child node'
+      );
+    } finally {
+      await modalView.unmount();
+    }
+  });
+
+  it('clears submittedIssue on close so reopening ImproveModal never focuses stale Done button', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ ok: true, issue: { identifier: 'JER-998', url: 'https://linear.app/jer/issue/JER-998' } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.textContent = 'Open Improve';
+    document.body.appendChild(trigger);
+
+    const view = mount(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+    );
+
+    try {
+      trigger.focus();
+      await view.render();
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+      await act(async () => setInputValue(textarea, 'Test reopen after submit'));
+
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => submitBtn.click());
+      assert.equal(document.activeElement?.textContent?.trim(), 'Done');
+
+      // Close the modal
+      await view.render(
+        <ImproveModal isOpen={false} onClose={() => {}} surface="header" itemId="global" />
+      );
+      assert.equal(document.querySelector('[role="dialog"]'), null, 'dialog unmounts on close');
+
+      // Reopen the modal: stale Done button must not render or capture focus
+      trigger.focus();
+      let rafCallback: FrameRequestCallback | null = null;
+      const originalRaf = window.requestAnimationFrame;
+      window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+        rafCallback = cb;
+        return 1;
+      }) as typeof window.requestAnimationFrame;
+
+      try {
+        await view.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        );
+
+        const reopenedDialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+        const doneButtons = Array.from(reopenedDialog.querySelectorAll('button')).filter(
+          (b) => b.textContent?.trim() === 'Done'
+        );
+        assert.equal(doneButtons.length, 0, 'stale Done button does not render when reopening');
+        const reopenedTextarea = reopenedDialog.querySelector<HTMLTextAreaElement>('textarea');
+        assert.ok(reopenedTextarea, 'feedback form textarea renders immediately on reopen');
+
+        // Run useDialogA11y's animation frame and verify focus moves to textarea (not body)
+        assert.ok(rafCallback, 'useDialogA11y scheduled initial focus animation frame');
+        await act(async () => {
+          rafCallback!(0);
+        });
+        assert.equal(
+          document.activeElement,
+          reopenedTextarea,
+          'reopening after submit focuses the textarea without dropping focus to body'
+        );
+      } finally {
+        window.requestAnimationFrame = originalRaf;
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      await view.unmount();
+      trigger.remove();
     }
   });
 });

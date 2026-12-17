@@ -50,7 +50,13 @@ export const App: React.FC = () => {
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
-  const [feedStatusMessage, setFeedStatusMessage] = useState('');
+  const [feedStatus, setFeedStatus] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
+  const announceFeedStatus = useCallback((text: string) => {
+    setFeedStatus((prev) => ({ text, seq: prev.seq + 1 }));
+  }, []);
   const [pendingFeedFocus, setPendingFeedFocus] = useState<
     | { type: 'index'; index: number }
     | { type: 'venue'; id: string }
@@ -177,9 +183,9 @@ export const App: React.FC = () => {
     }
     if (venue) {
       setUndoToast({ id, name: venue.name });
-      setFeedStatusMessage(`Hidden "${venue.name}"`);
+      announceFeedStatus(`Hidden "${venue.name}"`);
     }
-  }, []);
+  }, [announceFeedStatus]);
 
   const handleFlagVenue = useCallback((venue: Venue) => {
     setFeedbackTarget({ surface: 'venue-card', venue });
@@ -196,7 +202,7 @@ export const App: React.FC = () => {
       const updated = unhideVenue(id);
       setHiddenIds(updated);
       setUndoToast(null);
-      setFeedStatusMessage(`Restored "${name}"`);
+      announceFeedStatus(`Restored "${name}"`);
       setPendingFeedFocus({ type: 'venue', id });
     }
   };
@@ -519,7 +525,7 @@ export const App: React.FC = () => {
 
       {/* Persistent polite live region for hide/undo status updates */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {feedStatusMessage}
+        {feedStatus.text ? <span key={feedStatus.seq}>{feedStatus.text}</span> : null}
       </div>
 
       {/* Undo Toast */}
@@ -530,7 +536,7 @@ export const App: React.FC = () => {
           onUndo={handleUndoHide}
           onDismiss={() => {
             setUndoToast(null);
-            setFeedStatusMessage('');
+            setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
           }}
           announce={false}
         />
