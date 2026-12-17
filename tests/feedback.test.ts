@@ -208,12 +208,28 @@ describe('api/feedback serverless handler', () => {
     });
   }
 
-  it('rejects non-POST methods with 405', async () => {
-    const res = await handleFeedbackRequest(makeReq('', { method: 'GET' }), {
+  it('rejects methods other than GET and POST with 405', async () => {
+    const res = await handleFeedbackRequest(new Request('https://example.test/api/feedback', { method: 'DELETE' }), {
       rateLimiter: createFeedbackRateLimiter(),
     });
     assert.equal(res.status, 405);
-    assert.equal(res.headers.get('allow'), 'POST');
+    assert.equal(res.headers.get('allow'), 'GET, POST');
+  });
+
+  // Dec 17: the Linear key was never set on Vercel, so every report fell back to "copy report"
+  // and nothing noticed. GET is the health check's probe; it never reveals the key.
+  it('GET says 503 configured:false when the Linear key is missing', async () => {
+    const res = await handleFeedbackRequest(makeReq('', { method: 'GET' }), { apiKey: '' });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { ok: false, configured: false });
+  });
+
+  it('GET says 200 configured:true when the key is set, without echoing it', async () => {
+    const res = await handleFeedbackRequest(makeReq('', { method: 'GET' }), { apiKey: 'lin_api_secret' });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.deepEqual(JSON.parse(text), { ok: true, configured: true });
+    assert.ok(!text.includes('lin_api_secret'));
   });
 
   it('enforces payload size cap (413)', async () => {
