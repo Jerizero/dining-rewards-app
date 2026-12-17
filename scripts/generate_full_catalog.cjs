@@ -22,7 +22,7 @@ const blackbirdRaw = hasBlackbirdRaw ? JSON.parse(fs.readFileSync(blackbirdPath,
 const brandsMap = new Map((inkindRaw.brands || []).map(b => [b.slug, b]));
 const tagsMap = new Map((inkindRaw.tags || []).map(t => [t.id, t.name]));
 
-const { getNeighborhood, getCuisine } = require('./classifier.cjs');
+const { getNeighborhood, getBorough, getCuisine, zipOf, UNKNOWN, OUTSIDE } = require('./classifier.cjs');
 
 function getPriceRange(ratingOrStr) {
   if (typeof ratingOrStr === 'number') {
@@ -167,9 +167,9 @@ for (const loc of nycInKind) {
   const lat = loc.address.latitude;
   const lng = loc.address.longitude;
   const address = `${loc.address.street}, ${loc.address.city}, NY ${loc.address.zip_code || ''}`.trim();
-  const neighborhood = getNeighborhood(lat, lng, loc.address.street, loc.address.city);
+  const neighborhood = getNeighborhood(lat, lng, `${loc.address.city || ''}, NY ${loc.address.zip_code || ''}`);
   const brandTagsText = (brand && brand.tags ? brand.tags.map(t => tagsMap.get(t.id)).join(' ') : '');
-  const cuisine = getCuisine(cleanName + ' ' + brandTagsText);
+  const cuisine = getCuisine(brandTagsText, cleanName);
   const priceRange = getPriceRange(brand ? brand.check_average : 'mid');
 
   const tags = [];
@@ -253,8 +253,8 @@ for (const s of seatedRaw) {
   const lat = s.latitude;
   const lng = s.longitude;
   const address = s.address || 'New York, NY';
-  const neighborhood = getNeighborhood(lat, lng, address, s.neighborhood?.name || '');
-  const cuisine = getCuisine((s.primaryCuisine?.name || '') + ' ' + (s.tags ? s.tags.map(t => t.name).join(' ') : ''));
+  const neighborhood = getNeighborhood(lat, lng, address);
+  const cuisine = getCuisine((s.primaryCuisine?.name || '') + ' ' + (s.tags ? s.tags.map(t => t.name).join(' ') : ''), cleanName);
   const priceRange = getPriceRange(s.priceRating);
 
   const tags = (s.tags || []).slice(0, 3).map(t => t.name);
@@ -333,9 +333,9 @@ for (const b of biltRaw) {
 
   const addrObj = loc.address || {};
   const address = `${addrObj.address1 || ''}, ${addrObj.city || 'New York'}, NY ${addrObj.zip || ''}`.trim();
-  const neighborhood = getNeighborhood(lat, lng, address, loc.neighborhood || '');
+  const neighborhood = getNeighborhood(lat, lng, address);
   const cuisinesList = b.details?.cuisines || [];
-  const cuisine = getCuisine(cleanName + ' ' + cuisinesList.join(' '));
+  const cuisine = getCuisine(cuisinesList.join(' '), cleanName);
   const priceRange = getPriceRange(b.details?.priceRange);
 
   const tags = [...cuisinesList.slice(0, 2)];
@@ -414,8 +414,9 @@ for (const bb of blackbirdRaw) {
   }
   seenIds.add(uniqueId);
 
-  const neighborhood = bb.neighborhood || 'Midtown';
-  const cuisine = getCuisine(cleanName + ' ' + (bb.cuisine || ''));
+  // Blackbird sends free-text names (no coordinates); src/utils/neighborhoods.ts normalizes them.
+  const neighborhood = (bb.neighborhood || '').trim() || UNKNOWN;
+  const cuisine = getCuisine(bb.cuisine || '', cleanName);
   const priceRange = getPriceRange(bb.price);
 
   const newV = {
@@ -480,6 +481,54 @@ for (const rr of resyRewardsVenues) {
   finalVenues.push(v);
   venuesByNormName.set(normalizeName(rr.name), v);
 }
+
+// 7. Neighborhoods come from the city's 2020 Neighborhood Tabulation Area polygons
+// (data/geo). Every venue with real coordinates is re-derived, curated ones included.
+// Blackbird venues carry placeholder Midtown coordinates, so they keep their named chip.
+const PLACEHOLDER = (v) => v.lat === 40.7580 && v.lng === -73.9855;
+const unplaced = [];
+let outsideNyc = 0;
+const boroughConflicts = [];
+for (const v of finalVenues) {
+  if (PLACEHOLDER(v)) continue;
+  const chip = getNeighborhood(v.lat, v.lng, v.address);
+  if (chip !== v.neighborhood) {
+    if (Array.isArray(v.tags)) v.tags = v.tags.map((t) => (t === v.neighborhood ? chip : t));
+    v.neighborhood = chip;
+  }
+  if (chip === UNKNOWN) unplaced.push(v);
+  if (chip === OUTSIDE) outsideNyc++;
+  // Sources write "New York City, NY" for every borough, so the ZIP decides: 100xx-102xx is Manhattan.
+  const zip = zipOf(v.address);
+  const saysManhattan = !!zip && zip >= '10001' && zip <= '10299';
+  const boro = getBorough(v.lat, v.lng);
+  if (saysManhattan && boro && boro !== 'Manhattan') boroughConflicts.push(`${v.id} | ${v.address} | ${v.lat},${v.lng} -> ${boro}`);
+}
+console.log(`\nNeighborhoods: ${outsideNyc} venues outside the five boroughs ("${OUTSIDE}"), ${unplaced.length} unplaced ("${UNKNOWN}")`);
+for (const v of unplaced.slice(0, 30)) console.log(`  unplaced: ${v.id} | ${v.address} | ${v.lat},${v.lng}`);
+if (boroughConflicts.length) {
+  console.log(`\nBorough conflicts (address says Manhattan, coordinates say another borough): ${boroughConflicts.length}`);
+  for (const line of boroughConflicts) console.log(`  ${line}`);
+  if (process.env.ALLOW_BOROUGH_CONFLICTS !== '1') {
+    console.error('Refusing to write venues.json with borough conflicts. Fix the coordinates or set ALLOW_BOROUGH_CONFLICTS=1 after review.');
+    process.exit(1);
+  }
+}
+
+// Changes against the catalog being replaced.
+const prevById = new Map(previousVenues.map((v) => [v.id, v]));
+const changed = [];
+for (const v of finalVenues) {
+  const p = prevById.get(v.id);
+  if (!p) continue;
+  const fields = [];
+  if (p.neighborhood !== v.neighborhood) fields.push(`neighborhood ${p.neighborhood} -> ${v.neighborhood}`);
+  if (p.cuisine !== v.cuisine) fields.push(`cuisine ${p.cuisine} -> ${v.cuisine}`);
+  if (fields.length) changed.push({ v, fields, hood: p.neighborhood !== v.neighborhood, cui: p.cuisine !== v.cuisine });
+}
+console.log(`\nChanged vs current venues.json: ${changed.filter((c) => c.hood).length} neighborhood, ${changed.filter((c) => c.cui).length} cuisine`);
+const step = Math.max(1, Math.floor(changed.length / 20));
+for (let i = 0; i < changed.length && i / step < 20; i += step) console.log(`  ${changed[i].v.name}: ${changed[i].fields.join('; ')}`);
 
 console.log(`\n=== CATALOG SUMMARY ===`);
 console.log(`Total Venues in Directory: ${finalVenues.length}`);
