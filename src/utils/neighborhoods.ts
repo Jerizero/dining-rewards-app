@@ -7,6 +7,9 @@ const NEIGHBORHOOD_ALIASES: Record<string, Neighborhood> = {
   'Upper West Side (Broadway)': 'Upper West Side',
   'Pera Mediterranean Brasserie - Bryant Park': 'Bryant Park',
   'Thai Pavilion NYC - Midtown West': 'Midtown',
+  // Blackbird's free-text names for the Gramercy & Murray Hill polygon chip.
+  Gramercy: 'Gramercy & Murray Hill',
+  'Murray Hill': 'Gramercy & Murray Hill',
 };
 
 /**
