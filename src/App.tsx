@@ -12,7 +12,7 @@ import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, requestLocation } from './utils/location';
+import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesVenueSearch, normalizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
@@ -49,7 +49,8 @@ export const App: React.FC = () => {
   // Hidden places & Toast
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [undoToast, setUndoToast] = useState<{ id: string; name: string } | null>(null);
+  const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
+  const undoActionIdRef = useRef(0);
 
   // Wallet Customizer Modal
   const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
@@ -62,6 +63,7 @@ export const App: React.FC = () => {
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
+  const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
@@ -99,7 +101,7 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
-    sortMode,
+    effectiveSortMode,
     isRentDay,
   ]);
 
@@ -136,33 +138,57 @@ export const App: React.FC = () => {
     setLocationLoading(true);
     try {
       const outcome = locationOutcome(await requestLocation(navigator.geolocation));
-      if (!isMountedRef.current || requestId !== locationRequestIdRef.current) {
+      if (!isMountedRef.current) {
         return;
       }
+      const isCurrent = requestId === locationRequestIdRef.current;
       if (outcome.userLocation) {
         setUserLocation(outcome.userLocation);
-        setSortMode('closest');
-        setLocationNotice(null);
-      } else {
+        if (isCurrent) {
+          setSortMode('closest');
+          setLocationNotice(null);
+        }
+      } else if (isCurrent) {
         setLocationNotice(outcome.notice);
       }
     } finally {
-      if (requestId === locationRequestIdRef.current) {
-        locationInFlightRef.current = false;
-        if (isMountedRef.current) {
-          setLocationLoading(false);
-        }
+      locationInFlightRef.current = false;
+      if (isMountedRef.current) {
+        setLocationLoading(false);
       }
     }
+  };
+
+  const handleSortModeChange = (nextMode: SortMode) => {
+    if (nextMode === 'closest' && userLocation === null) {
+      void handleLocateMe();
+      return;
+    }
+    setSortMode(nextMode);
+  };
+
+  const handleResetFilters = () => {
+    locationRequestIdRef.current += 1;
+    setSearchQuery('');
+    setSelectedCuisine('All');
+    setSelectedNeighborhood('All');
+    setOpenNowOnly(false);
+    setPlatformFilter('all');
+    setSortMode('top-reward');
+    setLocationNotice(null);
   };
 
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
     const venue = VENUES.find((v) => v.id === id);
-    const updated = hideVenue(id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => hideVenue(id, prev));
     if (venue) {
-      setUndoToast({ id, name: venue.name });
+      undoActionIdRef.current += 1;
+      const actionId = undoActionIdRef.current;
+      setUndoStack((prev) => [
+        ...prev.filter((entry) => entry.id !== id),
+        { id, name: venue.name, actionId },
+      ]);
     }
   }, []);
 
@@ -174,25 +200,29 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
-  // Undo hide action
+  // Undo hide action (LIFO)
   const handleUndoHide = () => {
-    if (undoToast) {
-      const updated = unhideVenue(undoToast.id);
-      setHiddenIds(updated);
-      setUndoToast(null);
-    }
+    const top = undoStack[undoStack.length - 1];
+    if (!top) return;
+    setHiddenIds((prev) => unhideVenue(top.id, prev));
+    setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
   };
+
+  const handleDismissUndo = useCallback(() => {
+    setUndoStack([]);
+  }, []);
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
-    const updated = unhideVenue(id);
-    setHiddenIds(updated);
+    setHiddenIds((prev) => unhideVenue(id, prev));
+    setUndoStack((prev) => prev.filter((entry) => entry.id !== id));
   };
 
   // Restore all hidden action
   const handleRestoreAll = () => {
     const updated = resetHiddenVenues();
     setHiddenIds(updated);
+    setUndoStack([]);
     setIsModalOpen(false);
   };
 
@@ -261,14 +291,12 @@ export const App: React.FC = () => {
 
     // Sorting
     result.sort((a, b) => {
-      if (sortMode === 'closest') {
+      if (effectiveSortMode === 'closest') {
         if (a.distance !== undefined && b.distance !== undefined) {
           return a.distance - b.distance;
         }
-      } else if (sortMode === 'top-reward') {
-        return b.stack.rawPercentValue - a.stack.rawPercentValue;
       }
-      return 0;
+      return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
 
     return result;
@@ -281,7 +309,7 @@ export const App: React.FC = () => {
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
-    sortMode,
+    effectiveSortMode,
     now,
   ]);
 
@@ -294,6 +322,7 @@ export const App: React.FC = () => {
     return venueRankedStacks.get(detailVenue.id);
   }, [detailVenue, venueRankedStacks]);
 
+  const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   useStickyChromeOffset(stickyChromeRef);
 
@@ -333,8 +362,10 @@ export const App: React.FC = () => {
           onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
           platformFilter={platformFilter}
           onPlatformFilterChange={setPlatformFilter}
-          sortMode={sortMode}
-          onSortModeChange={setSortMode}
+          sortMode={effectiveSortMode}
+          onSortModeChange={handleSortModeChange}
+          locationLoading={locationLoading}
+          onResetFilters={handleResetFilters}
         />
       </div>
 
@@ -349,7 +380,7 @@ export const App: React.FC = () => {
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {sortMode === 'closest'
+            {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
@@ -402,12 +433,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => {
                 mainRef.current?.focus();
-                setSearchQuery('');
-                setSelectedCuisine('All');
-                setSelectedNeighborhood('All');
-                setOpenNowOnly(false);
-                setPlatformFilter('all');
-                setSortMode('top-reward');
+                handleResetFilters();
               }}
               className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
@@ -451,12 +477,12 @@ export const App: React.FC = () => {
       </main>
 
       {/* Undo Toast */}
-      {undoToast && (
+      {activeUndo && (
         <UndoToast
-          key={undoToast.id}
-          message={`Hidden "${undoToast.name}"`}
+          message={`Hidden "${activeUndo.name}"`}
           onUndo={handleUndoHide}
-          onDismiss={() => setUndoToast(null)}
+          onDismiss={handleDismissUndo}
+          resetKey={activeUndo.actionId}
         />
       )}
 
