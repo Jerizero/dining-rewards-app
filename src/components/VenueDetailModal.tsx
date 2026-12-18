@@ -42,7 +42,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   const open = isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
-  const rankedStacks = providedRankedStacks ?? calculateRankedStacks(venue, userCards, isRentDay, { asOf, now });
+  const rankedStacks =
+    providedRankedStacks && providedRankedStacks.length > 0
+      ? providedRankedStacks
+      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);
