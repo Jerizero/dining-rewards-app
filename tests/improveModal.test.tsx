@@ -7,6 +7,7 @@ import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './storage.test';
 import './targetSizes.test';
+import './dialogFocusAndLiveRegions.test';
 import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';

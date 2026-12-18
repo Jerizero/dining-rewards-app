@@ -51,6 +51,23 @@ export const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
+  const [feedStatus, setFeedStatus] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
+  const announceFeedStatus = useCallback((text: string) => {
+    setFeedStatus((prev) => ({ text, seq: prev.seq + 1 }));
+  }, []);
+  const [pendingFeedFocus, setPendingFeedFocus] = useState<
+    | { type: 'index'; index: number }
+    | { type: 'venue'; id: string }
+    | null
+  >(null);
+
+  const mainRef = useRef<HTMLElement>(null);
+  const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
+  const improveButtonRef = useRef<HTMLButtonElement>(null);
+  const visibleVenueIdsRef = useRef<string[]>([]);
 
   // Wallet Customizer Modal
   const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
@@ -74,7 +91,6 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
-  const mainRef = useRef<HTMLElement>(null);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -180,8 +196,12 @@ export const App: React.FC = () => {
 
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
+    const hiddenIndex = visibleVenueIdsRef.current.indexOf(id);
     const venue = VENUES.find((v) => v.id === id);
     setHiddenIds((prev) => hideVenue(id, prev));
+    if (hiddenIndex !== -1) {
+      setPendingFeedFocus({ type: 'index', index: hiddenIndex });
+    }
     if (venue) {
       undoActionIdRef.current += 1;
       const actionId = undoActionIdRef.current;
@@ -189,8 +209,9 @@ export const App: React.FC = () => {
         ...prev.filter((entry) => entry.id !== id),
         { id, name: venue.name, actionId },
       ]);
+      announceFeedStatus(`Hidden "${venue.name}"`);
     }
-  }, []);
+  }, [announceFeedStatus]);
 
   const handleFlagVenue = useCallback((venue: Venue) => {
     setFeedbackTarget({ surface: 'venue-card', venue });
@@ -206,10 +227,13 @@ export const App: React.FC = () => {
     if (!top) return;
     setHiddenIds((prev) => unhideVenue(top.id, prev));
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
+    announceFeedStatus(`Restored "${top.name}"`);
+    setPendingFeedFocus({ type: 'venue', id: top.id });
   };
 
   const handleDismissUndo = useCallback(() => {
     setUndoStack([]);
+    setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
   }, []);
 
   // Unhide action
@@ -313,6 +337,58 @@ export const App: React.FC = () => {
     now,
   ]);
 
+  const visibleVenues = useMemo(
+    () => filteredVenues.slice(0, visibleCount),
+    [filteredVenues, visibleCount]
+  );
+  visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
+
+  useEffect(() => {
+    if (!pendingFeedFocus) return;
+
+    const findVenuePrimaryLink = (venueId: string): HTMLElement | null => {
+      const links = mainRef.current?.querySelectorAll<HTMLElement>('a[data-venue-primary-link]');
+      if (!links) return null;
+      for (const link of links) {
+        if (link.getAttribute('data-venue-primary-link') === venueId) {
+          return link;
+        }
+      }
+      return null;
+    };
+
+    if (pendingFeedFocus.type === 'venue') {
+      const link = findVenuePrimaryLink(pendingFeedFocus.id);
+      if (link?.isConnected) {
+        link.focus();
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus();
+      }
+      setPendingFeedFocus(null);
+      return;
+    }
+
+    const currentVisibleIds = visibleVenueIdsRef.current;
+    if (currentVisibleIds.length === 0) {
+      if (resetFiltersButtonRef.current?.isConnected) {
+        resetFiltersButtonRef.current.focus();
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus();
+      }
+      setPendingFeedFocus(null);
+      return;
+    }
+
+    const targetIndex = Math.min(pendingFeedFocus.index, currentVisibleIds.length - 1);
+    const targetLink = findVenuePrimaryLink(currentVisibleIds[targetIndex]);
+    if (targetLink?.isConnected) {
+      targetLink.focus();
+    } else if (mainRef.current?.isConnected) {
+      mainRef.current.focus();
+    }
+    setPendingFeedFocus(null);
+  }, [pendingFeedFocus, visibleVenues]);
+
   const hiddenVenuesList = useMemo(() => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
@@ -342,6 +418,7 @@ export const App: React.FC = () => {
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+          improveButtonRef={improveButtonRef}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -425,6 +502,7 @@ export const App: React.FC = () => {
               Try toggling off "Open Now", clearing your search, or unhiding spots.
             </p>
             <button
+              ref={resetFiltersButtonRef}
               type="button"
               onClick={() => {
                 mainRef.current?.focus();
@@ -438,7 +516,7 @@ export const App: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3.5">
-            {filteredVenues.slice(0, visibleCount).map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
+            {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
@@ -471,6 +549,11 @@ export const App: React.FC = () => {
         )}
       </main>
 
+      {/* Persistent polite live region for hide/undo status updates */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {feedStatus.text ? <span key={feedStatus.seq}>{feedStatus.text}</span> : null}
+      </div>
+
       {/* Undo Toast */}
       {activeUndo && (
         <UndoToast
@@ -478,6 +561,7 @@ export const App: React.FC = () => {
           onUndo={handleUndoHide}
           onDismiss={handleDismissUndo}
           resetKey={activeUndo.actionId}
+          announce={false}
         />
       )}
 
@@ -495,6 +579,7 @@ export const App: React.FC = () => {
         hiddenVenues={hiddenVenuesList}
         onUnhide={handleUnhideVenue}
         onRestoreAll={handleRestoreAll}
+        fallbackFocusRef={improveButtonRef}
       />
 
       {/* Wallet Settings Modal */}

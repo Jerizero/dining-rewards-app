@@ -66,10 +66,22 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [failedState, setFailedState] = useState<{ reason: string; report: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
   const [showValidation, setShowValidation] = useState(false);
+
+  const announceStatus = (text: string) => {
+    setStatusAnnouncement((prev) => ({ text, seq: prev.seq + 1 }));
+  };
+  const clearStatus = () => {
+    setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+  };
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const doneButtonRef = useRef<HTMLButtonElement>(null);
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
@@ -96,6 +108,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
     if (!isOpen) {
       setSubmitting(false);
+      setSubmittedIssue(null);
+      setFailedState(null);
+      setCopied(false);
+      setCopyFailed(false);
+      clearStatus();
+      setShowValidation(false);
       return () => {
         cancelPendingRequest();
       };
@@ -108,12 +126,20 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setFailedState(null);
     setCopied(false);
     setCopyFailed(false);
+    clearStatus();
     setShowValidation(false);
 
     return () => {
       cancelPendingRequest();
     };
   }, [isOpen, surface, itemId]);
+
+  useEffect(() => {
+    if (!isOpen || !submittedIssue) return;
+    if (doneButtonRef.current?.isConnected) {
+      doneButtonRef.current.focus();
+    }
+  }, [isOpen, submittedIssue]);
 
   if (!isOpen) return null;
 
@@ -165,6 +191,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setSubmittedIssue(null);
     setCopied(false);
     setCopyFailed(false);
+    clearStatus();
 
     try {
       const res = await fetch(endpoint, {
@@ -201,6 +228,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       }
 
       setSubmittedIssue(json.issue);
+      announceStatus(`Submitted as ${json.issue.identifier}`);
     } catch (err) {
       if (
         requestIdRef.current !== requestId ||
@@ -226,17 +254,21 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const handleCopyReport = async () => {
     if (!failedState) return;
     setCopyFailed(false);
+    clearStatus();
 
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(failedState.report);
         setCopied(true);
+        announceStatus('Copied report');
         return;
       }
     } catch {
       // Fall through to execCommand fallback below.
     }
 
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     try {
       const el = document.createElement('textarea');
       el.value = failedState.report;
@@ -247,15 +279,23 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       el.select();
       const ok = document.execCommand('copy');
       document.body.removeChild(el);
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
       if (ok) {
         setCopied(true);
+        announceStatus('Copied report');
         return;
       }
     } catch {
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
       // Fall through to honest inline notice.
     }
 
     setCopyFailed(true);
+    announceStatus('Could not copy report. Select text above and press Cmd/Ctrl+C.');
   };
 
   const isVenueSurface = surface === 'venue-card';
@@ -279,6 +319,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
         tabIndex={-1}
         className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
       >
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusAnnouncement.text ? (
+            <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
+          ) : null}
+        </div>
+
         {/* Header */}
         <div className="px-4 py-3.5 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -336,6 +382,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
             <div className="flex justify-end">
               <button
+                ref={doneButtonRef}
                 type="button"
                 onClick={onClose}
                 className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-[background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
