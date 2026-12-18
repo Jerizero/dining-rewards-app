@@ -12,7 +12,7 @@ import {
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile, Recommendation } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
 import {
   effectiveVerifiedAt,
@@ -26,6 +26,7 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  valuations?: PointValuations;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -41,6 +42,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  valuations,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -55,7 +57,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
+  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const neighborhood = (venue.neighborhood || '').trim();
 
@@ -137,7 +139,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
   const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
   const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
-  const showBiltRentDay = Boolean(biltCard) && isRentDay;
+  const showBiltRentDay = Boolean(biltCard && isRentDay && biltCard.rentDayMultiplier && biltCard.rentDayMultiplier > biltCard.diningMultiplier);
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
@@ -277,8 +279,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
-            const rawMultText = showBiltRentDay
-              ? `${venue.bilt.baseMultiplier + (biltCard?.rentDayMultiplier ?? 6)}x Rent Day`
+            const rawMultText = showBiltRentDay && biltCard?.rentDayMultiplier
+              ? `${venue.bilt.baseMultiplier + biltCard.rentDayMultiplier}x Rent Day`
               : biltCard
                 ? `${venue.bilt.baseMultiplier + (biltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;

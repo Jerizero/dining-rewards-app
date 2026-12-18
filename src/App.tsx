@@ -8,14 +8,25 @@ import { WalletModal } from './components/WalletModal';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { VENUES, USER_CARDS } from './data/venues';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import {
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  getSavedNeighborhood,
+  saveNeighborhood,
+  loadWalletCards,
+  saveWalletCards,
+  loadPointValuations,
+  savePointValuations,
+} from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -70,8 +81,24 @@ export const App: React.FC = () => {
   const visibleVenueIdsRef = useRef<string[]>([]);
 
   // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
+  const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
+  const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+
+  const activeCardCount = useMemo(
+    () => cards.filter((c) => c.enabled !== false).length,
+    [cards]
+  );
+  const hasBiltCard = useMemo(
+    () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
+    [cards]
+  );
+
+  useEffect(() => {
+    if (!hasBiltCard && isRentDay) {
+      setIsRentDay(false);
+    }
+  }, [hasBiltCard, isRentDay]);
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -140,9 +167,40 @@ export const App: React.FC = () => {
       const updated = prev.map((c) =>
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
-      saveCards(updated);
+      saveWalletCards(updated);
       return updated;
     });
+  };
+
+  const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
+    setCards((prev) => {
+      const updated = prev.map((c) =>
+        c.id === cardId ? { ...c, diningMultiplier: multiplier } : c
+      );
+      saveWalletCards(updated);
+      return updated;
+    });
+  };
+
+  const handleAddCustomCard = (card: CardProfile) => {
+    setCards((prev) => {
+      const updated = [...prev, card];
+      saveWalletCards(updated);
+      return updated;
+    });
+  };
+
+  const handleDeleteCustomCard = (cardId: string) => {
+    setCards((prev) => {
+      const updated = prev.filter((c) => c.id !== cardId);
+      saveWalletCards(updated);
+      return updated;
+    });
+  };
+
+  const handleUpdateValuations = (next: PointValuations) => {
+    setValuations(next);
+    savePointValuations(next);
   };
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
@@ -255,10 +313,10 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
     }
     return stacks;
-  }, [cards, isRentDay]);
+  }, [cards, isRentDay, valuations]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -418,6 +476,8 @@ export const App: React.FC = () => {
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+          activeCardCount={activeCardCount}
+          hasBiltCard={hasBiltCard}
           improveButtonRef={improveButtonRef}
         />
 
@@ -522,6 +582,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                valuations={valuations}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -570,6 +631,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        valuations={valuations}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
@@ -587,7 +649,12 @@ export const App: React.FC = () => {
         isOpen={isWalletOpen}
         onClose={() => setIsWalletOpen(false)}
         cards={cards}
+        valuations={valuations}
         onToggleCard={handleToggleCard}
+        onUpdateCardMultiplier={handleUpdateCardMultiplier}
+        onAddCustomCard={handleAddCustomCard}
+        onDeleteCustomCard={handleDeleteCustomCard}
+        onUpdateValuations={handleUpdateValuations}
       />
 
       {/* Improve / Flag Feedback Modal */}
