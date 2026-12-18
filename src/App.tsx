@@ -24,7 +24,6 @@ import {
   resetHiddenVenues,
   loadViewState,
   saveViewState,
-  hasSavedRentDay,
   getLocalDateKey,
   getSavedCards,
   saveCards,
@@ -45,9 +44,6 @@ export const App: React.FC = () => {
   // Lazily hydrate unified view state once before first render
   const [initialViewState] = useState(() =>
     loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
-  );
-  const [rentDayOverrideDate, setRentDayOverrideDate] = useState<string | null>(() =>
-    hasSavedRentDay(initialDate) ? getLocalDateKey(initialDate) : null
   );
 
   // State
@@ -131,17 +127,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const lastSyncedViewStateRef = useRef<{
-    searchQuery: string;
-    selectedCuisine: CuisineType;
-    selectedNeighborhood: Neighborhood;
-    openNowOnly: boolean;
-    platformFilter: string;
-    sortMode: SortMode;
-    isRentDay: boolean;
-    rentDayOverrideDate: string | null;
-  } | null>(null);
-
   // Sync hidden venues and view state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -152,13 +137,6 @@ export const App: React.FC = () => {
       if (e.key === VIEW_STATE_KEY || e.key === null) {
         const syncDate = new Date();
         const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
-        const nextRentDayOverrideDate = hasSavedRentDay(syncDate)
-          ? getLocalDateKey(syncDate)
-          : null;
-        lastSyncedViewStateRef.current = {
-          ...synced,
-          rentDayOverrideDate: nextRentDayOverrideDate,
-        };
         setSearchQuery(synced.searchQuery);
         setSelectedCuisine(synced.selectedCuisine);
         setSelectedNeighborhood(synced.selectedNeighborhood);
@@ -166,50 +144,48 @@ export const App: React.FC = () => {
         setPlatformFilter(synced.platformFilter);
         setSortMode(synced.sortMode);
         setIsRentDay(synced.isRentDay);
-        setRentDayOverrideDate(nextRentDayOverrideDate);
       }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  // Persist unified view state whenever any control changes
-  useEffect(() => {
-    const synced = lastSyncedViewStateRef.current;
-    if (
-      synced &&
-      synced.searchQuery === searchQuery &&
-      synced.selectedCuisine === selectedCuisine &&
-      synced.selectedNeighborhood === selectedNeighborhood &&
-      synced.openNowOnly === openNowOnly &&
-      synced.platformFilter === platformFilter &&
-      synced.sortMode === sortMode &&
-      synced.isRentDay === isRentDay &&
-      synced.rentDayOverrideDate === rentDayOverrideDate
-    ) {
-      lastSyncedViewStateRef.current = null;
-      return;
-    }
-    lastSyncedViewStateRef.current = null;
-    saveViewState({
-      searchQuery,
-      selectedCuisine,
-      selectedNeighborhood,
-      openNowOnly,
-      platformFilter,
-      sortMode,
-      ...(rentDayOverrideDate ? { isRentDay, rentDayDate: rentDayOverrideDate } : {}),
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    saveViewState({ searchQuery: value });
+  };
+
+  const handleCuisineChange = (value: CuisineType) => {
+    setSelectedCuisine(value);
+    saveViewState({ selectedCuisine: value });
+  };
+
+  const handleNeighborhoodChange = (value: Neighborhood) => {
+    setSelectedNeighborhood(value);
+    saveViewState({ selectedNeighborhood: value });
+  };
+
+  const handleToggleOpenNow = () => {
+    setOpenNowOnly((prev) => {
+      const next = !prev;
+      saveViewState({ openNowOnly: next });
+      return next;
     });
-  }, [
-    searchQuery,
-    selectedCuisine,
-    selectedNeighborhood,
-    openNowOnly,
-    platformFilter,
-    sortMode,
-    isRentDay,
-    rentDayOverrideDate,
-  ]);
+  };
+
+  const handlePlatformFilterChange = (value: string) => {
+    setPlatformFilter(value);
+    saveViewState({ platformFilter: value });
+  };
+
+  const handleToggleRentDay = () => {
+    const dateKey = getLocalDateKey();
+    setIsRentDay((prev) => {
+      const next = !prev;
+      saveViewState({ isRentDay: next, rentDayDate: dateKey });
+      return next;
+    });
+  };
 
   // Save cards to storage
   const handleToggleCard = (cardId: string) => {
@@ -239,6 +215,7 @@ export const App: React.FC = () => {
         setUserLocation(outcome.userLocation);
         if (isCurrent) {
           setSortMode('closest');
+          saveViewState({ sortMode: 'closest' });
           setLocationNotice(null);
         }
       } else if (isCurrent) {
@@ -258,6 +235,7 @@ export const App: React.FC = () => {
       return;
     }
     setSortMode(nextMode);
+    saveViewState({ sortMode: nextMode });
   };
 
   const handleResetFilters = () => {
@@ -269,6 +247,14 @@ export const App: React.FC = () => {
     setPlatformFilter('all');
     setSortMode('top-reward');
     setLocationNotice(null);
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
   };
 
   // Hide action with Undo toast
@@ -430,10 +416,7 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onLocateMe={handleLocateMe}
           isRentDay={isRentDay}
-          onToggleRentDay={() => {
-            setRentDayOverrideDate(getLocalDateKey());
-            setIsRentDay((prev) => !prev);
-          }}
+          onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenIds.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
@@ -443,16 +426,16 @@ export const App: React.FC = () => {
         {/* Smart Filters Sticky Bar */}
         <FilterBar
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={handleSearchChange}
           selectedCuisine={selectedCuisine}
-          onCuisineChange={setSelectedCuisine}
+          onCuisineChange={handleCuisineChange}
           selectedNeighborhood={selectedNeighborhood}
-          onNeighborhoodChange={setSelectedNeighborhood}
+          onNeighborhoodChange={handleNeighborhoodChange}
           neighborhoods={NEIGHBORHOOD_OPTIONS}
           openNowOnly={openNowOnly}
-          onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
+          onToggleOpenNow={handleToggleOpenNow}
           platformFilter={platformFilter}
-          onPlatformFilterChange={setPlatformFilter}
+          onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}

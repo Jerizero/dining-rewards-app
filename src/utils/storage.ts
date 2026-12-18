@@ -167,11 +167,18 @@ export function loadViewState(
   }
 }
 
-export function saveViewState(state: SaveViewStateInput): void {
+export function saveViewState(state: Partial<SaveViewStateInput>): void {
   try {
     let existing: Record<string, unknown> = {};
     const raw = localStorage.getItem(VIEW_STATE_KEY);
-    if (raw) {
+    if (raw === null) {
+      if (state.selectedNeighborhood === undefined) {
+        const legacyNeighborhood = getSavedNeighborhood();
+        if (legacyNeighborhood) {
+          existing.selectedNeighborhood = legacyNeighborhood;
+        }
+      }
+    } else {
       try {
         const parsed: unknown = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -184,12 +191,14 @@ export function saveViewState(state: SaveViewStateInput): void {
 
     const payload: Record<string, unknown> = {
       ...existing,
-      searchQuery: state.searchQuery,
-      selectedCuisine: state.selectedCuisine,
-      selectedNeighborhood: state.selectedNeighborhood,
-      openNowOnly: state.openNowOnly,
-      platformFilter: state.platformFilter,
-      sortMode: state.sortMode,
+      ...(state.searchQuery !== undefined ? { searchQuery: state.searchQuery } : {}),
+      ...(state.selectedCuisine !== undefined ? { selectedCuisine: state.selectedCuisine } : {}),
+      ...(state.selectedNeighborhood !== undefined
+        ? { selectedNeighborhood: state.selectedNeighborhood }
+        : {}),
+      ...(state.openNowOnly !== undefined ? { openNowOnly: state.openNowOnly } : {}),
+      ...(state.platformFilter !== undefined ? { platformFilter: state.platformFilter } : {}),
+      ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
       ...(typeof state.isRentDay === 'boolean'
         ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }
         : {}),
@@ -222,17 +231,15 @@ export function hideVenue(
   const venueId = Array.isArray(first) ? (second as string) : first;
   const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
   const stored = getHiddenVenueIds();
-  const current = currentIds
-    ? Array.from(new Set([...stored, ...currentIds]))
-    : stored;
-
-  const updated = current.includes(venueId) ? current : [...current, venueId];
+  const updated = stored.includes(venueId) ? stored : [...stored, venueId];
   try {
     localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
   } catch (e) {
     console.error('Failed to save hidden venue', e);
+    const fallback = currentIds ?? stored;
+    return fallback.includes(venueId) ? fallback : [...fallback, venueId];
   }
-  return updated;
 }
 
 export function unhideVenue(venueId: string, currentIds?: string[]): string[];
@@ -244,17 +251,15 @@ export function unhideVenue(
   const venueId = Array.isArray(first) ? (second as string) : first;
   const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
   const stored = getHiddenVenueIds();
-  const current = currentIds
-    ? Array.from(new Set([...stored, ...currentIds]))
-    : stored;
-
-  const updated = current.filter((id) => id !== venueId);
+  const updated = stored.filter((id) => id !== venueId);
   try {
     localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
   } catch (e) {
     console.error('Failed to unhide venue', e);
+    const fallback = currentIds ?? stored;
+    return fallback.filter((id) => id !== venueId);
   }
-  return updated;
 }
 
 export function resetHiddenVenues(): string[] {

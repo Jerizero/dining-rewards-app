@@ -1082,4 +1082,71 @@ describe('Cross-tab view state sync', () => {
       container.remove();
     }
   });
+
+  it('preserves another tab filters when a stale tab toggles Open Now before storage event fires', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Tab 1 saves West Village, and storage event has NOT fired in Tab 2 yet
+      saveViewState({ selectedNeighborhood: 'West Village' });
+
+      // Tab 2 still has 'All' in React state and toggles Open Now
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Open'
+      );
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => {
+        openNowBtn.click();
+      });
+
+      const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(saved.openNowOnly, true);
+      assert.equal(saved.selectedNeighborhood, 'West Village');
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not resurrect cleared hidden venues when a stale tab hides a venue before storage event fires', async () => {
+    localStorage.clear();
+    const venueA = VENUES[0];
+    const venueB = VENUES[1];
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Tab 2 clears hidden list, and storage event has NOT fired in Tab 1 yet
+      localStorage.removeItem(HIDDEN_KEY);
+
+      // Tab 1 (still holding [venueA.id, venueB.id] in state) hides a visible venue
+      const hideBtn = container.querySelector<HTMLButtonElement>(
+        'main article button[aria-label*="Hide"], main article button[title*="Hide"]'
+      );
+      assert.ok(hideBtn, 'rendered venue card has a Hide button');
+      await act(async () => {
+        hideBtn.click();
+      });
+
+      const storedAfterHide = getHiddenVenueIds();
+      assert.equal(storedAfterHide.length, 1);
+      assert.equal(storedAfterHide.includes(venueA.id), false);
+      assert.equal(storedAfterHide.includes(venueB.id), false);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

@@ -1087,6 +1087,38 @@ test('clearAppStorage also removes unified VIEW_STATE_KEY', () => {
   });
 });
 
+test('hideVenue and unhideVenue do not resurrect venues cleared by another tab when given stale currentIds', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Tab 2 cleared hidden list (storage is empty), while Tab 1 still has stale ['A', 'B']
+    assert.deepEqual(unhideVenue(['A', 'B'], 'A'), []);
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    // Tab 1 hides 'C' with stale ['A', 'B'] -> must persist only ['C'], not resurrect A or B
+    assert.deepEqual(hideVenue(['A', 'B'], 'C'), ['C']);
+    assert.deepEqual(getHiddenVenueIds(), ['C']);
+  });
+});
+
+test('saveViewState partial patch preserves other tabs filters and migrates legacy neighborhood on first write', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Legacy neighborhood exists before unified key is written
+    saveNeighborhood('West Village');
+    saveViewState({ openNowOnly: true });
+    const afterFirstPatch = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(afterFirstPatch.selectedNeighborhood, 'West Village');
+    assert.equal(afterFirstPatch.openNowOnly, true);
+
+    // Another tab updates searchQuery without overwriting neighborhood or openNowOnly
+    saveViewState({ searchQuery: 'pasta' });
+    const afterSecondPatch = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(afterSecondPatch.selectedNeighborhood, 'West Village');
+    assert.equal(afterSecondPatch.openNowOnly, true);
+    assert.equal(afterSecondPatch.searchQuery, 'pasta');
+  });
+});
+
 test('getHiddenVenueIds validates array and string elements and tolerates storage errors', () => {
   const prevStorage = (globalThis as Record<string, unknown>).localStorage;
   const store = new Map<string, string>();
