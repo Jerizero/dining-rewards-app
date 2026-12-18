@@ -968,12 +968,12 @@ describe('Location notice dismiss control and retry guard', () => {
   });
 });
 
-describe('WalletModal Point Values (cpp) input', () => {
+describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
   it('allows typing intermediate decimal strings like 1.5 and commits/clamps on blur or Enter', async () => {
     const updates: Array<Record<string, number>> = [];
+    const noop = () => {};
     function Harness() {
       const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
-      const noop = () => {};
       return (
         <WalletModal isOpen onClose={noop} cards={USER_CARDS} valuations={valuations}
           onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop}
@@ -984,15 +984,14 @@ describe('WalletModal Point Values (cpp) input', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => root.render(<Harness />));
+    assert.ok(container.textContent?.includes('6x Rent Day'), 'shows Rent Day badge at default 3x dining');
     await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
-
     const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
     assert.equal(amexInput.value, '2');
     const setVal = (val: string) => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(amexInput, val);
       amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
     };
-
     for (const draft of ['1', '1.', '1.5']) {
       await act(async () => setVal(draft));
       assert.equal(amexInput.value, draft);
@@ -1002,13 +1001,29 @@ describe('WalletModal Point Values (cpp) input', () => {
     assert.equal(updates.length, 1);
     assert.equal(updates[0]['Amex MR'], 1.5);
     assert.equal(amexInput.value, '1.5');
-
     await act(async () => setVal('9.5'));
     await act(async () => { amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); });
     assert.equal(updates.length, 2);
     assert.equal(updates[1]['Amex MR'], 5);
     assert.equal(amexInput.value, '5');
+    await act(async () => root.unmount());
+    container.remove();
+  });
 
+  it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
+    const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
+    const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />));
+    assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 6}x Rent Day`), 'shows Rent Day badge at default 3x dining');
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />));
+    assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 8}x`), 'shows edited dining total');
+    assert.ok(!container.textContent?.includes('Rent Day'), 'omits Rent Day suffix when diningMultiplier > rentDayMultiplier');
+    const noop = () => {};
+    await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+    assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
     await act(async () => root.unmount());
     container.remove();
   });

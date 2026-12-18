@@ -2,14 +2,7 @@ import React, { useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import {
-  DEFAULT_POINT_VALUATIONS,
-  MIN_MULTIPLIER,
-  MAX_MULTIPLIER,
-  clampMultiplier,
-  clampValuation,
-  getPointCpp,
-} from '../utils/calculator';
+import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
 
 interface WalletModalProps {
   isOpen: boolean;
@@ -23,27 +16,12 @@ interface WalletModalProps {
   onUpdateValuations: (valuations: PointValuations) => void;
 }
 
-const POINT_TYPES: PointType[] = [
-  'Amex MR',
-  'Bilt Points',
-  'Chase UR',
-  'CapOne Miles',
-  'Cash Back',
-];
+const POINT_TYPES: PointType[] = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
-  {
-    label: 'Cash 1.0¢',
-    values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 },
-  },
-  {
-    label: 'Balanced 1.5¢',
-    values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Cash Back': 1.0 },
-  },
-  {
-    label: 'Transfer Max',
-    values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Cash Back': 1.0 },
-  },
+  { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
+  { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Cash Back': 1.0 } },
+  { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Cash Back': 1.0 } },
 ];
 
 function formatCpp(cpp: number): string {
@@ -72,12 +50,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newMultiplier, setNewMultiplier] = useState('3');
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
 
-  useDialogA11y({
-    isOpen,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: closeButtonRef,
-  });
+  useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
 
   if (!isOpen) return null;
 
@@ -96,14 +69,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     const trimmed = newName.trim();
     if (!trimmed) return;
     const mult = clampMultiplier(parseFloat(newMultiplier), 3);
-    onAddCustomCard({
-      id: `custom-${Date.now()}`,
-      name: trimmed,
-      diningMultiplier: mult,
-      pointType: newPointType,
-      enabled: true,
-      isCustom: true,
-    });
+    onAddCustomCard({ id: `custom-${Date.now()}`, name: trimmed, diningMultiplier: mult, pointType: newPointType, enabled: true, isCustom: true });
     setNewName('');
     setNewMultiplier('3');
     setNewPointType('Cash Back');
@@ -124,10 +90,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     if (raw === undefined) return;
     const parsed = parseFloat(raw);
     if (Number.isFinite(parsed)) {
-      onUpdateValuations({
-        ...valuations,
-        [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]),
-      });
+      onUpdateValuations({ ...valuations, [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]) });
     }
     clearCppDraft(pt);
   };
@@ -244,7 +207,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       <span className={`font-semibold text-sm ${isEnabled ? 'text-white' : 'text-zinc-300'}`}>
                         {card.name}
                       </span>
-                      {card.rentDayMultiplier && (
+                      {card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
                           {card.rentDayMultiplier}x Rent Day
                         </span>

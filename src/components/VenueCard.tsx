@@ -139,7 +139,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
   const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
   const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
-  const showBiltRentDay = Boolean(biltCard) && isRentDay;
+  const showBiltRentDay = Boolean(biltCard && isRentDay && biltCard.rentDayMultiplier && biltCard.rentDayMultiplier > biltCard.diningMultiplier);
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
@@ -279,8 +279,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
-            const rawMultText = showBiltRentDay && biltCard
-              ? `${venue.bilt.baseMultiplier + Math.max(biltCard.diningMultiplier, biltCard.rentDayMultiplier ?? 6)}x Rent Day`
+            const rawMultText = showBiltRentDay && biltCard?.rentDayMultiplier
+              ? `${venue.bilt.baseMultiplier + biltCard.rentDayMultiplier}x Rent Day`
               : biltCard
                 ? `${venue.bilt.baseMultiplier + (biltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;
