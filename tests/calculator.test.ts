@@ -18,6 +18,13 @@ import {
   unhideVenue,
   resetHiddenVenues,
 } from '../src/utils/storage';
+import {
+  normalizeSearchText,
+  tokenizeSearchQuery,
+  buildVenueSearchText,
+  matchesSearchTokens,
+  matchesVenueSearch,
+} from '../src/utils/search';
 import type { CardProfile, Venue } from '../src/types';
 
 const baseVenue: Venue = {
@@ -1609,4 +1616,156 @@ test('Rent Day never drops a card below its edited diningMultiplier when diningM
   assert.ok(!onRentDay.warnings.some((w) => w.code === 'rent-day-cap'));
   const onRentDayBiltVenue = calculateBestStack(biltVenue, boostedBilt, true);
   assert.ok(!onRentDayBiltVenue.warnings.some((w) => w.code === 'rent-day-cap'));
+});
+
+// Diacritic folding and tokenized venue search tests
+
+test('normalizeSearchText and tokenizeSearchQuery fold diacritics, lowercase, and split whitespace', () => {
+  assert.equal(normalizeSearchText('Rezdôra'), 'rezdora');
+  assert.equal(normalizeSearchText('OLIO E PIÙ'), 'olio e piu');
+  assert.equal(normalizeSearchText('Café Cluny'), 'cafe cluny');
+  assert.equal(normalizeSearchText(''), '');
+
+  assert.deepEqual(tokenizeSearchQuery('italian soho'), ['italian', 'soho']);
+  assert.deepEqual(tokenizeSearchQuery('  Italian   SoHo  '), ['italian', 'soho']);
+  assert.deepEqual(tokenizeSearchQuery('\tPizza\n  Brooklyn \r\n'), ['pizza', 'brooklyn']);
+  assert.deepEqual(tokenizeSearchQuery('Rezdôra'), ['rezdora']);
+  assert.deepEqual(tokenizeSearchQuery('Olio e Più'), ['olio', 'e', 'piu']);
+  assert.deepEqual(tokenizeSearchQuery(''), []);
+  assert.deepEqual(tokenizeSearchQuery('   \t\n  '), []);
+  assert.deepEqual(tokenizeSearchQuery('\u0301'), []);
+});
+
+test('tokenized venue search supports cross-field queries, reversed tokens, extra whitespace, and aliased neighborhoods', () => {
+  const sohoItalian = buildVenueSearchText({
+    name: "L'Artusi",
+    cuisine: 'Italian',
+    neighborhood: 'SoHo',
+    tags: ['Handmade Pasta', 'Wine'],
+    description: 'Lively spot for pasta and cocktails.',
+  });
+  const brooklynPizza = buildVenueSearchText({
+    name: 'Lucali',
+    cuisine: 'Italian',
+    neighborhood: 'Brooklyn',
+    tags: ['Pizza', 'BYOB'],
+    description: 'Wood-fired brick oven pizza.',
+  });
+  const aliasedNeighborhood = buildVenueSearchText({
+    name: 'Spygold',
+    cuisine: 'Cocktails & Bar',
+    neighborhood: 'Husdon Yards',
+    tags: ['Cocktails'],
+    description: 'Elevated cocktail lounge.',
+  });
+
+  // Prebuilt search text is already lowercased and diacritic-folded
+  assert.equal(sohoItalian.includes("l'artusi"), true);
+  assert.equal(sohoItalian.includes("L'Artusi"), false);
+
+  // Cross-field, reversed order, and extra whitespace
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('italian soho')), true);
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('soho italian')), true);
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('  soho   italian  ')), true);
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery("l'artusi")), true);
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('italian brooklyn')), false);
+
+  assert.equal(matchesSearchTokens(brooklynPizza, tokenizeSearchQuery('pizza brooklyn')), true);
+  assert.equal(matchesSearchTokens(brooklynPizza, tokenizeSearchQuery('brooklyn pizza')), true);
+  assert.equal(matchesSearchTokens(brooklynPizza, tokenizeSearchQuery('pizza soho')), false);
+
+  // Aliased neighborhood matches canonical name and raw label
+  assert.equal(matchesSearchTokens(aliasedNeighborhood, tokenizeSearchQuery('hudson yards')), true);
+  assert.equal(matchesSearchTokens(aliasedNeighborhood, tokenizeSearchQuery('spygold hudson yards')), true);
+  assert.equal(matchesSearchTokens(aliasedNeighborhood, tokenizeSearchQuery('husdon yards')), true);
+
+  // Empty/whitespace queries match all venues; NUL boundary blocks single-token field spillover
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('')), true);
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('   ')), true);
+  assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('italiansoho')), false);
+});
+
+test('tokenized venue search folds diacritics for both accented queries and ASCII lookups', () => {
+  const rezdora = buildVenueSearchText({
+    name: 'Rezdôra',
+    cuisine: 'Italian',
+    neighborhood: 'Flatiron',
+    tags: ['Pasta'],
+    description: 'Emilia-Romagna pasta.',
+  });
+  const olioEPiu = buildVenueSearchText({
+    name: 'OLIO E PIÙ',
+    cuisine: 'Italian',
+    neighborhood: 'West Village',
+    tags: ['Trattoria'],
+    description: 'Classic Italian trattoria.',
+  });
+
+  assert.equal(rezdora.includes('rezdora'), true);
+  assert.equal(rezdora.includes('Rezdôra'), false);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('Rezdôra')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora flatiron')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora soho')), false);
+
+  assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('olio e piu')), true);
+  assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('Olio e Più')), true);
+  assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('piu west village')), true);
+
+  // Single-character tokens require a word-start boundary (avoiding mid-word noise while preserving prefix typing)
+  const olioPiuMidWordE = buildVenueSearchText({
+    name: 'Olio Più',
+    cuisine: 'Italian',
+    neighborhood: 'Midtown',
+    tags: ['Trattoria'],
+    description: 'Great Italian restaurant.',
+  });
+  assert.equal(matchesSearchTokens(olioPiuMidWordE, tokenizeSearchQuery('olio e piu')), false);
+  assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('italian w')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('italian s')), false);
+
+  // matchesVenueSearch also folds diacritics via buildVenueSearchText + normalizeSearchQuery
+  const rezdoraVenue = {
+    name: 'Rezdôra',
+    cuisine: 'Italian',
+    neighborhood: 'Flatiron',
+    tags: ['Pasta'],
+    description: 'Emilia-Romagna pasta.',
+  };
+  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora'), true);
+  assert.equal(matchesVenueSearch(rezdoraVenue, 'Rezdôra'), true);
+  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora', rezdora), true);
+});
+
+test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const searchCatalog = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens));
+  };
+
+  assert.equal(searchCatalog('').length, VENUES.length);
+  assert.equal(searchCatalog('   ').length, VENUES.length);
+
+  const italianSoho = searchCatalog('italian soho');
+  assert.ok(italianSoho.length > 0, 'Expected matches for "italian soho"');
+  assert.deepEqual(
+    searchCatalog('soho italian').map((v) => v.id),
+    italianSoho.map((v) => v.id)
+  );
+
+  const pizzaBrooklyn = searchCatalog('pizza brooklyn');
+  assert.ok(pizzaBrooklyn.length > 0, 'Expected matches for "pizza brooklyn"');
+
+  const rezdoraMatches = searchCatalog('rezdora');
+  assert.ok(rezdoraMatches.some((v) => v.name === 'Rezdôra'), 'Expected "rezdora" to match Rezdôra');
+
+  const olioMatches = searchCatalog('olio e piu');
+  assert.ok(olioMatches.some((v) => v.name === 'OLIO E PIÙ'), 'Expected "olio e piu" to match OLIO E PIÙ');
+
+  const hudsonYardsAliasMatches = searchCatalog('spygold hudson yards');
+  assert.ok(
+    hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
+    'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
+  );
 });
