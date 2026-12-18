@@ -207,7 +207,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
       assert.doesNotMatch(getStatusBannerText(container), /sorted by proximity/);
 
-      const notice = container.querySelector('[role="status"]');
+      const notice = container.querySelector('main [role="status"]');
       assert.ok(notice, 'amber locationNotice renders');
       assert.ok(notice.textContent?.includes(LOCATION_OFF_NOTICE));
 
@@ -225,7 +225,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(getCalls(), 2);
       assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
       assert.match(getStatusBannerText(container), /sorted by proximity/);
-      assert.equal(container.querySelector('[role="status"]'), null, 'locationNotice cleared after grant');
+      assert.equal(container.querySelector('main [role="status"]'), null, 'locationNotice cleared after grant');
     } finally {
       await unmount();
     }
@@ -315,7 +315,7 @@ describe('Closest toggle geolocation & unified reset', () => {
         getSortButton(container).click();
       });
 
-      assert.ok(container.querySelector('[role="status"]'), 'locationNotice visible after denial');
+      assert.ok(container.querySelector('main [role="status"]'), 'locationNotice visible after denial');
       const resetBtn = getFilterBarResetButton(container);
       assert.ok(resetBtn, 'FilterBar Reset visible when search is active');
 
@@ -324,7 +324,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       });
 
       assert.equal(searchInput.value, '');
-      assert.equal(container.querySelector('[role="status"]'), null, 'locationNotice cleared by FilterBar Reset');
+      assert.equal(container.querySelector('main [role="status"]'), null, 'locationNotice cleared by FilterBar Reset');
     } finally {
       await unmount();
     }
@@ -364,7 +364,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %', 'stays in Top % after Reset');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
-      assert.equal(container.querySelector('[role="status"]'), null, 'no location notice shown');
+      assert.equal(container.querySelector('main [role="status"]'), null, 'no location notice shown');
 
       // Toggling Closest later reuses the cached coordinates without re-prompting
       await act(async () => {
@@ -410,7 +410,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
-      assert.equal(container.querySelector('[role="status"]'), null, 'suppressed stale locationNotice after Reset');
+      assert.equal(container.querySelector('main [role="status"]'), null, 'suppressed stale locationNotice after Reset');
     } finally {
       await unmount();
     }

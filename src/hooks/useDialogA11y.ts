@@ -15,16 +15,29 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+function isFocusableElement(el: HTMLElement | null | undefined): el is HTMLElement {
+  return Boolean(
+    el &&
+      el.isConnected &&
+      el !== document.body &&
+      el !== document.documentElement &&
+      !el.hasAttribute('disabled') &&
+      el.getAttribute('aria-hidden') !== 'true' &&
+      typeof el.focus === 'function'
+  );
+}
+
 interface UseDialogA11yOptions {
   isOpen: boolean;
   onClose: () => void;
   containerRef: RefObject<HTMLElement | null>;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
  * Shared accessible dialog behavior:
- * - Captures trigger element on open and restores focus on close
+ * - Captures trigger element on open and restores focus on close (with fallback chain)
  * - Moves initial focus inside the dialog
  * - Traps Tab / Shift+Tab within the dialog
  * - Dismisses on Escape
@@ -35,26 +48,33 @@ export function useDialogA11y({
   onClose,
   containerRef,
   initialFocusRef,
+  fallbackFocusRef,
 }: UseDialogA11yOptions) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const fallbackFocusRefLatest = useRef(fallbackFocusRef);
+  fallbackFocusRefLatest.current = fallbackFocusRef;
 
   useEffect(() => {
     if (!isOpen) return;
 
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const mountedContainer = containerRef.current;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const rafId = window.requestAnimationFrame(() => {
+      const container = containerRef.current;
+      if (container && document.activeElement && container.contains(document.activeElement)) {
+        return;
+      }
       const preferred = initialFocusRef?.current;
       if (preferred && typeof preferred.focus === 'function') {
         preferred.focus();
         return;
       }
-      const container = containerRef.current;
       if (!container) return;
       const focusables = getFocusableElements(container);
       if (focusables.length > 0) {
@@ -103,8 +123,37 @@ export function useDialogA11y({
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (previouslyFocused && previouslyFocused.isConnected) {
+
+      const active = document.activeElement;
+      const shouldRestoreFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        (mountedContainer !== null && mountedContainer.contains(active));
+
+      if (!shouldRestoreFocus) return;
+
+      if (isFocusableElement(previouslyFocused)) {
         previouslyFocused.focus();
+        return;
+      }
+
+      const fallback = fallbackFocusRefLatest.current?.current;
+      if (isFocusableElement(fallback)) {
+        fallback.focus();
+        return;
+      }
+
+      const main = document.querySelector<HTMLElement>('main[tabindex], main#main-content');
+      if (isFocusableElement(main)) {
+        main.focus();
+        if (document.activeElement === main) return;
+      }
+
+      const header = document.querySelector<HTMLElement>('header');
+      const headerFocusable = header ? getFocusableElements(header)[0] : null;
+      if (isFocusableElement(headerFocusable)) {
+        headerFocusable.focus();
       }
     };
   }, [isOpen, containerRef, initialFocusRef]);
