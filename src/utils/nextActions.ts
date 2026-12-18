@@ -50,6 +50,18 @@ export function validateHttpUrl(raw: unknown): string | undefined {
 export function venueNextActions(
   venue: Venue,
   mapsUrl: string,
+  options?: NextActionsOptions
+): ProgramAction[];
+export function venueNextActions(
+  venue: Venue,
+  mapsUrl: string,
+  userCards: CardProfile[],
+  isRentDay?: boolean,
+  options?: NextActionsOptions
+): ProgramAction[];
+export function venueNextActions(
+  venue: Venue,
+  mapsUrl: string,
   userCardsOrOptions?: CardProfile[] | NextActionsOptions,
   isRentDayArg: boolean = false,
   optionsArg?: NextActionsOptions
