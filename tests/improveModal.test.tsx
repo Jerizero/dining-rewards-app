@@ -1149,4 +1149,83 @@ describe('Cross-tab view state sync', () => {
       container.remove();
     }
   });
+
+  it('hydrates stale React filters from storage before persisting a local toggle so UI matches storage', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Tab 1 selects West Village; storage event has NOT fired in Tab 2 yet
+      saveViewState({ selectedNeighborhood: 'West Village' });
+
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Neighborhood"]'
+      );
+      assert.equal(neighborhoodSelect?.value, 'All');
+
+      // Tab 2 toggles Open Now -> React UI should hydrate West Village immediately
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Open'
+      );
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => {
+        openNowBtn.click();
+      });
+
+      assert.equal(neighborhoodSelect?.value, 'West Village');
+      const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(saved.selectedNeighborhood, 'West Village');
+      assert.equal(saved.openNowOnly, true);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not clobber in-progress local edits when another tab fires a VIEW_STATE_KEY storage event', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const searchInput = container.querySelector<HTMLInputElement>('search input');
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Neighborhood"]'
+      );
+      assert.ok(searchInput, 'FilterBar renders search input');
+
+      // Tab 2 types a search query locally
+      const setInputValue = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      await act(async () => {
+        setInputValue?.call(searchInput, 'ramen');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(searchInput.value, 'ramen');
+
+      // Tab 1 writes a different search query (or reset) and selects West Village
+      saveViewState({ searchQuery: '', selectedNeighborhood: 'West Village' });
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
+      });
+
+      // Dirty searchQuery in Tab 2 is preserved while non-dirty neighborhood syncs
+      assert.equal(searchInput.value, 'ramen');
+      assert.equal(neighborhoodSelect?.value, 'West Village');
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

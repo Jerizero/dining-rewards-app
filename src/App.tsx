@@ -18,6 +18,7 @@ import { buildVenueSearchText, matchesVenueSearch, normalizeSearchQuery } from '
 import {
   HIDDEN_KEY,
   VIEW_STATE_KEY,
+  type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
@@ -36,6 +37,25 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
 );
 
+type ViewStateField = keyof PersistedViewState;
+
+const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
+  'searchQuery',
+  'selectedCuisine',
+  'selectedNeighborhood',
+  'openNowOnly',
+  'platformFilter',
+  'sortMode',
+];
+
+function readRawViewState(): string | null {
+  try {
+    return localStorage.getItem(VIEW_STATE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export const App: React.FC = () => {
   // Rent Day default calculation (1st of current month in America/New_York)
   const [initialDate] = useState(() => new Date());
@@ -45,6 +65,9 @@ export const App: React.FC = () => {
   const [initialViewState] = useState(() =>
     loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
   );
+  const [initialViewStateRaw] = useState(() => readRawViewState());
+  const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
+  const lastKnownViewStateRawRef = useRef<string | null>(initialViewStateRaw);
 
   // State
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
@@ -127,6 +150,48 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const applyViewStateFromStorage = useCallback(
+    (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      const syncDate = new Date();
+      const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
+      const exclude = new Set<ViewStateField>(options?.exclude ?? []);
+      const forceAll = options?.forceAll === true;
+      const shouldApply = (field: ViewStateField) =>
+        !exclude.has(field) && (forceAll || !dirtyViewFieldsRef.current.has(field));
+
+      if (shouldApply('searchQuery')) setSearchQuery(synced.searchQuery);
+      if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
+      if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
+      if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
+      if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
+      if (shouldApply('sortMode')) setSortMode(synced.sortMode);
+      if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
+
+      lastKnownViewStateRawRef.current = readRawViewState();
+    },
+    []
+  );
+
+  const syncStaleViewStateBeforeWrite = useCallback(
+    (exclude: readonly ViewStateField[]) => {
+      if (readRawViewState() !== lastKnownViewStateRawRef.current) {
+        applyViewStateFromStorage({ exclude });
+      }
+    },
+    [applyViewStateFromStorage]
+  );
+
+  const persistViewDelta = useCallback(
+    (fields: readonly ViewStateField[], delta: Parameters<typeof saveViewState>[0]) => {
+      for (const field of fields) {
+        dirtyViewFieldsRef.current.add(field);
+      }
+      saveViewState(delta);
+      lastKnownViewStateRawRef.current = readRawViewState();
+    },
+    []
+  );
+
   // Sync hidden venues and view state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -134,55 +199,56 @@ export const App: React.FC = () => {
       if (e.key === HIDDEN_KEY || e.key === null) {
         setHiddenIds(getHiddenVenueIds());
       }
-      if (e.key === VIEW_STATE_KEY || e.key === null) {
-        const syncDate = new Date();
-        const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
-        setSearchQuery(synced.searchQuery);
-        setSelectedCuisine(synced.selectedCuisine);
-        setSelectedNeighborhood(synced.selectedNeighborhood);
-        setOpenNowOnly(synced.openNowOnly);
-        setPlatformFilter(synced.platformFilter);
-        setSortMode(synced.sortMode);
-        setIsRentDay(synced.isRentDay);
+      if (e.key === null) {
+        dirtyViewFieldsRef.current.clear();
+        applyViewStateFromStorage({ forceAll: true });
+      } else if (e.key === VIEW_STATE_KEY) {
+        applyViewStateFromStorage();
       }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  }, [applyViewStateFromStorage]);
 
   const handleSearchChange = (value: string) => {
+    syncStaleViewStateBeforeWrite(['searchQuery']);
     setSearchQuery(value);
-    saveViewState({ searchQuery: value });
+    persistViewDelta(['searchQuery'], { searchQuery: value });
   };
 
   const handleCuisineChange = (value: CuisineType) => {
+    syncStaleViewStateBeforeWrite(['selectedCuisine']);
     setSelectedCuisine(value);
-    saveViewState({ selectedCuisine: value });
+    persistViewDelta(['selectedCuisine'], { selectedCuisine: value });
   };
 
   const handleNeighborhoodChange = (value: Neighborhood) => {
+    syncStaleViewStateBeforeWrite(['selectedNeighborhood']);
     setSelectedNeighborhood(value);
-    saveViewState({ selectedNeighborhood: value });
+    persistViewDelta(['selectedNeighborhood'], { selectedNeighborhood: value });
   };
 
   const handleToggleOpenNow = () => {
+    syncStaleViewStateBeforeWrite(['openNowOnly']);
     setOpenNowOnly((prev) => {
       const next = !prev;
-      saveViewState({ openNowOnly: next });
+      persistViewDelta(['openNowOnly'], { openNowOnly: next });
       return next;
     });
   };
 
   const handlePlatformFilterChange = (value: string) => {
+    syncStaleViewStateBeforeWrite(['platformFilter']);
     setPlatformFilter(value);
-    saveViewState({ platformFilter: value });
+    persistViewDelta(['platformFilter'], { platformFilter: value });
   };
 
   const handleToggleRentDay = () => {
     const dateKey = getLocalDateKey();
+    syncStaleViewStateBeforeWrite(['isRentDay']);
     setIsRentDay((prev) => {
       const next = !prev;
-      saveViewState({ isRentDay: next, rentDayDate: dateKey });
+      persistViewDelta(['isRentDay'], { isRentDay: next, rentDayDate: dateKey });
       return next;
     });
   };
@@ -214,8 +280,9 @@ export const App: React.FC = () => {
       if (outcome.userLocation) {
         setUserLocation(outcome.userLocation);
         if (isCurrent) {
+          syncStaleViewStateBeforeWrite(['sortMode']);
           setSortMode('closest');
-          saveViewState({ sortMode: 'closest' });
+          persistViewDelta(['sortMode'], { sortMode: 'closest' });
           setLocationNotice(null);
         }
       } else if (isCurrent) {
@@ -234,12 +301,14 @@ export const App: React.FC = () => {
       void handleLocateMe();
       return;
     }
+    syncStaleViewStateBeforeWrite(['sortMode']);
     setSortMode(nextMode);
-    saveViewState({ sortMode: nextMode });
+    persistViewDelta(['sortMode'], { sortMode: nextMode });
   };
 
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
+    syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -247,7 +316,7 @@ export const App: React.FC = () => {
     setPlatformFilter('all');
     setSortMode('top-reward');
     setLocationNotice(null);
-    saveViewState({
+    persistViewDelta(RESETTABLE_VIEW_FIELDS, {
       searchQuery: '',
       selectedCuisine: 'All',
       selectedNeighborhood: 'All',
