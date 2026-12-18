@@ -242,6 +242,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onShowDetails(venue)}
+                aria-label={`All programs for ${venue.name}`}
                 className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 All programs
@@ -303,6 +304,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
+                  aria-label={`All programs for ${venue.name}`}
                   className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   All programs

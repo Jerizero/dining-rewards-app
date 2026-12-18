@@ -261,7 +261,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* One next action per program (grouped when mutually exclusive programs overlap) */}
           <div>
-            <p className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-2">Next actions</p>
+            <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-2">Next actions</h3>
             {freshness === 'hidden' && (
               <p className="text-[11px] text-text-muted-neutral italic mb-2 text-pretty">{termsLine}</p>
             )}
