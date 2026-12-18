@@ -387,11 +387,18 @@ export async function handleFeedbackRequest(
   request: Request,
   deps: FeedbackHandlerDeps = {}
 ): Promise<Response> {
+  // GET answers whether reports can be filed, so the hourly health check notices a missing
+  // key before a person hits "Could not submit directly" (Dec 17: the key was never set on Vercel).
+  if (request.method === 'GET') {
+    const configured = Boolean((deps.apiKey !== undefined ? deps.apiKey : process.env.LINEAR_API_KEY ?? '').trim());
+    return jsonResponse(configured ? 200 : 503, { ok: configured, configured });
+  }
+
   if (request.method !== 'POST') {
     return jsonResponse(
       405,
       { ok: false, error: 'Method not allowed. Use POST.', code: 'METHOD_NOT_ALLOWED' },
-      { Allow: 'POST' }
+      { Allow: 'GET, POST' }
     );
   }
 

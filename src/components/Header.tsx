@@ -13,6 +13,7 @@ interface HeaderProps {
   onOpenImprove: () => void;
   activeCardCount?: number;
   hasBiltCard?: boolean;
+  improveButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -27,6 +28,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenImprove,
   activeCardCount = 0,
   hasBiltCard = true,
+  improveButtonRef,
 }) => {
   return (
     <header className="min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
@@ -85,6 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <button
+          ref={improveButtonRef}
           type="button"
           onClick={onOpenImprove}
           className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"

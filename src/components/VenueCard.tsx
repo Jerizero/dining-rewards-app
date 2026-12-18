@@ -180,6 +180,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   href={mapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  data-venue-primary-link={venue.id}
                   className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
                   title={`Open ${venue.name} in Google Maps`}
                 >
@@ -382,6 +383,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onShowDetails(venue)}
+                aria-label={`All programs for ${venue.name}`}
                 className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 All programs
@@ -435,6 +437,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
+                  aria-label={`All programs for ${venue.name}`}
                   className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   All programs

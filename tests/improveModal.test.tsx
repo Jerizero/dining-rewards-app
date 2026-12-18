@@ -1,11 +1,15 @@
 import './domSetup';
 import './venueUi.test';
 import './filterFocusSuite';
+import './semanticStructureSuite';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
+import './storage.test';
 import './targetSizes.test';
+import './dialogFocusAndLiveRegions.test';
 import './filterBar.test';
+import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
 import { describe, it } from 'node:test';
@@ -1011,3 +1015,4 @@ describe('WalletModal Point Values (cpp) input', () => {
 });
 
 import './appErrorBoundary.test';
+import './closestSortReset.test';

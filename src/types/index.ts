@@ -47,6 +47,11 @@ export type Neighborhood =
   | 'Queens'
   | 'The Bronx'
   | 'Staten Island'
+  | 'Gramercy & Murray Hill'
+  | 'Greenwich Village'
+  | 'Washington Heights & Inwood'
+  | 'Outside NYC'
+  | 'Area unknown'
   | (string & {});
 
 export type SortMode = 'top-reward' | 'closest' | 'price-asc' | 'name';

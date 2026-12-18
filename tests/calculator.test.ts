@@ -837,6 +837,8 @@ test('normalizeNeighborhood trims whitespace and maps known typos and venue-pref
     'Midtown'
   );
   assert.equal(normalizeNeighborhood('  Brooklyn  '), 'Brooklyn');
+  assert.equal(normalizeNeighborhood('Gramercy'), 'Gramercy & Murray Hill');
+  assert.equal(normalizeNeighborhood('Murray Hill'), 'Gramercy & Murray Hill');
   assert.equal(normalizeNeighborhood('West Village'), 'West Village');
   assert.equal(normalizeNeighborhood(''), '');
   assert.equal(normalizeNeighborhood('   \t\n  '), '');
