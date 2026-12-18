@@ -48,19 +48,21 @@ export function buildVenueSearchText(venue: SearchableVenue): string {
     ...(venue.tags ?? []),
     venue.description || '',
   ]
+    // normalizeSearchQuery folds diacritics, lowercases, and collapses whitespace per field.
     .map((field) => normalizeSearchQuery(field))
     .join('\0');
 }
 
 /**
- * Returns true when tokens is empty or every token appears in haystack.
+ * Returns true when tokens is empty or every normalized token appears in the
+ * pre-normalized haystack (e.g. from buildVenueSearchText or normalizeSearchText).
  */
 export function matchesSearchTokens(
-  haystack: string,
+  normalizedHaystack: string,
   tokens: readonly string[]
 ): boolean {
   if (tokens.length === 0) return true;
-  return tokens.every((token) => haystack.includes(token));
+  return tokens.every((token) => normalizedHaystack.includes(token));
 }
 
 /**

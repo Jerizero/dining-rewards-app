@@ -18,6 +18,12 @@ import {
   unhideVenue,
   resetHiddenVenues,
 } from '../src/utils/storage';
+import {
+  normalizeSearchText,
+  tokenizeSearchQuery,
+  buildVenueSearchText,
+  matchesSearchTokens,
+} from '../src/utils/search';
 import type { CardProfile, Venue } from '../src/types';
 
 const baseVenue: Venue = {
@@ -1097,12 +1103,6 @@ test('getSavedCards validates localStorage and merges enabled flags onto USER_CA
 });
 
 // Diacritic folding and tokenized venue search tests
-import {
-  normalizeSearchText,
-  tokenizeSearchQuery,
-  buildVenueSearchText,
-  matchesSearchTokens,
-} from '../src/utils/search';
 
 test('normalizeSearchText and tokenizeSearchQuery fold diacritics, lowercase, and split whitespace', () => {
   assert.equal(normalizeSearchText('Rezdôra'), 'rezdora');
@@ -1143,6 +1143,10 @@ test('tokenized venue search supports cross-field queries, reversed tokens, extr
     description: 'Elevated cocktail lounge.',
   });
 
+  // Prebuilt search text is already lowercased and diacritic-folded
+  assert.equal(sohoItalian.includes("l'artusi"), true);
+  assert.equal(sohoItalian.includes("L'Artusi"), false);
+
   // Cross-field, reversed order, and extra whitespace
   assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('italian soho')), true);
   assert.equal(matchesSearchTokens(sohoItalian, tokenizeSearchQuery('soho italian')), true);
@@ -1181,6 +1185,8 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
     description: 'Classic Italian trattoria.',
   });
 
+  assert.equal(rezdora.includes('rezdora'), true);
+  assert.equal(rezdora.includes('Rezdôra'), false);
   assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora')), true);
   assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('Rezdôra')), true);
   assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora flatiron')), true);
