@@ -184,11 +184,9 @@ export function saveNeighborhood(neighborhood: string): void {
   }
 }
 
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
-
 export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(CARDS_STORAGE_KEY) || 'null');
+    const parsed: unknown = JSON.parse(localStorage.getItem(CARDS_V1_KEY) || 'null');
     if (!Array.isArray(parsed)) return defaultCards.map((c) => ({ ...c }));
     const enabledById = new Map<string, boolean>();
     for (const item of parsed) {
@@ -205,7 +203,7 @@ export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardPro
 
 export function saveCards(cards: CardProfile[]): void {
   try {
-    localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(cards));
+    localStorage.setItem(CARDS_V1_KEY, JSON.stringify(cards));
   } catch (e) {
     console.error('Failed to save cards', e);
   }
@@ -215,7 +213,7 @@ export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
-    localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(CARDS_V1_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
   } catch (e) {

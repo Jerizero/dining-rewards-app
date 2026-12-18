@@ -23,6 +23,7 @@ import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
+import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
@@ -1026,6 +1027,43 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <Header
+            userLocation={null}
+            locationLoading={false}
+            onLocateMe={noop}
+            isRentDay={true}
+            onToggleRentDay={noop}
+            hiddenCount={0}
+            onOpenHiddenModal={noop}
+            onOpenWalletModal={noop}
+            onOpenImprove={noop}
+            activeCardCount={1}
+            hasBiltCard={false}
+          />
+        )
+      );
+      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
+      assert.ok(rentDayBtn, 'Rent Day button renders');
+      assert.equal(rentDayBtn.disabled, true, 'Rent Day button is disabled when hasBiltCard=false');
+      assert.equal(rentDayBtn.getAttribute('aria-pressed'), 'false', 'disabled Rent Day button does not report aria-pressed=true');
+      const desktopLabel = rentDayBtn.querySelector('span.hidden');
+      assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
+      const sparkleIcon = rentDayBtn.querySelector('svg');
+      assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });
 

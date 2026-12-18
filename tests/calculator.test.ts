@@ -1769,3 +1769,40 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
 });
+
+test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCards returns defaults', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+
+  try {
+    // Seed v1 wallet with Amex Gold disabled, migrate to v2, and save custom valuations
+    store.set(
+      'dining_arbitrage_cards_v1',
+      JSON.stringify(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)))
+    );
+    const migrated = loadWalletCards(USER_CARDS);
+    assert.equal(migrated.find((c) => c.id === 'amex-gold')?.enabled, false);
+    assert.ok(store.has('dining_arbitrage_cards_v1'));
+    assert.ok(store.has('dining_arbitrage_cards_v2'));
+
+    savePointValuations({ ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 3.5 });
+    assert.ok(store.has('dining_arbitrage_valuations_v1'));
+
+    clearAppStorage();
+    assert.equal(store.has('dining_arbitrage_cards_v1'), false);
+    assert.equal(store.has('dining_arbitrage_cards_v2'), false);
+    assert.equal(store.has('dining_arbitrage_valuations_v1'), false);
+
+    // Next load must return default presets rather than re-migrating old v1 state
+    const reloaded = loadWalletCards(USER_CARDS);
+    assert.equal(reloaded.find((c) => c.id === 'amex-gold')?.enabled, true);
+    assert.equal(loadPointValuations()['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
