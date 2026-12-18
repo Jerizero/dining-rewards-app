@@ -3,7 +3,7 @@ import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from '
 import { Venue, CardProfile } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
@@ -44,7 +44,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const actions = visibleActions(venueNextActions(venue, mapsUrl, { asOf, now }), freshness);
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const termsLine = venueRewardTermsLine(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
 
   const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
   const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');

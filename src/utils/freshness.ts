@@ -117,7 +117,8 @@ export function rewardTermsLine(asOf: string | Date, programs: string[], now?: D
 export function venueRewardTermsLine(
   venue: Venue,
   fallbackAsOf: string | Date,
-  now: Date = new Date()
+  now: Date = new Date(),
+  changedAt?: string | Date
 ): string {
   const asOf = effectiveVerifiedAt(venue, fallbackAsOf, now);
   const state = venueFreshnessState(venue, fallbackAsOf, now);
@@ -131,5 +132,13 @@ export function venueRewardTermsLine(
     return `Reward terms last verified ${formatAsOf(asOf)} - too stale to show. Re-verify before relying.${src}`;
   }
   const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
+  // A weekly check that found nothing new says so, instead of claiming the terms changed that day.
+  if (
+    changedAt !== undefined &&
+    asOf === fallbackAsOf &&
+    new Date(changedAt).getTime() < new Date(asOf).getTime()
+  ) {
+    return `Reward terms checked ${formatAsOf(asOf)}, no changes since ${formatAsOf(changedAt)}${stale}${src}`;
+  }
   return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
 }

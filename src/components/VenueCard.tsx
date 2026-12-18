@@ -20,7 +20,7 @@ import {
   venueFreshnessState,
   venueRewardTermsLine,
 } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 
 interface VenueCardProps {
   venue: Venue;
@@ -129,7 +129,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
   // JER-788: reward numbers always carry their data age and source; too-stale terms
   // are withheld instead of shown as bare numbers.
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const termsLine = venueRewardTermsLine(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
   const verifiedDate = effectiveVerifiedAt(venue, asOf, now);
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
