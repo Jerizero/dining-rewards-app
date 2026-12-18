@@ -167,7 +167,7 @@ export function loadViewState(
   }
 }
 
-export function saveViewState(state: Partial<SaveViewStateInput>): void {
+export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
   try {
     let existing: Record<string, unknown> = {};
     const raw = localStorage.getItem(VIEW_STATE_KEY);
@@ -204,8 +204,10 @@ export function saveViewState(state: Partial<SaveViewStateInput>): void {
         : {}),
     };
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
+    return true;
   } catch (e) {
     console.error('Failed to save view state to localStorage', e);
+    return false;
   }
 }
 

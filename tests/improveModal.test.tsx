@@ -1088,22 +1088,12 @@ describe('Cross-tab view state sync', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-
     try {
       await act(async () => root.render(<App />));
-
-      // Tab 1 saves West Village, and storage event has NOT fired in Tab 2 yet
       saveViewState({ selectedNeighborhood: 'West Village' });
-
-      // Tab 2 still has 'All' in React state and toggles Open Now
-      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Open'
-      );
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
       assert.ok(openNowBtn, 'FilterBar renders Open button');
-      await act(async () => {
-        openNowBtn.click();
-      });
-
+      await act(async () => { openNowBtn.click(); });
       const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
       assert.equal(saved.openNowOnly, true);
       assert.equal(saved.selectedNeighborhood, 'West Village');
@@ -1116,29 +1106,17 @@ describe('Cross-tab view state sync', () => {
 
   it('does not resurrect cleared hidden venues when a stale tab hides a venue before storage event fires', async () => {
     localStorage.clear();
-    const venueA = VENUES[0];
-    const venueB = VENUES[1];
+    const [venueA, venueB] = VENUES;
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
-
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-
     try {
       await act(async () => root.render(<App />));
-
-      // Tab 2 clears hidden list, and storage event has NOT fired in Tab 1 yet
       localStorage.removeItem(HIDDEN_KEY);
-
-      // Tab 1 (still holding [venueA.id, venueB.id] in state) hides a visible venue
-      const hideBtn = container.querySelector<HTMLButtonElement>(
-        'main article button[aria-label*="Hide"], main article button[title*="Hide"]'
-      );
+      const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label*="Hide"], main article button[title*="Hide"]');
       assert.ok(hideBtn, 'rendered venue card has a Hide button');
-      await act(async () => {
-        hideBtn.click();
-      });
-
+      await act(async () => { hideBtn.click(); });
       const storedAfterHide = getHiddenVenueIds();
       assert.equal(storedAfterHide.length, 1);
       assert.equal(storedAfterHide.includes(venueA.id), false);
@@ -1155,27 +1133,14 @@ describe('Cross-tab view state sync', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-
     try {
       await act(async () => root.render(<App />));
-
-      // Tab 1 selects West Village; storage event has NOT fired in Tab 2 yet
       saveViewState({ selectedNeighborhood: 'West Village' });
-
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
-        'select[aria-label="Neighborhood"]'
-      );
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
       assert.equal(neighborhoodSelect?.value, 'All');
-
-      // Tab 2 toggles Open Now -> React UI should hydrate West Village immediately
-      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Open'
-      );
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
       assert.ok(openNowBtn, 'FilterBar renders Open button');
-      await act(async () => {
-        openNowBtn.click();
-      });
-
+      await act(async () => { openNowBtn.click(); });
       assert.equal(neighborhoodSelect?.value, 'West Village');
       const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
       assert.equal(saved.selectedNeighborhood, 'West Village');
@@ -1187,42 +1152,55 @@ describe('Cross-tab view state sync', () => {
     }
   });
 
-  it('does not clobber in-progress local edits when another tab fires a VIEW_STATE_KEY storage event', async () => {
+  it('syncs edited fields from another tab after successful persist, and preserves unsaved fields on write failure', async () => {
     localStorage.clear();
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-
+    const origStorage = globalThis.localStorage;
+    const origErr = console.error;
+    const setLS = (value: unknown) =>
+      Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
     try {
       await act(async () => root.render(<App />));
+      const searchInput = container.querySelector<HTMLInputElement>('search input')!;
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
 
-      const searchInput = container.querySelector<HTMLInputElement>('search input');
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
-        'select[aria-label="Neighborhood"]'
-      );
-      assert.ok(searchInput, 'FilterBar renders search input');
-
-      // Tab 2 types a search query locally
-      const setInputValue = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        'value'
-      )?.set;
       await act(async () => {
-        setInputValue?.call(searchInput, 'ramen');
+        setSelect?.call(neighborhoodSelect, 'SoHo');
+        neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+        setInput?.call(searchInput, 'ramen');
         searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
+      assert.equal(neighborhoodSelect.value, 'SoHo');
       assert.equal(searchInput.value, 'ramen');
 
-      // Tab 1 writes a different search query (or reset) and selects West Village
-      saveViewState({ searchQuery: '', selectedNeighborhood: 'West Village' });
-      await act(async () => {
-        window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
+      saveViewState({ selectedNeighborhood: 'West Village', searchQuery: '' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(neighborhoodSelect.value, 'West Village');
+      assert.equal(searchInput.value, '');
+
+      console.error = () => {};
+      setLS({
+        getItem: (k: string) => origStorage.getItem(k),
+        setItem: () => { throw new Error('QuotaExceededError'); },
+        removeItem: (k: string) => origStorage.removeItem(k),
+        clear: () => origStorage.clear(),
       });
-
-      // Dirty searchQuery in Tab 2 is preserved while non-dirty neighborhood syncs
-      assert.equal(searchInput.value, 'ramen');
-      assert.equal(neighborhoodSelect?.value, 'West Village');
+      await act(async () => {
+        setInput?.call(searchInput, 'sushi');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      setLS(origStorage);
+      saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(searchInput.value, 'sushi');
+      assert.equal(neighborhoodSelect.value, 'SoHo');
     } finally {
+      setLS(origStorage);
+      console.error = origErr;
       localStorage.clear();
       await act(async () => root.unmount());
       container.remove();

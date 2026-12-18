@@ -186,7 +186,11 @@ export const App: React.FC = () => {
       for (const field of fields) {
         dirtyViewFieldsRef.current.add(field);
       }
-      saveViewState(delta);
+      if (saveViewState(delta)) {
+        for (const field of fields) {
+          dirtyViewFieldsRef.current.delete(field);
+        }
+      }
       lastKnownViewStateRawRef.current = readRawViewState();
     },
     []
