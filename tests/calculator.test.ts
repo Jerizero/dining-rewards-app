@@ -245,6 +245,39 @@ test('wallet consistency audit: all deduplicated catalog venues have zero contra
   assert.deepEqual(contradictions, [], `Found wallet contradictions:\n${contradictions.slice(0, 5).join('\n')}`);
 });
 
+test('wallet parity audit: Bilt stack and Next Actions recommend the same card across all Bilt venues on Rent Day and non-Rent Day', () => {
+  const fullWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+
+  const biltVenues = VENUES.filter((v) => v.bilt?.available);
+  assert.ok(biltVenues.length > 0, 'expected Bilt venues in catalog');
+
+  const mismatches: string[] = [];
+  for (const venue of biltVenues) {
+    const mapsUrl = `https://maps.test/?q=${encodeURIComponent(venue.name)}`;
+    for (const isRentDay of [false, true]) {
+      const biltStack = calculateRankedStacks(venue, fullWallet, isRentDay).find((s) => s.primaryPlatform === 'Bilt');
+      const biltAction = venueNextActions(venue, mapsUrl, fullWallet, isRentDay).find((a) => a.program === 'Bilt');
+      if (!biltStack || !biltAction) continue;
+      if (isRentDay) {
+        if (biltStack.recommendedCard !== 'Bilt Mastercard' || !/\+6x on Bilt Card Rent Day/.test(biltAction.action)) {
+          mismatches.push(`rentDay(${venue.id}): stack=${biltStack.recommendedCard}, action=${biltAction.action}`);
+        }
+      } else {
+        if (biltStack.recommendedCard !== 'American Express Gold' || !/American Express Gold linked in Bilt/.test(biltAction.action)) {
+          mismatches.push(`nonRentDay(${venue.id}): stack=${biltStack.recommendedCard}, action=${biltAction.action}`);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(mismatches, [], `Found Bilt stack/action mismatches:\n${mismatches.slice(0, 5).join('\n')}`);
+});
+
 test('storage helpers hide, unhide, and reset venues in localStorage', () => {
   const store = new Map<string, string>();
   (globalThis as Record<string, unknown>).localStorage = {
