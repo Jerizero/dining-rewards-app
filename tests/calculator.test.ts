@@ -23,6 +23,7 @@ import {
   tokenizeSearchQuery,
   buildVenueSearchText,
   matchesSearchTokens,
+  matchesVenueSearch,
 } from '../src/utils/search';
 import type { CardProfile, Venue } from '../src/types';
 
@@ -1195,6 +1196,30 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
   assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('olio e piu')), true);
   assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('Olio e Più')), true);
   assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('piu west village')), true);
+
+  // Single-character tokens require a word-start boundary (avoiding mid-word noise while preserving prefix typing)
+  const olioPiuMidWordE = buildVenueSearchText({
+    name: 'Olio Più',
+    cuisine: 'Italian',
+    neighborhood: 'Midtown',
+    tags: ['Trattoria'],
+    description: 'Great Italian restaurant.',
+  });
+  assert.equal(matchesSearchTokens(olioPiuMidWordE, tokenizeSearchQuery('olio e piu')), false);
+  assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('italian w')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('italian s')), false);
+
+  // matchesVenueSearch also folds diacritics via buildVenueSearchText + normalizeSearchQuery
+  const rezdoraVenue = {
+    name: 'Rezdôra',
+    cuisine: 'Italian',
+    neighborhood: 'Flatiron',
+    tags: ['Pasta'],
+    description: 'Emilia-Romagna pasta.',
+  };
+  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora'), true);
+  assert.equal(matchesVenueSearch(rezdoraVenue, 'Rezdôra'), true);
+  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora', rezdora), true);
 });
 
 test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {

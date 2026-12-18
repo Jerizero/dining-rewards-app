@@ -53,21 +53,43 @@ export function buildVenueSearchText(venue: SearchableVenue): string {
     .join('\0');
 }
 
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+
+function matchesSearchToken(normalizedHaystack: string, token: string): boolean {
+  if (token.length !== 1) {
+    return normalizedHaystack.includes(token);
+  }
+  let idx = normalizedHaystack.indexOf(token);
+  while (idx !== -1) {
+    if (idx === 0 || !WORD_CHAR_RE.test(normalizedHaystack[idx - 1])) {
+      return true;
+    }
+    idx = normalizedHaystack.indexOf(token, idx + 1);
+  }
+  return false;
+}
+
 /**
  * Returns true when tokens is empty or every normalized token appears in the
  * pre-normalized haystack (e.g. from buildVenueSearchText or normalizeSearchText).
+ * Single-character tokens must match at a word-start boundary (start of string or
+ * after whitespace/delimiter/punctuation) to avoid noisy mid-word matches while
+ * preserving prefix matching as users type.
  */
 export function matchesSearchTokens(
   normalizedHaystack: string,
   tokens: readonly string[]
 ): boolean {
   if (tokens.length === 0) return true;
-  return tokens.every((token) => normalizedHaystack.includes(token));
+  return tokens.every((token) => matchesSearchToken(normalizedHaystack, token));
 }
 
 /**
  * Returns true if the venue matches the given search query across name, cuisine,
- * neighborhood, tags, or description. Empty or whitespace-only queries match all venues.
+ * neighborhood, tags, or description using case-, whitespace-, and diacritic-folded
+ * phrase matching (via normalizeSearchQuery and buildVenueSearchText). Empty or
+ * whitespace-only queries match all venues. If precomputedSearchText is provided,
+ * it should be the normalized output of buildVenueSearchText(venue).
  */
 export function matchesVenueSearch(
   venue: SearchableVenue,
