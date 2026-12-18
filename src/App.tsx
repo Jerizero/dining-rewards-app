@@ -393,6 +393,11 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
 
+  const detailRankedStacks = useMemo(() => {
+    if (!detailVenue) return undefined;
+    return venueRankedStacks.get(detailVenue.id);
+  }, [detailVenue, venueRankedStacks]);
+
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   useStickyChromeOffset(stickyChromeRef);
@@ -570,6 +575,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
