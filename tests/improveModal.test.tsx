@@ -1208,4 +1208,25 @@ describe('Cross-tab view state sync', () => {
       container.remove();
     }
   });
+
+  it('persists Open Now and Rent Day toggles once per click under React.StrictMode', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const orig = globalThis.localStorage;
+    let writes = 0;
+    const setLS = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
+    setLS({ getItem: (k: string) => orig.getItem(k), setItem: (k: string, v: string) => { if (k === VIEW_STATE_KEY) writes += 1; orig.setItem(k, v); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
+    try {
+      await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+      const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
+      const rentBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
+      const initialRent = rentBtn.getAttribute('aria-pressed') === 'true';
+      await act(async () => { openBtn.click(); });
+      assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
+      await act(async () => { rentBtn.click(); });
+      assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
+    } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+  });
 });

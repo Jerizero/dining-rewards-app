@@ -250,11 +250,9 @@ export const App: React.FC = () => {
 
   const handleToggleOpenNow = () => {
     syncStaleViewStateBeforeWrite(['openNowOnly']);
-    setOpenNowOnly((prev) => {
-      const next = !prev;
-      persistViewDelta(['openNowOnly'], { openNowOnly: next });
-      return next;
-    });
+    const next = !openNowOnly;
+    setOpenNowOnly(next);
+    persistViewDelta(['openNowOnly'], { openNowOnly: next });
   };
 
   const handlePlatformFilterChange = (value: string) => {
@@ -266,11 +264,9 @@ export const App: React.FC = () => {
   const handleToggleRentDay = () => {
     const dateKey = getLocalDateKey();
     syncStaleViewStateBeforeWrite(['isRentDay']);
-    setIsRentDay((prev) => {
-      const next = !prev;
-      persistViewDelta(['isRentDay'], { isRentDay: next, rentDayDate: dateKey });
-      return next;
-    });
+    const next = !isRentDay;
+    setIsRentDay(next);
+    persistViewDelta(['isRentDay'], { isRentDay: next, rentDayDate: dateKey });
   };
 
   // Save cards to storage
