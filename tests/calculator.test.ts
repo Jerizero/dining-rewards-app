@@ -1606,4 +1606,7 @@ test('Rent Day never drops a card below its edited diningMultiplier when diningM
   assert.equal(offRentDay.rawPercentValue, 14.4);
   assert.equal(onRentDay.rawPercentValue, 14.4);
   assert.doesNotMatch(onRentDay.directive, /Rent Day 2x/);
+  assert.ok(!onRentDay.warnings.some((w) => w.code === 'rent-day-cap'));
+  const onRentDayBiltVenue = calculateBestStack(biltVenue, boostedBilt, true);
+  assert.ok(!onRentDayBiltVenue.warnings.some((w) => w.code === 'rent-day-cap'));
 });

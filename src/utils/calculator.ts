@@ -399,7 +399,7 @@ export function calculateRankedStacks(
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
 
   const warnings: RecommendationWarning[] = [];
-  if (effectiveRentDay) {
+  if (isRentDayWinner) {
     warnings.push(RENT_DAY_CAP_WARNING);
   }
   const activeOfferCaps: Array<{ program: string; capNote?: string }> = [
