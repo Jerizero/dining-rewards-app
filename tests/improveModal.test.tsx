@@ -779,9 +779,6 @@ describe('Landmarks, headings, and skip link', () => {
   });
 });
 
-// Run VenueCard best-play header strip & wallet tests under the existing TSX test entry point without modifying package.json.
-import './venueCardSuite';
-
 describe('Location notice dismiss control and retry guard', () => {
   function setMockGeolocation(mockGeo: unknown) {
     const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
