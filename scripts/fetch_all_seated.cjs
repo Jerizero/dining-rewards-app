@@ -44,9 +44,16 @@ async function run() {
         hasMore = false;
       }
     } catch (err) {
+      // A partial fetch is not a verified refresh: stop before the raw file or the catalog dates move.
       console.error(`Error on page ${page}:`, err.message);
-      break;
+      console.error('Seated fetch incomplete; raw file left as it was');
+      process.exit(1);
     }
+  }
+
+  if (allRestaurants.length === 0) {
+    console.error('Seated fetch returned no restaurants; raw file left as it was');
+    process.exit(1);
   }
 
   console.log(`\nSuccessfully downloaded ${allRestaurants.length} Seated NYC restaurants.`);
@@ -54,4 +61,7 @@ async function run() {
   console.log('Saved to:', outputPath);
 }
 
-run();
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

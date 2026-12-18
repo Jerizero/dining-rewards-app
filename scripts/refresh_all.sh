@@ -11,15 +11,22 @@ node scripts/fetch_all_bilt.cjs
 node scripts/fetch_all_seated.cjs
 node scripts/generate_full_catalog.cjs
 
-TODAY=$(date +%Y-%m-%d)
-sed -i '' "s/export const CATALOG_AS_OF = '[^']*';/export const CATALOG_AS_OF = '$TODAY';/" src/data/venues.ts
+TODAY=$(TZ=America/New_York date +%Y-%m-%d)
+# Only reached when both fetches and the generator succeeded (set -e). Moves checkedAt every
+# clean run, and termsChangedAt only when the reward terms really changed (JER-1281).
+node scripts/catalog_meta.mjs "$TODAY"
 
 npm test
 npm run build
 
-if ! git diff --quiet src/data/venues.json src/data/venues.ts; then
-  git add src/data/venues.json src/data/venues.ts
-  git commit -m "data: scheduled weekly NYC catalog refresh ($TODAY)
+if ! git diff --quiet src/data/venues.json src/data/catalog-meta.json; then
+  if git diff --quiet src/data/venues.json; then
+    MSG="data: weekly NYC catalog check ($TODAY), no venue changes"
+  else
+    MSG="data: scheduled weekly NYC catalog refresh ($TODAY)"
+  fi
+  git add src/data/venues.json src/data/catalog-meta.json
+  git commit -m "$MSG
 
 Verified: npm test passed; npm run build succeeded"
   git push origin main

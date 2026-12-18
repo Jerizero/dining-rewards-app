@@ -32,6 +32,7 @@ async function main() {
   console.log(`Total merchants: ${totalResultSize}, Total pages: ${totalPages}`);
 
   const allMerchants = [...first.merchants];
+  const failedPages = [];
 
   for (let p = 2; p <= totalPages; p++) {
     process.stdout.write(`Fetching page ${p}/${totalPages}... `);
@@ -41,8 +42,14 @@ async function main() {
       console.log(`+${res.merchants?.length || 0} (total: ${allMerchants.length})`);
     } catch (err) {
       console.error(`Error page ${p}:`, err.message);
+      failedPages.push(p);
     }
     await new Promise(r => setTimeout(r, 150));
+  }
+
+  // A partial or empty fetch is not a verified refresh: stop before the raw file or the catalog dates move.
+  if (failedPages.length || allMerchants.length === 0) {
+    throw new Error(`Bilt fetch incomplete (${allMerchants.length} venues, failed pages: ${failedPages.join(', ') || 'none'}); raw file left as it was`);
   }
 
   console.log(`\nSuccessfully downloaded ${allMerchants.length} Bilt / Rewards Network venues!`);
@@ -51,4 +58,7 @@ async function main() {
   console.log('Saved to:', OUTPUT_FILE);
 }
 
-main().catch(console.error);
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
