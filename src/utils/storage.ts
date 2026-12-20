@@ -73,7 +73,8 @@ export function saveNeighborhood(neighborhood: string): void {
   }
 }
 
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
+export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
+export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 
 export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
   try {
@@ -100,11 +101,32 @@ export function saveCards(cards: CardProfile[]): void {
   }
 }
 
+export function isWalletConfirmed(): boolean {
+  try {
+    return (
+      localStorage.getItem(WALLET_CONFIRMED_KEY) === 'true' ||
+      localStorage.getItem(CARDS_STORAGE_KEY) !== null
+    );
+  } catch (e) {
+    console.error('Failed to read wallet confirmation state from localStorage', e);
+    return false;
+  }
+}
+
+export function markWalletConfirmed(): void {
+  try {
+    localStorage.setItem(WALLET_CONFIRMED_KEY, 'true');
+  } catch (e) {
+    console.error('Failed to save wallet confirmation state', e);
+  }
+}
+
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
     localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(WALLET_CONFIRMED_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

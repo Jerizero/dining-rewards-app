@@ -5,6 +5,7 @@ import { VenueCard } from './components/VenueCard';
 import { VenueDetailModal } from './components/VenueDetailModal';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
+import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
@@ -15,7 +16,20 @@ import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import {
+  CARDS_STORAGE_KEY,
+  WALLET_CONFIRMED_KEY,
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  getSavedNeighborhood,
+  saveNeighborhood,
+  getSavedCards,
+  saveCards,
+  isWalletConfirmed,
+  markWalletConfirmed,
+} from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -69,9 +83,10 @@ export const App: React.FC = () => {
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
 
-  // Wallet Customizer Modal
+  // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -134,6 +149,22 @@ export const App: React.FC = () => {
     setHiddenIds(getHiddenVenueIds());
   }, []);
 
+  // Sync wallet cards and confirmation state across tabs
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key === CARDS_STORAGE_KEY ||
+        event.key === WALLET_CONFIRMED_KEY
+      ) {
+        setCards(getSavedCards());
+        setWalletConfirmed(isWalletConfirmed());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   // Save cards to storage
   const handleToggleCard = (cardId: string) => {
     setCards((prev) => {
@@ -143,7 +174,21 @@ export const App: React.FC = () => {
       saveCards(updated);
       return updated;
     });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
   };
+
+  const handleConfirmWalletDefaults = useCallback(() => {
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+    mainRef.current?.focus();
+  }, []);
+
+  const handleCloseWallet = useCallback(() => {
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+    setIsWalletOpen(false);
+  }, []);
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
   // current sort and says so inline. Never invent a position.
@@ -448,6 +493,12 @@ export const App: React.FC = () => {
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
+        {!walletConfirmed && (
+          <WalletOnboardingBanner
+            onCustomize={() => setIsWalletOpen(true)}
+            onConfirmDefaults={handleConfirmWalletDefaults}
+          />
+        )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
@@ -585,7 +636,7 @@ export const App: React.FC = () => {
       {/* Wallet Settings Modal */}
       <WalletModal
         isOpen={isWalletOpen}
-        onClose={() => setIsWalletOpen(false)}
+        onClose={handleCloseWallet}
         cards={cards}
         onToggleCard={handleToggleCard}
       />
