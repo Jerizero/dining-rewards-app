@@ -12,13 +12,34 @@ import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import {
+  buildLocationAnchors,
+  LocationAnchor,
+  locationOutcome,
+  requestLocation,
+  resolveEffectiveSortMode,
+  resolveManualAnchor,
+  toGpsAnchor,
+} from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import {
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  getSavedNeighborhood,
+  saveNeighborhood,
+  getSavedCards,
+  saveCards,
+  getSavedManualLocation,
+  saveManualLocation,
+  MANUAL_LOCATION_KEY,
+} from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const LOCATION_CATALOG = buildLocationAnchors(VENUES);
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
@@ -40,7 +61,10 @@ export const App: React.FC = () => {
   };
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
-  const [sortMode, setSortMode] = useState<SortMode>('top-reward');
+  const [userLocation, setUserLocation] = useState<LocationAnchor | null>(() =>
+    resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG)
+  );
+  const [sortMode, setSortMode] = useState<SortMode>(() => (userLocation ? 'closest' : 'top-reward'));
   
   // Rent Day calculation (1st of current month in America/New_York)
   const isActualRentDay = isNycRentDay();
@@ -73,13 +97,15 @@ export const App: React.FC = () => {
   const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
 
-  // Geolocation
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  // Geolocation & manual starting point
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
+  const locationTriggerRef = useRef<HTMLButtonElement>(null);
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
+  const locationClearedRef = useRef(false);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
@@ -129,9 +155,19 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load hidden IDs on mount
+  // Load hidden IDs on mount & sync manual location across browser tabs
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== MANUAL_LOCATION_KEY) return;
+      const next = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
+      setUserLocation((prev) => {
+        if (next) return next;
+        return prev?.kind === 'manual' ? null : prev;
+      });
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
   // Save cards to storage
@@ -150,8 +186,10 @@ export const App: React.FC = () => {
   const handleLocateMe = async () => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
+    locationClearedRef.current = false;
     const requestId = ++locationRequestIdRef.current;
     setLocationLoading(true);
+    setIsLocationPickerOpen(false);
     try {
       const outcome = locationOutcome(await requestLocation(navigator.geolocation));
       if (!isMountedRef.current) {
@@ -159,10 +197,14 @@ export const App: React.FC = () => {
       }
       const isCurrent = requestId === locationRequestIdRef.current;
       if (outcome.userLocation) {
-        setUserLocation(outcome.userLocation);
+        const gpsAnchor = toGpsAnchor(outcome.userLocation);
         if (isCurrent) {
+          setUserLocation(gpsAnchor);
           setSortMode('closest');
           setLocationNotice(null);
+          saveManualLocation(null);
+        } else {
+          setUserLocation((prev) => (prev === null && !locationClearedRef.current ? gpsAnchor : prev));
         }
       } else if (isCurrent) {
         setLocationNotice(outcome.notice);
@@ -174,6 +216,28 @@ export const App: React.FC = () => {
       }
     }
   };
+
+  const handleSelectManualAnchor = useCallback((anchor: LocationAnchor) => {
+    locationRequestIdRef.current += 1;
+    locationClearedRef.current = false;
+    setUserLocation(anchor);
+    setSortMode('closest');
+    setLocationNotice(null);
+    setIsLocationPickerOpen(false);
+    if (anchor.kind === 'manual') {
+      saveManualLocation({ anchorType: anchor.anchorType, value: anchor.label });
+    }
+  }, []);
+
+  const handleClearLocation = useCallback(() => {
+    locationRequestIdRef.current += 1;
+    locationClearedRef.current = true;
+    setUserLocation(null);
+    setSortMode('top-reward');
+    setLocationNotice(null);
+    setIsLocationPickerOpen(false);
+    saveManualLocation(null);
+  }, []);
 
   const handleSortModeChange = (nextMode: SortMode) => {
     if (nextMode === 'closest' && userLocation === null) {
@@ -419,6 +483,16 @@ export const App: React.FC = () => {
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
           improveButtonRef={improveButtonRef}
+          isLocationPickerOpen={isLocationPickerOpen}
+          onToggleLocationPicker={() => {
+            if (locationInFlightRef.current) return;
+            setIsLocationPickerOpen((prev) => !prev);
+          }}
+          onCloseLocationPicker={() => setIsLocationPickerOpen(false)}
+          onSelectManualAnchor={handleSelectManualAnchor}
+          onClearLocation={handleClearLocation}
+          locationCatalog={LOCATION_CATALOG}
+          locationTriggerRef={locationTriggerRef}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -453,7 +527,9 @@ export const App: React.FC = () => {
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
+              ? userLocation?.kind === 'manual'
+                ? ` sorted by proximity to ${userLocation.label}`
+                : ' sorted by proximity'
               : platformFilter !== 'all'
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
@@ -462,10 +538,10 @@ export const App: React.FC = () => {
             <div
               role="status"
               aria-live="polite"
-              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
+              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
             >
               <span className="min-w-0 text-pretty">{locationNotice}</span>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleLocateMe}
@@ -474,6 +550,13 @@ export const App: React.FC = () => {
                   className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLocationPickerOpen(true)}
+                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Start somewhere else
                 </button>
                 <button
                   type="button"

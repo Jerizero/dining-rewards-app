@@ -1,8 +1,10 @@
 import React from 'react';
-import { Sparkles, EyeOff, Navigation, CreditCard, MessageSquarePlus } from 'lucide-react';
+import { Sparkles, EyeOff, Navigation, MapPin, CreditCard, MessageSquarePlus } from 'lucide-react';
+import { LocationAnchor, LocationCatalog } from '../utils/location';
+import { LocationPicker } from './LocationPicker';
 
 interface HeaderProps {
-  userLocation: { lat: number; lng: number } | null;
+  userLocation: LocationAnchor | { lat: number; lng: number } | null;
   locationLoading: boolean;
   onLocateMe: () => void;
   isRentDay: boolean;
@@ -12,6 +14,13 @@ interface HeaderProps {
   onOpenWalletModal: () => void;
   onOpenImprove: () => void;
   improveButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  isLocationPickerOpen?: boolean;
+  onToggleLocationPicker?: () => void;
+  onCloseLocationPicker?: () => void;
+  onSelectManualAnchor?: (anchor: LocationAnchor) => void;
+  onClearLocation?: () => void;
+  locationCatalog?: LocationCatalog;
+  locationTriggerRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -25,9 +34,28 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWalletModal,
   onOpenImprove,
   improveButtonRef,
+  isLocationPickerOpen = false,
+  onToggleLocationPicker,
+  onCloseLocationPicker,
+  onSelectManualAnchor,
+  onClearLocation,
+  locationCatalog,
+  locationTriggerRef,
 }) => {
+  const manualLabel =
+    userLocation && 'kind' in userLocation && userLocation.kind === 'manual'
+      ? userLocation.label
+      : null;
+  const nearLabel = manualLabel ? `Near ${manualLabel}` : 'Near Me';
+  const anchorForPicker: LocationAnchor | null =
+    userLocation && 'kind' in userLocation
+      ? userLocation
+      : userLocation
+        ? { kind: 'gps', ...userLocation }
+        : null;
+
   return (
-    <header className="min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
+    <header className="relative z-20 min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
       <div className="flex items-baseline gap-1.5 sm:gap-2 min-w-0">
         <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic text-balance sm:truncate sm:whitespace-nowrap">
           Dining Arbitrage
@@ -91,22 +119,50 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onLocateMe}
-          disabled={locationLoading}
-          aria-busy={locationLoading}
-          aria-label={locationLoading ? 'Locating nearby venues' : 'Near Me'}
-          title="Near Me"
-          className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-            userLocation
-              ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-              : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
-          }`}
-        >
-          <Navigation className={`w-3.5 h-3.5 ${locationLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
-          <span className="hidden sm:inline">{locationLoading ? '...' : 'Near Me'}</span>
-        </button>
+        <div className="relative">
+          <button
+            ref={locationTriggerRef}
+            type="button"
+            onClick={onToggleLocationPicker ?? onLocateMe}
+            disabled={locationLoading}
+            aria-busy={locationLoading}
+            aria-haspopup={onToggleLocationPicker ? 'dialog' : undefined}
+            aria-expanded={onToggleLocationPicker ? isLocationPickerOpen : undefined}
+            aria-label={locationLoading ? 'Locating nearby venues' : nearLabel}
+            title={nearLabel}
+            className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              userLocation || isLocationPickerOpen
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
+            }`}
+          >
+            {manualLabel && !locationLoading ? (
+              <MapPin className="w-3.5 h-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+            ) : (
+              <Navigation className={`w-3.5 h-3.5 shrink-0 ${locationLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline max-w-[140px] truncate">
+              {locationLoading ? '...' : nearLabel}
+            </span>
+          </button>
+
+          {isLocationPickerOpen &&
+            locationCatalog &&
+            onSelectManualAnchor &&
+            onClearLocation &&
+            onCloseLocationPicker && (
+              <LocationPicker
+                userLocation={anchorForPicker}
+                locationLoading={locationLoading}
+                catalog={locationCatalog}
+                onUseMyLocation={onLocateMe}
+                onSelectManualAnchor={onSelectManualAnchor}
+                onClearLocation={onClearLocation}
+                onClose={onCloseLocationPicker}
+                triggerRef={locationTriggerRef}
+              />
+            )}
+        </div>
       </div>
     </header>
   );
