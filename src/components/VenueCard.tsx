@@ -4,6 +4,7 @@ import {
   Clock, 
   EyeOff, 
   Flag,
+  Share2,
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
@@ -32,6 +33,7 @@ interface VenueCardProps {
   isOpen?: boolean;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
+  onShareVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
@@ -47,6 +49,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   isOpen,
   onHideVenue,
   onFlagVenue,
+  onShareVenue,
   onShowDetails,
   asOf = CATALOG_AS_OF,
   now,
@@ -222,6 +225,18 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
+            {onShareVenue && (
+              <button
+                type="button"
+                onClick={() => onShareVenue(venue)}
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                title={`Share ${venue.name}`}
+                aria-label={`Share ${venue.name}`}
+              >
+                <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Share</span>
+              </button>
+            )}
             {onFlagVenue && (
               <button
                 type="button"

@@ -1,0 +1,220 @@
+import type { CuisineType, Neighborhood, SortMode, Venue } from '../types';
+import { normalizeNeighborhood, resolveSavedNeighborhood } from './neighborhoods';
+
+export const MANAGED_QUERY_KEYS = [
+  'q',
+  'area',
+  'cuisine',
+  'program',
+  'open',
+  'sort',
+  'venue',
+] as const;
+
+const VALID_CUISINES: readonly CuisineType[] = [
+  'All',
+  'Italian',
+  'Japanese',
+  'Cocktails & Bar',
+  'American',
+  'French',
+  'Mexican',
+  'Mediterranean',
+  'Korean',
+  'Indian',
+  'Thai',
+  'Chinese',
+  'Vietnamese',
+  'Steakhouse',
+  'Seafood',
+  'Greek',
+  'Spanish',
+  'Middle Eastern',
+  'Bakery & Coffee',
+];
+
+const CUISINE_BY_LOWER = new Map<string, CuisineType>(
+  VALID_CUISINES.map((c) => [c.toLowerCase(), c])
+);
+
+const VALID_PROGRAMS = [
+  'all',
+  'inKind',
+  'Seated',
+  'Bilt',
+  'Blackbird',
+  'Resy Rewards',
+] as const;
+
+const PROGRAM_BY_LOWER = new Map<string, string>(
+  VALID_PROGRAMS.map((p) => [p.toLowerCase(), p])
+);
+
+const VALID_SORT_MODES = new Set<SortMode>(['top-reward', 'closest']);
+
+export interface SerializableUrlState {
+  searchQuery: string;
+  selectedNeighborhood: Neighborhood;
+  selectedCuisine: CuisineType;
+  platformFilter: string;
+  openNowOnly: boolean;
+  sortMode: SortMode;
+  venueId: string | null;
+}
+
+export interface ParsedUrlState extends SerializableUrlState {
+  hasValidUrlArea: boolean;
+}
+
+export function parseUrlState(
+  search: string,
+  neighborhoodOptions: readonly Neighborhood[],
+  venues: readonly Pick<Venue, 'id'>[]
+): ParsedUrlState {
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(search);
+  } catch {
+    return {
+      searchQuery: '',
+      selectedNeighborhood: 'All',
+      hasValidUrlArea: false,
+      selectedCuisine: 'All',
+      platformFilter: 'all',
+      openNowOnly: false,
+      sortMode: 'top-reward',
+      venueId: null,
+    };
+  }
+
+  const rawQ = params.get('q');
+  const searchQuery = rawQ ? rawQ.trim() : '';
+
+  const rawArea = params.get('area');
+  let selectedNeighborhood: Neighborhood = 'All';
+  let hasValidUrlArea = false;
+  if (rawArea && rawArea.trim().length > 0) {
+    const resolved = resolveSavedNeighborhood(rawArea, neighborhoodOptions);
+    if (resolved !== 'All' || normalizeNeighborhood(rawArea) === 'All') {
+      selectedNeighborhood = resolved;
+      hasValidUrlArea = true;
+    }
+  }
+
+  const rawCuisine = params.get('cuisine')?.trim().toLowerCase() ?? '';
+  const selectedCuisine: CuisineType = CUISINE_BY_LOWER.get(rawCuisine) ?? 'All';
+
+  const rawProgram = params.get('program')?.trim().toLowerCase() ?? '';
+  const platformFilter = PROGRAM_BY_LOWER.get(rawProgram) ?? 'all';
+
+  const rawOpen = params.get('open')?.trim().toLowerCase() ?? '';
+  const openNowOnly = rawOpen === '1' || rawOpen === 'true';
+
+  const rawSort = params.get('sort')?.trim() ?? '';
+  const sortMode: SortMode = VALID_SORT_MODES.has(rawSort as SortMode)
+    ? (rawSort as SortMode)
+    : 'top-reward';
+
+  const rawVenue = params.get('venue')?.trim() ?? '';
+  const venueId =
+    rawVenue && venues.some((v) => v.id === rawVenue) ? rawVenue : null;
+
+  return {
+    searchQuery,
+    selectedNeighborhood,
+    hasValidUrlArea,
+    selectedCuisine,
+    platformFilter,
+    openNowOnly,
+    sortMode,
+    venueId,
+  };
+}
+
+export function serializeUrlState(
+  state: SerializableUrlState,
+  currentSearch = ''
+): string {
+  const params = new URLSearchParams(currentSearch);
+  for (const key of MANAGED_QUERY_KEYS) {
+    params.delete(key);
+  }
+
+  const trimmedQuery = state.searchQuery.trim();
+  if (trimmedQuery) {
+    params.set('q', trimmedQuery);
+  }
+  if (state.selectedNeighborhood && state.selectedNeighborhood !== 'All') {
+    params.set('area', state.selectedNeighborhood);
+  }
+  if (state.selectedCuisine && state.selectedCuisine !== 'All') {
+    params.set('cuisine', state.selectedCuisine);
+  }
+  if (state.platformFilter && state.platformFilter !== 'all') {
+    params.set('program', state.platformFilter);
+  }
+  if (state.openNowOnly) {
+    params.set('open', '1');
+  }
+  if (state.sortMode && state.sortMode !== 'top-reward' && VALID_SORT_MODES.has(state.sortMode)) {
+    params.set('sort', state.sortMode);
+  }
+  if (state.venueId) {
+    params.set('venue', state.venueId);
+  }
+
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : '';
+}
+
+export function buildShareUrl(
+  baseHref: string,
+  state: SerializableUrlState
+): string {
+  const url = new URL(baseHref);
+  url.search = serializeUrlState(state, url.search);
+  return url.toString();
+}
+
+export type ShareOutcome =
+  | { status: 'shared' }
+  | { status: 'copied' }
+  | { status: 'cancelled' }
+  | { status: 'error' };
+
+export interface SharePayload {
+  url: string;
+  title: string;
+  text?: string;
+}
+
+export async function shareOrCopyUrl(payload: SharePayload): Promise<ShareOutcome> {
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+
+  if (nav && typeof nav.share === 'function') {
+    try {
+      await nav.share({
+        title: payload.title,
+        text: payload.text,
+        url: payload.url,
+      });
+      return { status: 'shared' };
+    } catch (err) {
+      if ((err as { name?: string } | null)?.name === 'AbortError') {
+        return { status: 'cancelled' };
+      }
+      // Fall through to clipboard fallback when Web Share is rejected for other reasons.
+    }
+  }
+
+  if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+    try {
+      await nav.clipboard.writeText(payload.url);
+      return { status: 'copied' };
+    } catch {
+      return { status: 'error' };
+    }
+  }
+
+  return { status: 'error' };
+}
