@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, buildGoogleMapsSearchUrl } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -42,7 +42,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const freshness = venueFreshnessState(venue, asOf, now);
   const rankedStacks = calculateRankedStacks(venue, userCards, isRentDay, { asOf, now });
   const stack = rankedStacks[0];
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildGoogleMapsSearchUrl(venue);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, { asOf, now }), freshness);
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 

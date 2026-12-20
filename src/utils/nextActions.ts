@@ -6,9 +6,10 @@
 // Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
-import { RewardTermMetadata, Venue } from '../types';
+import { Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { Freshness, offerFreshnessState } from './freshness';
+import { Freshness, getVisibleOffers } from './freshness';
+import { detectVenueConflicts, formatSeatedRateRange } from './calculator';
 
 export interface ProgramAction {
   program: string;
@@ -54,20 +55,22 @@ export function venueNextActions(
   const out: ProgramAction[] = [];
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
 
-  const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
-    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  const hasInKind = isOfferVisible(venue.inKind);
-  const hasSeated = isOfferVisible(venue.seated);
-  const hasBilt = isOfferVisible(venue.bilt);
-  const hasResy = isOfferVisible(venue.resyRewards);
-  const hasBlackbird = isOfferVisible(venue.blackbird);
-  const hasBookingLink = Boolean(safeBookingUrl);
-  const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
-
-  const cardLinkedConflictsForInKind = [
-    hasBilt ? 'Bilt' : null,
-    hasSeated ? 'Seated' : null,
-  ].filter((p): p is string => Boolean(p));
+  const {
+    inKind: hasInKind,
+    seated: hasSeated,
+    bilt: hasBilt,
+    resyRewards: hasResy,
+    blackbird: hasBlackbird,
+  } = getVisibleOffers(venue, asOf, now);
+  const venueConflicts = detectVenueConflicts(venue, { asOf, now });
+  const cardLinkedConflictsForInKind = venueConflicts
+    .filter((c) => c.code === 'inkind-vs-card-linked')
+    .map((c) => c.programs[1]);
+  const hasInKindBiltConflict = cardLinkedConflictsForInKind.includes('Bilt');
+  const hasInKindSeatedConflict = cardLinkedConflictsForInKind.includes('Seated');
+  const seatedBookingConflict = venueConflicts.some(
+    (c) => c.code === 'seated-booking-vs-third-party'
+  );
 
   if (hasInKind && venue.inKind) {
     const conflictsWith =
@@ -85,12 +88,10 @@ export function venueNextActions(
     });
   }
   if (hasSeated && venue.seated) {
-    const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-    const max = venue.seated.maxRewardPercentage;
-    const rateText = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+    const rateText = formatSeatedRateRange(venue.seated);
     const conflicts: string[] = [];
     const notes: string[] = [];
-    if (hasInKind) {
+    if (hasInKindSeatedConflict) {
       conflicts.push('inKind');
       notes.push('Forfeited if you pay in-app with inKind.');
     }
@@ -120,7 +121,7 @@ export function venueNextActions(
           ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${total}x total).`
           : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${total}x total).`,
       exclusivityGroup: 'card-linked',
-      ...(hasInKind
+      ...(hasInKindBiltConflict
         ? {
             conflictsWith: ['inKind'],
             conflictNote: 'Forfeited if you pay in-app with inKind.',

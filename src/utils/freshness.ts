@@ -43,6 +43,40 @@ export function offerFreshnessState(
   return freshnessState(offer?.verifiedAt ?? fallbackAsOf, now);
 }
 
+export type OfferWithAvailability = RewardTermMetadata & { available?: boolean };
+
+export interface VisibleOffers {
+  inKind: boolean;
+  seated: boolean;
+  bilt: boolean;
+  blackbird: boolean;
+  resyRewards: boolean;
+}
+
+/** True when an offer is marked available and not hidden by expiry or staleness. */
+export function isOfferVisible(
+  offer: OfferWithAvailability | undefined,
+  fallbackAsOf: string | Date,
+  now: Date = new Date()
+): boolean {
+  return Boolean(offer?.available) && offerFreshnessState(offer, fallbackAsOf, now) !== 'hidden';
+}
+
+/** Visibility flags for all five dining reward programs on a venue. */
+export function getVisibleOffers(
+  venue: Venue,
+  fallbackAsOf: string | Date,
+  now: Date = new Date()
+): VisibleOffers {
+  return {
+    inKind: isOfferVisible(venue.inKind, fallbackAsOf, now),
+    seated: isOfferVisible(venue.seated, fallbackAsOf, now),
+    bilt: isOfferVisible(venue.bilt, fallbackAsOf, now),
+    blackbird: isOfferVisible(venue.blackbird, fallbackAsOf, now),
+    resyRewards: isOfferVisible(venue.resyRewards, fallbackAsOf, now),
+  };
+}
+
 const namedActiveOffers = (venue: Venue): Array<{ name: string; offer: RewardTermMetadata }> =>
   ([
     ['inKind', venue.inKind],
@@ -102,15 +136,26 @@ export function formatAsOf(asOf: string | Date): string {
   });
 }
 
-/** The one-line source/freshness caption shown with a venue's reward numbers. */
-export function rewardTermsLine(asOf: string | Date, programs: string[], now?: Date): string {
-  const state = freshnessState(asOf, now);
+function formatRewardTermsLine(
+  asOf: string | Date,
+  state: Freshness,
+  programs: string[],
+  expired = false
+): string {
   const src = programs.length ? ` · ${programs.join(' / ')}` : '';
   if (state === 'hidden') {
-    return `Reward terms last verified ${formatAsOf(asOf)} - too stale to show. Re-verify before relying.${src}`;
+    const prefix = expired
+      ? `Reward terms expired (last verified ${formatAsOf(asOf)})`
+      : `Reward terms last verified ${formatAsOf(asOf)}`;
+    return `${prefix} - too stale to show. Re-verify before relying.${src}`;
   }
   const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
   return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
+}
+
+/** The one-line source/freshness caption shown with a venue's reward numbers. */
+export function rewardTermsLine(asOf: string | Date, programs: string[], now?: Date): string {
+  return formatRewardTermsLine(asOf, freshnessState(asOf, now), programs);
 }
 
 /** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */
@@ -122,14 +167,6 @@ export function venueRewardTermsLine(
   const asOf = effectiveVerifiedAt(venue, fallbackAsOf, now);
   const state = venueFreshnessState(venue, fallbackAsOf, now);
   const programs = relevantOffers(venue, fallbackAsOf, now).map(({ name }) => name);
-  const src = programs.length ? ` · ${programs.join(' / ')}` : '';
-  if (state === 'hidden') {
-    const asOfState = freshnessState(asOf, now);
-    if (asOfState !== 'hidden') {
-      return `Reward terms expired (last verified ${formatAsOf(asOf)}) - too stale to show. Re-verify before relying.${src}`;
-    }
-    return `Reward terms last verified ${formatAsOf(asOf)} - too stale to show. Re-verify before relying.${src}`;
-  }
-  const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
-  return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
+  const expired = state === 'hidden' && freshnessState(asOf, now) !== 'hidden';
+  return formatRewardTermsLine(asOf, state, programs, expired);
 }

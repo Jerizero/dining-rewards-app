@@ -1,6 +1,6 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, SeatedReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
+import { getVisibleOffers, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
 export interface CalculateOptions {
@@ -40,11 +40,7 @@ export const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
-  const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
-    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  const hasInKind = active(venue.inKind);
-  const hasBilt = active(venue.bilt);
-  const hasSeated = active(venue.seated);
+  const { inKind: hasInKind, bilt: hasBilt, seated: hasSeated } = getVisibleOffers(venue, asOf, now);
   const hasSeatedBookingConflict =
     hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
 
@@ -183,6 +179,18 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
+export function formatSeatedRateRange(
+  seated: Pick<SeatedReward, 'rewardPercentage' | 'baseRewardPercentage' | 'maxRewardPercentage'>
+): string {
+  const base = seated.baseRewardPercentage ?? seated.rewardPercentage;
+  const max = seated.maxRewardPercentage;
+  return max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+}
+
+export function buildGoogleMapsSearchUrl(venue: Pick<Venue, 'name' | 'address'>): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue.name} ${venue.address}`)}`;
+}
+
 /**
  * Documented cents-per-point (CPP) valuations for each supported CardProfile.pointType.
  * Used to convert credit card dining multipliers into comparable percentage returns.
@@ -311,21 +319,13 @@ export function calculateRankedStacks(
     ];
   }
 
-  const inKindActive =
-    Boolean(venue.inKind?.available) &&
-    offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
-  const seatedActive =
-    Boolean(venue.seated?.available) &&
-    offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
-  const biltActive =
-    Boolean(venue.bilt?.available) &&
-    offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
-  const resyActive =
-    Boolean(venue.resyRewards?.available) &&
-    offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
-  const blackbirdActive =
-    Boolean(venue.blackbird?.available) &&
-    offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
+  const {
+    inKind: inKindActive,
+    seated: seatedActive,
+    bilt: biltActive,
+    resyRewards: resyActive,
+    blackbird: blackbirdActive,
+  } = getVisibleOffers(venue, asOf, now);
 
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * POINT_TYPE_CENTS_PER_POINT['Bilt Points']);
@@ -378,9 +378,7 @@ export function calculateRankedStacks(
   // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining when linked!)
   if (seatedActive && venue.seated) {
     const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-    const maxReward = venue.seated.maxRewardPercentage;
-    const hasRange = maxReward !== undefined && maxReward > baseReward;
-    const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
+    const rateDisplay = formatSeatedRateRange(venue.seated);
     const stackBilt = biltDiningBonusPts > 0;
     const biltIsProxy = venue.bilt?.verified === false;
     const rawVal = roundPercent(baseReward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0));

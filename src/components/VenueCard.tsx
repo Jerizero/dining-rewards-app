@@ -13,10 +13,18 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import {
+  isOpenNow,
+  formatHours,
+  formatDistance,
+  calculateBestStack,
+  getPlatformDisplayName,
+  formatSeatedRateRange,
+  buildGoogleMapsSearchUrl,
+} from '../utils/calculator';
 import {
   effectiveVerifiedAt,
-  offerFreshnessState,
+  getVisibleOffers,
   venueFreshnessState,
   venueRewardTermsLine,
 } from '../utils/freshness';
@@ -56,24 +64,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const open = isOpen ?? isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
   const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildGoogleMapsSearchUrl(venue);
   const neighborhood = (venue.neighborhood || '').trim();
 
-  const inKindVisible =
-    Boolean(venue.inKind?.available) &&
-    offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
-  const seatedVisible =
-    Boolean(venue.seated?.available) &&
-    offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
-  const biltVisible =
-    Boolean(venue.bilt?.available) &&
-    offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
-  const blackbirdVisible =
-    Boolean(venue.blackbird?.available) &&
-    offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
-  const resyVisible =
-    Boolean(venue.resyRewards?.available) &&
-    offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
+  const {
+    inKind: inKindVisible,
+    seated: seatedVisible,
+    bilt: biltVisible,
+    blackbird: blackbirdVisible,
+    resyRewards: resyVisible,
+  } = getVisibleOffers(venue, asOf, now);
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -264,16 +264,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </span>
           )}
 
-          {seatedVisible && venue.seated && (() => {
-            const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-            const max = venue.seated.maxRewardPercentage;
-            const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
-            return (
-              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-                Seated {rateLabel}
-              </span>
-            );
-          })()}
+          {seatedVisible && venue.seated && (
+            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
+              Seated {formatSeatedRateRange(venue.seated)}
+            </span>
+          )}
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
