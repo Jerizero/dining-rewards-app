@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, getBestEnabledAmexCard } from '../utils/calculator';
 import {
   effectiveVerifiedAt,
   offerFreshnessState,
@@ -71,8 +71,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const blackbirdVisible =
     Boolean(venue.blackbird?.available) &&
     offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
+  const hasEligibleAmexCard = Boolean(getBestEnabledAmexCard(userCards));
   const resyVisible =
     Boolean(venue.resyRewards?.available) &&
+    hasEligibleAmexCard &&
     offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
 
   // Determine the primary payment/claim mechanic

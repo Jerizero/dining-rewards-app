@@ -11,6 +11,8 @@ import {
   calculateRankedStacks,
   selectScopedStack,
   getPlatformDisplayName,
+  getBestEnabledAmexCard,
+  matchesPlatformFilter,
 } from '../src/utils/calculator';
 import {
   getHiddenVenueIds,
@@ -1636,4 +1638,104 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
+});
+
+test('Resy Rewards eligibility respects enabled Amex MR cards (disabled Gold, custom card, legacy MR, highest multiplier)', () => {
+  const resyOnlyVenue: Venue = {
+    ...baseVenue,
+    id: 'v-resy-check',
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const resyAndBlackbirdVenue: Venue = {
+    ...resyOnlyVenue,
+    blackbird: { available: true, flyEarn: 100 },
+  };
+
+  // Disabled Amex Gold: Resy Rewards excluded from ranked stacks and platform filter across all catalog Resy venues
+  const disabledAmexWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  assert.equal(getBestEnabledAmexCard(disabledAmexWallet), undefined);
+  const disabledStacks = calculateRankedStacks(resyAndBlackbirdVenue, disabledAmexWallet, false);
+  assert.equal(matchesPlatformFilter(disabledStacks, 'Resy Rewards'), false);
+  assert.equal(disabledStacks[0].primaryPlatform, 'Blackbird');
+  assert.equal(disabledStacks[0].rawPercentValue, 6.4); // 3x Bilt (5.4%) + 100 $FLY (1%)
+
+  const catalogResyVenues = VENUES.filter((v) => v.resyRewards?.available);
+  assert.ok(catalogResyVenues.length >= 6, 'expected at least 6 Resy Rewards venues in catalog');
+  const eligibleWithoutAmex = catalogResyVenues.filter((v) =>
+    matchesPlatformFilter(calculateRankedStacks(v, disabledAmexWallet, false), 'Resy Rewards')
+  );
+  assert.equal(eligibleWithoutAmex.length, 0);
+
+  // All cards disabled (including Amex Gold): still ineligible for Resy Rewards
+  const allDisabled: CardProfile[] = disabledAmexWallet.map((c) => ({ ...c, enabled: false }));
+  assert.equal(getBestEnabledAmexCard(allDisabled), undefined);
+  assert.equal(
+    matchesPlatformFilter(calculateRankedStacks(resyOnlyVenue, allDisabled, false), 'Resy Rewards'),
+    false
+  );
+
+  // Custom Amex MR card ('amex-custom') qualifies with its own multiplier and display name,
+  // and highest-multiplier enabled Amex MR card wins when multiple are enabled
+  const customAmexWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+    { id: 'amex-green', name: 'Amex Green', diningMultiplier: 3, pointType: 'Amex MR', enabled: true },
+    { id: 'amex-custom', name: 'Amex Custom Dining', diningMultiplier: 5, pointType: 'Amex MR', enabled: true },
+  ];
+  assert.equal(getBestEnabledAmexCard(customAmexWallet)?.id, 'amex-custom');
+  const customStacks = calculateRankedStacks(resyOnlyVenue, customAmexWallet, false);
+  assert.equal(matchesPlatformFilter(customStacks, 'Resy Rewards'), true);
+  assert.equal(customStacks[0].primaryPlatform, 'Resy Rewards');
+  assert.equal(customStacks[0].rawPercentValue, 18); // (5x + 4x) * 2.0 cpp = 18%
+  assert.equal(customStacks[0].effectiveValue, '9x MR (~18%)');
+  assert.equal(customStacks[0].recommendedCard, 'Amex Custom Dining');
+  assert.match(customStacks[0].directive, /enrolled Amex Custom Dining/);
+  assert.ok(customStacks[0].details.some((d) => d.includes('Amex Custom Dining')));
+
+  const eligibleWithCustom = catalogResyVenues.filter((v) =>
+    matchesPlatformFilter(calculateRankedStacks(v, customAmexWallet, false), 'Resy Rewards')
+  );
+  assert.equal(eligibleWithCustom.length, catalogResyVenues.length);
+
+  // Legacy pointType: 'MR' remains supported
+  const legacyMrWallet: CardProfile[] = [
+    { id: 'amex-legacy', name: 'Legacy MR Card', diningMultiplier: 3, pointType: 'MR' as CardProfile['pointType'], enabled: true },
+  ];
+  const legacyStacks = calculateRankedStacks(resyOnlyVenue, legacyMrWallet, false);
+  assert.equal(matchesPlatformFilter(legacyStacks, 'Resy Rewards'), true);
+  assert.equal(legacyStacks[0].rawPercentValue, 14); // (3x + 4x) * 2.0 cpp = 14%
+  assert.equal(legacyStacks[0].recommendedCard, 'Legacy MR Card');
+});
+
+test('matchesPlatformFilter excludes expired or stale (>45d) per-offer platforms without removing valid sibling offers', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+  const asOf = '2026-12-15';
+
+  // Expired inKind offer, fresh Bilt offer
+  const expiredInKindVenue: Venue = {
+    ...baseVenue,
+    id: 'v-expired-inkind',
+    inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verifiedAt: '2026-12-15' },
+  };
+  const expiredStacks = calculateRankedStacks(expiredInKindVenue, cards, false, { asOf, now });
+  assert.equal(matchesPlatformFilter(expiredStacks, 'inKind'), false);
+  assert.equal(matchesPlatformFilter(expiredStacks, 'Bilt'), true);
+  assert.equal(matchesPlatformFilter(expiredStacks, 'all'), true);
+  assert.equal(selectScopedStack(expiredStacks, 'Bilt').stack.primaryPlatform, 'Bilt');
+  assert.equal(selectScopedStack(expiredStacks, 'Bilt').stack.rawPercentValue, 17); // 5x Bilt (9%) + 4x MR (8%)
+
+  // Stale (>45 days) inKind offer, fresh Bilt offer
+  const staleInKindVenue: Venue = {
+    ...baseVenue,
+    id: 'v-stale-inkind',
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-10-01' },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verifiedAt: '2026-12-15' },
+  };
+  const staleStacks = calculateRankedStacks(staleInKindVenue, cards, false, { asOf, now });
+  assert.equal(matchesPlatformFilter(staleStacks, 'inKind'), false);
+  assert.equal(matchesPlatformFilter(staleStacks, 'Bilt'), true);
+  assert.equal(matchesPlatformFilter(staleStacks, 'all'), true);
 });

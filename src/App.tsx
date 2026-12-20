@@ -10,13 +10,13 @@ import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
-import { Utensils, RotateCcw, X } from 'lucide-react';
+import { Utensils, RotateCcw, X, CreditCard } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
@@ -251,6 +251,7 @@ export const App: React.FC = () => {
   };
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+  const hasAmexMrCard = useMemo(() => Boolean(getBestEnabledAmexCard(cards)), [cards]);
 
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
@@ -286,12 +287,9 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 4. Platform filter
-      if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
-      if (platformFilter === 'Seated' && !venue.seated?.available) continue;
-      if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
-      if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
-      if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
+      // 4. Platform filter (match only eligible, non-hidden stacks)
+      const rankedStacks = venueRankedStacks.get(venue.id)!;
+      if (!matchesPlatformFilter(rankedStacks, platformFilter)) continue;
 
       // 5. Search query
       if (
@@ -308,7 +306,6 @@ export const App: React.FC = () => {
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
-      const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       result.push({ venue, distance, stack, higherOverallStack, isOpen });
     }
@@ -434,6 +431,7 @@ export const App: React.FC = () => {
           onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
           platformFilter={platformFilter}
           onPlatformFilterChange={setPlatformFilter}
+          hasAmexMrCard={hasAmexMrCard}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -496,23 +494,49 @@ export const App: React.FC = () => {
 
         {filteredVenues.length === 0 ? (
           <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
-            <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
-            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
-              Try toggling off "Open Now", clearing your search, or unhiding spots.
-            </p>
-            <button
-              ref={resetFiltersButtonRef}
-              type="button"
-              onClick={() => {
-                mainRef.current?.focus();
-                handleResetFilters();
-              }}
-              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              Reset All Filters
-            </button>
+            {platformFilter === 'Resy Rewards' && !hasAmexMrCard ? (
+              <>
+                <CreditCard className="w-8 h-8 text-emerald-400/80 mx-auto mb-3" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-white text-balance">
+                  Resy Rewards requires an Amex MR card
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
+                  Enable an Amex Membership Rewards card in your wallet to see eligible Resy Rewards spots and bonus MR totals.
+                </p>
+              </>
+            ) : (
+              <>
+                <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
+                <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
+                  Try toggling off "Open Now", clearing your search, or unhiding spots.
+                </p>
+              </>
+            )}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              {platformFilter === 'Resy Rewards' && !hasAmexMrCard && (
+                <button
+                  type="button"
+                  onClick={() => setIsWalletOpen(true)}
+                  className="px-4 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-bold text-emerald-200 rounded-xl transition-colors duration-150 inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+                  Manage Wallet
+                </button>
+              )}
+              <button
+                ref={resetFiltersButtonRef}
+                type="button"
+                onClick={() => {
+                  mainRef.current?.focus();
+                  handleResetFilters();
+                }}
+                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                Reset All Filters
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3.5">

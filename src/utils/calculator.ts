@@ -242,6 +242,28 @@ function getCardShortName(card: CardProfile): string {
   return card.name;
 }
 
+export function getBestEnabledAmexCard(cards: CardProfile[]): CardProfile | undefined {
+  let best: CardProfile | undefined;
+  for (const card of cards) {
+    const pointType = card.pointType as string;
+    if (card.enabled === false || (pointType !== 'Amex MR' && pointType !== 'MR')) {
+      continue;
+    }
+    if (!best || card.diningMultiplier > best.diningMultiplier) {
+      best = card;
+    }
+  }
+  return best;
+}
+
+export function matchesPlatformFilter(
+  rankedStacks: Recommendation[],
+  platformFilter: string
+): boolean {
+  if (platformFilter === 'all') return true;
+  return rankedStacks.some((stack) => stack.primaryPlatform === platformFilter);
+}
+
 export function calculateRankedStacks(
   venue: Venue,
   cards: CardProfile[],
@@ -254,7 +276,7 @@ export function calculateRankedStacks(
   const activeCards = cards.filter((c) => c.enabled !== false);
   const pool = activeCards.length > 0 ? activeCards : cards;
   const bestBiltCard = pool.find((c) => c.id === 'bilt');
-  const bestAmex = pool.find((c) => c.id === 'amex-gold');
+  const bestAmex = getBestEnabledAmexCard(cards);
 
   // Evaluate each card in the active pool using Rent Day multiplier when applicable
   let bestCard: CardProfile | undefined;
@@ -422,23 +444,26 @@ export function calculateRankedStacks(
     });
   }
 
-  // 3. Resy Rewards (+4x MR with enrolled Amex Gold = 8x total, stackable with Bilt Neighborhood Dining)
+  // 3. Resy Rewards (+4x MR with enrolled Amex MR card, stackable with Bilt Neighborhood Dining)
   if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const amexMult = bestAmex.diningMultiplier;
     const totalMr = amexMult + resyBonus;
-    const rawVal = Math.round(totalMr * getPointValueCents(bestAmex.pointType)) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const rawVal = roundPercent(
+      totalMr * getPointValueCents(bestAmex.pointType) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0)
+    );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
+    const amexDisplayName = getCardShortName(bestAmex);
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
-      directive: `Book in Resy iOS Rewards tab, pay with enrolled Amex Gold${biltClause}`,
+      directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexDisplayName}${biltClause}`,
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
       details: [
-        `Enroll Amex Gold in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
-        `Stacks with standard ${amexMult}x Amex Gold dining = ${totalMr}x Membership Rewards`,
+        `Enroll ${amexDisplayName} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
+        `Stacks with standard ${amexMult}x ${amexDisplayName} dining = ${totalMr}x Membership Rewards`,
       ],
       warnings,
       conflicts,

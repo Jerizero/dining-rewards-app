@@ -14,6 +14,7 @@ interface FilterBarProps {
   onToggleOpenNow: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
+  hasAmexMrCard?: boolean;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
@@ -63,6 +64,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onToggleOpenNow,
   platformFilter,
   onPlatformFilterChange,
+  hasAmexMrCard = true,
   sortMode,
   onSortModeChange,
   locationLoading = false,
@@ -216,7 +218,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           >
             {PLATFORMS.map((p) => (
               <option key={p.value} value={p.value} className="bg-[#141923] text-slate-100">
-                {p.label}
+                {p.value === 'Resy Rewards' && !hasAmexMrCard
+                  ? 'Resy Rewards (needs Amex MR)'
+                  : p.label}
               </option>
             ))}
           </select>

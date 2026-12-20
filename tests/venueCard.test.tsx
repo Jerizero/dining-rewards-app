@@ -146,4 +146,55 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       await withDistance.cleanup();
     }
   });
+
+  it('hides Resy Rewards badge when no Amex MR card is enabled and shows it for enabled Amex MR cards', async () => {
+    const resyVenue: Venue = {
+      ...baseVenue,
+      id: 'v-resy-badge',
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    };
+
+    const renderWithCards = async (userCards: CardProfile[]) => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={resyVenue}
+            userCards={userCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      return {
+        container,
+        cleanup: async () => {
+          await act(async () => root.unmount());
+          container.remove();
+        },
+      };
+    };
+
+    const withoutAmex = await renderWithCards([
+      { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+      { id: 'bilt', name: 'Bilt', diningMultiplier: 3, pointType: 'Bilt Points', enabled: true },
+    ]);
+    try {
+      assert.equal(withoutAmex.container.textContent?.includes('Resy Rewards +4x MR'), false);
+    } finally {
+      await withoutAmex.cleanup();
+    }
+
+    const withCustomAmex = await renderWithCards([
+      { id: 'amex-custom', name: 'Amex Custom', diningMultiplier: 5, pointType: 'Amex MR', enabled: true },
+    ]);
+    try {
+      assert.equal(withCustomAmex.container.textContent?.includes('Resy Rewards +4x MR'), true);
+    } finally {
+      await withCustomAmex.cleanup();
+    }
+  });
 });
