@@ -9,13 +9,14 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { CuisineType, Neighborhood, PriceTier, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import { compareVenueEntries, getSortBannerLabel, matchesMinRating, matchesPriceFilter } from './utils/venueFilters';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -40,6 +41,8 @@ export const App: React.FC = () => {
   };
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
+  const [selectedPrices, setSelectedPrices] = useState<PriceTier[]>([]);
+  const [minRating, setMinRating] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<SortMode>('top-reward');
   
   // Rent Day calculation (1st of current month in America/New_York)
@@ -117,6 +120,8 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
+    selectedPrices,
+    minRating,
     effectiveSortMode,
     isRentDay,
   ]);
@@ -175,6 +180,12 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleTogglePrice = (price: PriceTier) => {
+    setSelectedPrices((prev) =>
+      prev.includes(price) ? prev.filter((item) => item !== price) : [...prev, price]
+    );
+  };
+
   const handleSortModeChange = (nextMode: SortMode) => {
     if (nextMode === 'closest' && userLocation === null) {
       void handleLocateMe();
@@ -190,6 +201,8 @@ export const App: React.FC = () => {
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
     setPlatformFilter('all');
+    setSelectedPrices([]);
+    setMinRating(null);
     setSortMode('top-reward');
     setLocationNotice(null);
   };
@@ -293,7 +306,13 @@ export const App: React.FC = () => {
       if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
       if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
-      // 5. Search query
+      // 5. Price tier filter
+      if (!matchesPriceFilter(venue.priceRange, selectedPrices)) continue;
+
+      // 6. Minimum rating filter
+      if (!matchesMinRating(venue.rating, minRating)) continue;
+
+      // 7. Search query
       if (
         searchTokens.length > 0 &&
         !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
@@ -301,7 +320,7 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 6. Open now check (single Date per filter pass)
+      // 8. Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
@@ -314,14 +333,7 @@ export const App: React.FC = () => {
     }
 
     // Sorting
-    result.sort((a, b) => {
-      if (effectiveSortMode === 'closest') {
-        if (a.distance !== undefined && b.distance !== undefined) {
-          return a.distance - b.distance;
-        }
-      }
-      return b.stack.rawPercentValue - a.stack.rawPercentValue;
-    });
+    result.sort((a, b) => compareVenueEntries(a, b, effectiveSortMode));
 
     return result;
   }, [
@@ -330,6 +342,8 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    selectedPrices,
+    minRating,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -434,6 +448,10 @@ export const App: React.FC = () => {
           onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
           platformFilter={platformFilter}
           onPlatformFilterChange={setPlatformFilter}
+          selectedPrices={selectedPrices}
+          onTogglePrice={handleTogglePrice}
+          minRating={minRating}
+          onMinRatingChange={setMinRating}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -452,11 +470,7 @@ export const App: React.FC = () => {
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
+            {getSortBannerLabel(effectiveSortMode, platformFilter)}
           </span>
           {locationNotice && (
             <div
