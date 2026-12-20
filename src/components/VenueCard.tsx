@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, hasEstimatedHours, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, sanitizeVenueDescription } from '../utils/calculator';
+import { isOpenNow, hasEstimatedHours, formatSchedule, formatDistance, calculateBestStack, getPlatformDisplayName, sanitizeVenueDescription } from '../utils/calculator';
 import {
   effectiveVerifiedAt,
   offerFreshnessState,
@@ -435,7 +435,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
-                {estimatedHours ? 'Hours unverified' : formatHours(venue.hours)}
+                {estimatedHours ? 'Hours unverified' : formatSchedule(venue.hours)}
               </span>
 
               {onShowDetails && (

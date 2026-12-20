@@ -6,6 +6,7 @@ import {
   hasEstimatedHours,
   isNycRentDay,
   formatHours,
+  formatSchedule,
   isTemplateEcho,
   sanitizeVenueDescription,
   calculateDistance,
@@ -103,7 +104,7 @@ test('isNycRentDay activates only on the 1st of the month in America/New_York ac
 
 test('formatHours formats afternoon and midnight-crossing schedules', () => {
   assert.equal(formatHours([]), 'Hours variable');
-  assert.equal(formatHours([{ days: [1], openHour: 17.5, closeHour: 23 }]), 'Mon 5:30 PM to 11:00 PM');
+  assert.equal(formatHours([{ days: [1], openHour: 17.5, closeHour: 23 }]), '5:30 PM to 11:00 PM');
 });
 
 test('calculateDistance and formatDistance compute miles and walk hints', () => {
@@ -1652,25 +1653,27 @@ test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholde
   assert.equal(hasEstimatedHours({ hours: [{ days: [2, 3, 4, 5, 6, 0], openHour: 12, closeHour: 23 }] }), false);
 });
 
-test('formatHours renders multi-schedule entries and weekday closures cleanly', () => {
+test('formatSchedule renders multi-schedule entries and weekday closures cleanly', () => {
+  assert.equal(formatSchedule([]), 'Hours variable');
+  assert.equal(formatSchedule([{ days: [1], openHour: 17.5, closeHour: 23 }]), 'Mon 5:30 PM to 11:00 PM');
   assert.equal(
-    formatHours([
+    formatSchedule([
       { days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 },
       { days: [0, 6], openHour: 11, closeHour: 15 },
     ]),
     'Daily 5:00 PM to 11:00 PM · Sat–Sun 11:00 AM to 3:00 PM'
   );
   assert.equal(
-    formatHours([
+    formatSchedule([
       { days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 23 },
       { days: [0, 6], openHour: 16, closeHour: 22.5 },
     ]),
     'Mon–Fri 11:30 AM to 11:00 PM · Sat–Sun 4:00 PM to 10:30 PM'
   );
-  assert.equal(formatHours([{ days: [2, 3, 4, 5, 6, 0], openHour: 17, closeHour: 25 }]), 'Tue–Sun 5:00 PM to 1:00 AM');
-  assert.equal(formatHours([{ days: [3, 4, 5, 6, 0], openHour: 17, closeHour: 24 }]), 'Wed–Sun 5:00 PM to 12:00 AM');
-  assert.equal(formatHours([{ days: [1, 3, 5], openHour: 12, closeHour: 21 }]), 'Mon, Wed, Fri 12:00 PM to 9:00 PM');
-  assert.equal(formatHours([{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 22 }]), '5:00 PM to 10:00 PM');
+  assert.equal(formatSchedule([{ days: [2, 3, 4, 5, 6, 0], openHour: 17, closeHour: 25 }]), 'Tue–Sun 5:00 PM to 1:00 AM');
+  assert.equal(formatSchedule([{ days: [3, 4, 5, 6, 0], openHour: 17, closeHour: 24 }]), 'Wed–Sun 5:00 PM to 12:00 AM');
+  assert.equal(formatSchedule([{ days: [1, 3, 5], openHour: 12, closeHour: 21 }]), 'Mon, Wed, Fri 12:00 PM to 9:00 PM');
+  assert.equal(formatSchedule([{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 22 }]), '5:00 PM to 10:00 PM');
 });
 
 test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, and fixes mid-word ellipses', () => {

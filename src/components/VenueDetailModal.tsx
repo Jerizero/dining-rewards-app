@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
-import { isOpenNow, hasEstimatedHours, formatHours, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription } from '../utils/calculator';
+import { isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -144,7 +144,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
                   <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
                 </span>
-                <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
+                <span className="text-text-muted-neutral">{formatSchedule(venue.hours)}</span>
               </>
             )}
             {venue.rating !== undefined && (

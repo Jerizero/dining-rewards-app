@@ -189,6 +189,7 @@ function formatDayRanges(days: number[]): string {
 
 export function formatHours(hours: OperatingHours[]): string {
   if (!hours || hours.length === 0) return 'Hours variable';
+  const first = hours[0];
   const fmt = (h: number) => {
     const norm = h >= 24 ? h - 24 : h;
     const hour = Math.floor(norm);
@@ -197,14 +198,16 @@ export function formatHours(hours: OperatingHours[]): string {
     const displayHour = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
     return `${displayHour}:${min < 10 ? '0' : ''}${min} ${period}`;
   };
+  return `${fmt(first.openHour)} to ${fmt(first.closeHour)}`;
+}
+
+export function formatSchedule(hours: OperatingHours[]): string {
+  if (!hours || hours.length === 0) return 'Hours variable';
   return hours
     .map((schedule) => {
-      const timeRange = `${fmt(schedule.openHour)} to ${fmt(schedule.closeHour)}`;
+      const timeRange = formatHours([schedule]);
       const dayLabel = formatDayRanges(schedule.days || []);
-      if (!dayLabel || (dayLabel === 'Daily' && hours.length === 1)) {
-        return timeRange;
-      }
-      return `${dayLabel} ${timeRange}`;
+      return !dayLabel || (dayLabel === 'Daily' && hours.length === 1) ? timeRange : `${dayLabel} ${timeRange}`;
     })
     .join(' · ');
 }
