@@ -941,11 +941,14 @@ test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorag
 // Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts
 import {
   effectiveVerifiedAt,
+  evaluateVenueFreshness,
+  formatAsOf,
   isOfferExpired,
   offerFreshnessState,
   venueFreshnessState,
   venueRewardTermsLine,
 } from '../src/utils/freshness';
+import { CATALOG_AS_OF } from '../src/data/venues';
 import { detectVenueConflicts } from '../src/utils/calculator';
 
 test('isOfferExpired and offerFreshnessState evaluate expiresAt and verifiedAt fallback', () => {
@@ -1129,6 +1132,125 @@ test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer an
   const terms = venueRewardTermsLine(hiddenAndFresh, '2026-12-06', now);
   assert.match(terms, /Dec 6, 2026 · Bilt$/);
   assert.doesNotMatch(terms, /Sep 1|inKind/);
+});
+
+test('formatAsOf formats YYYY-MM-DD strings, ISO timestamps, Date instances, cached CATALOG_AS_OF, and invalid inputs', () => {
+  assert.equal(formatAsOf('2026-10-25'), 'Oct 25, 2026');
+  assert.equal(formatAsOf('2026-09-01'), 'Sep 1, 2026');
+  assert.equal(formatAsOf('2026-12-06T15:30:00Z'), 'Dec 6, 2026');
+  assert.equal(formatAsOf('2026-12-06T23:30:00-05:00'), 'Dec 7, 2026');
+  assert.equal(formatAsOf(new Date('2026-12-06T00:00:00Z')), 'Dec 6, 2026');
+
+  // Repeated calls with CATALOG_AS_OF return identical cached values
+  const expectedCatalogDate = new Date(CATALOG_AS_OF).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  assert.equal(formatAsOf(CATALOG_AS_OF), expectedCatalogDate);
+  assert.equal(formatAsOf(CATALOG_AS_OF), expectedCatalogDate);
+
+  // Invalid inputs return 'Invalid Date' without throwing RangeError
+  assert.equal(formatAsOf('not-a-date'), 'Invalid Date');
+  assert.equal(formatAsOf(''), 'Invalid Date');
+  assert.equal(formatAsOf(new Date('invalid')), 'Invalid Date');
+
+  // Bounded cache (>64 distinct strings) continues formatting accurately
+  for (let i = 0; i < 80; i += 1) {
+    const d = new Date(Date.UTC(2026, 0, 1 + i));
+    const iso = d.toISOString().slice(0, 10);
+    const expected = d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    assert.equal(formatAsOf(iso), expected);
+  }
+});
+
+test('evaluateVenueFreshness matches individual freshness helpers across fresh, muted, partially expired, fully hidden, and empty venues', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const cases: Array<{ label: string; venue: Venue; asOf: string | Date }> = [
+    {
+      label: 'fresh multi-offer venue',
+      asOf: '2026-12-06',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20 },
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false, verifiedAt: '2026-12-10' },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+        blackbird: { available: true, flyEarn: 100 },
+        resyRewards: { available: true, bonusMultiplier: 4 },
+      },
+    },
+    {
+      label: 'muted venue via fallbackAsOf and newer offer',
+      asOf: '2026-11-01',
+      venue: {
+        ...baseVenue,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+      },
+    },
+    {
+      label: 'partially expired venue',
+      asOf: '2026-12-06',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+        seated: { available: true, rewardPercentage: 25, bookingRequired: false, verifiedAt: '2026-09-01' },
+        bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verifiedAt: '2026-12-08' },
+      },
+    },
+    {
+      label: 'fully expired venue (hidden by expiresAt)',
+      asOf: '2026-12-06',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01', verifiedAt: '2026-12-05' },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, expiresAt: '2026-12-02' },
+      },
+    },
+    {
+      label: 'fully stale venue (hidden by catalog age)',
+      asOf: '2026-10-01',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20 },
+        resyRewards: { available: true, bonusMultiplier: 4 },
+      },
+    },
+    {
+      label: 'zero-offer fresh venue with Date asOf',
+      asOf: new Date('2026-12-06T00:00:00Z'),
+      venue: baseVenue,
+    },
+    {
+      label: 'zero-offer stale venue',
+      asOf: '2026-10-01',
+      venue: baseVenue,
+    },
+  ];
+
+  for (const { label, venue, asOf } of cases) {
+    const evaluated = evaluateVenueFreshness(venue, asOf, now);
+    assert.equal(evaluated.freshness, venueFreshnessState(venue, asOf, now), `${label}: freshness`);
+    assert.equal(evaluated.effectiveVerifiedAt, effectiveVerifiedAt(venue, asOf, now), `${label}: effectiveVerifiedAt`);
+    assert.equal(evaluated.termsLine, venueRewardTermsLine(venue, asOf, now), `${label}: termsLine`);
+    assert.deepEqual(
+      evaluated.visibleOffers,
+      {
+        inKind: Boolean(venue.inKind?.available) && offerFreshnessState(venue.inKind, asOf, now) !== 'hidden',
+        seated: Boolean(venue.seated?.available) && offerFreshnessState(venue.seated, asOf, now) !== 'hidden',
+        bilt: Boolean(venue.bilt?.available) && offerFreshnessState(venue.bilt, asOf, now) !== 'hidden',
+        blackbird: Boolean(venue.blackbird?.available) && offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden',
+        resyRewards: Boolean(venue.resyRewards?.available) && offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden',
+      },
+      `${label}: visibleOffers`
+    );
+  }
 });
 
 test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
