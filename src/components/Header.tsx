@@ -2,7 +2,8 @@ import React from 'react';
 import { Sparkles, EyeOff, Navigation, CreditCard, MessageSquarePlus } from 'lucide-react';
 
 interface HeaderProps {
-  userLocation: { lat: number; lng: number } | null;
+  userLocation?: { lat: number; lng: number } | null;
+  isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;
   isRentDay: boolean;
@@ -15,7 +16,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  userLocation,
+  isNearMeActive = false,
   locationLoading,
   onLocateMe,
   isRentDay,
@@ -96,10 +97,11 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onLocateMe}
           disabled={locationLoading}
           aria-busy={locationLoading}
+          aria-pressed={isNearMeActive}
           aria-label={locationLoading ? 'Locating nearby venues' : 'Near Me'}
           title="Near Me"
           className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-            userLocation
+            isNearMeActive
               ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
               : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
           }`}
