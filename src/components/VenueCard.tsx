@@ -157,11 +157,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     conflictPills.push(seatedBookingConflict.label);
   }
   const conflictWarningSummary =
-    inKindConflictTargets.length === 2
-      ? 'Pay in-app with inKind OR swipe a linked card for Seated + Bilt.'
-      : inKindConflictTargets.length === 1
-        ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
-        : null;
+    inKindConflictTargets.length > 0
+      ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets.join(' + ')}.`
+      : null;
 
   return (
     <article

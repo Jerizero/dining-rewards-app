@@ -67,6 +67,7 @@ export function venueNextActions(
   const cardLinkedConflictsForInKind = [
     hasBilt ? 'Bilt' : null,
     hasSeated ? 'Seated' : null,
+    hasResy ? 'Resy Rewards' : null,
   ].filter((p): p is string => Boolean(p));
 
   if (hasInKind && venue.inKind) {
@@ -135,6 +136,12 @@ export function venueNextActions(
       action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
       url: safeBookingUrl,
       exclusivityGroup: 'card-linked',
+      ...(hasInKind
+        ? {
+            conflictsWith: ['inKind'],
+            conflictNote: 'Forfeited if you pay in-app with inKind.',
+          }
+        : {}),
     });
   }
   if (hasBlackbird && venue.blackbird) {
