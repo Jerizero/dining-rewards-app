@@ -1,17 +1,15 @@
 import React, { useId, useState } from 'react';
-import { 
-  MapPin, 
-  Clock, 
-  EyeOff, 
+import {
+  MapPin,
+  Clock,
+  EyeOff,
   Flag,
-  CreditCard, 
-  ChevronDown, 
-  ChevronUp, 
-  Navigation,
-  Smartphone,
-  Radio,
+  ChevronDown,
+  ChevronUp,
+  Star,
   Check
 } from 'lucide-react';
+import { ProgramBadge } from './ProgramBadge';
 import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
 import {
@@ -75,57 +73,27 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     Boolean(venue.resyRewards?.available) &&
     offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
 
-  // Determine the primary payment/claim mechanic
-  const getMechanicBadge = () => {
+  // Determine the primary payment/claim mechanic description
+  const getMechanicDescription = (): string => {
     switch (stack.primaryPlatform) {
       case 'inKind':
-        return {
-          icon: <Smartphone className="w-3 h-3 text-emerald-400" aria-hidden="true" />,
-          label: 'Pay In-App at Table',
-          desc: 'Open inKind when check arrives, enter check #, and pay balance',
-          bg: 'bg-emerald-950/60 border-emerald-800/40 text-emerald-300',
-        };
+        return 'Open inKind when check arrives, enter check #, and pay balance';
       case 'Seated':
-        return {
-          icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: 'Activate Monthly + Linked Card',
-          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
-          bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
-        };
+        return 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)';
       case 'Bilt':
-        return {
-          icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: venue.bilt?.verified === false
-            ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
-            : 'Automatic background earn. No in-app booking or scanning required',
-          bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
-        };
+        return venue.bilt?.verified === false
+          ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
+          : 'Automatic background earn. No in-app booking or scanning required';
       case 'Blackbird':
-        return {
-          icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
-          label: 'NFC Puck Tap / In-App Pay',
-          desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
-          bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
-        };
+        return 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay';
       case 'Resy Rewards':
-        return {
-          icon: <CreditCard className="w-3 h-3 text-rose-400" aria-hidden="true" />,
-          label: 'Book in Resy Rewards Tab',
-          desc: 'Reserve via the Rewards tab in the Resy iOS app and pay with your enrolled Amex card',
-          bg: 'bg-rose-950/60 border-rose-800/40 text-rose-300',
-        };
+        return 'Reserve via the Rewards tab in the Resy iOS app and pay with your enrolled Amex card';
       default:
-        return {
-          icon: <CreditCard className="w-3 h-3 text-zinc-400" aria-hidden="true" />,
-          label: 'Pay Directly with Card',
-          desc: 'Standard dining transaction',
-          bg: 'bg-zinc-800/60 border-zinc-700/40 text-zinc-300',
-        };
+        return 'Standard dining transaction';
     }
   };
 
-  const mechanic = getMechanicBadge();
+  const mechanicDescription = getMechanicDescription();
 
   // JER-788: reward numbers always carry their data age and source; too-stale terms
   // are withheld instead of shown as bare numbers.
@@ -189,9 +157,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
                 {venue.cuisine}
               </span>
-              {venue.rating && (
-                <span className="text-[11px] font-mono text-amber-300 tabular-nums">
-                  ★ {venue.rating.toFixed(1)}{venue.reviewCount ? ` (${venue.reviewCount})` : ''}
+              {venue.rating !== undefined && venue.rating > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+                  <span>
+                    {venue.rating.toFixed(1)}
+                    {venue.reviewCount ? ` (${venue.reviewCount})` : ''}
+                  </span>
                 </span>
               )}
             </div>
@@ -252,16 +224,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           </p>
         )}
 
-        {/* Platform Offer Badges (calm slate tags; hero return highlighted below) */}
+        {/* Platform Offer Badges */}
         <div className="flex items-center gap-1.5 flex-wrap mt-3 pt-2.5 border-t border-slate-800/80">
           {freshness === 'hidden' ? (
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
           ) : (
           <>
           {inKindVisible && venue.inKind && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              inKind {venue.inKind.bonusPercentage}%
-            </span>
+            <ProgramBadge
+              program="inKind"
+              label={`inKind ${venue.inKind.bonusPercentage}%`}
+            />
           )}
 
           {seatedVisible && venue.seated && (() => {
@@ -269,9 +242,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             const max = venue.seated.maxRewardPercentage;
             const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
             return (
-              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-                Seated {rateLabel}
-              </span>
+              <ProgramBadge
+                program="Seated"
+                label={`Seated ${rateLabel}`}
+              />
             );
           })()}
 
@@ -283,31 +257,28 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 ? `${venue.bilt.baseMultiplier + (biltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;
             const multText = `${isProxy ? '~' : ''}${rawMultText}`;
+            const tone = showBiltRentDay ? 'rent-day' : isProxy ? 'proxy' : 'default';
             return (
-              <span
-                className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-                  showBiltRentDay
-                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                    : isProxy
-                      ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
-                      : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
-                }`}
+              <ProgramBadge
+                program="Bilt"
+                label={`Bilt ${multText}${isProxy ? ' · Unverified' : ''}`}
+                tone={tone}
                 title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
-              >
-                Bilt {multText}{isProxy ? ' · Unverified' : ''}
-              </span>
+              />
             );
           })()}
 
           {blackbirdVisible && venue.blackbird && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Blackbird {venue.blackbird.flyEarn} $FLY
-            </span>
+            <ProgramBadge
+              program="Blackbird"
+              label={`Blackbird ${venue.blackbird.flyEarn} $FLY`}
+            />
           )}
           {resyVisible && venue.resyRewards && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Resy Rewards +{venue.resyRewards.bonusMultiplier}x MR
-            </span>
+            <ProgramBadge
+              program="Resy Rewards"
+              label={`Resy Rewards +${venue.resyRewards.bonusMultiplier}x MR`}
+            />
           )}
           <span
             className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}
@@ -411,8 +382,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 {seatedBookingConflict.detail}
               </p>
             )}
-            <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
-              {mechanic.desc}
+            <p className="text-slate-200 text-xs leading-relaxed text-pretty">
+              {mechanicDescription}
             </p>
 
             <div className="space-y-1">

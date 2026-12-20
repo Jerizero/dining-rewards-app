@@ -154,4 +154,40 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('formats integer ratings with .toFixed(1) in VenueDetailModal, omits zero/missing ratings, and uses navy-slate modal chrome', async () => {
+    const ratedVenue: Venue = {
+      ...swagatVenue,
+      rating: 4,
+      reviewCount: 88,
+    };
+    await withMounted(
+      <VenueDetailModal venue={ratedVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /4\.0\s*\(88\)/, 'formats integer rating 4 as 4.0 (88)');
+        const starSvg = container.querySelector('svg.fill-current');
+        assert.ok(starSvg, 'renders filled Lucide Star icon');
+        assert.equal(starSvg.getAttribute('aria-hidden'), 'true');
+
+        const title = container.querySelector('#venue-detail-title');
+        assert.ok(title?.className.includes('font-display'), 'modal title uses font-display serif styling');
+        const sheet = container.querySelector('[tabindex="-1"]');
+        assert.ok(sheet?.className.includes('bg-[#141923]'), 'modal sheet uses #141923 surface');
+        assert.ok(sheet?.className.includes('border-slate-700/80'), 'modal sheet uses slate border');
+        assert.ok(sheet?.className.includes('rounded-t-2xl'), 'modal sheet uses rounded-t-2xl');
+      }
+    );
+
+    for (const rating of [0, undefined]) {
+      const unratedVenue: Venue = { ...swagatVenue, rating, reviewCount: undefined };
+      await withMounted(
+        <VenueDetailModal venue={unratedVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+        (container) => {
+          assert.equal(container.querySelectorAll('svg.fill-current').length, 0, 'omits Star icon when rating is zero or missing');
+          assert.doesNotMatch(container.textContent ?? '', /0\.0/, 'does not display 0.0 rating');
+        }
+      );
+    }
+  });
 });
