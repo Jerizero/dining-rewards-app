@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -9,7 +9,7 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -17,6 +17,8 @@ import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborho
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
 import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
+
+const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
@@ -41,6 +43,7 @@ export const App: React.FC = () => {
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
   const [sortMode, setSortMode] = useState<SortMode>('top-reward');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
   
   // Rent Day calculation (1st of current month in America/New_York)
   const isActualRentDay = isNycRentDay();
@@ -263,13 +266,7 @@ export const App: React.FC = () => {
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
-    const result: Array<{
-      venue: Venue;
-      distance: number | undefined;
-      stack: Recommendation;
-      higherOverallStack?: Recommendation;
-      isOpen: boolean;
-    }> = [];
+    const result: FilteredVenueItem[] = [];
 
     for (const venue of VENUES) {
       // 1. Exclude hidden venues
@@ -396,6 +393,7 @@ export const App: React.FC = () => {
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   useStickyChromeOffset(stickyChromeRef);
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -438,6 +436,8 @@ export const App: React.FC = () => {
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
         />
       </div>
 
@@ -446,12 +446,22 @@ export const App: React.FC = () => {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
+        className={`flex-1 p-4 w-full mx-auto focus:outline-none ${
+          viewMode === 'map' ? 'max-w-[1280px] pb-8' : 'max-w-2xl pb-24'
+        }`}
       >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
-            Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+            {viewMode === 'map' ? (
+              <>
+                Showing <strong className="text-zinc-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
+              </>
+            ) : (
+              <>
+                Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+                <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+              </>
+            )}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
@@ -514,6 +524,31 @@ export const App: React.FC = () => {
               Reset All Filters
             </button>
           </div>
+        ) : viewMode === 'map' ? (
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                aria-live="polite"
+                className="w-full h-[calc(100dvh-14.5rem)] min-h-[460px] sm:min-h-[540px] rounded-xl border border-slate-800 bg-[#0b111c] flex items-center justify-center text-xs text-slate-400"
+              >
+                Loading interactive map...
+              </div>
+            }
+          >
+            <VenueMapView
+              venues={filteredVenues}
+              totalCatalogCount={VENUES.length}
+              userLocation={userLocation}
+              userCards={cards}
+              isRentDay={isRentDay}
+              filterKey={mapFilterKey}
+              onHideVenue={handleHideVenue}
+              onFlagVenue={handleFlagVenue}
+              onShowDetails={handleShowDetails}
+              onSwitchToList={() => setViewMode('list')}
+            />
+          </Suspense>
         ) : (
           <div className="space-y-3.5">
             {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (

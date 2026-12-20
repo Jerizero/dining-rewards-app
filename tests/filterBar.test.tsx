@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
-import type { SortMode } from '../src/types';
+import type { SortMode, ViewMode } from '../src/types';
 
 function renderFilterBar(
   root: ReturnType<typeof createRoot>,
@@ -140,6 +140,79 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.deepEqual(received, ['closest', 'top-reward']);
     assert.equal(sortBtn.textContent?.trim(), 'Top %');
     assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});
+
+describe('FilterBar List / Map view mode toggle', () => {
+  it('renders List and Map toggle buttons with aria-pressed and switches modes while preserving filters', async () => {
+    const modeHistory: ViewMode[] = [];
+    function Wrapper() {
+      const [viewMode, setViewMode] = useState<ViewMode>('list');
+      const [searchQuery, setSearchQuery] = useState('Italian');
+      const [openNowOnly, setOpenNowOnly] = useState(true);
+      return (
+        <FilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          selectedCuisine="Italian"
+          onCuisineChange={() => {}}
+          selectedNeighborhood="Nolita"
+          onNeighborhoodChange={() => {}}
+          neighborhoods={['All', 'Nolita']}
+          openNowOnly={openNowOnly}
+          onToggleOpenNow={() => setOpenNowOnly((prev) => !prev)}
+          platformFilter="Seated"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+          viewMode={viewMode}
+          onViewModeChange={(next) => {
+            modeHistory.push(next);
+            setViewMode(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Wrapper />));
+
+    const group = container.querySelector('[role="group"][aria-label="View mode"]');
+    assert.ok(group, 'View mode toggle group renders');
+    const buttons = Array.from(group.querySelectorAll('button'));
+    assert.equal(buttons.length, 2, 'renders List and Map buttons');
+    const [listBtn, mapBtn] = buttons;
+    assert.equal(listBtn.textContent?.trim(), 'List');
+    assert.equal(mapBtn.textContent?.trim(), 'Map');
+    assert.equal(listBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(mapBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => {
+      mapBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.deepEqual(modeHistory, ['map']);
+    assert.equal(listBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(mapBtn.getAttribute('aria-pressed'), 'true');
+
+    // Filters stay intact after switching to Map
+    const searchInput = container.querySelector<HTMLInputElement>('input[type="text"]');
+    assert.equal(searchInput?.value, 'Italian');
+    const selects = Array.from(container.querySelectorAll('select'));
+    assert.equal(selects[0].value, 'Nolita');
+    assert.equal(selects[1].value, 'Italian');
+    assert.equal(selects[2].value, 'Seated');
+
+    await act(async () => {
+      listBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.deepEqual(modeHistory, ['map', 'list']);
+    assert.equal(listBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(mapBtn.getAttribute('aria-pressed'), 'false');
 
     await act(async () => root.unmount());
     container.remove();

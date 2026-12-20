@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2 } from 'lucide-react';
-import { CuisineType, Neighborhood, SortMode } from '../types';
+import { CuisineType, Neighborhood, SortMode, ViewMode } from '../types';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -18,6 +18,8 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
+  viewMode?: ViewMode;
+  onViewModeChange?: (mode: ViewMode) => void;
 }
 
 const CUISINES: CuisineType[] = [
@@ -67,6 +69,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   locationLoading = false,
   onResetFilters,
+  viewMode = 'list',
+  onViewModeChange,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -231,6 +235,39 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset</span>
             </button>
+          )}
+
+          {onViewModeChange && (
+            <div
+              role="group"
+              aria-label="View mode"
+              className="justify-self-end sm:ml-auto inline-flex items-center p-0.5 rounded-lg bg-[#141923] border border-[var(--color-control-border)] shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => onViewModeChange('list')}
+                className={`px-2.5 py-1 min-h-6 rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  viewMode === 'list'
+                    ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-semibold'
+                    : 'border border-transparent text-slate-400 hover:text-slate-100 font-medium'
+                }`}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'map'}
+                onClick={() => onViewModeChange('map')}
+                className={`px-2.5 py-1 min-h-6 rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  viewMode === 'map'
+                    ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-semibold'
+                    : 'border border-transparent text-slate-400 hover:text-slate-100 font-medium'
+                }`}
+              >
+                Map
+              </button>
+            </div>
           )}
         </div>
       </div>

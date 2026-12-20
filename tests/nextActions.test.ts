@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
+import {
+  clusterVenues,
+  computeBounds,
+  filterItemsByBounds,
+  formatPinPercent,
+} from '../src/utils/mapCluster';
 import { Venue } from '../src/types';
 
 const base = {
@@ -335,4 +341,67 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('clusterVenues clusters all 3,444 catalog venues cleanly with exact total count conservation', async () => {
+  const { default: venues } = await import('../src/data/venues.json');
+  const items = (venues as Venue[]).map((venue, idx) => ({
+    venue,
+    stack: { rawPercentValue: (idx % 40) + 5 },
+  }));
+
+  assert.equal(items.length, 3444, 'catalog contains 3,444 venues');
+
+  const cityZoom = clusterVenues(items, 12);
+  assert.ok(cityZoom.length < items.length / 4, `city zoom clusters 3,444 venues down to manageable markers (got ${cityZoom.length})`);
+  const totalAtCity = cityZoom.reduce((sum, entry) => sum + (entry.type === 'cluster' ? entry.count : 1), 0);
+  assert.equal(totalAtCity, items.length, 'sum of cluster counts and points equals exact filtered total');
+
+  const streetZoom = clusterVenues(items, 16);
+  assert.equal(streetZoom.length, items.length, 'zoom >= 16 expands all venues into individual points');
+  assert.ok(streetZoom.every((entry) => entry.type === 'point'));
+});
+
+test('clusterVenues keeps selectedVenueId as a standalone point and expands on zoom', () => {
+  const items = [
+    { venue: { id: 'a', lat: 40.7200, lng: -73.9970 }, stack: { rawPercentValue: 43 } },
+    { venue: { id: 'b', lat: 40.7201, lng: -73.9971 }, stack: { rawPercentValue: 25 } },
+    { venue: { id: 'c', lat: 40.7202, lng: -73.9972 }, stack: { rawPercentValue: 30 } },
+  ];
+
+  const clustered = clusterVenues(items, 12);
+  assert.equal(clustered.length, 1);
+  assert.equal(clustered[0].type, 'cluster');
+  if (clustered[0].type === 'cluster') {
+    assert.equal(clustered[0].count, 3);
+    assert.equal(clustered[0].maxPercent, 43);
+  }
+
+  const withSelected = clusterVenues(items, 12, { selectedVenueId: 'a' });
+  const selectedPoint = withSelected.find((entry) => entry.type === 'point' && entry.id === 'a');
+  const remainingCluster = withSelected.find((entry) => entry.type === 'cluster');
+  assert.ok(selectedPoint, 'selected venue stays visible as an individual pin');
+  assert.ok(remainingCluster && remainingCluster.type === 'cluster' && remainingCluster.count === 2);
+});
+
+test('computeBounds and filterItemsByBounds handle empty, single, and multi-point subsets', () => {
+  assert.equal(computeBounds([]), null);
+
+  const single = computeBounds([{ lat: 40.7196, lng: -73.9977 }]);
+  assert.ok(single && single.north > single.south && single.east > single.west, 'single point gets padded bounds');
+
+  const multi = computeBounds([
+    { lat: 40.71, lng: -74.01 },
+    { lat: 40.75, lng: -73.97 },
+  ]);
+  assert.deepEqual(multi, { south: 40.71, west: -74.01, north: 40.75, east: -73.97 });
+
+  const venues = [
+    { venue: { id: 'inside', lat: 40.73, lng: -73.99 } },
+    { venue: { id: 'outside', lat: 40.80, lng: -73.95 } },
+  ];
+  assert.equal(filterItemsByBounds(venues, null).length, 2);
+  const filtered = filterItemsByBounds(venues, multi);
+  assert.deepEqual(filtered.map((v) => v.venue.id), ['inside']);
+  assert.equal(formatPinPercent({ rawPercentValue: 42.6 }), '43%');
 });

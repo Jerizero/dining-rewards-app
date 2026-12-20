@@ -81,6 +81,46 @@
   font-family: var(--font-serif);
 }
 
+@keyframes map-user-halo {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.15;
+  }
+}
+
+.map-user-halo {
+  animation: map-user-halo 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.dining-leaflet-map.leaflet-container {
+  background-color: #0b111c;
+  font-family: var(--font-sans);
+}
+
+.dining-leaflet-map.leaflet-container .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(92%) saturate(55%);
+}
+
+.dining-leaflet-map .leaflet-div-icon {
+  background: transparent;
+  border: none;
+}
+
+.dining-leaflet-map.leaflet-container .leaflet-control-attribution {
+  background: rgba(11, 14, 20, 0.82);
+  color: #90a1b9;
+  font-size: 10px;
+}
+
+.dining-leaflet-map.leaflet-container .leaflet-control-attribution a {
+  color: #cbd5e1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

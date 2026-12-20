@@ -56,6 +56,16 @@ export type Neighborhood =
 
 export type SortMode = 'top-reward' | 'closest' | 'price-asc' | 'name';
 
+export type ViewMode = 'list' | 'map';
+
+export interface FilteredVenueItem {
+  venue: Venue;
+  distance: number | undefined;
+  stack: Recommendation;
+  higherOverallStack?: Recommendation;
+  isOpen: boolean;
+}
+
 export interface OperatingHours {
   days: number[];
   openHour: number;
