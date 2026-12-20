@@ -347,7 +347,7 @@ export const App: React.FC = () => {
     if (!pendingFeedFocus) return;
 
     const findVenuePrimaryLink = (venueId: string): HTMLElement | null => {
-      const links = mainRef.current?.querySelectorAll<HTMLElement>('[data-venue-primary-link]');
+      const links = mainRef.current?.querySelectorAll<HTMLElement>('a[data-venue-primary-link]');
       if (!links) return null;
       for (const link of links) {
         if (link.getAttribute('data-venue-primary-link') === venueId) {

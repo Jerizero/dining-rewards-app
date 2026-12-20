@@ -7,7 +7,6 @@ import {
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
-  ExternalLink,
   Smartphone,
   Radio,
   Check
@@ -82,7 +81,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     Number(blackbirdVisible) +
     Number(resyVisible);
   const detailsButtonLabel =
-    visibleProgramCount >= 2 ? `Compare ${visibleProgramCount} programs` : 'Details';
+    visibleProgramCount >= 2 ? 'All programs' : 'Details';
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -181,15 +180,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
               <h2 id={headingId} className="leading-tight">
-                <button
-                  type="button"
-                  onClick={() => onShowDetails?.(venue)}
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   data-venue-primary-link={venue.id}
-                  className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 hover:underline decoration-emerald-300 underline-offset-4 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
-                  title={`View details for ${venue.name}`}
+                  className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
+                  title={`Open ${venue.name} in Google Maps`}
                 >
                   {venue.name}
-                </button>
+                </a>
               </h2>
               <span className="text-xs text-slate-400 font-mono font-medium">{venue.priceRange}</span>
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
@@ -224,16 +224,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Directions to ${venue.name}`}
-                className="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-md border border-slate-700/80 bg-white/[0.03] text-slate-300 hover:text-emerald-300 hover:border-slate-500/80 hover:bg-white/[0.06] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-              >
-                <span>Directions</span>
-                <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-              </a>
+              {onShowDetails && (
+                <button
+                  type="button"
+                  onClick={() => onShowDetails(venue)}
+                  aria-label={`View details for ${venue.name}`}
+                  className="inline-flex items-center gap-1 min-h-6 min-w-6 px-2 py-0.5 rounded-md border border-slate-700/80 bg-white/[0.03] text-slate-200 hover:text-emerald-300 hover:border-slate-500/80 hover:bg-white/[0.06] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <span>View details</span>
+                </button>
+              )}
             </div>
           </div>
 

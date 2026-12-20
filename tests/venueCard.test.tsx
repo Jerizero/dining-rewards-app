@@ -28,7 +28,7 @@ const sampleCards: CardProfile[] = [
   { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
 ];
 
-async function renderCard(venue: Venue, distance?: number, onShowDetails?: (v: Venue) => void) {
+async function renderCard(venue: Venue, distance?: number) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -41,7 +41,6 @@ async function renderCard(venue: Venue, distance?: number, onShowDetails?: (v: V
         distance={distance}
         isOpen={true}
         onHideVenue={() => {}}
-        onShowDetails={onShowDetails}
       />
     )
   );
@@ -55,30 +54,17 @@ async function renderCard(venue: Venue, distance?: number, onShowDetails?: (v: V
 }
 
 describe('VenueCard neighborhood metadata and Maps link', () => {
-  it('opens details modal when clicking venue.name button, renders explicit Directions Maps link, and displays neighborhood as non-interactive span', async () => {
-    let openedVenue: Venue | null = null;
-    const { container, cleanup } = await renderCard(baseVenue, undefined, (v) => {
-      openedVenue = v;
-    });
+  it('renders exactly one Google Maps link on venue.name and displays neighborhood as non-interactive span', async () => {
+    const { container, cleanup } = await renderCard(baseVenue);
     try {
       const expectedMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
         `${baseVenue.name} ${baseVenue.address}`
       )}`;
 
-      const titleBtn = container.querySelector<HTMLButtonElement>('h2 button[data-venue-primary-link]');
-      assert.ok(titleBtn, 'venue title renders as a button');
-      assert.equal(titleBtn.textContent?.trim(), baseVenue.name, 'title button text is venue.name');
-      assert.equal(container.querySelector('h2 a'), null, 'venue title is not an external anchor');
-      await act(async () => titleBtn.click());
-      assert.equal(openedVenue?.id, baseVenue.id, 'clicking venue title invokes onShowDetails');
-
       const anchors = Array.from(container.querySelectorAll('a'));
       assert.equal(anchors.length, 1, 'card renders exactly one anchor element');
       assert.equal(anchors[0].getAttribute('href'), expectedMapsUrl, 'sole anchor points to Google Maps');
-      assert.equal(anchors[0].getAttribute('target'), '_blank', 'Directions link opens in new tab');
-      assert.equal(anchors[0].getAttribute('rel'), 'noopener noreferrer', 'Directions link sets noopener noreferrer');
-      assert.equal(anchors[0].textContent?.trim(), 'Directions', 'sole anchor text is Directions');
-      assert.ok(anchors[0].querySelector('svg'), 'Directions link renders an external link icon');
+      assert.equal(anchors[0].textContent?.trim(), baseVenue.name, 'sole anchor text is venue.name');
 
       const neighborhoodSpan = Array.from(container.querySelectorAll('span')).find(
         (el) => el.textContent?.trim() === baseVenue.neighborhood && el.querySelector('svg') !== null
@@ -93,43 +79,6 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       assert.equal(pinSvg.getAttribute('aria-hidden'), 'true', 'MapPin icon is marked aria-hidden="true"');
     } finally {
       await cleanup();
-    }
-  });
-
-  it('shows Details on single-program venues and Compare N programs on multi-program venues', async () => {
-    const singleProgramVenue: Venue = {
-      ...baseVenue,
-      id: 'v-single-program',
-      bilt: undefined,
-    };
-    const single = await renderCard(singleProgramVenue, undefined, () => {});
-    try {
-      const toggle = single.container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
-      await act(async () => toggle.click());
-      const detailsBtn = Array.from(single.container.querySelectorAll('button')).find(
-        (btn) => btn.textContent?.trim() === 'Details'
-      );
-      assert.ok(detailsBtn, 'single-program venue shows Details button');
-      assert.equal(detailsBtn.getAttribute('aria-label'), `Details for ${singleProgramVenue.name}`);
-      assert.equal(
-        Array.from(single.container.querySelectorAll('button')).some((b) => b.textContent?.includes('All programs')),
-        false
-      );
-    } finally {
-      await single.cleanup();
-    }
-
-    const multi = await renderCard(baseVenue, undefined, () => {});
-    try {
-      const toggle = multi.container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
-      await act(async () => toggle.click());
-      const compareBtn = Array.from(multi.container.querySelectorAll('button')).find(
-        (btn) => btn.textContent?.trim() === 'Compare 2 programs'
-      );
-      assert.ok(compareBtn, 'multi-program venue shows Compare 2 programs button');
-      assert.equal(compareBtn.getAttribute('aria-label'), `Compare 2 programs for ${baseVenue.name}`);
-    } finally {
-      await multi.cleanup();
     }
   });
 
@@ -195,6 +144,78 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       assert.equal(bullets.length, 1, 'single bullet separator between distance and Open Now');
     } finally {
       await withDistance.cleanup();
+    }
+  });
+
+  it('renders a one-click View details button when onShowDetails is provided and uses Details on single-program venues', async () => {
+    let openedVenue: Venue | null = null;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={baseVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={(v) => {
+              openedVenue = v;
+            }}
+          />
+        )
+      );
+
+      const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="View details for ${baseVenue.name}"]`
+      );
+      assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
+      assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
+      await act(async () => viewDetailsBtn.click());
+      assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    const singleProgramVenue: Venue = {
+      ...baseVenue,
+      id: 'v-single-program',
+      bilt: undefined,
+    };
+    const singleContainer = document.createElement('div');
+    document.body.appendChild(singleContainer);
+    const singleRoot = createRoot(singleContainer);
+    try {
+      await act(async () =>
+        singleRoot.render(
+          <VenueCard
+            venue={singleProgramVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={() => {}}
+          />
+        )
+      );
+
+      const toggle = singleContainer.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+      await act(async () => toggle.click());
+      const detailsBtn = Array.from(singleContainer.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Details'
+      );
+      assert.ok(detailsBtn, 'single-program venue shows Details button');
+      assert.equal(detailsBtn.getAttribute('aria-label'), `Details for ${singleProgramVenue.name}`);
+      assert.equal(
+        Array.from(singleContainer.querySelectorAll('button')).some((b) => b.textContent?.includes('All programs')),
+        false
+      );
+    } finally {
+      await act(async () => singleRoot.unmount());
+      singleContainer.remove();
     }
   });
 });

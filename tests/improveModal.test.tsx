@@ -721,9 +721,9 @@ describe('Landmarks, headings, and skip link', () => {
     assert.ok(h2, 'VenueCard renders an h2 heading');
     assert.equal(h2.getAttribute('id'), labelledBy, 'h2 id matches article aria-labelledby');
 
-    const titleBtn = h2.querySelector('button');
-    assert.ok(titleBtn, 'h2 wraps the venue name button');
-    assert.equal(titleBtn.textContent?.trim(), sampleVenue.name);
+    const link = h2.querySelector('a');
+    assert.ok(link, 'h2 wraps the venue name anchor');
+    assert.equal(link.textContent?.trim(), sampleVenue.name);
 
     await act(async () => root.unmount());
     container.remove();
