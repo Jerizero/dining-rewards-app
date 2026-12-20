@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2 } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2, SlidersHorizontal } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 
 interface FilterBarProps {
@@ -69,6 +69,22 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onResetFilters,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const drawerId = useId();
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      setIsDrawerOpen(false);
+      filtersButtonRef.current?.focus();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDrawerOpen]);
 
   const handleReset = () => {
     searchInputRef.current?.focus();
@@ -83,27 +99,32 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
   };
+
+  const activeDrawerFilterCount =
+    (selectedNeighborhood !== 'All' ? 1 : 0) +
+    (selectedCuisine !== 'All' ? 1 : 0) +
+    (platformFilter !== 'all' ? 1 : 0);
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
-    selectedCuisine !== 'All' ||
-    selectedNeighborhood !== 'All' ||
+    activeDrawerFilterCount > 0 ||
     openNowOnly ||
-    platformFilter !== 'all' ||
     sortMode !== 'top-reward';
 
   const selectBase =
-    'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
+    'w-full sm:w-auto min-w-0 min-h-[44px] sm:min-h-0 truncate rounded-xl sm:rounded-lg text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 control-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
 
   return (
     <search
       aria-label="Search and filter spots"
-      className="px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90"
+      className="px-3 sm:px-4 py-1.5 sm:py-2.5 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90"
     >
-      <div className="max-w-2xl mx-auto space-y-2">
-        {/* Row 1: Search + Open Now + Sort */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[140px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
+      <div className="max-w-2xl mx-auto">
+        {/* Row 1 (mobile): Full-width search input | Row 2 (mobile): Open, Sort, Filters, Reset */}
+        {/* Desktop (sm+): Search + Open + Sort + Reset inline */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2">
+          <div className="relative basis-full sm:basis-auto sm:flex-1 min-w-[140px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
             <input
               ref={searchInputRef}
               type="text"
@@ -111,7 +132,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full h-11 sm:h-auto pl-9 sm:pl-8 pr-9 py-2 sm:py-1.5 bg-[#131822] sm:bg-[#141923] control-field rounded-xl sm:rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (
               <button
@@ -120,7 +141,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   searchInputRef.current?.focus();
                   onSearchChange('');
                 }}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 w-11 h-11 sm:w-6 sm:h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -128,48 +149,95 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            aria-pressed={openNowOnly}
-            onClick={onToggleOpenNow}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              openNowOnly
-                ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                : 'bg-[#141923] text-slate-300 hover:text-white'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Open</span>
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2 basis-full sm:basis-auto shrink-0">
+            <button
+              type="button"
+              aria-pressed={openNowOnly}
+              onClick={onToggleOpenNow}
+              className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                openNowOnly
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#131822] sm:bg-[#141923] text-slate-200 sm:text-slate-300 hover:text-white'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Open</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
-            disabled={locationLoading}
-            aria-busy={locationLoading}
-            aria-label={
-              locationLoading
-                ? 'Locating to sort by closest'
-                : sortMode === 'top-reward'
-                  ? 'Top %, sorted by top reward. Switch to Closest'
-                  : 'Closest, sorted by distance. Switch to Top %'
-            }
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              locationLoading ? 'opacity-70 cursor-wait' : ''
-            }`}
-            title={locationLoading ? 'Locating...' : 'Toggle sort order'}
-          >
-            {locationLoading ? (
-              <Loader2 className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
-            ) : (
-              <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
+              disabled={locationLoading}
+              aria-busy={locationLoading}
+              aria-label={
+                locationLoading
+                  ? 'Locating to sort by closest'
+                  : sortMode === 'top-reward'
+                    ? 'Top %, sorted by top reward. Switch to Closest'
+                    : 'Closest, sorted by distance. Switch to Top %'
+              }
+              className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium bg-[#131822] sm:bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                locationLoading ? 'opacity-70 cursor-wait' : ''
+              }`}
+              title={locationLoading ? 'Locating...' : 'Toggle sort order'}
+            >
+              {locationLoading ? (
+                <Loader2 className="w-3.5 h-3.5 text-sky-300 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <ArrowDownUp className="w-3.5 h-3.5 text-slate-300 sm:text-slate-400 shrink-0" aria-hidden="true" />
+              )}
+              <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
+            </button>
+
+            <button
+              ref={filtersButtonRef}
+              type="button"
+              aria-expanded={isDrawerOpen}
+              aria-controls={drawerId}
+              aria-label={
+                activeDrawerFilterCount > 0
+                  ? `Filters (${activeDrawerFilterCount} active)`
+                  : 'Filters'
+              }
+              onClick={() => setIsDrawerOpen((prev) => !prev)}
+              className={`sm:hidden flex-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                isDrawerOpen || activeDrawerFilterCount > 0
+                  ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                  : 'bg-[#131822] text-slate-200 hover:text-white'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Filters</span>
+              {activeDrawerFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-[11px] font-semibold text-emerald-400 tabular-nums">
+                  {activeDrawerFilterCount}
+                </span>
+              )}
+            </button>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 sm:px-2 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs text-slate-300 sm:text-slate-400 hover:text-white bg-[#131822] sm:bg-transparent border border-slate-700/80 sm:border-transparent shrink-0 whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                title="Reset filters"
+              >
+                <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
             )}
-            <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
-          </button>
+          </div>
         </div>
 
-        {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
+        {/* Collapsible mobile filter drawer / inline desktop selects for Area, Cuisine, Program */}
+        <div
+          id={drawerId}
+          className={`${
+            isDrawerOpen
+              ? 'grid grid-cols-1 mt-1.5 pt-2 border-t border-slate-800/80'
+              : 'hidden'
+          } sm:flex sm:flex-wrap sm:items-center sm:mt-2 sm:pt-0 sm:border-t-0 gap-2`}
+        >
           <select
             aria-label="Neighborhood"
             value={selectedNeighborhood}
@@ -220,18 +288,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={handleReset}
-              className="justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-              title="Reset filters"
-            >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
-              <span>Reset</span>
-            </button>
-          )}
         </div>
       </div>
     </search>

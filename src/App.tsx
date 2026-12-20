@@ -24,6 +24,18 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
 );
 
+export function formatLoadMoreLabel(
+  visibleCount: number,
+  totalCount: number,
+  pageSize = 40
+): string {
+  const shown = Math.min(visibleCount, totalCount);
+  const remaining = Math.max(0, totalCount - shown);
+  const nextBatch = Math.min(pageSize, remaining);
+  const unit = nextBatch === 1 ? 'Spot' : 'Spots';
+  return `Load ${nextBatch} More ${unit} (${shown} of ${totalCount})`;
+}
+
 export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState('');
@@ -91,6 +103,7 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const hasMountedFilterEffectRef = useRef(false);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -108,9 +121,39 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Reset pagination on filter change
+  // Reset pagination and scroll feed top into view on filter/sort change after initial mount
   useEffect(() => {
     setVisibleCount(40);
+
+    if (!hasMountedFilterEffectRef.current) {
+      hasMountedFilterEffectRef.current = true;
+      return;
+    }
+
+    const mainEl = mainRef.current;
+    if (!mainEl || typeof window === 'undefined' || typeof window.scrollTo !== 'function') {
+      return;
+    }
+
+    const stickyOffsetRaw =
+      typeof window.getComputedStyle === 'function'
+        ? window.getComputedStyle(document.documentElement)
+            .getPropertyValue('--sticky-chrome-offset')
+            .trim()
+        : '';
+    const stickyOffset = Number.parseFloat(stickyOffsetRaw) || 0;
+    const mainTop = mainEl.getBoundingClientRect().top;
+
+    if (window.scrollY > 0 && mainTop < stickyOffset) {
+      const targetTop = Math.max(0, window.scrollY + mainTop - stickyOffset);
+      const prefersReducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({
+        top: targetTop,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    }
   }, [
     searchQuery,
     selectedCuisine,
@@ -394,8 +437,9 @@ export const App: React.FC = () => {
   }, [hiddenIdSet]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const stickyChromeRef = useRef<HTMLDivElement>(null);
-  useStickyChromeOffset(stickyChromeRef);
+  const headerChromeRef = useRef<HTMLDivElement>(null);
+  const filterChromeRef = useRef<HTMLDivElement>(null);
+  useStickyChromeOffset(filterChromeRef, headerChromeRef);
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -406,8 +450,8 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
-        {/* Top Header */}
+      {/* Top Header: scrolls away on mobile, sticky on sm+ */}
+      <div ref={headerChromeRef} className="sm:sticky sm:top-0 z-40">
         <Header
           userLocation={userLocation}
           locationLoading={locationLoading}
@@ -420,8 +464,10 @@ export const App: React.FC = () => {
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
           improveButtonRef={improveButtonRef}
         />
+      </div>
 
-        {/* Smart Filters Sticky Bar */}
+      {/* Smart Filters Sticky Bar: sticky at top-0 on mobile, pinned below header on sm+ */}
+      <div ref={filterChromeRef} className="sticky top-0 sm:top-14 z-40">
         <FilterBar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -540,7 +586,7 @@ export const App: React.FC = () => {
                   className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>
-                    Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                    {formatLoadMoreLabel(visibleCount, filteredVenues.length)}
                   </span>
                 </button>
               </div>
