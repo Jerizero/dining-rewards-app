@@ -8,6 +8,7 @@ import './contrastTokens.test';
 import './storage.test';
 import './targetSizes.test';
 import './dialogFocusAndLiveRegions.test';
+import './modalDialog.test';
 import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';

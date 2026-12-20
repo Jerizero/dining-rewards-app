@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, Copy, ExternalLink, Flag, Loader2, MessageSquarePlus, X } from 'lucide-react';
-import { useDialogA11y } from '../hooks/useDialogA11y';
+import { AlertTriangle, Check, Copy, ExternalLink, Flag, Loader2, MessageSquarePlus } from 'lucide-react';
+import { ModalDialog } from './ModalDialog';
 import {
   FEEDBACK_APP_ID,
   FeedbackPayload,
@@ -79,7 +78,6 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
   };
 
-  const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const doneButtonRef = useRef<HTMLButtonElement>(null);
   const requestIdRef = useRef(0);
@@ -93,13 +91,6 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       abortControllerRef.current = null;
     }
   };
-
-  useDialogA11y({
-    isOpen,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: textareaRef,
-  });
 
   // Reset modal form state whenever opened for a new target, and cancel any pending request
   // on close, target change, or unmount.
@@ -140,8 +131,6 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       doneButtonRef.current.focus();
     }
   }, [isOpen, submittedIssue]);
-
-  if (!isOpen) return null;
 
   const combinedText = buildFeedbackText(selectedChips, note);
   const isTextTooShort = combinedText.length < MIN_TEXT_LENGTH;
@@ -304,52 +293,31 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     ? itemMeta || `Venue ID: ${itemId}`
     : 'Report a bug, missing spot, or feature idea';
 
-  const modalNode = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="improve-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      portal
+      surface="slate"
+      initialFocusRef={textareaRef}
+      titleId="improve-modal-title"
+      title={
+        <>
+          {isVenueSurface ? (
+            <Flag className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+          ) : (
+            <MessageSquarePlus className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+          )}
+          <span className="truncate">{titleText}</span>
+        </>
+      }
+      subtitle={subtitleText}
+      closeLabel="Close feedback modal"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
-      >
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {statusAnnouncement.text ? (
             <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
           ) : null}
-        </div>
-
-        {/* Header */}
-        <div className="px-4 py-3.5 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2
-              id="improve-modal-title"
-              className="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 truncate text-balance"
-            >
-              {isVenueSurface ? (
-                <Flag className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-              ) : (
-                <MessageSquarePlus className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
-              )}
-              <span className="truncate">{titleText}</span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5 truncate text-pretty">{subtitleText}</p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close feedback modal"
-            className="p-2 -mr-1 -mt-1 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
         </div>
 
         {/* Body */}
@@ -563,9 +531,6 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : null;
 };

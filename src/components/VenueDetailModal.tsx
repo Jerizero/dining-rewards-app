@@ -1,11 +1,11 @@
-import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
+import React from 'react';
+import { MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
-import { useDialogA11y } from '../hooks/useDialogA11y';
+import { ModalDialog } from './ModalDialog';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
@@ -26,17 +26,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   asOf = CATALOG_AS_OF,
   now,
 }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useDialogA11y({
-    isOpen: venue !== null,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: closeButtonRef,
-  });
-
-  if (!venue) return null;
+  if (!venue) {
+    return <ModalDialog isOpen={false} onClose={onClose} titleId="venue-detail-title" title="" closeLabel="Close details">{null}</ModalDialog>;
+  }
 
   const open = isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
@@ -93,41 +85,26 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="venue-detail-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
+    <ModalDialog
+      isOpen
+      onClose={onClose}
+      titleId="venue-detail-title"
+      title={venue.name}
+      subtitle={
+        <>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
+          </p>
+          <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
+            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
+          </p>
+        </>
+      }
+      closeLabel="Close details"
+      maxWidthClassName="sm:max-w-[560px]"
+      headerAlign="start"
+      closeButtonVariant="ghost"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-[560px] bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
-      >
-        {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
-          <div>
-            <h2 id="venue-detail-title" className="font-bold text-white text-base text-balance">{venue.name}</h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
-            </p>
-            <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
-              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
-            </p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
 
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Status + hours */}
@@ -307,7 +284,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

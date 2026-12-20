@@ -1,7 +1,7 @@
-import React, { useRef } from 'react';
-import { X, CreditCard, Check } from 'lucide-react';
+import React from 'react';
+import { CreditCard, Check } from 'lucide-react';
 import { CardProfile } from '../types';
-import { useDialogA11y } from '../hooks/useDialogA11y';
+import { ModalDialog } from './ModalDialog';
 
 interface WalletModalProps {
   isOpen: boolean;
@@ -16,53 +16,14 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   cards,
   onToggleCard,
 }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useDialogA11y({
-    isOpen,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: closeButtonRef,
-  });
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="wallet-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
+    <ModalDialog
+      isOpen={isOpen} onClose={onClose} titleId="wallet-modal-title"
+      title={<><CreditCard className="w-4 h-4 text-blue-400" aria-hidden="true" />My Card Wallet</>}
+      titleClassName="font-bold text-white text-base flex items-center gap-2 text-balance"
+      subtitle="Select the cards you carry to optimize dining multipliers"
+      closeLabel="Close card wallet dialog"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
-      >
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-          <div>
-            <h2 id="wallet-modal-title" className="font-bold text-white text-base flex items-center gap-2 text-balance">
-              <CreditCard className="w-4 h-4 text-blue-400" aria-hidden="true" />
-              My Card Wallet
-            </h2>
-            <p className="text-xs text-zinc-400 text-pretty">
-              Select the cards you carry to optimize dining multipliers
-            </p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close card wallet dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
 
         <div className="p-4 space-y-2.5 overflow-y-auto">
           {cards.map((card) => {
@@ -117,7 +78,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             Save Wallet Setup
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };
