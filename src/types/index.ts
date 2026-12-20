@@ -151,8 +151,10 @@ export interface ProgramConflict {
   detail: string;
 }
 
+export type DiningProgram = 'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards';
+
 export interface Recommendation {
-  primaryPlatform: 'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards' | 'Direct Card';
+  primaryPlatform: DiningProgram | 'Direct Card';
   headline: string;
   directive: string;
   effectiveValue: string;

@@ -9,13 +9,13 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { CuisineType, Neighborhood, SortMode, CardProfile, DiningProgram, Venue, Recommendation } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import { ALL_DINING_PROGRAMS, CARDS_STORAGE_KEY, PROGRAMS_STORAGE_KEY, getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards, getSavedPrograms, savePrograms } from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -71,6 +71,8 @@ export const App: React.FC = () => {
 
   // Wallet Customizer Modal
   const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
+  const [enabledPrograms, setEnabledPrograms] = useState<DiningProgram[]>(() => getSavedPrograms());
+  const enabledProgramSet = useMemo(() => new Set<DiningProgram>(enabledPrograms), [enabledPrograms]);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
 
   // Geolocation
@@ -129,9 +131,19 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load hidden IDs on mount
+  // Load hidden IDs on mount and sync wallet storage across tabs
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === PROGRAMS_STORAGE_KEY || e.key === null) {
+        setEnabledPrograms(getSavedPrograms());
+      }
+      if (e.key === CARDS_STORAGE_KEY || e.key === null) {
+        setCards(getSavedCards());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
   // Save cards to storage
@@ -141,6 +153,17 @@ export const App: React.FC = () => {
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
       saveCards(updated);
+      return updated;
+    });
+  };
+
+  // Save dining program memberships to storage
+  const handleToggleProgram = (program: DiningProgram) => {
+    setEnabledPrograms((prev) => {
+      const updated = prev.includes(program)
+        ? prev.filter((p) => p !== program)
+        : ALL_DINING_PROGRAMS.filter((p) => p === program || prev.includes(p));
+      savePrograms(updated);
       return updated;
     });
   };
@@ -255,10 +278,10 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, { enabledPrograms: enabledProgramSet }));
     }
     return stacks;
-  }, [cards, isRentDay]);
+  }, [cards, isRentDay, enabledProgramSet]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -571,6 +594,7 @@ export const App: React.FC = () => {
         userCards={cards}
         isRentDay={isRentDay}
         activePlatformFilter={platformFilter}
+        enabledPrograms={enabledProgramSet}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal
@@ -588,6 +612,8 @@ export const App: React.FC = () => {
         onClose={() => setIsWalletOpen(false)}
         cards={cards}
         onToggleCard={handleToggleCard}
+        enabledPrograms={enabledProgramSet}
+        onToggleProgram={handleToggleProgram}
       />
 
       {/* Improve / Flag Feedback Modal */}

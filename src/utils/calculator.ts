@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict } from '../types';
+import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
@@ -6,6 +6,7 @@ import { validateHttpUrl } from './nextActions';
 export interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
 }
 
 export const RENT_DAY_CAP_WARNING: RecommendationWarning = {
@@ -40,11 +41,13 @@ export const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const isProgramEnabled = (program: DiningProgram) =>
+    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
   const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  const hasInKind = active(venue.inKind);
-  const hasBilt = active(venue.bilt);
-  const hasSeated = active(venue.seated);
+  const hasInKind = isProgramEnabled('inKind') && active(venue.inKind);
+  const hasBilt = isProgramEnabled('Bilt') && active(venue.bilt);
+  const hasSeated = isProgramEnabled('Seated') && active(venue.seated);
   const hasSeatedBookingConflict =
     hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
 
@@ -311,19 +314,27 @@ export function calculateRankedStacks(
     ];
   }
 
+  const isProgramEnabled = (program: DiningProgram) =>
+    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
+
   const inKindActive =
+    isProgramEnabled('inKind') &&
     Boolean(venue.inKind?.available) &&
     offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
   const seatedActive =
+    isProgramEnabled('Seated') &&
     Boolean(venue.seated?.available) &&
     offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
   const biltActive =
+    isProgramEnabled('Bilt') &&
     Boolean(venue.bilt?.available) &&
     offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
   const resyActive =
+    isProgramEnabled('Resy Rewards') &&
     Boolean(venue.resyRewards?.available) &&
     offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
   const blackbirdActive =
+    isProgramEnabled('Blackbird') &&
     Boolean(venue.blackbird?.available) &&
     offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
 
@@ -351,7 +362,7 @@ export function calculateRankedStacks(
     }
   }
 
-  const conflicts = detectVenueConflicts(venue, { asOf, now });
+  const conflicts = detectVenueConflicts(venue, { asOf, now, enabledPrograms: options?.enabledPrograms });
   const candidates: Recommendation[] = [];
 
   // 1. inKind
