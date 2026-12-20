@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
-import { FilterBar, FilterCounts } from './components/FilterBar';
+import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
 import { VenueDetailModal } from './components/VenueDetailModal';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
@@ -9,13 +9,13 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, PriceRange, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards, getSavedVenueIds, toggleSavedVenue, SAVED_STORAGE_KEY } from './utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw, X, EyeOff, MessageSquarePlus } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -40,10 +40,6 @@ export const App: React.FC = () => {
   };
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
-  const [selectedPrices, setSelectedPrices] = useState<PriceRange[]>([]);
-  const [highRatedOnly, setHighRatedOnly] = useState(false);
-  const [savedOnly, setSavedOnly] = useState(false);
-  const [savedIds, setSavedIds] = useState<string[]>(() => getSavedVenueIds());
   const [sortMode, setSortMode] = useState<SortMode>('top-reward');
   
   // Rent Day calculation (1st of current month in America/New_York)
@@ -76,6 +72,10 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal
   const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const isBiltEnabled = useMemo(
+    () => cards.some((card) => Boolean(card.rentDayMultiplier) && card.enabled !== false),
+    [cards]
+  );
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -121,9 +121,6 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
-    selectedPrices,
-    highRatedOnly,
-    savedOnly,
     effectiveSortMode,
     isRentDay,
   ]);
@@ -136,16 +133,9 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load hidden IDs on mount and keep saved shortlist in sync across tabs
+  // Load hidden IDs on mount
   useEffect(() => {
     setHiddenIds(getHiddenVenueIds());
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === SAVED_STORAGE_KEY || event.key === null) {
-        setSavedIds(getSavedVenueIds());
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
   // Save cards to storage
@@ -197,16 +187,6 @@ export const App: React.FC = () => {
     setSortMode(nextMode);
   };
 
-  const handleTogglePrice = useCallback((price: PriceRange) => {
-    setSelectedPrices((prev) =>
-      prev.includes(price) ? prev.filter((p) => p !== price) : [...prev, price]
-    );
-  }, []);
-
-  const handleToggleSaveVenue = useCallback((id: string) => {
-    setSavedIds((prev) => toggleSavedVenue(id, prev));
-  }, []);
-
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     setSearchQuery('');
@@ -214,9 +194,6 @@ export const App: React.FC = () => {
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
     setPlatformFilter('all');
-    setSelectedPrices([]);
-    setHighRatedOnly(false);
-    setSavedOnly(false);
     setSortMode('top-reward');
     setLocationNotice(null);
   };
@@ -278,19 +255,6 @@ export const App: React.FC = () => {
   };
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
-  const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
-  const isBiltEnabled = useMemo(
-    () => cards.some((c) => c.id === 'bilt' && c.enabled !== false),
-    [cards]
-  );
-  const visibleSavedCount = useMemo(
-    () =>
-      VENUES.reduce(
-        (count, v) => count + (savedIdSet.has(v.id) && !hiddenIdSet.has(v.id) ? 1 : 0),
-        0
-      ),
-    [savedIdSet, hiddenIdSet]
-  );
 
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
@@ -299,90 +263,6 @@ export const App: React.FC = () => {
     }
     return stacks;
   }, [cards, isRentDay]);
-
-  const matchesPlatform = (venue: Venue, platform: string): boolean => {
-    if (platform === 'all') return true;
-    if (platform === 'inKind') return Boolean(venue.inKind?.available);
-    if (platform === 'Seated') return Boolean(venue.seated?.available);
-    if (platform === 'Bilt') return Boolean(venue.bilt?.available);
-    if (platform === 'Blackbird') return Boolean(venue.blackbird?.available);
-    if (platform === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
-    return true;
-  };
-
-  // Live faceted dropdown counts (each facet excludes its own filter)
-  const filterCounts = useMemo<FilterCounts>(() => {
-    const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
-    const neighborhoods: Record<string, number> = {};
-    const cuisines: Record<string, number> = {};
-    const programs: Record<string, number> = {
-      inKind: 0,
-      Seated: 0,
-      Bilt: 0,
-      Blackbird: 0,
-      'Resy Rewards': 0,
-    };
-    let totalWithoutNeighborhood = 0;
-    let totalWithoutCuisine = 0;
-    let totalWithoutProgram = 0;
-
-    for (const venue of VENUES) {
-      if (hiddenIdSet.has(venue.id)) continue;
-      if (selectedPrices.length > 0 && !selectedPrices.includes(venue.priceRange)) continue;
-      if (highRatedOnly && (typeof venue.rating !== 'number' || venue.rating < 4.5)) continue;
-      if (savedOnly && !savedIdSet.has(venue.id)) continue;
-      if (
-        searchTokens.length > 0 &&
-        !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
-      ) {
-        continue;
-      }
-      if (openNowOnly && !isOpenNow(venue.hours, now)) continue;
-
-      const normArea = normalizeNeighborhood(venue.neighborhood);
-      const areaMatch = selectedNeighborhood === 'All' || normArea === selectedNeighborhood;
-      const cuisineMatch = selectedCuisine === 'All' || venue.cuisine === selectedCuisine;
-      const programMatch = matchesPlatform(venue, platformFilter);
-
-      if (cuisineMatch && programMatch) {
-        totalWithoutNeighborhood += 1;
-        neighborhoods[normArea] = (neighborhoods[normArea] ?? 0) + 1;
-      }
-      if (areaMatch && programMatch) {
-        totalWithoutCuisine += 1;
-        cuisines[venue.cuisine] = (cuisines[venue.cuisine] ?? 0) + 1;
-      }
-      if (areaMatch && cuisineMatch) {
-        totalWithoutProgram += 1;
-        if (venue.inKind?.available) programs.inKind += 1;
-        if (venue.seated?.available) programs.Seated += 1;
-        if (venue.bilt?.available) programs.Bilt += 1;
-        if (venue.blackbird?.available) programs.Blackbird += 1;
-        if (venue.resyRewards?.available) programs['Resy Rewards'] += 1;
-      }
-    }
-
-    return {
-      neighborhoods,
-      cuisines,
-      programs,
-      totalWithoutNeighborhood,
-      totalWithoutCuisine,
-      totalWithoutProgram,
-    };
-  }, [
-    hiddenIdSet,
-    savedIdSet,
-    selectedPrices,
-    highRatedOnly,
-    savedOnly,
-    deferredSearchQuery,
-    openNowOnly,
-    selectedNeighborhood,
-    selectedCuisine,
-    platformFilter,
-    now,
-  ]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -411,18 +291,13 @@ export const App: React.FC = () => {
       }
 
       // 4. Platform filter
-      if (!matchesPlatform(venue, platformFilter)) continue;
+      if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
+      if (platformFilter === 'Seated' && !venue.seated?.available) continue;
+      if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
+      if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
+      if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
-      // 5. Price tier filter
-      if (selectedPrices.length > 0 && !selectedPrices.includes(venue.priceRange)) continue;
-
-      // 6. Rating filter (4.5+)
-      if (highRatedOnly && (typeof venue.rating !== 'number' || venue.rating < 4.5)) continue;
-
-      // 7. Saved shortlist filter
-      if (savedOnly && !savedIdSet.has(venue.id)) continue;
-
-      // 8. Search query
+      // 5. Search query
       if (
         searchTokens.length > 0 &&
         !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
@@ -430,7 +305,7 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 9. Open now check (single Date per filter pass)
+      // 6. Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
@@ -448,16 +323,6 @@ export const App: React.FC = () => {
         if (a.distance !== undefined && b.distance !== undefined) {
           return a.distance - b.distance;
         }
-      } else if (effectiveSortMode === 'rating-desc') {
-        const ratingDiff = (b.venue.rating ?? -1) - (a.venue.rating ?? -1);
-        if (ratingDiff !== 0) return ratingDiff;
-        const reviewDiff = (b.venue.reviewCount ?? 0) - (a.venue.reviewCount ?? 0);
-        if (reviewDiff !== 0) return reviewDiff;
-      } else if (effectiveSortMode === 'price-asc') {
-        const priceDiff = a.venue.priceRange.length - b.venue.priceRange.length;
-        if (priceDiff !== 0) return priceDiff;
-      } else if (effectiveSortMode === 'name') {
-        return a.venue.name.localeCompare(b.venue.name);
       }
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
@@ -465,14 +330,10 @@ export const App: React.FC = () => {
     return result;
   }, [
     hiddenIdSet,
-    savedIdSet,
     openNowOnly,
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
-    selectedPrices,
-    highRatedOnly,
-    savedOnly,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -575,14 +436,6 @@ export const App: React.FC = () => {
           onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
           platformFilter={platformFilter}
           onPlatformFilterChange={setPlatformFilter}
-          selectedPrices={selectedPrices}
-          onTogglePrice={handleTogglePrice}
-          highRatedOnly={highRatedOnly}
-          onToggleHighRated={() => setHighRatedOnly((prev) => !prev)}
-          savedOnly={savedOnly}
-          onToggleSavedOnly={() => setSavedOnly((prev) => !prev)}
-          savedCount={visibleSavedCount}
-          filterCounts={filterCounts}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -603,15 +456,9 @@ export const App: React.FC = () => {
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
-              : effectiveSortMode === 'rating-desc'
-                ? ' sorted by highest rated'
-                : effectiveSortMode === 'price-asc'
-                  ? ' sorted by price (low to high)'
-                  : effectiveSortMode === 'name'
-                    ? ' sorted alphabetically'
-                    : platformFilter !== 'all'
-                      ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                      : ' sorted by highest reward'}
+              : platformFilter !== 'all'
+                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
+                : ' sorted by highest reward'}
           </span>
           {locationNotice && (
             <div
@@ -687,8 +534,6 @@ export const App: React.FC = () => {
                 stack={stack}
                 higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
-                isSaved={savedIdSet.has(venue.id)}
-                onToggleSave={handleToggleSaveVenue}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}

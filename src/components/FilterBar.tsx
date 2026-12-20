@@ -1,15 +1,6 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, RotateCcw, Bookmark } from 'lucide-react';
-import { CuisineType, Neighborhood, PriceRange, SortMode } from '../types';
-
-export interface FilterCounts {
-  neighborhoods: Record<string, number>;
-  cuisines: Record<string, number>;
-  programs: Record<string, number>;
-  totalWithoutNeighborhood: number;
-  totalWithoutCuisine: number;
-  totalWithoutProgram: number;
-}
+import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2 } from 'lucide-react';
+import { CuisineType, Neighborhood, SortMode } from '../types';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -23,14 +14,6 @@ interface FilterBarProps {
   onToggleOpenNow: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
-  selectedPrices?: readonly PriceRange[];
-  onTogglePrice?: (price: PriceRange) => void;
-  highRatedOnly?: boolean;
-  onToggleHighRated?: () => void;
-  savedOnly?: boolean;
-  onToggleSavedOnly?: () => void;
-  savedCount?: number;
-  filterCounts?: FilterCounts;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
@@ -68,20 +51,6 @@ const PLATFORMS = [
   { value: 'Resy Rewards', label: 'Resy Rewards' },
 ];
 
-const PRICE_TIERS: readonly PriceRange[] = ['$', '$$', '$$$', '$$$$'];
-
-const SORT_OPTIONS: ReadonlyArray<{ value: SortMode; label: string }> = [
-  { value: 'top-reward', label: 'Sort: Top %' },
-  { value: 'rating-desc', label: 'Sort: Highest Rated' },
-  { value: 'closest', label: 'Sort: Closest' },
-  { value: 'price-asc', label: 'Sort: Price ($–$$$$)' },
-  { value: 'name', label: 'Sort: Name (A–Z)' },
-];
-
-function formatCount(count: number | undefined): string {
-  return typeof count === 'number' ? ` (${count.toLocaleString('en-US')})` : '';
-}
-
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
   onSearchChange,
@@ -94,14 +63,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onToggleOpenNow,
   platformFilter,
   onPlatformFilterChange,
-  selectedPrices = [],
-  onTogglePrice,
-  highRatedOnly = false,
-  onToggleHighRated,
-  savedOnly = false,
-  onToggleSavedOnly,
-  savedCount = 0,
-  filterCounts,
   sortMode,
   onSortModeChange,
   locationLoading = false,
@@ -120,25 +81,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
     onPlatformFilterChange('all');
-    if (onTogglePrice) {
-      for (const price of selectedPrices) {
-        onTogglePrice(price);
-      }
-    }
-    if (highRatedOnly && onToggleHighRated) onToggleHighRated();
-    if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onSortModeChange('top-reward');
   };
-
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
     platformFilter !== 'all' ||
-    selectedPrices.length > 0 ||
-    highRatedOnly ||
-    savedOnly ||
     sortMode !== 'top-reward';
 
   const selectBase =
@@ -182,7 +132,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             type="button"
             aria-pressed={openNowOnly}
             onClick={onToggleOpenNow}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               openNowOnly
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                 : 'bg-[#141923] text-slate-300 hover:text-white'
@@ -192,26 +142,33 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <span>Open</span>
           </button>
 
-          <select
-            aria-label="Sort order"
-            value={sortMode}
-            onChange={(e) => onSortModeChange(e.target.value as SortMode)}
+          <button
+            type="button"
+            onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
             disabled={locationLoading}
             aria-busy={locationLoading}
-            title={locationLoading ? 'Locating...' : 'Sort order'}
-            className={`rounded-lg text-xs font-medium px-2.5 py-1.5 bg-[#141923] control-field text-slate-200 hover:text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer ${
+            aria-label={
+              locationLoading
+                ? 'Locating to sort by closest'
+                : sortMode === 'top-reward'
+                  ? 'Top %, sorted by top reward. Switch to Closest'
+                  : 'Closest, sorted by distance. Switch to Top %'
+            }
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               locationLoading ? 'opacity-70 cursor-wait' : ''
             }`}
+            title={locationLoading ? 'Locating...' : 'Toggle sort order'}
           >
-            {SORT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value} className="bg-[#141923] text-slate-100">
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            {locationLoading ? (
+              <Loader2 className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
+            ) : (
+              <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            )}
+            <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
+          </button>
         </div>
 
-        {/* Row 2: Clean Dropdowns for Area, Cuisine, Program with live counts */}
+        {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
           <select
             aria-label="Neighborhood"
@@ -225,9 +182,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           >
             {neighborhoods.map((area) => (
               <option key={area} value={area} className="bg-[#141923] text-slate-100">
-                {area === 'All'
-                  ? `All Areas${formatCount(filterCounts?.totalWithoutNeighborhood)}`
-                  : `${area}${formatCount(filterCounts?.neighborhoods[area] ?? (filterCounts ? 0 : undefined))}`}
+                {area === 'All' ? 'All Areas' : area}
               </option>
             ))}
           </select>
@@ -244,9 +199,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           >
             {CUISINES.map((c) => (
               <option key={c} value={c} className="bg-[#141923] text-slate-100">
-                {c === 'All'
-                  ? `All Cuisines${formatCount(filterCounts?.totalWithoutCuisine)}`
-                  : `${c}${formatCount(filterCounts?.cuisines[c] ?? (filterCounts ? 0 : undefined))}`}
+                {c === 'All' ? 'All Cuisines' : c}
               </option>
             ))}
           </select>
@@ -263,76 +216,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           >
             {PLATFORMS.map((p) => (
               <option key={p.value} value={p.value} className="bg-[#141923] text-slate-100">
-                {p.value === 'all'
-                  ? `${p.label}${formatCount(filterCounts?.totalWithoutProgram)}`
-                  : `${p.label}${formatCount(filterCounts?.programs[p.value] ?? (filterCounts ? 0 : undefined))}`}
+                {p.label}
               </option>
             ))}
           </select>
-        </div>
-
-        {/* Row 3: Inline Diner Filters (Price Tiers, 4.5+ Rating, Saved Shortlist) + Reset */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <div
-              role="group"
-              aria-label="Price tier"
-              className="inline-flex items-center rounded-full border border-slate-700/80 bg-[#141923] p-0.5"
-            >
-              {PRICE_TIERS.map((tier) => {
-                const active = selectedPrices.includes(tier);
-                return (
-                  <button
-                    key={tier}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onTogglePrice?.(tier)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                      active
-                        ? 'border border-emerald-400/60 bg-emerald-500/20 text-emerald-200 font-semibold'
-                        : 'border border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {tier}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              aria-pressed={highRatedOnly}
-              onClick={onToggleHighRated}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium control-toggle motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                highRatedOnly
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                  : 'bg-[#141923] text-slate-300 hover:text-white'
-              }`}
-            >
-              <span>4.5+</span>
-              <span className="text-amber-400" aria-hidden="true">★</span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={savedOnly}
-              onClick={onToggleSavedOnly}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium control-toggle motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums ${
-                savedOnly
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                  : 'bg-[#141923] text-slate-300 hover:text-white'
-              }`}
-            >
-              <Bookmark className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current text-emerald-300' : 'text-slate-400'}`} aria-hidden="true" />
-              <span>{savedCount > 0 ? `Saved (${savedCount})` : 'Saved'}</span>
-            </button>
-          </div>
 
           {hasActiveFilters && (
             <button
               type="button"
               onClick={handleReset}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />

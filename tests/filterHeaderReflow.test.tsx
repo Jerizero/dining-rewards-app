@@ -57,32 +57,32 @@ describe('Header mobile reflow', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    try {
-      await act(async () =>
-        root.render(
-          <Header
-            userLocation={null}
-            locationLoading={false}
-            onLocateMe={() => {}}
-            isRentDay={true}
-            isBiltEnabled={true}
-            hiddenCount={3}
-            onOpenHiddenModal={() => {}}
-            onOpenWalletModal={() => {}}
-          />
-        )
-      );
+    await act(async () =>
+      root.render(
+        <Header
+          userLocation={null}
+          locationLoading={false}
+          onLocateMe={() => {}}
+          isRentDay={true}
+          isBiltEnabled={true}
+          hiddenCount={3}
+          onOpenHiddenModal={() => {}}
+          onOpenWalletModal={() => {}}
+        />
+      )
+    );
 
-      const buttons = container.querySelectorAll('header button');
-      assert.equal(buttons.length, 4, 'renders at most four header action buttons when Rent Day 2x and hiddenCount > 0');
-      const actionRow = buttons[0].parentElement!;
-      const actionRowClasses = getClassTokens(actionRow);
-      assert.ok(actionRowClasses.includes('flex-wrap'), 'action button row allows wrapping on mobile');
-      assert.ok(actionRowClasses.includes('sm:flex-nowrap'), 'action button row prevents wrapping at sm: where sm:h-14 is fixed');
-    } finally {
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    const buttons = container.querySelectorAll('header button');
+    assert.equal(buttons.length, 4, 'renders at most four header action buttons when Rent Day 2x and hiddenCount > 0');
+    assert.ok(Array.from(buttons).some((b) => /Rent Day 2x/i.test(b.textContent ?? '')), 'shows Rent Day 2x status pill');
+    assert.ok(!Array.from(buttons).some((b) => /Improve/i.test(b.textContent ?? '')), 'omits Improve button from header');
+    const actionRow = buttons[0].parentElement!;
+    const actionRowClasses = getClassTokens(actionRow);
+    assert.ok(actionRowClasses.includes('flex-wrap'), 'action button row allows wrapping on mobile');
+    assert.ok(actionRowClasses.includes('sm:flex-nowrap'), 'action button row prevents wrapping at sm: where sm:h-14 is fixed');
+
+    await act(async () => root.unmount());
+    container.remove();
   });
 });
 
@@ -124,18 +124,16 @@ describe('FilterBar mobile reflow', () => {
     const row1 = searchWrapper.parentElement!;
     assert.ok(getClassTokens(row1).includes('flex-wrap'), 'Row 1 uses flex-wrap');
 
-    const row2Selects = Array.from(
-      container.querySelectorAll('select[aria-label="Neighborhood"], select[aria-label="Cuisine"], select[aria-label="Rewards Program"]')
-    );
-    assert.equal(row2Selects.length, 3, 'renders Neighborhood, Cuisine, and Rewards Program selects');
-    for (const select of row2Selects) {
+    const selects = Array.from(container.querySelectorAll('select'));
+    assert.equal(selects.length, 3, 'renders Neighborhood, Cuisine, and Rewards Program selects');
+    for (const select of selects) {
       const classes = getClassTokens(select);
       assert.ok(classes.includes('w-full'), 'select uses w-full inside mobile grid');
       assert.ok(classes.includes('sm:w-auto'), 'select restores sm:w-auto on desktop');
       assert.ok(classes.includes('min-w-0'), 'select uses min-w-0 to prevent long option overflow');
     }
 
-    const row2 = row2Selects[0].parentElement!;
+    const row2 = selects[0].parentElement!;
     const row2Classes = getClassTokens(row2);
     assert.ok(row2Classes.includes('grid'), 'Row 2 uses CSS grid on mobile');
     assert.ok(row2Classes.includes('grid-cols-2'), 'Row 2 uses two columns on mobile');
@@ -144,10 +142,10 @@ describe('FilterBar mobile reflow', () => {
     assert.ok(!row2Classes.includes('overflow-x-auto'), 'Row 2 does not use overflow-x-auto');
     assert.ok(!row2Classes.includes('no-scrollbar'), 'Row 2 does not use no-scrollbar');
 
-    const resetButton = Array.from(container.querySelectorAll('button')).find((b) =>
+    const resetButton = Array.from(row2.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Reset')
     );
-    assert.ok(resetButton, 'Reset button renders when filters are active');
+    assert.ok(resetButton, 'Reset button renders inside Row 2 when filters are active');
 
     await act(async () => root.unmount());
     container.remove();

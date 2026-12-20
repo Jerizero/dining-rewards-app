@@ -12,7 +12,7 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
-import './streamlinedFiltersAndShortlist.test';
+import './headerWalletChrome.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';

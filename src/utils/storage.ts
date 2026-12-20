@@ -100,40 +100,11 @@ export function saveCards(cards: CardProfile[]): void {
   }
 }
 
-export const SAVED_STORAGE_KEY = 'dining_arbitrage_saved_venues_v1';
-
-export function getSavedVenueIds(): string[] {
-  try {
-    const raw = localStorage.getItem(SAVED_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
-  } catch (e) {
-    console.error('Failed to read saved venues from localStorage', e);
-    return [];
-  }
-}
-
-export function toggleSavedVenue(venueId: string, currentIds?: string[]): string[] {
-  const current = currentIds ?? getSavedVenueIds();
-  const updated = current.includes(venueId)
-    ? current.filter((id) => id !== venueId)
-    : [...current, venueId];
-  try {
-    localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(updated));
-  } catch (e) {
-    console.error('Failed to save shortlist to localStorage', e);
-  }
-  return updated;
-}
-
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
     localStorage.removeItem(CARDS_STORAGE_KEY);
-    localStorage.removeItem(SAVED_STORAGE_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }
