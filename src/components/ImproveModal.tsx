@@ -298,7 +298,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     announceStatus('Could not copy report. Select text above and press Cmd/Ctrl+C.');
   };
 
-  const isVenueSurface = surface === 'venue-card';
+  const isVenueSurface = surface === 'venue-card' || surface === 'venue-detail';
   const titleText = isVenueSurface ? `Flag ${itemLabel || itemId}` : 'Improve Dining Arbitrage';
   const subtitleText = isVenueSurface
     ? itemMeta || `Venue ID: ${itemId}`

@@ -154,4 +154,45 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('omits the reporting footer in VenueDetailModal when onFlagVenue is not provided', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Spot a stale rate or broken link\?/);
+        assert.equal(container.querySelector(`button[aria-label="Flag ${swagatVenue.name}"]`), null);
+      }
+    );
+  });
+
+  it('renders a pinned reporting footer in VenueDetailModal and invokes onFlagVenue with the venue', async () => {
+    const flagged: Venue[] = [];
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        onClose={() => {}}
+        onFlagVenue={(v) => flagged.push(v)}
+      />,
+      async (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Spot a stale rate or broken link\?/);
+
+        const flagBtn = container.querySelector<HTMLButtonElement>(
+          `button[aria-label="Flag ${swagatVenue.name}"]`
+        );
+        assert.ok(flagBtn, 'Flag issue button renders with venue aria-label');
+        assert.equal(flagBtn.textContent?.trim(), 'Flag issue');
+        assert.ok(flagBtn.className.includes('min-h-8'), 'Flag issue button enforces at least 32px height');
+
+        await act(async () => {
+          flagBtn.click();
+        });
+        assert.equal(flagged.length, 1);
+        assert.equal(flagged[0].id, swagatVenue.id);
+      }
+    );
+  });
 });
