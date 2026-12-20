@@ -449,7 +449,7 @@ export const App: React.FC = () => {
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
-          <span aria-live="polite" className="tabular-nums">
+          <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
