@@ -47,7 +47,7 @@ export const App: React.FC = () => {
   const [isRentDay, setIsRentDay] = useState(isActualRentDay);
 
   // Hidden places & Toast
-  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
@@ -127,11 +127,6 @@ export const App: React.FC = () => {
     return () => {
       isMountedRef.current = false;
     };
-  }, []);
-
-  // Load hidden IDs on mount
-  useEffect(() => {
-    setHiddenIds(getHiddenVenueIds());
   }, []);
 
   // Save cards to storage
