@@ -3,8 +3,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
-import type { SortMode } from '../src/types';
+import { VENUES } from '../src/data/venues';
+import { normalizeNeighborhood } from '../src/utils/neighborhoods';
+import type { CuisineType, Neighborhood, SortMode } from '../src/types';
 
 function renderFilterBar(
   root: ReturnType<typeof createRoot>,
@@ -143,5 +146,187 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+});
+
+function setInputVal(el: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+describe('FilterBar multi-select popovers and removable active chips', () => {
+  it('supports search, Space/Enter checkbox toggling, Escape focus restoration, outside-click dismissal, chip removal, and Reset', async () => {
+    function Wrapper() {
+      const [areas, setAreas] = useState<Neighborhood[]>([]);
+      const [cuisines, setCuisines] = useState<CuisineType[]>([]);
+      return (
+        <FilterBar
+          searchQuery=""
+          onSearchChange={() => {}}
+          selectedNeighborhoods={areas}
+          onNeighborhoodsChange={setAreas}
+          selectedCuisines={cuisines}
+          onCuisinesChange={setCuisines}
+          neighborhoods={['All', 'West Village', 'SoHo', 'East Village']}
+          neighborhoodCounts={{ 'West Village': 100, SoHo: 44, 'East Village': 91 }}
+          cuisineCounts={{ Italian: 50, Japanese: 30 }}
+          openNowOnly={false}
+          onToggleOpenNow={() => {}}
+          platformFilter="all"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Wrapper />));
+
+      const triggers = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      const areasBtn = triggers[0];
+      const cuisinesBtn = triggers[1];
+      assert.equal(areasBtn.textContent?.trim(), 'All Areas');
+      assert.equal(cuisinesBtn.textContent?.trim(), 'All Cuisines');
+
+      // Open Areas popover, filter via search, toggle via Enter and Space
+      await act(async () => {
+        areasBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const areaDialog = container.querySelector('[role="dialog"][aria-label="Filter areas"]');
+      assert.ok(areaDialog, 'Areas popover dialog opens');
+      assert.ok(areaDialog.textContent?.includes('100'), 'shows live venue count for West Village');
+
+      const areaSearch = areaDialog.querySelector<HTMLInputElement>('input[type="text"]');
+      assert.ok(areaSearch, 'Areas popover renders search input');
+      await act(async () => setInputVal(areaSearch, 'village'));
+      assert.equal(areaDialog.querySelectorAll('input[type="checkbox"]').length, 2, 'filters areas by query');
+
+      const wvCheckbox = areaDialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0];
+      await act(async () => {
+        wvCheckbox.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(areasBtn.textContent?.trim(), 'West Village');
+
+      await act(async () => setInputVal(areaSearch, 'soho'));
+      const sohoCheckbox = areaDialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      await act(async () => {
+        sohoCheckbox.dispatchEvent(new window.KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      });
+      assert.equal(areasBtn.textContent?.trim(), 'West Village +1');
+
+      // Escape closes popover and restores focus to trigger button
+      await act(async () => {
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(container.querySelector('[role="dialog"]'), null, 'Escape closes open popover');
+      assert.equal(document.activeElement, areasBtn, 'Escape restores focus to trigger button');
+
+      // Open Cuisines popover and dismiss by clicking outside without stealing focus
+      await act(async () => {
+        cuisinesBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('[role="dialog"][aria-label="Filter cuisines"]'));
+      const outsideBtn = document.createElement('button');
+      document.body.appendChild(outsideBtn);
+      outsideBtn.focus();
+      await act(async () => {
+        outsideBtn.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+      });
+      assert.equal(container.querySelector('[role="dialog"]'), null, 'outside click dismisses popover');
+      assert.equal(document.activeElement, outsideBtn, 'outside click does not steal focus');
+      outsideBtn.remove();
+
+      // Remove a single active chip
+      const removeWv = container.querySelector<HTMLButtonElement>('button[aria-label="Remove West Village"]');
+      assert.ok(removeWv, 'renders removable chip for West Village');
+      await act(async () => {
+        removeWv.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(areasBtn.textContent?.trim(), 'SoHo');
+      assert.equal(container.querySelector('button[aria-label="Remove West Village"]'), null);
+
+      // Reset clears remaining chips
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset button renders when chips are active');
+      await act(async () => {
+        resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(areasBtn.textContent?.trim(), 'All Areas');
+      assert.equal(container.querySelector('[data-active-filter-chips]'), null);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('filters App venues by OR within facet and AND across facets, and restores legacy localStorage string', async () => {
+    localStorage.clear();
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const triggers = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      const areasBtn = triggers[0];
+      const cuisinesBtn = triggers[1];
+      assert.equal(areasBtn.textContent?.trim(), 'West Village', 'restores legacy single-string neighborhood');
+
+      // Add SoHo to Areas
+      await act(async () => {
+        areasBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const sohoLabel = Array.from(container.querySelectorAll('[role="dialog"] label')).find((l) =>
+        l.textContent?.includes('SoHo')
+      );
+      assert.ok(sohoLabel, 'SoHo option renders in Areas popover');
+      await act(async () => {
+        sohoLabel.querySelector('input')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(areasBtn.textContent?.trim(), 'West Village +1');
+      assert.deepEqual(
+        JSON.parse(localStorage.getItem('dining_arbitrage_neighborhood_v1') ?? '[]'),
+        ['West Village', 'SoHo']
+      );
+
+      // Select Italian and Japanese in Cuisines
+      await act(async () => {
+        cuisinesBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      for (const cuisine of ['Italian', 'Japanese']) {
+        const label = Array.from(container.querySelectorAll('[role="dialog"] label')).find((l) =>
+          l.textContent?.includes(cuisine)
+        );
+        assert.ok(label, `${cuisine} option renders in Cuisines popover`);
+        await act(async () => {
+          label.querySelector('input')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        });
+      }
+      assert.equal(cuisinesBtn.textContent?.trim(), 'Italian +1');
+
+      const expectedCount = VENUES.filter(
+        (v) =>
+          ['West Village', 'SoHo'].includes(normalizeNeighborhood(v.neighborhood)) &&
+          ['Italian', 'Japanese'].includes(v.cuisine)
+      ).length;
+      const summaryText = container.querySelector('main span[aria-live="polite"]')?.textContent ?? '';
+      assert.ok(
+        summaryText.includes(`of ${expectedCount} spots`),
+        `expected result counter to include "of ${expectedCount} spots", got "${summaryText}"`
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
   });
 });

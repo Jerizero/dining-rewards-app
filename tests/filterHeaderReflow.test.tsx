@@ -123,16 +123,18 @@ describe('FilterBar mobile reflow', () => {
     const row1 = searchWrapper.parentElement!;
     assert.ok(getClassTokens(row1).includes('flex-wrap'), 'Row 1 uses flex-wrap');
 
-    const selects = Array.from(container.querySelectorAll('select'));
-    assert.equal(selects.length, 3, 'renders Neighborhood, Cuisine, and Rewards Program selects');
-    for (const select of selects) {
-      const classes = getClassTokens(select);
-      assert.ok(classes.includes('w-full'), 'select uses w-full inside mobile grid');
-      assert.ok(classes.includes('sm:w-auto'), 'select restores sm:w-auto on desktop');
-      assert.ok(classes.includes('min-w-0'), 'select uses min-w-0 to prevent long option overflow');
+    const programSelect = container.querySelector('select[aria-label="Rewards Program"]');
+    assert.ok(programSelect, 'renders Rewards Program select');
+    const popoverTriggers = Array.from(container.querySelectorAll('button[aria-haspopup="dialog"]'));
+    assert.equal(popoverTriggers.length, 2, 'renders Areas and Cuisines multi-select trigger buttons');
+    for (const control of [...popoverTriggers, programSelect]) {
+      const classes = getClassTokens(control);
+      assert.ok(classes.includes('w-full'), 'control uses w-full inside mobile grid');
+      assert.ok(classes.includes('sm:w-auto'), 'control restores sm:w-auto on desktop');
+      assert.ok(classes.includes('min-w-0'), 'control uses min-w-0 to prevent long option overflow');
     }
 
-    const row2 = selects[0].parentElement!;
+    const row2 = programSelect.parentElement!;
     const row2Classes = getClassTokens(row2);
     assert.ok(row2Classes.includes('grid'), 'Row 2 uses CSS grid on mobile');
     assert.ok(row2Classes.includes('grid-cols-2'), 'Row 2 uses two columns on mobile');

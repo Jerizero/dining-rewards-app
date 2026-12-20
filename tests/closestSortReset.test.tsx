@@ -268,13 +268,33 @@ describe('Closest toggle geolocation & unified reset', () => {
 
       // Apply filters to reach empty state, then use empty-state Reset All Filters
       const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
-      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const [areasTrigger, cuisinesTrigger] = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+      );
       const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
 
       await act(async () => {
-        setSelectValue(cuisineSelect, 'Italian');
-        setSelectValue(neighborhoodSelect, 'SoHo');
+        areasTrigger.click();
+      });
+      const sohoCheckbox = Array.from(container.querySelectorAll('[role="dialog"] label'))
+        .find((l) => l.textContent?.includes('SoHo'))
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(sohoCheckbox, 'SoHo option renders in Areas popover');
+      await act(async () => {
+        sohoCheckbox.click();
+      });
+      await act(async () => {
+        cuisinesTrigger.click();
+      });
+      const italianCheckbox = Array.from(container.querySelectorAll('[role="dialog"] label'))
+        .find((l) => l.textContent?.includes('Italian'))
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(italianCheckbox, 'Italian option renders in Cuisines popover');
+      await act(async () => {
+        italianCheckbox.click();
+      });
+
+      await act(async () => {
         setSelectValue(programSelect, 'inKind');
         setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
       });
@@ -289,8 +309,8 @@ describe('Closest toggle geolocation & unified reset', () => {
       });
 
       assert.equal(searchInput.value, '');
-      assert.equal(cuisineSelect.value, 'All');
-      assert.equal(neighborhoodSelect.value, 'All');
+      assert.equal(cuisinesTrigger.textContent?.trim(), 'All Cuisines');
+      assert.equal(areasTrigger.textContent?.trim(), 'All Areas');
       assert.equal(programSelect.value, 'all');
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);

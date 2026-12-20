@@ -73,6 +73,32 @@ export function saveNeighborhood(neighborhood: string): void {
   }
 }
 
+export function getSavedNeighborhoods(): string[] {
+  try {
+    const raw = localStorage.getItem(NEIGHBORHOOD_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'string') {
+      return parsed.trim().length > 0 ? [parsed] : [];
+    }
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    }
+    return [];
+  } catch (e) {
+    console.error('Failed to read saved neighborhoods from localStorage', e);
+    return [];
+  }
+}
+
+export function saveNeighborhoods(neighborhoods: readonly string[]): void {
+  try {
+    localStorage.setItem(NEIGHBORHOOD_KEY, JSON.stringify([...neighborhoods]));
+  } catch (e) {
+    console.error('Failed to save neighborhoods', e);
+  }
+}
+
 const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 
 export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {

@@ -13,9 +13,9 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
+import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhoods } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhoods, saveNeighborhoods, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -28,15 +28,14 @@ export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
-  // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
-  // when it resolves to an option actually rendered in the neighborhood dropdown.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
-    resolveSavedNeighborhood(getSavedNeighborhood(), NEIGHBORHOOD_OPTIONS)
+  const [selectedCuisines, setSelectedCuisines] = useState<CuisineType[]>([]);
+  // Restore saved neighborhood selection (supports both JSON arrays and legacy single strings).
+  const [selectedNeighborhoods, setSelectedNeighborhoodsState] = useState<Neighborhood[]>(() =>
+    resolveSavedNeighborhoods(getSavedNeighborhoods(), NEIGHBORHOOD_OPTIONS)
   );
-  const setSelectedNeighborhood = (n: Neighborhood) => {
-    setSelectedNeighborhoodState(n);
-    saveNeighborhood(n);
+  const setSelectedNeighborhoods = (next: Neighborhood[]) => {
+    setSelectedNeighborhoodsState(next);
+    saveNeighborhoods(next);
   };
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
@@ -113,8 +112,8 @@ export const App: React.FC = () => {
     setVisibleCount(40);
   }, [
     searchQuery,
-    selectedCuisine,
-    selectedNeighborhood,
+    selectedCuisines,
+    selectedNeighborhoods,
     openNowOnly,
     platformFilter,
     effectiveSortMode,
@@ -186,8 +185,8 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     setSearchQuery('');
-    setSelectedCuisine('All');
-    setSelectedNeighborhood('All');
+    setSelectedCuisines([]);
+    setSelectedNeighborhoods([]);
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
@@ -260,9 +259,13 @@ export const App: React.FC = () => {
     return stacks;
   }, [cards, isRentDay]);
 
-  // Filtered & Sorted Venues
-  const filteredVenues = useMemo(() => {
+  // Filtered & Sorted Venues + live per-option facet counts under the other active filters
+  const { filteredVenues, neighborhoodCounts, cuisineCounts } = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const selectedCuisineSet = new Set(selectedCuisines);
+    const selectedNeighborhoodSet = new Set(selectedNeighborhoods);
+    const areaCounts: Record<string, number> = {};
+    const typeCounts: Record<string, number> = {};
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
@@ -275,25 +278,14 @@ export const App: React.FC = () => {
       // 1. Exclude hidden venues
       if (hiddenIdSet.has(venue.id)) continue;
 
-      // 2. Cuisine filter
-      if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) continue;
-
-      // 3. Neighborhood filter
-      if (
-        selectedNeighborhood !== 'All' &&
-        normalizeNeighborhood(venue.neighborhood) !== selectedNeighborhood
-      ) {
-        continue;
-      }
-
-      // 4. Platform filter
+      // 2. Platform filter
       if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
       if (platformFilter === 'Seated' && !venue.seated?.available) continue;
       if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
       if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
       if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
-      // 5. Search query
+      // 3. Search query
       if (
         searchTokens.length > 0 &&
         !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
@@ -301,9 +293,22 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 6. Open now check (single Date per filter pass)
+      // 4. Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
+
+      const normalizedArea = normalizeNeighborhood(venue.neighborhood) as Neighborhood;
+      const matchesCuisine = selectedCuisineSet.size === 0 || selectedCuisineSet.has(venue.cuisine);
+      const matchesArea =
+        selectedNeighborhoodSet.size === 0 || selectedNeighborhoodSet.has(normalizedArea);
+
+      if (matchesCuisine && normalizedArea) {
+        areaCounts[normalizedArea] = (areaCounts[normalizedArea] ?? 0) + 1;
+      }
+      if (matchesArea && venue.cuisine) {
+        typeCounts[venue.cuisine] = (typeCounts[venue.cuisine] ?? 0) + 1;
+      }
+      if (!matchesCuisine || !matchesArea) continue;
 
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
@@ -323,12 +328,16 @@ export const App: React.FC = () => {
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
 
-    return result;
+    return {
+      filteredVenues: result,
+      neighborhoodCounts: areaCounts,
+      cuisineCounts: typeCounts,
+    };
   }, [
     hiddenIdSet,
     openNowOnly,
-    selectedCuisine,
-    selectedNeighborhood,
+    selectedCuisines,
+    selectedNeighborhoods,
     platformFilter,
     deferredSearchQuery,
     userLocation,
@@ -425,11 +434,13 @@ export const App: React.FC = () => {
         <FilterBar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          selectedCuisine={selectedCuisine}
-          onCuisineChange={setSelectedCuisine}
-          selectedNeighborhood={selectedNeighborhood}
-          onNeighborhoodChange={setSelectedNeighborhood}
+          selectedCuisines={selectedCuisines}
+          onCuisinesChange={setSelectedCuisines}
+          selectedNeighborhoods={selectedNeighborhoods}
+          onNeighborhoodsChange={setSelectedNeighborhoods}
           neighborhoods={NEIGHBORHOOD_OPTIONS}
+          neighborhoodCounts={neighborhoodCounts}
+          cuisineCounts={cuisineCounts}
           openNowOnly={openNowOnly}
           onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
           platformFilter={platformFilter}
