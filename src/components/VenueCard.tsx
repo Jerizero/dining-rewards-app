@@ -4,10 +4,10 @@ import {
   Clock, 
   EyeOff, 
   Flag,
+  Bookmark,
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
-  Navigation,
   Smartphone,
   Radio,
   Check
@@ -30,6 +30,8 @@ interface VenueCardProps {
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
   isOpen?: boolean;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
@@ -45,6 +47,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   stack: precomputedStack,
   higherOverallStack,
   isOpen,
+  isSaved = false,
+  onToggleSave,
   onHideVenue,
   onFlagVenue,
   onShowDetails,
@@ -222,16 +226,20 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
-            {onFlagVenue && (
+            {onToggleSave && (
               <button
                 type="button"
-                onClick={() => onFlagVenue(venue)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                title="Flag wrong data or improve"
-                aria-label={`Flag ${venue.name}`}
+                onClick={() => onToggleSave(venue.id)}
+                aria-pressed={isSaved}
+                className={`p-1.5 rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isSaved
+                    ? 'text-emerald-400 hover:bg-white/[0.05]'
+                    : 'text-text-muted hover:text-zinc-200 hover:bg-white/[0.05]'
+                }`}
+                title={isSaved ? 'Remove from saved shortlist' : 'Save to shortlist'}
+                aria-label={isSaved ? `Remove ${venue.name} from saved shortlist` : `Save ${venue.name} to shortlist`}
               >
-                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Flag</span>
+                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
               </button>
             )}
             <button
@@ -425,22 +433,36 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 ))}
             </div>
 
-            <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
+            <div className="pt-2.5 flex items-center justify-between gap-2 flex-wrap border-t border-white/[0.06] text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
                 {formatHours(venue.hours)}
               </span>
 
-              {onShowDetails && (
-                <button
-                  type="button"
-                  onClick={() => onShowDetails(venue)}
-                  aria-label={`All programs for ${venue.name}`}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  All programs
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {onFlagVenue && (
+                  <button
+                    type="button"
+                    onClick={() => onFlagVenue(venue)}
+                    className="inline-flex items-center gap-1 min-h-6 px-2 py-1 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    title="Flag wrong data or improve"
+                    aria-label={`Flag ${venue.name}`}
+                  >
+                    <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Flag</span>
+                  </button>
+                )}
+                {onShowDetails && (
+                  <button
+                    type="button"
+                    onClick={() => onShowDetails(venue)}
+                    aria-label={`All programs for ${venue.name}`}
+                    className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    All programs
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

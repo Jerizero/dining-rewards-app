@@ -54,7 +54,9 @@ export type Neighborhood =
   | 'Area unknown'
   | (string & {});
 
-export type SortMode = 'top-reward' | 'closest' | 'price-asc' | 'name';
+export type SortMode = 'top-reward' | 'rating-desc' | 'closest' | 'price-asc' | 'name';
+
+export type PriceRange = '$' | '$$' | '$$$' | '$$$$';
 
 export interface OperatingHours {
   days: number[];
@@ -114,7 +116,7 @@ export interface Venue {
   lat: number;
   lng: number;
   cuisine: CuisineType;
-  priceRange: '$' | '$$' | '$$$' | '$$$$';
+  priceRange: PriceRange;
   description: string;
   hours: OperatingHours[];
   inKind?: InKindReward;
