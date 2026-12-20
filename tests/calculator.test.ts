@@ -23,7 +23,6 @@ import {
   tokenizeSearchQuery,
   buildVenueSearchText,
   matchesSearchTokens,
-  matchesVenueSearch,
 } from '../src/utils/search';
 import type { CardProfile, Venue } from '../src/types';
 
@@ -166,7 +165,6 @@ test('storage helpers hide, unhide, and reset venues in localStorage', () => {
 import {
   freshnessState,
   catalogAgeDays,
-  rewardTermsLine,
 } from '../src/utils/freshness';
 
 test('freshness thresholds: fresh to 14d, muted to 45d, hidden after', () => {
@@ -181,13 +179,22 @@ test('freshness thresholds: fresh to 14d, muted to 45d, hidden after', () => {
 
 test('terms line: muted flags staleness, hidden withholds numbers and names the date', () => {
   const now = new Date('2026-11-26T12:00:00Z');
-  const fresh = rewardTermsLine('2026-11-20', ['inKind', 'Bilt'], now);
+  const inKindBiltVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+  const seatedVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const fresh = venueRewardTermsLine(inKindBiltVenue, '2026-11-20', now);
   assert.match(fresh, /as of Nov 20, 2026/);
   assert.match(fresh, /inKind \/ Bilt/);
   assert.doesNotMatch(fresh, /stale/);
-  const muted = rewardTermsLine('2026-10-25', ['Seated'], now);
+  const muted = venueRewardTermsLine(seatedVenue, '2026-10-25', now);
   assert.match(muted, /may be stale/);
-  const hidden = rewardTermsLine('2026-09-01', ['Seated'], now);
+  const hidden = venueRewardTermsLine(seatedVenue, '2026-09-01', now);
   assert.match(hidden, /too stale to show/);
   assert.match(hidden, /Sep 1, 2026/);
 });
@@ -1591,18 +1598,6 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
   assert.equal(matchesSearchTokens(olioPiuMidWordE, tokenizeSearchQuery('olio e piu')), false);
   assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('italian w')), true);
   assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('italian s')), false);
-
-  // matchesVenueSearch also folds diacritics via buildVenueSearchText + normalizeSearchQuery
-  const rezdoraVenue = {
-    name: 'Rezdôra',
-    cuisine: 'Italian',
-    neighborhood: 'Flatiron',
-    tags: ['Pasta'],
-    description: 'Emilia-Romagna pasta.',
-  };
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora'), true);
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'Rezdôra'), true);
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora', rezdora), true);
 });
 
 test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {

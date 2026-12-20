@@ -4,7 +4,7 @@
 
 import type { SortMode } from '../types';
 
-export type LocationResult =
+type LocationResult =
   | { kind: 'granted'; lat: number; lng: number }
   | { kind: 'denied' }
   | { kind: 'unavailable' }
@@ -17,7 +17,7 @@ export function resolveEffectiveSortMode(
   return sortMode === 'closest' && userLocation !== null ? 'closest' : 'top-reward';
 }
 
-export interface LocationOutcome {
+interface LocationOutcome {
   userLocation: { lat: number; lng: number } | null;
   setClosest: boolean;
   notice: string | null;
@@ -33,7 +33,7 @@ export function locationOutcome(result: LocationResult): LocationOutcome {
   return { userLocation: null, setClosest: false, notice: LOCATION_OFF_NOTICE };
 }
 
-export interface GeoLike {
+interface GeoLike {
   getCurrentPosition(
     ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
     err: (e: { code: number; PERMISSION_DENIED: number }) => void,

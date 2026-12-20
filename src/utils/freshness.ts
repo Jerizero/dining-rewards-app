@@ -8,8 +8,8 @@ import type { RewardTermMetadata, Venue } from '../types';
 
 export type Freshness = 'fresh' | 'muted' | 'hidden';
 
-export const FRESH_DAYS = 14;
-export const STALE_DAYS = 45;
+const FRESH_DAYS = 14;
+const STALE_DAYS = 45;
 const DAY_MS = 86_400_000;
 
 export function catalogAgeDays(asOf: string | Date, now: Date = new Date()): number {
@@ -93,24 +93,13 @@ export function effectiveVerifiedAt(
 }
 
 /** "Oct 25, 2026" */
-export function formatAsOf(asOf: string | Date): string {
+function formatAsOf(asOf: string | Date): string {
   return new Date(asOf).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     timeZone: 'UTC',
   });
-}
-
-/** The one-line source/freshness caption shown with a venue's reward numbers. */
-export function rewardTermsLine(asOf: string | Date, programs: string[], now?: Date): string {
-  const state = freshnessState(asOf, now);
-  const src = programs.length ? ` · ${programs.join(' / ')}` : '';
-  if (state === 'hidden') {
-    return `Reward terms last verified ${formatAsOf(asOf)} - too stale to show. Re-verify before relying.${src}`;
-  }
-  const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
-  return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
 }
 
 /** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */

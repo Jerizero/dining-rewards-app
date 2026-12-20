@@ -3,12 +3,12 @@ import { CATALOG_AS_OF } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
-export interface CalculateOptions {
+interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
 }
 
-export const RENT_DAY_CAP_WARNING: RecommendationWarning = {
+const RENT_DAY_CAP_WARNING: RecommendationWarning = {
   code: 'rent-day-cap',
   label: '1,000 pt cap ($333 max)',
   detail:
@@ -16,7 +16,7 @@ export const RENT_DAY_CAP_WARNING: RecommendationWarning = {
 };
 
 /** Deterministic exclusivity map for overlapping dining reward programs. */
-export const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
+const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   {
     code: 'inkind-vs-card-linked',
     programs: ['inKind', 'Bilt'],

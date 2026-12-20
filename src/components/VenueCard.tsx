@@ -7,7 +7,6 @@ import {
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
-  Navigation,
   Smartphone,
   Radio,
   Check
