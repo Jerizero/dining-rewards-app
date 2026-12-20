@@ -26,7 +26,7 @@ test('Resy Rewards venue gets an up-to-8x directive via the Rewards tab', () => 
   assert.ok(resy, 'missing Resy Rewards action');
   assert.match(resy.action, /Rewards tab/);
   assert.match(resy.action, /up to 8x total on the Gold Card/);
-  assert.match(resy.action, /4 extra MR points per dollar/);
+  assert.match(resy.action, /4 extra Amex points per dollar/);
   assert.doesNotMatch(resy.action, /to earn 8x/);
 });
 

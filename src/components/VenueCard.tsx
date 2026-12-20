@@ -21,6 +21,13 @@ import {
   venueRewardTermsLine,
 } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
+import {
+  COPY,
+  formatAmexPointsMultiplier,
+  formatCheckedDate,
+  formatFlyPoints,
+  formatWarningPrefix,
+} from '../utils/copy';
 
 interface VenueCardProps {
   venue: Venue;
@@ -97,15 +104,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
           label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
           desc: venue.bilt?.verified === false
-            ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
+            ? COPY.biltUnverifiedDesc
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
-          label: 'NFC Puck Tap / In-App Pay',
-          desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
+          label: COPY.blackbirdMechanicLabel,
+          desc: COPY.blackbirdMechanicDesc,
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
         };
       case 'Resy Rewards':
@@ -141,7 +148,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
-    : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
+    : formatCheckedDate(verifiedDateStr, freshness === 'muted');
 
   const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
   const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
@@ -226,7 +233,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onFlagVenue(venue)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="select-none inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 title="Flag wrong data or improve"
                 aria-label={`Flag ${venue.name}`}
               >
@@ -237,7 +244,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <button
               type="button"
               onClick={() => onHideVenue(venue.id)}
-              className="p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="select-none p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Hide this place"
               aria-label={`Hide ${venue.name}`}
             >
@@ -292,7 +299,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                       ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
                       : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
                 }`}
-                title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
+                title={isProxy ? COPY.biltUnverifiedTooltip : undefined}
               >
                 Bilt {multText}{isProxy ? ' · Unverified' : ''}
               </span>
@@ -301,12 +308,12 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {blackbirdVisible && venue.blackbird && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Blackbird {venue.blackbird.flyEarn} $FLY
+              Blackbird {formatFlyPoints(venue.blackbird.flyEarn)}
             </span>
           )}
           {resyVisible && venue.resyRewards && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Resy Rewards +{venue.resyRewards.bonusMultiplier}x MR
+              Resy Rewards {formatAmexPointsMultiplier(venue.resyRewards.bonusMultiplier, '+')}
             </span>
           )}
           <span
@@ -361,7 +368,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             type="button"
             onClick={() => setExpanded(!expanded)}
             aria-expanded={expanded}
-            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="select-none text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
           >
             {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
@@ -395,7 +402,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
             {capWarnings.map((w, idx) => (
               <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
+                <span className="font-semibold text-amber-300">{formatWarningPrefix(w.code)}</span>
                 {w.detail}
               </p>
             ))}

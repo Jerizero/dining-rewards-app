@@ -9,6 +9,7 @@
 import { RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { Freshness, offerFreshnessState } from './freshness';
+import { formatFlyPoints } from './copy';
 
 export interface ProgramAction {
   program: string;
@@ -115,7 +116,7 @@ export function venueNextActions(
       program: 'Bilt',
       kind: 'program',
       action: isProxy
-        ? `Confirm enrollment in the Bilt app (proxy listing), then pay with a Bilt-linked card to earn ~${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ~${total}x total).`
+        ? `Confirm enrollment in the Bilt app, then pay with a Bilt-linked card to earn ~${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ~${total}x total).`
         : venue.bilt.isNeighborhoodPartner
           ? `Pay with a Bilt-linked card (neighborhood partner) to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${total}x total).`
           : `Pay with a Bilt-linked card to earn ${venue.bilt.baseMultiplier}x Bilt Dining bonus (+3x on Bilt Card = ${total}x total).`,
@@ -132,7 +133,7 @@ export function venueNextActions(
     out.push({
       program: 'Resy Rewards',
       kind: 'program',
-      action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra MR points per dollar (up to 8x total on the Gold Card).`,
+      action: `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${venue.resyRewards.bonusMultiplier} extra Amex points per dollar (up to 8x total on the Gold Card).`,
       url: safeBookingUrl,
       exclusivityGroup: 'card-linked',
     });
@@ -141,7 +142,7 @@ export function venueNextActions(
     out.push({
       program: 'Blackbird',
       kind: 'program',
-      action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
+      action: `Check in on Blackbird when you arrive to earn ${formatFlyPoints(venue.blackbird.flyEarn)}.`,
       exclusivityGroup: 'card-linked',
     });
   }

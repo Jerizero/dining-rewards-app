@@ -565,7 +565,7 @@ test('next actions cover each available program with its own number, directions 
   assert.equal(byProgram.Bilt.url, undefined);
   assert.match(byProgram.Bilt.action, /neighborhood partner/);
   assert.match(byProgram.Bilt.action, /5x/);
-  assert.match(byProgram.Blackbird.action, /50 \$FLY/);
+  assert.match(byProgram.Blackbird.action, /50 FLY points/);
   assert.equal(byProgram.Go.url, 'https://maps.test/v1');
   assert.equal(byProgram.Book.url, 'https://example.test/book');
 });
@@ -611,7 +611,11 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   assert.equal(stacked.rawPercentValue, 23); // 10% Seated base + 8% Amex + 5% Bilt
   assert.match(stacked.directive, /Activate in Seated monthly/i);
   assert.match(stacked.directive, /confirm Bilt in app/i);
-  assert.ok(stacked.details.some((d) => /unverified proxy/i.test(d)));
+  assert.ok(
+    stacked.details.some(
+      (d) => /unverified/i.test(d) && /confirm enrollment in the Bilt app/i.test(d) && !/proxy/i.test(d)
+    )
+  );
 
   const proxyBiltOnly: Venue = { ...baseVenue, bilt: proxyBilt };
   const biltStack = calculateBestStack(proxyBiltOnly, cards, false);

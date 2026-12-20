@@ -2,6 +2,7 @@ import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarni
 import { CATALOG_AS_OF } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
+import { COPY, formatAmexPointsMultiplier, formatFlyPoints } from './copy';
 
 export interface CalculateOptions {
   asOf?: string | Date;
@@ -404,7 +405,7 @@ export function calculateRankedStacks(
     if (stackBilt) {
       details.push(
         biltIsProxy
-          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (${COPY.biltUnverifiedDetailNote})`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
@@ -431,13 +432,13 @@ export function calculateRankedStacks(
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     candidates.push({
       primaryPlatform: 'Resy Rewards',
-      headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
+      headline: `Up to ${formatAmexPointsMultiplier(totalMr)} via Resy Rewards`,
       directive: `Book in Resy iOS Rewards tab, pay with enrolled Amex Gold${biltClause}`,
-      effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
+      effectiveValue: `${formatAmexPointsMultiplier(totalMr)} (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
       details: [
-        `Enroll Amex Gold in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
+        `Enroll Amex Gold in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus Amex points on food & beverage`,
         `Stacks with standard ${amexMult}x Amex Gold dining = ${totalMr}x Membership Rewards`,
       ],
       warnings,
@@ -476,7 +477,7 @@ export function calculateRankedStacks(
       : `~${formatPercent(rawVal)}% back`;
     const details = [
       isProxy
-        ? `~+${basePts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+        ? `~+${basePts}x Bilt Neighborhood Dining bonus (${COPY.biltUnverifiedDetailNote})`
         : `+${basePts}x Bilt Neighborhood Dining bonus automatically via ${bestCard ? 'linked card' : 'a linked card in Bilt Wallet'}`,
     ];
     if (useBiltCard) {
@@ -511,7 +512,7 @@ export function calculateRankedStacks(
       : bestDiningCardShort;
     const biltSuffix = stackBilt ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     const details = [
-      `Check in via Blackbird at table/counter to earn ${fly} $FLY (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
+      `Check in via Blackbird at table/counter to earn ${formatFlyPoints(fly)} (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
     details.push(venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks');
@@ -520,11 +521,11 @@ export function calculateRankedStacks(
     }
     candidates.push({
       primaryPlatform: 'Blackbird',
-      headline: `Earn ${fly} $FLY + In-app perk`,
+      headline: `Earn ${formatFlyPoints(fly)} + In-app perk`,
       directive: bestCard
-        ? `Tap Blackbird puck at host/table, pay with ${cardClause}`
-        : `Tap Blackbird puck at host/table to earn $FLY${biltSuffix}`,
-      effectiveValue: `${fly} $FLY (~${formatPercent(rawVal)}%)`,
+        ? `${COPY.blackbirdDirectivePrefix}, pay with ${cardClause}`
+        : `${COPY.blackbirdDirectivePrefix} to earn FLY points${biltSuffix}`,
+      effectiveValue: `${formatFlyPoints(fly)} (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,

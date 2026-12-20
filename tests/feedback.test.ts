@@ -4,8 +4,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   FEEDBACK_APP_ID,
+  FEEDBACK_ISSUE_BASE_URL,
   MAX_PAYLOAD_BYTES,
   MAX_TEXT_LENGTH,
+  buildFeedbackFallbackUrl,
   buildFeedbackPayload,
   buildFeedbackText,
   formatLinearIssueBody,
@@ -67,9 +69,40 @@ describe('feedback payload formatting & sanitization', () => {
     assert.match(body, /Add a filter for Resy Rewards/);
 
     const copied = formatReportForCopy(payload);
-    assert.match(copied, /^\[dining-rewards-app\] Improve request:/);
-    assert.match(copied, /surface: header/);
-    assert.match(copied, /item_id: global/);
+    assert.match(copied, /^Dining Arbitrage Feedback — Dining Arbitrage/);
+    assert.match(copied, /Add a filter for Resy Rewards/);
+    assert.match(copied, /Ref: dining-rewards-app\/header\/global \(2026-11-26T20:30:00\.000Z\)$/);
+    assert.doesNotMatch(copied, /^app:/m);
+    assert.doesNotMatch(copied, /^surface:/m);
+    assert.doesNotMatch(copied, /^item_id:/m);
+
+    const fallbackUrl = buildFeedbackFallbackUrl(payload);
+    assert.ok(fallbackUrl.startsWith(`${FEEDBACK_ISSUE_BASE_URL}?`));
+    const parsedUrl = new URL(fallbackUrl);
+    assert.equal(parsedUrl.searchParams.get('title'), 'Feedback: Dining Arbitrage');
+    assert.equal(parsedUrl.searchParams.get('body'), copied);
+  });
+
+  it('formats readable venue-card fallback copy and GitHub issue URL with restaurant name', () => {
+    const payload = buildFeedbackPayload({
+      surface: 'venue-card',
+      itemId: 'swagat',
+      itemName: 'Swagat',
+      selectedChips: ['Wrong area'],
+      note: 'Moved one block north',
+      timestamp: '2026-11-26T20:30:00.000Z',
+      url: 'https://dining.example.com/',
+    });
+    const copied = formatReportForCopy(payload);
+    assert.match(copied, /^Dining Arbitrage Feedback — Swagat/);
+    assert.match(copied, /Wrong area: Moved one block north/);
+    assert.match(copied, /Page: https:\/\/dining\.example\.com\//);
+    assert.match(copied, /Ref: dining-rewards-app\/venue-card\/swagat \(2026-11-26T20:30:00\.000Z\)$/);
+
+    const fallbackUrl = buildFeedbackFallbackUrl(payload);
+    const parsedUrl = new URL(fallbackUrl);
+    assert.equal(parsedUrl.searchParams.get('title'), 'Feedback: Swagat');
+    assert.equal(parsedUrl.searchParams.get('body'), copied);
   });
 
   it('truncates long titles cleanly at 72 chars', () => {
