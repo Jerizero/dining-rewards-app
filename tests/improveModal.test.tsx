@@ -1,17 +1,4 @@
 import './domSetup';
-import './venueUi.test';
-import './filterFocusSuite';
-import './semanticStructureSuite';
-import './stickyChromeOffset.test';
-import './filterHeaderReflow.test';
-import './contrastTokens.test';
-import './storage.test';
-import './targetSizes.test';
-import './dialogFocusAndLiveRegions.test';
-import './filterBar.test';
-import './undoStack.test';
-import './undoToast.test';
-import './venueCard.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -965,6 +952,3 @@ describe('Location notice dismiss control and retry guard', () => {
     }
   });
 });
-
-import './appErrorBoundary.test';
-import './closestSortReset.test';

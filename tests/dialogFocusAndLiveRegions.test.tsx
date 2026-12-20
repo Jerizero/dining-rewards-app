@@ -1,3 +1,4 @@
+import './domSetup';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
