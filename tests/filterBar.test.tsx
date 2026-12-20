@@ -145,3 +145,42 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     container.remove();
   });
 });
+
+describe('FilterBar Saved filter pill', () => {
+  it('renders Saved toggle with live count, toggles aria-pressed, and shows Reset when active', async () => {
+    let toggleCalls = 0;
+    function Wrapper() {
+      const [savedOnly, setSavedOnly] = useState(false);
+      return (
+        <FilterBar
+          searchQuery="" onSearchChange={() => {}} selectedCuisine="All" onCuisineChange={() => {}}
+          selectedNeighborhood="All" onNeighborhoodChange={() => {}} neighborhoods={['All']}
+          openNowOnly={false} onToggleOpenNow={() => {}} savedOnly={savedOnly} savedCount={2}
+          onToggleSavedOnly={() => { toggleCalls += 1; setSavedOnly((prev) => !prev); }}
+          platformFilter="all" onPlatformFilterChange={() => {}} sortMode="top-reward" onSortModeChange={() => {}}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Wrapper />));
+
+    const savedBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Saved'))!;
+    assert.equal(savedBtn.textContent?.trim(), 'Saved 2');
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => { savedBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert.equal(toggleCalls, 1);
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'true');
+
+    const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset'))!;
+    assert.ok(resetBtn, 'Reset button renders when savedOnly is active');
+    await act(async () => { resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});

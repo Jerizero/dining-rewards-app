@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard, Bookmark } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
@@ -12,6 +12,8 @@ interface VenueDetailModalProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   activePlatformFilter?: string;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
   onClose: () => void;
   asOf?: string | Date;
   now?: Date;
@@ -22,6 +24,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   userCards,
   isRentDay,
   activePlatformFilter = 'all',
+  isSaved = false,
+  onToggleSave,
   onClose,
   asOf = CATALOG_AS_OF,
   now,
@@ -118,15 +122,31 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
             </p>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onToggleSave && (
+              <button
+                type="button"
+                aria-pressed={isSaved}
+                onClick={() => onToggleSave(venue.id)}
+                aria-label={isSaved ? `Remove ${venue.name} from saved` : `Save ${venue.name}`}
+                title={isSaved ? 'Saved' : 'Save this place'}
+                className={`p-1.5 rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close details"
+              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-4 space-y-4">
