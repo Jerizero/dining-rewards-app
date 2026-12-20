@@ -648,6 +648,10 @@ import { USER_CARDS } from '../src/data/venues';
 import {
   normalizeNeighborhood,
   buildNeighborhoodOptions,
+  buildGroupedNeighborhoodOptions,
+  classifyOutsideNycRegion,
+  getSelectableNeighborhoodValues,
+  matchesNeighborhoodFilter,
   resolveSavedNeighborhood,
 } from '../src/utils/neighborhoods';
 
@@ -936,6 +940,34 @@ test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorag
   assert.equal(resolveSavedNeighborhood('   ', options), 'All');
   assert.equal(resolveSavedNeighborhood(null, options), 'All');
   assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
+});
+
+test('classifyOutsideNycRegion and buildGroupedNeighborhoodOptions group all catalog venues', () => {
+  assert.equal(classifyOutsideNycRegion('100 River St, Hoboken, NJ 07030'), 'New Jersey');
+  assert.equal(classifyOutsideNycRegion('200 Main St, Fort Lee, NY 07024'), 'New Jersey');
+  assert.equal(classifyOutsideNycRegion('10 Mamaroneck Ave, White Plains, NY 10601'), 'Westchester & Rockland');
+  assert.equal(classifyOutsideNycRegion('500 Old Country Rd, Garden City, NY 11530'), 'Long Island');
+  assert.equal(classifyOutsideNycRegion('123 Bedford St, Stamford, CT 06901'), 'Connecticut');
+  assert.equal(classifyOutsideNycRegion(''), null);
+
+  const counts = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) === 'Outside NYC')
+    .reduce<Record<string, number>>((acc, v) => { const r = classifyOutsideNycRegion(v.address) ?? 'Unknown'; acc[r] = (acc[r] ?? 0) + 1; return acc; }, {});
+  assert.deepEqual(counts, { 'New Jersey': 518, 'Westchester & Rockland': 131, 'Long Island': 104, Connecticut: 5 });
+
+  const groups = buildGroupedNeighborhoodOptions(VENUES);
+  assert.deepEqual(groups.map((g) => g.label), ['Manhattan', 'Brooklyn', 'Queens', 'The Bronx', 'Staten Island', 'Outside NYC']);
+  assert.deepEqual(groups.find((g) => g.label === 'Outside NYC')!.options.map((o) => o.label), ['All Outside NYC', 'New Jersey', 'Westchester & Rockland', 'Long Island', 'Connecticut']);
+
+  const selectable = getSelectableNeighborhoodValues(groups);
+  assert.equal(resolveSavedNeighborhood('Outside NYC', selectable), 'Outside NYC');
+  assert.equal(resolveSavedNeighborhood('New Jersey', selectable), 'New Jersey');
+
+  const nj = { neighborhood: 'Outside NYC', address: '100 River St, Hoboken, NJ 07030' };
+  const nyc = { neighborhood: 'SoHo', address: '100 Spring St, New York, NY 10012' };
+  assert.deepEqual(
+    [matchesNeighborhoodFilter(nj, 'All', false), matchesNeighborhoodFilter(nj, 'All', true), matchesNeighborhoodFilter(nj, 'All NYC', true), matchesNeighborhoodFilter(nj, 'New Jersey', true), matchesNeighborhoodFilter(nj, 'Long Island', true), matchesNeighborhoodFilter(nyc, 'All', false)],
+    [false, true, false, true, false, true]
+  );
 });
 
 // Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts

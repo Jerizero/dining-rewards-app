@@ -100,11 +100,33 @@ export function saveCards(cards: CardProfile[]): void {
   }
 }
 
+const INCLUDE_OUTSIDE_NYC_KEY = 'dining_arbitrage_include_outside_nyc_v1';
+
+export function getSavedIncludeOutsideNyc(): boolean {
+  try {
+    const raw = localStorage.getItem(INCLUDE_OUTSIDE_NYC_KEY);
+    if (!raw) return false;
+    return JSON.parse(raw) === true;
+  } catch (e) {
+    console.error('Failed to read outside NYC preference from localStorage', e);
+    return false;
+  }
+}
+
+export function saveIncludeOutsideNyc(include: boolean): void {
+  try {
+    localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(Boolean(include)));
+  } catch (e) {
+    console.error('Failed to save outside NYC preference', e);
+  }
+}
+
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
     localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(INCLUDE_OUTSIDE_NYC_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

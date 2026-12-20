@@ -13,12 +13,19 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
+import { buildGroupedNeighborhoodOptions, getSelectableNeighborhoodValues, isOutsideNycSelection, matchesNeighborhoodFilter, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedIncludeOutsideNyc, saveIncludeOutsideNyc, getSavedCards, saveCards } from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
-const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const NEIGHBORHOOD_GROUPS = buildGroupedNeighborhoodOptions(VENUES);
+const SELECTABLE_NEIGHBORHOODS = getSelectableNeighborhoodValues(NEIGHBORHOOD_GROUPS);
+
+function getInitialGeoScope(): { selectedNeighborhood: Neighborhood; includeOutsideNyc: boolean } {
+  const resolved = resolveSavedNeighborhood(getSavedNeighborhood(), SELECTABLE_NEIGHBORHOODS);
+  const includeOutsideNyc = getSavedIncludeOutsideNyc() || isOutsideNycSelection(resolved);
+  return { selectedNeighborhood: !includeOutsideNyc && resolved === 'All NYC' ? 'All' : resolved, includeOutsideNyc };
+}
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
@@ -29,14 +36,22 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
-  // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
-  // when it resolves to an option actually rendered in the neighborhood dropdown.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
-    resolveSavedNeighborhood(getSavedNeighborhood(), NEIGHBORHOOD_OPTIONS)
-  );
+  const [{ selectedNeighborhood, includeOutsideNyc }, setGeoScope] = useState(getInitialGeoScope);
   const setSelectedNeighborhood = (n: Neighborhood) => {
-    setSelectedNeighborhoodState(n);
+    const nextInclude = isOutsideNycSelection(n) ? true : includeOutsideNyc;
+    setGeoScope({ selectedNeighborhood: n, includeOutsideNyc: nextInclude });
     saveNeighborhood(n);
+    if (nextInclude !== includeOutsideNyc) saveIncludeOutsideNyc(nextInclude);
+  };
+  const handleToggleIncludeOutsideNyc = () => {
+    const nextInclude = !includeOutsideNyc;
+    const nextNeighborhood: Neighborhood =
+      !nextInclude && (selectedNeighborhood === 'All NYC' || isOutsideNycSelection(selectedNeighborhood))
+        ? 'All'
+        : selectedNeighborhood;
+    setGeoScope({ selectedNeighborhood: nextNeighborhood, includeOutsideNyc: nextInclude });
+    saveIncludeOutsideNyc(nextInclude);
+    if (nextNeighborhood !== selectedNeighborhood) saveNeighborhood(nextNeighborhood);
   };
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
@@ -115,6 +130,7 @@ export const App: React.FC = () => {
     searchQuery,
     selectedCuisine,
     selectedNeighborhood,
+    includeOutsideNyc,
     openNowOnly,
     platformFilter,
     effectiveSortMode,
@@ -187,7 +203,9 @@ export const App: React.FC = () => {
     locationRequestIdRef.current += 1;
     setSearchQuery('');
     setSelectedCuisine('All');
-    setSelectedNeighborhood('All');
+    setGeoScope({ selectedNeighborhood: 'All', includeOutsideNyc: false });
+    saveNeighborhood('All');
+    saveIncludeOutsideNyc(false);
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
@@ -261,7 +279,7 @@ export const App: React.FC = () => {
   }, [cards, isRentDay]);
 
   // Filtered & Sorted Venues
-  const filteredVenues = useMemo(() => {
+  const { filteredVenues, hiddenOutsideNycMatchCount } = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
     const result: Array<{
       venue: Venue;
@@ -270,6 +288,7 @@ export const App: React.FC = () => {
       higherOverallStack?: Recommendation;
       isOpen: boolean;
     }> = [];
+    let outsideNycMatches = 0;
 
     for (const venue of VENUES) {
       // 1. Exclude hidden venues
@@ -278,22 +297,14 @@ export const App: React.FC = () => {
       // 2. Cuisine filter
       if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) continue;
 
-      // 3. Neighborhood filter
-      if (
-        selectedNeighborhood !== 'All' &&
-        normalizeNeighborhood(venue.neighborhood) !== selectedNeighborhood
-      ) {
-        continue;
-      }
-
-      // 4. Platform filter
+      // 3. Platform filter
       if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
       if (platformFilter === 'Seated' && !venue.seated?.available) continue;
       if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
       if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
       if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
 
-      // 5. Search query
+      // 4. Search query
       if (
         searchTokens.length > 0 &&
         !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
@@ -301,9 +312,21 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 6. Open now check (single Date per filter pass)
+      // 5. Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
+
+      // 6. Neighborhood & regional scope filter
+      if (!matchesNeighborhoodFilter(venue, selectedNeighborhood, includeOutsideNyc)) {
+        if (
+          !includeOutsideNyc &&
+          (selectedNeighborhood === 'All' || selectedNeighborhood === 'All NYC') &&
+          normalizeNeighborhood(venue.neighborhood) === 'Outside NYC'
+        ) {
+          outsideNycMatches += 1;
+        }
+        continue;
+      }
 
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
@@ -323,12 +346,13 @@ export const App: React.FC = () => {
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
 
-    return result;
+    return { filteredVenues: result, hiddenOutsideNycMatchCount: outsideNycMatches };
   }, [
     hiddenIdSet,
     openNowOnly,
     selectedCuisine,
     selectedNeighborhood,
+    includeOutsideNyc,
     platformFilter,
     deferredSearchQuery,
     userLocation,
@@ -429,7 +453,9 @@ export const App: React.FC = () => {
           onCuisineChange={setSelectedCuisine}
           selectedNeighborhood={selectedNeighborhood}
           onNeighborhoodChange={setSelectedNeighborhood}
-          neighborhoods={NEIGHBORHOOD_OPTIONS}
+          neighborhoodGroups={NEIGHBORHOOD_GROUPS}
+          includeOutsideNyc={includeOutsideNyc}
+          onToggleIncludeOutsideNyc={handleToggleIncludeOutsideNyc}
           openNowOnly={openNowOnly}
           onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
           platformFilter={platformFilter}
@@ -451,7 +477,8 @@ export const App: React.FC = () => {
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span aria-live="polite" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+            <strong className="text-zinc-200">{filteredVenues.length}</strong>{' '}
+            {!includeOutsideNyc || selectedNeighborhood === 'All NYC' ? 'NYC spots' : 'spots'}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
@@ -497,10 +524,24 @@ export const App: React.FC = () => {
         {filteredVenues.length === 0 ? (
           <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
             <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
+            <h2 className="text-base font-semibold text-white text-balance">
+              {!includeOutsideNyc && hiddenOutsideNycMatchCount > 0 ? 'No NYC spots match your filters' : 'No spots match your filters'}
+            </h2>
             <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
-              Try toggling off "Open Now", clearing your search, or unhiding spots.
+              {!includeOutsideNyc && hiddenOutsideNycMatchCount > 0
+                ? `${hiddenOutsideNycMatchCount} ${hiddenOutsideNycMatchCount === 1 ? 'spot' : 'spots'} outside NYC match your current search.`
+                : 'Try toggling off "Open Now", clearing your search, or unhiding spots.'}
             </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {!includeOutsideNyc && hiddenOutsideNycMatchCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { mainRef.current?.focus(); handleToggleIncludeOutsideNyc(); }}
+                  className="px-4 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-bold text-emerald-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Include Outside NYC ({hiddenOutsideNycMatchCount})
+                </button>
+              )}
             <button
               ref={resetFiltersButtonRef}
               type="button"
@@ -508,11 +549,12 @@ export const App: React.FC = () => {
                 mainRef.current?.focus();
                 handleResetFilters();
               }}
-              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               Reset All Filters
             </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3.5">

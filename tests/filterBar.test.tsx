@@ -3,7 +3,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
+import { VENUES } from '../src/data/venues';
+import { normalizeNeighborhood } from '../src/utils/neighborhoods';
 import type { SortMode } from '../src/types';
 
 function renderFilterBar(
@@ -143,5 +146,77 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+});
+
+describe('NYC-only default scope, grouped areas, and regional recovery', () => {
+  const fire = (el: HTMLSelectElement | HTMLInputElement, value: string, event: 'change' | 'input') => {
+    const proto = el instanceof window.HTMLSelectElement ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new window.Event(event, { bubbles: true }));
+  };
+
+  it('defaults to All NYC, renders borough optgroups, filters sub-regions, and recovers suburban searches', async () => {
+    localStorage.clear();
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(area.value, 'All');
+      assert.equal(area.options[0].textContent, 'All NYC');
+      assert.deepEqual(Array.from(area.querySelectorAll('optgroup')).map((g) => g.label), ['Manhattan', 'Brooklyn', 'Queens', 'The Bronx', 'Staten Island', 'Outside NYC']);
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+
+      const cuisine = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const program = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      await act(async () => { fire(cuisine, 'Steakhouse', 'change'); fire(program, 'Bilt', 'change'); });
+      assert.ok(!Array.from(container.querySelectorAll('article')).some((a) => a.textContent?.includes('Outside NYC')));
+
+      const search = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      await act(async () => { fire(cuisine, 'All', 'change'); fire(program, 'all', 'change'); fire(search, 'The Stamford Diner', 'input'); });
+      const recover = Array.from(container.querySelectorAll('main button')).find((b) => b.textContent?.includes('Include Outside NYC'))!;
+      assert.ok(recover && recover.textContent?.includes('(1)'));
+      await act(async () => recover.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      assert.ok(container.querySelector('main')!.textContent!.includes('The Stamford Diner'));
+
+      await act(async () => fire(search, '', 'input'));
+      assert.deepEqual([area.options[0].textContent, area.options[1].textContent], ['All Areas', 'All NYC']);
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${VENUES.length} spots`));
+
+      await act(async () => toggle.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      await act(async () => fire(area, 'New Jersey', 'change'));
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      assert.match(container.querySelector('main')!.textContent!, /of 518 spots/);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('honors legacy saved Outside NYC neighborhood on reload', async () => {
+    localStorage.clear();
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('Outside NYC'));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      assert.equal(container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'Outside NYC');
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      assert.match(container.querySelector('main')!.textContent!, /of 758 spots/);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
   });
 });

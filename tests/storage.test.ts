@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues } from '../src/utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedIncludeOutsideNyc, saveIncludeOutsideNyc, clearAppStorage } from '../src/utils/storage';
 
 function createMemoryStorage(options?: { throwOnSet?: boolean }) {
   const store = new Map<string, string>();
@@ -93,5 +93,18 @@ describe('storage hidden venue helpers', () => {
 
     const remaining = unhideVenue('v1', ['v1', 'v2', 'v3']);
     assert.deepEqual(remaining, ['v2', 'v3']);
+  });
+
+  it('persists includeOutsideNyc preference, clears it, and handles invalid/throwing storage', () => {
+    const store = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: store, configurable: true, writable: true });
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    saveIncludeOutsideNyc(true); assert.equal(getSavedIncludeOutsideNyc(), true);
+    saveIncludeOutsideNyc(false); assert.equal(getSavedIncludeOutsideNyc(), false);
+    saveIncludeOutsideNyc(true); clearAppStorage(); assert.equal(getSavedIncludeOutsideNyc(), false);
+    store.setItem('dining_arbitrage_include_outside_nyc_v1', '{bad-json');
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage({ throwOnSet: true }), configurable: true, writable: true });
+    assert.doesNotThrow(() => saveIncludeOutsideNyc(true));
   });
 });
