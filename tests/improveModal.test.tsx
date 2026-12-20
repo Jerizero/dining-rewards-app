@@ -753,6 +753,15 @@ describe('Landmarks, headings, and skip link', () => {
     try {
       await act(async () => root.render(<App />));
 
+      // Toggle Open filter so rendered venues have verified hours
+      const openToggle = Array.from(container.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Open'
+      );
+      assert.ok(openToggle, 'Open filter toggle renders');
+      await act(async () => {
+        openToggle.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
       const countOpen = () =>
         Array.from(container.querySelectorAll('main article')).filter((article) =>
           article.textContent?.includes('Open Now')

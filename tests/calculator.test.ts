@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import './search.test';
 import {
   isOpenNow,
+  hasEstimatedHours,
   isNycRentDay,
   formatHours,
+  isTemplateEcho,
+  sanitizeVenueDescription,
   calculateDistance,
   formatDistance,
   calculateBestStack,
@@ -100,7 +103,7 @@ test('isNycRentDay activates only on the 1st of the month in America/New_York ac
 
 test('formatHours formats afternoon and midnight-crossing schedules', () => {
   assert.equal(formatHours([]), 'Hours variable');
-  assert.equal(formatHours([{ days: [1], openHour: 17.5, closeHour: 23 }]), '5:30 PM to 11:00 PM');
+  assert.equal(formatHours([{ days: [1], openHour: 17.5, closeHour: 23 }]), 'Mon 5:30 PM to 11:00 PM');
 });
 
 test('calculateDistance and formatDistance compute miles and walk hints', () => {
@@ -1636,4 +1639,71 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
+});
+
+test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholders', () => {
+  const daily = [0, 1, 2, 3, 4, 5, 6];
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11.5, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 12, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 17, closeHour: 22 }], hoursEstimated: true }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 12, closeHour: 23 }], hoursEstimated: false }), false);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 17, closeHour: 23 }] }), false);
+  assert.equal(hasEstimatedHours({ hours: [{ days: [2, 3, 4, 5, 6, 0], openHour: 12, closeHour: 23 }] }), false);
+});
+
+test('formatHours renders multi-schedule entries and weekday closures cleanly', () => {
+  assert.equal(
+    formatHours([
+      { days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 },
+      { days: [0, 6], openHour: 11, closeHour: 15 },
+    ]),
+    'Daily 5:00 PM to 11:00 PM · Sat–Sun 11:00 AM to 3:00 PM'
+  );
+  assert.equal(
+    formatHours([
+      { days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 23 },
+      { days: [0, 6], openHour: 16, closeHour: 22.5 },
+    ]),
+    'Mon–Fri 11:30 AM to 11:00 PM · Sat–Sun 4:00 PM to 10:30 PM'
+  );
+  assert.equal(formatHours([{ days: [2, 3, 4, 5, 6, 0], openHour: 17, closeHour: 25 }]), 'Tue–Sun 5:00 PM to 1:00 AM');
+  assert.equal(formatHours([{ days: [3, 4, 5, 6, 0], openHour: 17, closeHour: 24 }]), 'Wed–Sun 5:00 PM to 12:00 AM');
+  assert.equal(formatHours([{ days: [1, 3, 5], openHour: 12, closeHour: 21 }]), 'Mon, Wed, Fri 12:00 PM to 9:00 PM');
+  assert.equal(formatHours([{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 22 }]), '5:00 PM to 10:00 PM');
+});
+
+test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, and fixes mid-word ellipses', () => {
+  assert.equal(isTemplateEcho('Foo in SoHo offering signature Italian fare. Rated 4.5★.'), true);
+  assert.equal(sanitizeVenueDescription('Foo in SoHo offering signature Italian fare. Rated 4.5★.'), '');
+  assert.equal(sanitizeVenueDescription('"Best pasta in town."'), '"Best pasta in town."');
+  assert.equal(
+    sanitizeVenueDescription('Modern ramen spot with warm vibe....'),
+    'Modern ramen spot with warm vibe.'
+  );
+
+  const swagat = VENUES.find((v) => v.name === 'Swagat');
+  const grotta = VENUES.find((v) => v.name === 'Grotta Azzurra');
+  const namkeen = VENUES.find((v) => v.name === 'Namkeen');
+  assert.ok(swagat && grotta && namkeen);
+
+  const swagatClean = sanitizeVenueDescription(swagat.description);
+  assert.ok(!swagatClean.startsWith('"') && !swagatClean.endsWith('intric...'));
+  assert.ok(swagatClean.endsWith('The rich...'));
+
+  const grottaClean = sanitizeVenueDescription(grotta.description);
+  assert.ok(!grottaClean.endsWith('earne...'));
+  assert.ok(grottaClean.endsWith('excellence...'));
+
+  const namkeenClean = sanitizeVenueDescription(namkeen.description);
+  assert.ok(!namkeenClean.startsWith('"'));
+
+  // Sweep entire catalog: no unmatched leading quotes or template echoes survive
+  for (const v of VENUES) {
+    const clean = sanitizeVenueDescription(v.description);
+    assert.equal(isTemplateEcho(clean), false, `template echo leaked for ${v.name}`);
+    if (clean.startsWith('"')) {
+      assert.equal((clean.match(/"/g)?.length ?? 0) % 2, 0, `unclosed quote for ${v.name}`);
+    }
+  }
 });

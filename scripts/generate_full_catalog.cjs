@@ -192,6 +192,7 @@ for (const loc of nycInKind) {
     priceRange,
     description: `${cleanName} in ${neighborhood} offering signature ${cuisine} fare. Rated ${loc.rating || 4.5}★.`,
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11.5, closeHour: 23.0 }],
+    hoursEstimated: true,
     inKind: {
       available: true,
       bonusPercentage: bonusRate,
@@ -208,6 +209,23 @@ for (const loc of nycInKind) {
 }
 
 // 3. Seated (804 venues)
+function formatSeatedDescription(thoughts, fallback) {
+  let text = (thoughts || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) return fallback;
+  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) text = text.slice(1).trimStart();
+  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) text = text.slice(1).trimStart();
+  if (text.length <= 150) return text;
+
+  const slice = text.slice(0, 150);
+  const sentenceMatch = slice.match(/^([\s\S]{80,}?[.!?])(?:\s|$)/);
+  let out = sentenceMatch
+    ? sentenceMatch[1].trimEnd()
+    : (/\s/.test(slice) ? slice.replace(/\s+\S*$/, '') : slice).replace(/[\s,;:–—\-("“']+$/, '');
+  if (out.startsWith('"') && (out.match(/"/g)?.length ?? 0) % 2 === 1) out = out.slice(1).trimStart();
+  if (out.startsWith('“') && (out.match(/“/g)?.length ?? 0) > (out.match(/”/g)?.length ?? 0)) out = out.slice(1).trimStart();
+  return /[.!?]["”']?$/.test(out) ? out : `${out}...`;
+}
+
 console.log(`Processing ${seatedRaw.length} Seated NYC locations...`);
 let seatedMerged = 0;
 let seatedAdded = 0;
@@ -269,8 +287,9 @@ for (const s of seatedRaw) {
     lng,
     cuisine,
     priceRange,
-    description: s.thoughts ? s.thoughts.replace(/[\r\n]+/g, ' ').slice(0, 150) + '...' : `${cleanName} in ${neighborhood} offering ${cuisine} dining. Rated ${s.placesRating || 4.4}★.`,
+    description: formatSeatedDescription(s.thoughts, `${cleanName} in ${neighborhood} offering ${cuisine} dining. Rated ${s.placesRating || 4.4}★.`),
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12.0, closeHour: 23.0 }],
+    hoursEstimated: true,
     seated: seatedReward,
     tags,
     rating: s.placesRating || s.yelpRating || undefined,
@@ -352,6 +371,7 @@ for (const b of biltRaw) {
     priceRange,
     description: `${cleanName} in ${neighborhood} offering ${cuisine} cuisine. Listed via Rewards Network (~${maxBenefit}x Bilt points if enrolled; confirm in Bilt app).`,
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11.0, closeHour: 23.0 }],
+    hoursEstimated: true,
     bilt: biltReward,
     tags,
     rating: b.details?.rating?.overallRating || undefined,
@@ -430,6 +450,7 @@ for (const bb of blackbirdRaw) {
     priceRange,
     description: `${cleanName} in ${neighborhood}. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.`,
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11.0, closeHour: 23.0 }],
+    hoursEstimated: true,
     blackbird: bbReward,
     tags: [neighborhood, cuisine, '10X Club'].filter(Boolean),
     mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + neighborhood + ' New York')}`,

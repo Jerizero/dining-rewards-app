@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, hasEstimatedHours, formatHours, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -38,7 +38,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   if (!venue) return null;
 
-  const open = isOpenNow(venue.hours);
+  const estimatedHours = hasEstimatedHours(venue);
+  const open = estimatedHours ? false : isOpenNow(venue.hours, now);
+  const editorialDesc = sanitizeVenueDescription(venue.description);
   const freshness = venueFreshnessState(venue, asOf, now);
   const rankedStacks = calculateRankedStacks(venue, userCards, isRentDay, { asOf, now });
   const stack = rankedStacks[0];
@@ -131,11 +133,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Status + hours */}
-          <div className="flex items-center gap-2 text-xs">
-            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
-              <Clock className="w-3.5 h-3.5" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
-            </span>
-            <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            {estimatedHours ? (
+              <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                Hours unverified
+              </span>
+            ) : (
+              <>
+                <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
+                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
+                </span>
+                <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
+              </>
+            )}
             {venue.rating !== undefined && (
               <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto tabular-nums">
                 <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> {venue.rating}
@@ -144,7 +155,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
 
-          {venue.description && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{venue.description}</p>}
+          {editorialDesc && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{editorialDesc}</p>}
 
           {/* Best stack (gated when freshness is hidden) */}
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">

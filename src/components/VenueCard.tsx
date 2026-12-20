@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, hasEstimatedHours, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, sanitizeVenueDescription } from '../utils/calculator';
 import {
   effectiveVerifiedAt,
   offerFreshnessState,
@@ -53,7 +53,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
-  const open = isOpen ?? isOpenNow(venue.hours);
+  const estimatedHours = hasEstimatedHours(venue);
+  const open = estimatedHours ? false : (isOpen ?? isOpenNow(venue.hours, now));
   const freshness = venueFreshnessState(venue, asOf, now);
   const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
@@ -134,11 +135,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
-  // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
-  const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
+  // Hide synthetic boilerplate descriptions and clean truncated Seated copy.
   const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const showBiltRentDay = Boolean(biltCard) && isRentDay;
-  const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
+  const editorialDesc = sanitizeVenueDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
@@ -214,10 +214,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               {(neighborhood || distance !== undefined) && (
                 <span className="text-zinc-700" aria-hidden="true">•</span>
               )}
-              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
-                {open ? 'Open Now' : 'Closed'}
-              </span>
+              {estimatedHours ? (
+                <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                  <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                  Hours unverified
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
+                  {open ? 'Open Now' : 'Closed'}
+                </span>
+              )}
             </div>
           </div>
 
@@ -428,7 +435,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
-                {formatHours(venue.hours)}
+                {estimatedHours ? 'Hours unverified' : formatHours(venue.hours)}
               </span>
 
               {onShowDetails && (

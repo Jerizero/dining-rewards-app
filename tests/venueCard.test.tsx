@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
+import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { FilterBar } from '../src/components/FilterBar';
 import type { CardProfile, Venue } from '../src/types';
 
 const baseVenue: Venue = {
@@ -18,7 +20,7 @@ const baseVenue: Venue = {
   rating: 4.3,
   reviewCount: 551,
   tags: [],
-  hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+  hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 22 }],
   seated: { available: true, rewardPercentage: 30, bookingRequired: false },
   bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
 };
@@ -144,6 +146,108 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       assert.equal(bullets.length, 1, 'single bullet separator between distance and Open Now');
     } finally {
       await withDistance.cleanup();
+    }
+  });
+
+  it('shows Hours unverified for placeholder schedules and sanitizes copy in VenueCard and VenueDetailModal', async () => {
+    const placeholderVenue: Venue = {
+      ...baseVenue,
+      id: 'v-placeholder',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+      description: 'Swagat in Upper West Side offering signature Indian fare. Rated 4.3★.',
+    };
+    const { container, cleanup } = await renderCard(placeholderVenue);
+    try {
+      const text = container.textContent ?? '';
+      assert.match(text, /Hours unverified/);
+      assert.doesNotMatch(text, /Open Now|Closed/);
+      assert.doesNotMatch(text, /offering signature/i);
+    } finally {
+      await cleanup();
+    }
+
+    const modalContainer = document.createElement('div');
+    document.body.appendChild(modalContainer);
+    const root = createRoot(modalContainer);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueDetailModal venue={placeholderVenue} userCards={sampleCards} isRentDay={false} onClose={() => {}} />
+        )
+      );
+      const modalText = modalContainer.textContent ?? '';
+      assert.match(modalText, /Hours unverified/);
+      assert.doesNotMatch(modalText, /Open now|Closed/);
+      assert.doesNotMatch(modalText, /offering signature/i);
+
+      // Verified venue respects forwarded `now` prop in VenueDetailModal
+      const verifiedVenue: Venue = {
+        ...baseVenue,
+        id: 'v-lartusi',
+        hours: [
+          { days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 },
+          { days: [0, 6], openHour: 11, closeHour: 15 },
+        ],
+      };
+      await act(async () =>
+        root.render(
+          <VenueDetailModal
+            venue={verifiedVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            onClose={() => {}}
+            now={new Date('2026-06-01T19:00:00-04:00')}
+          />
+        )
+      );
+      assert.match(modalContainer.textContent ?? '', /Open now/);
+      assert.match(modalContainer.textContent ?? '', /Daily 5:00 PM to 11:00 PM · Sat–Sun 11:00 AM to 3:00 PM/);
+
+      await act(async () =>
+        root.render(
+          <VenueDetailModal
+            venue={verifiedVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            onClose={() => {}}
+            now={new Date('2026-06-02T04:00:00-04:00')}
+          />
+        )
+      );
+      assert.match(modalContainer.textContent ?? '', /Closed/);
+    } finally {
+      await act(async () => root.unmount());
+      modalContainer.remove();
+    }
+  });
+
+  it('shows verified-hours-only note in FilterBar when Open toggle is active', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery=""
+            onSearchChange={() => {}}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            openNowOnly={true}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+          />
+        )
+      );
+      assert.match(container.textContent ?? '', /Verified hours only/i);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });

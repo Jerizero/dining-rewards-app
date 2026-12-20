@@ -10,7 +10,7 @@ import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
@@ -301,8 +301,8 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // 6. Open now check (single Date per filter pass)
-      const isOpen = isOpenNow(venue.hours, now);
+      // 6. Open now check (single Date per filter pass; exclude unverified placeholder hours)
+      const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
       const distance = userLocation
@@ -489,7 +489,7 @@ export const App: React.FC = () => {
           {openNowOnly && (
             <span className="text-emerald-400 font-bold flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              Open Now
+              Open Now · Verified hours only
             </span>
           )}
         </div>
@@ -526,6 +526,7 @@ export const App: React.FC = () => {
                 stack={stack}
                 higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
+                now={now}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
@@ -572,6 +573,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        now={now}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}

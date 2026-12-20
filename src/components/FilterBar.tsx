@@ -132,6 +132,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             type="button"
             aria-pressed={openNowOnly}
             onClick={onToggleOpenNow}
+            title="Show venues with verified hours open right now"
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               openNowOnly
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
@@ -233,6 +234,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </button>
           )}
         </div>
+        {openNowOnly && (
+          <p className="text-[11px] text-slate-400">
+            Verified hours only — venues with unverified hours are excluded.
+          </p>
+        )}
       </div>
     </search>
   );
