@@ -1637,3 +1637,122 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
 });
+
+import { getSavedCheckDollars, saveCheckDollars, CHECK_DOLLARS_STORAGE_KEY } from '../src/utils/storage';
+
+test('Bilt Rent Day enforces 1,000 bonus point cap at $100, $333.33, $692.31 crossover, and $750', () => {
+  const at100 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 100 });
+  assert.equal(at100.recommendedCard, 'Bilt Mastercard');
+  assert.equal(at100.rawPercentValue, 10.8);
+  assert.equal(at100.estimatedDollars, 10.8);
+  assert.equal(at100.checkDollarsUsed, 100);
+
+  const atCap = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 333.33 });
+  assert.equal(atCap.recommendedCard, 'Bilt Mastercard');
+  assert.equal(atCap.rawPercentValue, 10.8);
+  assert.equal(atCap.estimatedDollars, 36);
+
+  const beforeCross = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 692.3 });
+  assert.equal(beforeCross.recommendedCard, 'Bilt Mastercard');
+
+  const atCross = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 692.31 });
+  assert.equal(atCross.recommendedCard, 'American Express Gold');
+  assert.equal(atCross.rawPercentValue, 8);
+
+  const at750 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 750 });
+  assert.equal(at750.recommendedCard, 'American Express Gold');
+  assert.equal(at750.rawPercentValue, 8);
+  assert.equal(at750.estimatedDollars, 60);
+
+  const biltOnly750 = calculateBestStack(baseVenue, walletWithOnly(['bilt']), true, { checkDollars: 750 });
+  assert.equal(biltOnly750.recommendedCard, 'Bilt Mastercard');
+  assert.equal(biltOnly750.rawPercentValue, 7.8);
+  assert.equal(biltOnly750.estimatedDollars, 58.5);
+});
+
+test('Blackbird flat $FLY scales across $30, $100, $400, $750 and flips HaSalon at $30', () => {
+  const bb200: Venue = { ...baseVenue, blackbird: { available: true, flyEarn: 200 } };
+  const amexOnly = walletWithOnly(['amex-gold']);
+
+  const at30 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 30 });
+  assert.equal(at30.rawPercentValue, 14.7);
+  assert.equal(at30.estimatedDollars, 4.4);
+  assert.ok(at30.details.some((d) => d.includes('on $30 check')));
+
+  const at100 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 100 });
+  assert.equal(at100.rawPercentValue, 10);
+  assert.equal(at100.estimatedDollars, 10);
+
+  const at400 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 400 });
+  assert.equal(at400.rawPercentValue, 8.5);
+  assert.equal(at400.estimatedDollars, 34);
+
+  const at750 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 750 });
+  assert.equal(at750.rawPercentValue, 8.3);
+  assert.equal(at750.estimatedDollars, 62);
+
+  // Catalog HaSalon: inKind 5% + Amex 8% = 13% ($3.90 at $30) vs Blackbird 200 $FLY + Amex 8% = 14.7% ($4.40 at $30)
+  const hasalon = VENUES.find((v) => v.id === 'hasalon');
+  assert.ok(hasalon);
+  const hasalon100 = calculateRankedStacks(hasalon, USER_CARDS, false, { checkDollars: 100 });
+  assert.equal(hasalon100[0].primaryPlatform, 'inKind');
+  assert.equal(hasalon100[0].rawPercentValue, 13);
+  assert.equal(hasalon100[0].estimatedDollars, 13);
+
+  const hasalon30 = calculateRankedStacks(hasalon, USER_CARDS, false, { checkDollars: 30 });
+  assert.equal(hasalon30[0].primaryPlatform, 'Blackbird');
+  assert.equal(hasalon30[0].rawPercentValue, 14.7);
+  assert.equal(hasalon30[0].estimatedDollars, 4.4);
+  assert.equal(hasalon30[1].primaryPlatform, 'inKind');
+  assert.equal(hasalon30[1].rawPercentValue, 13);
+  assert.equal(hasalon30[1].estimatedDollars, 3.9);
+
+  // Disabled-card (empty wallet), no-platform, and invalid checkDollars fallback
+  const emptyBb30 = calculateBestStack(bb200, [], false, { checkDollars: 30 });
+  assert.equal(emptyBb30.primaryPlatform, 'Blackbird');
+  assert.equal(emptyBb30.rawPercentValue, 6.7);
+  assert.equal(emptyBb30.estimatedDollars, 2);
+
+  const emptyDirect = calculateBestStack(baseVenue, [], false, { checkDollars: 750 });
+  assert.equal(emptyDirect.primaryPlatform, 'Direct Card');
+  assert.equal(emptyDirect.estimatedDollars, 0);
+
+  for (const bad of [0, -50, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const fallback = calculateBestStack(baseVenue, amexOnly, false, { checkDollars: bad });
+    assert.equal(fallback.checkDollarsUsed, 100);
+    assert.equal(fallback.estimatedDollars, 8);
+  }
+});
+
+test('check-size storage persists valid numbers, rejects junk, and tolerates storage errors', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  try {
+    assert.equal(getSavedCheckDollars(), 100);
+    saveCheckDollars(750);
+    assert.equal(getSavedCheckDollars(), 750);
+    saveCheckDollars(-10);
+    assert.equal(getSavedCheckDollars(), 750);
+    for (const bad of ['{bad', '0', '-5', '"750"', 'null']) {
+      store.set(CHECK_DOLLARS_STORAGE_KEY, bad);
+      assert.equal(getSavedCheckDollars(), 100);
+    }
+    clearAppStorage();
+    assert.equal(store.has(CHECK_DOLLARS_STORAGE_KEY), false);
+
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => { throw new Error('SecurityError'); },
+    };
+    assert.doesNotThrow(() => saveCheckDollars(250));
+    assert.equal(getSavedCheckDollars(), 100);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});

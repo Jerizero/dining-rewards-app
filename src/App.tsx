@@ -10,12 +10,12 @@ import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName, REFERENCE_CHECK_DOLLARS, normalizeCheckDollars, formatCheckAmount } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards, getSavedCheckDollars, saveCheckDollars, CHECK_DOLLARS_STORAGE_KEY } from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -45,6 +45,14 @@ export const App: React.FC = () => {
   // Rent Day calculation (1st of current month in America/New_York)
   const isActualRentDay = isNycRentDay();
   const [isRentDay, setIsRentDay] = useState(isActualRentDay);
+  const [checkDollars, setCheckDollarsState] = useState<number>(() =>
+    getSavedCheckDollars(REFERENCE_CHECK_DOLLARS)
+  );
+  const setCheckDollars = useCallback((amount: number) => {
+    const normalized = normalizeCheckDollars(amount);
+    setCheckDollarsState(normalized);
+    saveCheckDollars(normalized);
+  }, []);
 
   // Hidden places & Toast
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
@@ -119,7 +127,19 @@ export const App: React.FC = () => {
     platformFilter,
     effectiveSortMode,
     isRentDay,
+    checkDollars,
   ]);
+
+  // Sync check size across browser tabs safely
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === CHECK_DOLLARS_STORAGE_KEY || event.key === null) {
+        setCheckDollarsState(getSavedCheckDollars(REFERENCE_CHECK_DOLLARS));
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // Track mount status to avoid state updates after unmount
   useEffect(() => {
@@ -191,6 +211,7 @@ export const App: React.FC = () => {
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
+    setCheckDollars(REFERENCE_CHECK_DOLLARS);
     setLocationNotice(null);
   };
 
@@ -255,10 +276,10 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, { checkDollars }));
     }
     return stacks;
-  }, [cards, isRentDay]);
+  }, [cards, isRentDay, checkDollars]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -436,6 +457,8 @@ export const App: React.FC = () => {
           onPlatformFilterChange={setPlatformFilter}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
+          checkDollars={checkDollars}
+          onCheckDollarsChange={setCheckDollars}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
         />
@@ -457,6 +480,14 @@ export const App: React.FC = () => {
               : platformFilter !== 'all'
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
+            {' · '}
+            <strong className="text-zinc-200">{formatCheckAmount(checkDollars)}</strong> check
+            {isRentDay && (
+              <>
+                {' · '}
+                <strong className="text-amber-300">Rent Day</strong>
+              </>
+            )}
           </span>
           {locationNotice && (
             <div
@@ -522,6 +553,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                checkDollars={checkDollars}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -570,6 +602,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        checkDollars={checkDollars}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />

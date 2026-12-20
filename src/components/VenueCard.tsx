@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatRewardBadge, RENT_DAY_CROSSOVER_DOLLARS } from '../utils/calculator';
 import {
   effectiveVerifiedAt,
   offerFreshnessState,
@@ -26,6 +26,7 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  checkDollars?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -41,6 +42,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  checkDollars,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -55,7 +57,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
+  const stack =
+    precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, checkDollars });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const neighborhood = (venue.neighborhood || '').trim();
 
@@ -337,8 +340,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                     : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
                 }`}
               >
-                {stack.effectiveValue}
+                {formatRewardBadge(stack)}
               </span>
+              {showBiltRentDay &&
+                (stack.checkDollarsUsed ?? checkDollars ?? 100) >= RENT_DAY_CROSSOVER_DOLLARS &&
+                stack.recommendedCard === 'American Express Gold' && (
+                  <span className="text-[11px] font-medium text-amber-300/90 leading-tight">
+                    Amex Gold beats capped Bilt above $692
+                  </span>
+                )}
               <span className="text-xs font-semibold text-slate-50 leading-snug">
                 {stack.directive}
               </span>
@@ -374,7 +384,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
               Higher offer:{' '}
               <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
-                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({formatRewardBadge(higherOverallStack)})
               </strong>
             </span>
             {onShowDetails && (

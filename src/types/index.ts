@@ -162,4 +162,6 @@ export interface Recommendation {
   warnings: RecommendationWarning[];
   conflicts: ProgramConflict[];
   freshness?: 'fresh' | 'muted' | 'hidden';
+  estimatedDollars?: number;
+  checkDollarsUsed?: number;
 }
