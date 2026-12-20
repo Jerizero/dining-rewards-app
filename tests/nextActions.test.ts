@@ -4,8 +4,13 @@ import { venueNextActions } from '../src/utils/nextActions';
 import {
   clusterVenues,
   computeBounds,
+  computeFitView,
+  computeViewportBounds,
+  computeVisibleTiles,
   filterItemsByBounds,
   formatPinPercent,
+  latLngToWorldPx,
+  worldPxToLatLng,
 } from '../src/utils/mapCluster';
 import { Venue } from '../src/types';
 
@@ -404,4 +409,30 @@ test('computeBounds and filterItemsByBounds handle empty, single, and multi-poin
   const filtered = filterItemsByBounds(venues, multi);
   assert.deepEqual(filtered.map((v) => v.venue.id), ['inside']);
   assert.equal(formatPinPercent({ rawPercentValue: 42.6 }), '43%');
+});
+
+test('Web Mercator projection round-trips accurately and computes fit view and visible tiles', () => {
+  const nyc = { lat: 40.728, lng: -73.994 };
+  const px = latLngToWorldPx(nyc.lat, nyc.lng, 12);
+  const back = worldPxToLatLng(px.x, px.y, 12);
+  assert.ok(Math.abs(back.lat - nyc.lat) < 1e-6, 'latitude round-trips within 1e-6 deg');
+  assert.ok(Math.abs(back.lng - nyc.lng) < 1e-6, 'longitude round-trips within 1e-6 deg');
+
+  const viewport = computeViewportBounds(nyc, 12, 800, 540);
+  assert.ok(viewport.north > nyc.lat && viewport.south < nyc.lat);
+  assert.ok(viewport.east > nyc.lng && viewport.west < nyc.lng);
+
+  const fit = computeFitView(
+    { south: 40.71, west: -74.01, north: 40.75, east: -73.97 },
+    800,
+    540,
+    { padding: 48, minZoom: 10, maxZoom: 16 }
+  );
+  assert.ok(fit.zoom >= 12 && fit.zoom <= 15, `expected NYC neighborhood fit zoom in [12, 15], got ${fit.zoom}`);
+  assert.ok(Math.abs(fit.center.lat - 40.73) < 0.01);
+  assert.ok(Math.abs(fit.center.lng - -73.99) < 0.01);
+
+  const tiles = computeVisibleTiles(nyc, 12, 800, 540);
+  assert.ok(tiles.length >= 6 && tiles.length <= 40, `expected reasonable tile grid count, got ${tiles.length}`);
+  assert.ok(tiles.every((t) => t.z === 12 && t.x >= 0 && t.y >= 0));
 });
