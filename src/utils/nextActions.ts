@@ -9,6 +9,9 @@
 import { RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { Freshness, offerFreshnessState } from './freshness';
+import { validateHttpUrl } from './sharedHelpers.cjs';
+
+export { validateHttpUrl };
 
 export interface ProgramAction {
   program: string;
@@ -27,21 +30,6 @@ export interface ProgramAction {
 export interface NextActionsOptions {
   asOf?: string | Date;
   now?: Date;
-}
-
-export function validateHttpUrl(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return undefined;
-    }
-    return parsed.toString();
-  } catch {
-    return undefined;
-  }
 }
 
 export function venueNextActions(

@@ -1,27 +1,14 @@
 const fs = require('fs');
-const https = require('https');
 const path = require('path');
+const { getRawDir, fetchJson } = require('./catalogUtils.cjs');
 
-const RAW_DIR = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
+const RAW_DIR = getRawDir();
 const OUTPUT_FILE = path.join(RAW_DIR, 'bilt/all_bilt_nyc.json');
 const PAGE_SIZE = 50;
 
 function fetchPage(page) {
-  return new Promise((resolve, reject) => {
-    const url = `https://aadvantagedining.com/api/v2/Merchants/Search?location=New%20York%2C%20NY&pageNo=${page}&pageSize=${PAGE_SIZE}`;
-    https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try {
-          const json = JSON.parse(data);
-          resolve(json);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }).on('error', reject);
-  });
+  const url = `https://aadvantagedining.com/api/v2/Merchants/Search?location=New%20York%2C%20NY&pageNo=${page}&pageSize=${PAGE_SIZE}`;
+  return fetchJson(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
 }
 
 async function main() {

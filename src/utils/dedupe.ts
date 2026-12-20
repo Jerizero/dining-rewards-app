@@ -9,18 +9,12 @@
 
 import { Venue } from '../types';
 import { calculateDistance } from './calculator';
+import { normalizeVenueName } from './sharedHelpers.cjs';
 
 const DUPLICATE_RADIUS_MILES = 300 / 1609.34;
 const CENTROID_RADIUS_MILES = 2;
 
-export function normalizeVenueName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9 ]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/ nyc$/, '');
-}
+export { normalizeVenueName };
 
 function hasStreetAddress(v: Venue): boolean {
   return /^\d+\s/.test(v.address.trim());
