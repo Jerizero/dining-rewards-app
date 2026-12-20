@@ -123,7 +123,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      const initialCardNames = Array.from(container.querySelectorAll('article a.font-display')).map((a) => a.textContent);
+      const initialCardNames = Array.from(container.querySelectorAll('article button.font-display')).map((el) => el.textContent);
       assert.ok(initialCardNames.length > 0, 'renders initial venue cards');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
 
@@ -151,7 +151,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       // Feed remains in top-reward order and status never falsely claims proximity
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
       assert.doesNotMatch(getStatusBannerText(container), /sorted by proximity/);
-      const pendingCardNames = Array.from(container.querySelectorAll('article a.font-display')).map((a) => a.textContent);
+      const pendingCardNames = Array.from(container.querySelectorAll('article button.font-display')).map((el) => el.textContent);
       assert.deepEqual(pendingCardNames, initialCardNames, 'order stays top-reward while pending');
 
       // Resolve with West Village coordinates

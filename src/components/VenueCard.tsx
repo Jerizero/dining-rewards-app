@@ -7,13 +7,14 @@ import {
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
-  Navigation,
+  ExternalLink,
   Smartphone,
   Radio,
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { getEditorialDescription } from '../utils/description';
 import {
   effectiveVerifiedAt,
   offerFreshnessState,
@@ -74,6 +75,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const resyVisible =
     Boolean(venue.resyRewards?.available) &&
     offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
+  const visibleProgramCount =
+    Number(inKindVisible) +
+    Number(seatedVisible) +
+    Number(biltVisible) +
+    Number(blackbirdVisible) +
+    Number(resyVisible);
+  const detailsButtonLabel =
+    visibleProgramCount >= 2 ? `Compare ${visibleProgramCount} programs` : 'Details';
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -134,11 +143,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
-  // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
-  const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
   const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const showBiltRentDay = Boolean(biltCard) && isRentDay;
-  const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
+  const editorialDesc = getEditorialDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
@@ -174,16 +181,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
               <h2 id={headingId} className="leading-tight">
-                <a
-                  href={mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => onShowDetails?.(venue)}
                   data-venue-primary-link={venue.id}
-                  className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
-                  title={`Open ${venue.name} in Google Maps`}
+                  className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 hover:underline decoration-emerald-300 underline-offset-4 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
+                  title={`View details for ${venue.name}`}
                 >
                   {venue.name}
-                </a>
+                </button>
               </h2>
               <span className="text-xs text-slate-400 font-mono font-medium">{venue.priceRange}</span>
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
@@ -218,6 +224,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Directions to ${venue.name}`}
+                className="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-md border border-slate-700/80 bg-white/[0.03] text-slate-300 hover:text-emerald-300 hover:border-slate-500/80 hover:bg-white/[0.06] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <span>Directions</span>
+                <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+              </a>
             </div>
           </div>
 
@@ -327,7 +343,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         </div>
       ) : (
       <div className="bg-[#10141D] border-t border-slate-800/90 p-3.5">
-        <div className="flex items-start justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
+          className="w-full min-h-[44px] min-w-[44px] -m-1.5 p-1.5 rounded-lg flex items-start justify-between gap-3 text-left hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span
@@ -357,16 +379,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
-            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
-          >
+          <span className="text-zinc-400 p-1 shrink-0" aria-hidden="true">
             {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-          </button>
-        </div>
+          </span>
+        </button>
 
         {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
         {higherOverallStack && (
@@ -381,10 +397,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onShowDetails(venue)}
-                aria-label={`All programs for ${venue.name}`}
+                aria-label={`${detailsButtonLabel} for ${venue.name}`}
                 className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                All programs
+                {detailsButtonLabel}
               </button>
             )}
           </div>
@@ -435,10 +451,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
-                  aria-label={`All programs for ${venue.name}`}
+                  aria-label={`${detailsButtonLabel} for ${venue.name}`}
                   className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
-                  All programs
+                  {detailsButtonLabel}
                 </button>
               )}
             </div>

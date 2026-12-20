@@ -221,24 +221,24 @@ describe('Semantic HTML and contextual ARIA labels (WCAG 2.2 SC 1.3.1, 2.4.6, 2.
         expandBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      const allProgramsBtns = Array.from(container.querySelectorAll('button')).filter(
-        (btn) => btn.textContent?.trim() === 'All programs'
+      const compareBtns = Array.from(container.querySelectorAll('button')).filter(
+        (btn) => btn.textContent?.trim() === 'Compare 2 programs'
       );
       assert.equal(
-        allProgramsBtns.length,
+        compareBtns.length,
         2,
-        'both the higher-offer callout and expanded breakdown render All programs buttons'
+        'both the higher-offer callout and expanded breakdown render Compare 2 programs buttons'
       );
-      for (const btn of allProgramsBtns) {
+      for (const btn of compareBtns) {
         const label = btn.getAttribute('aria-label');
-        assert.equal(label, `All programs for ${venueAlpha.name}`);
-        assert.ok(label?.startsWith('All programs'), 'accessible name starts with visible label text');
+        assert.equal(label, `Compare 2 programs for ${venueAlpha.name}`);
+        assert.ok(label?.startsWith('Compare 2 programs'), 'accessible name starts with visible label text');
       }
 
       await act(async () => {
-        allProgramsBtns[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        compareBtns[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
-      assert.deepEqual(shownVenues, [venueAlpha.id], 'clicking expanded All programs invokes onShowDetails');
+      assert.deepEqual(shownVenues, [venueAlpha.id], 'clicking expanded Compare 2 programs invokes onShowDetails');
     } finally {
       await act(async () => root.unmount());
       container.remove();

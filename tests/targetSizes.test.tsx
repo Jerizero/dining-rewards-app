@@ -121,23 +121,27 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
 
     const expandBtn = container.querySelector(`button[aria-label="Expand details for ${sampleVenue.name}"]`);
     assert.ok(expandBtn, 'expand details button renders');
+    assert.ok(
+      hasTokens(expandBtn, ['w-full', 'min-h-[44px]', 'min-w-[44px]']),
+      'directive bar toggle button applies at least 44x44px touch target'
+    );
     await act(async () => {
       expandBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
 
-    const allProgramsBtn = Array.from(container.querySelectorAll('button')).find(
-      (btn) => btn.textContent?.trim() === 'All programs'
+    const compareProgramsBtn = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === 'Compare 2 programs'
     );
-    assert.ok(allProgramsBtn, 'All programs button renders when expanded');
+    assert.ok(compareProgramsBtn, 'Compare 2 programs button renders when expanded');
     assert.ok(
-      hasTokens(allProgramsBtn, ['min-h-6', 'min-w-6', 'py-1.5', 'px-2.5', 'inline-flex']),
-      'All programs button applies 24x24px minimum target size and vertical padding'
+      hasTokens(compareProgramsBtn, ['min-h-6', 'min-w-6', 'py-1.5', 'px-2.5', 'inline-flex']),
+      'Compare 2 programs button applies 24x24px minimum target size and vertical padding'
     );
 
     await act(async () => {
-      allProgramsBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      compareProgramsBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
-    assert.equal(detailsVenue?.id, sampleVenue.id, 'clicking All programs invokes onShowDetails');
+    assert.equal(detailsVenue?.id, sampleVenue.id, 'clicking Compare 2 programs invokes onShowDetails');
 
     await act(async () => root.unmount());
     container.remove();
