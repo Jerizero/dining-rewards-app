@@ -155,7 +155,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
           <button
             type="button"
             onClick={onUndo}
-            className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-950/80 hover:bg-amber-900/80 px-2.5 py-1 rounded-lg border border-amber-500/40 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-950/80 hover:bg-amber-900/80 px-2.5 py-1 rounded-lg border border-amber-500/40 shrink-0 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Undo</span>
@@ -165,7 +165,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
             type="button"
             onClick={triggerDismiss}
             aria-label="Dismiss notification"
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

@@ -144,8 +144,12 @@ describe('ImproveModal', () => {
       );
       assert.ok(pre.className.includes('select-all'), 'fallback <pre> preserves select-all');
       assert.ok(
-        pre.className.includes('focus-visible:outline-none'),
-        'fallback <pre> removes default outline on focus-visible'
+        pre.className.includes('wrap-break-word'),
+        'fallback <pre> uses canonical Tailwind v4 wrap-break-word utility'
+      );
+      assert.ok(
+        pre.className.includes('focus-visible:outline-hidden'),
+        'fallback <pre> uses focus-visible:outline-hidden to preserve forced-colors outline'
       );
       assert.ok(
         pre.className.includes('focus-visible:ring-2'),
@@ -634,6 +638,10 @@ describe('Landmarks, headings, and skip link', () => {
     assert.ok(firstChild.className.includes('sr-only'), 'skip link is visually hidden until focused');
     assert.ok(firstChild.className.includes('focus:not-sr-only'), 'skip link becomes visible on focus');
     assert.ok(firstChild.className.includes('focus:z-50'), 'skip link sits above sticky header z-40');
+    assert.ok(
+      firstChild.className.includes('focus:outline-hidden'),
+      'skip link uses focus:outline-hidden to preserve forced-colors outline'
+    );
 
     const main = container.querySelector('main#main-content');
     assert.ok(main, 'main landmark has id="main-content"');

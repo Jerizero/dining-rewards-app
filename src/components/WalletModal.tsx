@@ -58,7 +58,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close card wallet dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -73,7 +73,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 aria-pressed={isEnabled}
                 onClick={() => onToggleCard(card.id)}
-                className={`w-full flex items-center justify-between p-3.5 rounded-xl control-toggle text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`w-full flex items-center justify-between p-3.5 rounded-xl control-toggle text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   isEnabled
                     ? 'bg-zinc-950 border-blue-500/50 shadow-sm'
                     : 'bg-zinc-900'
@@ -112,7 +112,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white text-xs transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Save Wallet Setup
           </button>

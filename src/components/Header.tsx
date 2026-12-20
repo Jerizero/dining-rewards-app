@@ -43,7 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onToggleRentDay}
           aria-pressed={isRentDay}
           aria-label={isRentDay ? 'Bilt Rent Day 2x enabled' : 'Enable Bilt Rent Day 2x'}
-          className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+          className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             isRentDay
               ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
               : 'bg-slate-800/70 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800'
@@ -59,7 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={onOpenWalletModal}
           aria-label="Open card wallet"
-          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Configure cards"
         >
           <CreditCard className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
@@ -70,7 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
           ref={improveButtonRef}
           type="button"
           onClick={onOpenImprove}
-          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Improve app / report an issue"
           aria-label="Improve"
         >
@@ -83,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenHiddenModal}
             aria-label={`Manage ${hiddenCount} hidden ${hiddenCount === 1 ? 'place' : 'places'}`}
-            className="flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+            className="flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
             title="Manage hidden venues"
           >
             <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -98,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
           aria-busy={locationLoading}
           aria-label={locationLoading ? 'Locating nearby venues' : 'Near Me'}
           title="Near Me"
-          className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+          className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             userLocation
               ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
               : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
