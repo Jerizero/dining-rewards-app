@@ -7,6 +7,7 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
 import { normalizeNeighborhood } from '../src/utils/neighborhoods';
+import { VIEW_STATE_KEY } from '../src/utils/storage';
 import type { CuisineType, Neighborhood, SortMode } from '../src/types';
 
 function renderFilterBar(
@@ -294,7 +295,7 @@ describe('FilterBar multi-select popovers and removable active chips', () => {
       });
       assert.equal(areasBtn.textContent?.trim(), 'West Village +1');
       assert.deepEqual(
-        JSON.parse(localStorage.getItem('dining_arbitrage_neighborhood_v1') ?? '[]'),
+        JSON.parse(localStorage.getItem(VIEW_STATE_KEY) ?? '{}').selectedNeighborhoods,
         ['West Village', 'SoHo']
       );
 

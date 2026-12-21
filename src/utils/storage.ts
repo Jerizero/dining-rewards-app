@@ -1,7 +1,326 @@
-import { CardProfile } from '../types';
+import type { CardProfile, CuisineType, Neighborhood, SortMode } from '../types';
 import { USER_CARDS } from '../data/venues';
+import { normalizeNeighborhood, resolveSavedNeighborhoods } from './neighborhoods';
 
-const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
+export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
+const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
+export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
+
+export const VALID_CUISINES: readonly CuisineType[] = [
+  'All',
+  'Italian',
+  'Japanese',
+  'American',
+  'French',
+  'Mexican',
+  'Mediterranean',
+  'Korean',
+  'Indian',
+  'Thai',
+  'Chinese',
+  'Vietnamese',
+  'Steakhouse',
+  'Seafood',
+  'Greek',
+  'Spanish',
+  'Middle Eastern',
+  'Cocktails & Bar',
+  'Bakery & Coffee',
+];
+
+export const VALID_PLATFORMS = [
+  'all',
+  'inKind',
+  'Seated',
+  'Bilt',
+  'Blackbird',
+  'Resy Rewards',
+] as const;
+
+export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
+
+const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
+const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
+const VALID_SORT_MODE_SET = new Set<string>(VALID_SORT_MODES);
+
+export interface PersistedViewState {
+  searchQuery: string;
+  selectedCuisine: CuisineType;
+  selectedNeighborhood: Neighborhood;
+  openNowOnly: boolean;
+  platformFilter: string;
+  sortMode: SortMode;
+  isRentDay: boolean;
+}
+
+export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
+  selectedCuisines?: readonly CuisineType[];
+  selectedNeighborhoods?: readonly Neighborhood[];
+  isRentDay?: boolean;
+  rentDayDate?: string;
+}
+
+export interface MultiSelectViewState extends PersistedViewState {
+  selectedCuisines: CuisineType[];
+  selectedNeighborhoods: Neighborhood[];
+}
+
+export function getLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
+  return {
+    searchQuery: '',
+    selectedCuisine: 'All',
+    selectedNeighborhood: 'All',
+    openNowOnly: false,
+    platformFilter: 'all',
+    sortMode: 'top-reward',
+    isRentDay: defaultIsRentDay,
+  };
+}
+
+function resolveNeighborhoodValue(value: unknown, validSet: Set<string>): Neighborhood | null {
+  if (typeof value !== 'string') return null;
+  const normalized = normalizeNeighborhood(value);
+  if (!normalized) return null;
+  if (normalized === 'All' || validSet.has(normalized)) {
+    return normalized as Neighborhood;
+  }
+  return null;
+}
+
+export function hasSavedRentDay(now: Date = new Date()): boolean {
+  try {
+    const raw = localStorage.getItem(VIEW_STATE_KEY);
+    if (!raw) return false;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const obj = parsed as Record<string, unknown>;
+    return typeof obj.isRentDay === 'boolean' && obj.rentDayDate === getLocalDateKey(now);
+  } catch {
+    return false;
+  }
+}
+
+export function loadViewState(
+  validNeighborhoods: Iterable<string>,
+  defaultIsRentDay?: boolean,
+  now: Date = new Date()
+): PersistedViewState {
+  const resolvedDefaultRentDay = defaultIsRentDay ?? now.getDate() === 1;
+  const defaults = getDefaultViewState(resolvedDefaultRentDay);
+  const validNeighborhoodSet = new Set<string>(validNeighborhoods);
+
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(VIEW_STATE_KEY);
+  } catch (e) {
+    console.error('Failed to read view state from localStorage', e);
+    return defaults;
+  }
+
+  // First-time migration from legacy neighborhood key when unified key is absent
+  if (raw === null) {
+    const legacyNeighborhood = resolveNeighborhoodValue(
+      getSavedNeighborhood(),
+      validNeighborhoodSet
+    );
+    if (legacyNeighborhood) {
+      return {
+        ...defaults,
+        selectedNeighborhood: legacyNeighborhood,
+      };
+    }
+    return defaults;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return defaults;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const hasTodayRentDayOverride =
+      typeof obj.isRentDay === 'boolean' && obj.rentDayDate === getLocalDateKey(now);
+
+    return {
+      searchQuery: typeof obj.searchQuery === 'string' ? obj.searchQuery : defaults.searchQuery,
+      selectedCuisine:
+        typeof obj.selectedCuisine === 'string' && VALID_CUISINE_SET.has(obj.selectedCuisine)
+          ? (obj.selectedCuisine as CuisineType)
+          : defaults.selectedCuisine,
+      selectedNeighborhood:
+        resolveNeighborhoodValue(obj.selectedNeighborhood, validNeighborhoodSet) ??
+        defaults.selectedNeighborhood,
+      openNowOnly: typeof obj.openNowOnly === 'boolean' ? obj.openNowOnly : defaults.openNowOnly,
+      platformFilter:
+        typeof obj.platformFilter === 'string' && VALID_PLATFORM_SET.has(obj.platformFilter)
+          ? obj.platformFilter
+          : defaults.platformFilter,
+      sortMode:
+        typeof obj.sortMode === 'string' && VALID_SORT_MODE_SET.has(obj.sortMode)
+          ? (obj.sortMode as SortMode)
+          : defaults.sortMode,
+      isRentDay: hasTodayRentDayOverride ? (obj.isRentDay as boolean) : defaults.isRentDay,
+    };
+  } catch (e) {
+    console.error('Failed to parse view state from localStorage', e);
+    return defaults;
+  }
+}
+
+function resolveCuisineList(value: unknown): CuisineType[] {
+  const items = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
+  const seen = new Set<string>();
+  const resolved: CuisineType[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string' || item === 'All' || !VALID_CUISINE_SET.has(item)) continue;
+    if (!seen.has(item)) {
+      seen.add(item);
+      resolved.push(item as CuisineType);
+    }
+  }
+  return resolved;
+}
+
+export function loadMultiSelectViewState(
+  validNeighborhoods: Iterable<string>,
+  defaultIsRentDay?: boolean,
+  now: Date = new Date()
+): MultiSelectViewState {
+  const validList = Array.from(validNeighborhoods) as Neighborhood[];
+  const base = loadViewState(validList, defaultIsRentDay, now);
+
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(VIEW_STATE_KEY);
+  } catch {
+    return {
+      ...base,
+      selectedCuisines: [],
+      selectedNeighborhoods: [],
+    };
+  }
+
+  if (raw === null) {
+    return {
+      ...base,
+      selectedCuisines: [],
+      selectedNeighborhoods: resolveSavedNeighborhoods(getSavedNeighborhoods(), validList),
+    };
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        ...base,
+        selectedCuisines: [],
+        selectedNeighborhoods: [],
+      };
+    }
+    const obj = parsed as Record<string, unknown>;
+    const selectedNeighborhoods = Array.isArray(obj.selectedNeighborhoods)
+      ? resolveSavedNeighborhoods(
+          obj.selectedNeighborhoods.filter((v): v is string => typeof v === 'string'),
+          validList
+        )
+      : base.selectedNeighborhood !== 'All'
+        ? [base.selectedNeighborhood]
+        : [];
+    const selectedCuisines = Array.isArray(obj.selectedCuisines)
+      ? resolveCuisineList(obj.selectedCuisines)
+      : base.selectedCuisine !== 'All'
+        ? [base.selectedCuisine]
+        : [];
+    return {
+      ...base,
+      selectedCuisines,
+      selectedNeighborhoods,
+    };
+  } catch {
+    return {
+      ...base,
+      selectedCuisines: [],
+      selectedNeighborhoods: [],
+    };
+  }
+}
+
+export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
+  try {
+    let existing: Record<string, unknown> = {};
+    const raw = localStorage.getItem(VIEW_STATE_KEY);
+    if (raw === null) {
+      if (state.selectedNeighborhood === undefined && state.selectedNeighborhoods === undefined) {
+        const legacyNeighborhoods = getSavedNeighborhoods();
+        if (legacyNeighborhoods.length > 0) {
+          existing.selectedNeighborhoods = legacyNeighborhoods;
+          existing.selectedNeighborhood = legacyNeighborhoods[0];
+        }
+      }
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existing = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore corrupt existing value and overwrite with clean payload
+      }
+    }
+
+    const cuisinePatch: Record<string, unknown> =
+      state.selectedCuisines !== undefined
+        ? {
+            selectedCuisines: [...state.selectedCuisines],
+            selectedCuisine: state.selectedCuisines[0] ?? 'All',
+          }
+        : state.selectedCuisine !== undefined
+          ? {
+              selectedCuisine: state.selectedCuisine,
+              selectedCuisines: state.selectedCuisine === 'All' ? [] : [state.selectedCuisine],
+            }
+          : {};
+
+    const neighborhoodPatch: Record<string, unknown> =
+      state.selectedNeighborhoods !== undefined
+        ? {
+            selectedNeighborhoods: [...state.selectedNeighborhoods],
+            selectedNeighborhood: state.selectedNeighborhoods[0] ?? 'All',
+          }
+        : state.selectedNeighborhood !== undefined
+          ? {
+              selectedNeighborhood: state.selectedNeighborhood,
+              selectedNeighborhoods:
+                state.selectedNeighborhood === 'All' ? [] : [state.selectedNeighborhood],
+            }
+          : {};
+
+    const payload: Record<string, unknown> = {
+      ...existing,
+      ...(state.searchQuery !== undefined ? { searchQuery: state.searchQuery } : {}),
+      ...cuisinePatch,
+      ...neighborhoodPatch,
+      ...(state.openNowOnly !== undefined ? { openNowOnly: state.openNowOnly } : {}),
+      ...(state.platformFilter !== undefined ? { platformFilter: state.platformFilter } : {}),
+      ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
+      ...(typeof state.isRentDay === 'boolean'
+        ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }
+        : {}),
+    };
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
+    return true;
+  } catch (e) {
+    console.error('Failed to save view state to localStorage', e);
+    return false;
+  }
+}
 
 export function getHiddenVenueIds(): string[] {
   try {
@@ -16,28 +335,44 @@ export function getHiddenVenueIds(): string[] {
   }
 }
 
-export function hideVenue(venueId: string, currentIds?: string[]): string[] {
-  const current = currentIds ?? getHiddenVenueIds();
-  const updated = current.includes(venueId) ? current : [...current, venueId];
-  if (updated !== current) {
-    try {
-      localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
-    } catch (e) {
-      console.error('Failed to save hidden venue', e);
-    }
-  }
-  return updated;
-}
-
-export function unhideVenue(venueId: string, currentIds?: string[]): string[] {
-  const current = currentIds ?? getHiddenVenueIds();
-  const updated = current.filter((id) => id !== venueId);
+export function hideVenue(venueId: string, currentIds?: string[]): string[];
+export function hideVenue(currentIds: string[], venueId: string): string[];
+export function hideVenue(
+  first: string | string[],
+  second?: string | string[]
+): string[] {
+  const venueId = Array.isArray(first) ? (second as string) : first;
+  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
+  const stored = getHiddenVenueIds();
+  const updated = stored.includes(venueId) ? stored : [...stored, venueId];
   try {
     localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to save hidden venue', e);
+    const fallback = currentIds ?? stored;
+    return fallback.includes(venueId) ? fallback : [...fallback, venueId];
+  }
+}
+
+export function unhideVenue(venueId: string, currentIds?: string[]): string[];
+export function unhideVenue(currentIds: string[], venueId: string): string[];
+export function unhideVenue(
+  first: string | string[],
+  second?: string | string[]
+): string[] {
+  const venueId = Array.isArray(first) ? (second as string) : first;
+  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
+  const stored = getHiddenVenueIds();
+  const updated = stored.filter((id) => id !== venueId);
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
   } catch (e) {
     console.error('Failed to unhide venue', e);
+    const fallback = currentIds ?? stored;
+    return fallback.filter((id) => id !== venueId);
   }
-  return updated;
 }
 
 export function resetHiddenVenues(): string[] {
@@ -48,8 +383,6 @@ export function resetHiddenVenues(): string[] {
     return [];
   }
 }
-
-const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 
 // JER-788 piece 5: the neighborhood filter survives reloads. Read side never throws
 // and only ever returns a plain string; the caller validates it against the catalog.
@@ -131,6 +464,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
     localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(VIEW_STATE_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

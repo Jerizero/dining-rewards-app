@@ -22,6 +22,7 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
 import { USER_CARDS, VENUES } from '../src/data/venues';
+import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -968,3 +969,271 @@ describe('Location notice dismiss control and retry guard', () => {
 
 import './appErrorBoundary.test';
 import './closestSortReset.test';
+
+describe('Cross-tab hidden venues sync', () => {
+  it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
+    localStorage.clear();
+    const venueA = VENUES[0];
+    const venueB = VENUES[1];
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Verify initial hidden count reflects A and B
+      const hiddenBtnBefore = Array.from(container.querySelectorAll('header button')).find((b) =>
+        b.getAttribute('aria-label')?.includes('Hidden') || b.textContent?.includes('2')
+      );
+      assert.ok(hiddenBtnBefore, 'header shows hidden count when venues are hidden');
+
+      // Another tab clicks "restore all" (removes HIDDEN_KEY) and fires storage event
+      localStorage.removeItem(HIDDEN_KEY);
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: HIDDEN_KEY }));
+      });
+
+      // Now hide a visible venue in this tab; A and B must NOT be re-hidden
+      const hideBtn = container.querySelector<HTMLButtonElement>(
+        'main article button[aria-label*="Hide"], main article button[title*="Hide"]'
+      );
+      assert.ok(hideBtn, 'rendered venue card has a Hide button');
+      await act(async () => {
+        hideBtn.click();
+      });
+
+      const storedAfterHide = getHiddenVenueIds();
+      assert.equal(storedAfterHide.length, 1, 'only the newly hidden venue is stored');
+
+      // Another tab calls localStorage.clear() (fires storage event with key: null)
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+      });
+
+      assert.deepEqual(getHiddenVenueIds(), []);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('Cross-tab view state sync', () => {
+  it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Tab 1 selects West Village and enables same-day Rent Day override
+      const today = getLocalDateKey();
+      saveViewState({
+        searchQuery: '',
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'West Village',
+        openNowOnly: false,
+        platformFilter: 'all',
+        sortMode: 'top-reward',
+        isRentDay: true,
+        rentDayDate: today,
+      });
+
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
+      });
+
+      const areasBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-haspopup="dialog"]'
+      );
+      assert.equal(areasBtn?.textContent?.trim(), 'West Village');
+
+      // Tab 2 now toggles Open Now; West Village and Rent Day override must be preserved
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Open'
+      );
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => {
+        openNowBtn.click();
+      });
+
+      const savedAfterToggle = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(savedAfterToggle.openNowOnly, true);
+      assert.equal(savedAfterToggle.selectedNeighborhood, 'West Village');
+      assert.deepEqual(savedAfterToggle.selectedNeighborhoods, ['West Village']);
+      assert.equal(savedAfterToggle.isRentDay, true);
+      assert.equal(savedAfterToggle.rentDayDate, today);
+
+      // Tab 1 clears localStorage (key: null) -> Tab 2 resets to defaults without re-writing cleared key
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+      });
+
+      assert.equal(areasBtn?.textContent?.trim(), 'All Areas');
+      assert.equal(localStorage.getItem(VIEW_STATE_KEY), null);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('preserves another tab filters when a stale tab toggles Open Now before storage event fires', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      saveViewState({ selectedNeighborhood: 'West Village' });
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => { openNowBtn.click(); });
+      const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(saved.openNowOnly, true);
+      assert.equal(saved.selectedNeighborhood, 'West Village');
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not resurrect cleared hidden venues when a stale tab hides a venue before storage event fires', async () => {
+    localStorage.clear();
+    const [venueA, venueB] = VENUES;
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      localStorage.removeItem(HIDDEN_KEY);
+      const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label*="Hide"], main article button[title*="Hide"]');
+      assert.ok(hideBtn, 'rendered venue card has a Hide button');
+      await act(async () => { hideBtn.click(); });
+      const storedAfterHide = getHiddenVenueIds();
+      assert.equal(storedAfterHide.length, 1);
+      assert.equal(storedAfterHide.includes(venueA.id), false);
+      assert.equal(storedAfterHide.includes(venueB.id), false);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('hydrates stale React filters from storage before persisting a local toggle so UI matches storage', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      saveViewState({ selectedNeighborhood: 'West Village' });
+      const areasBtn = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      assert.equal(areasBtn?.textContent?.trim(), 'All Areas');
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => { openNowBtn.click(); });
+      assert.equal(areasBtn?.textContent?.trim(), 'West Village');
+      const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(saved.selectedNeighborhood, 'West Village');
+      assert.deepEqual(saved.selectedNeighborhoods, ['West Village']);
+      assert.equal(saved.openNowOnly, true);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('syncs edited fields from another tab after successful persist, and preserves unsaved fields on write failure', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const origStorage = globalThis.localStorage;
+    const origErr = console.error;
+    const setLS = (value: unknown) =>
+      Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+    try {
+      await act(async () => root.render(<App />));
+      const searchInput = container.querySelector<HTMLInputElement>('search input')!;
+      const areasBtn = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+      const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+
+      await act(async () => {
+        areasBtn.click();
+      });
+      const sohoLabel = Array.from(container.querySelectorAll('[role="dialog"] label')).find((l) =>
+        l.textContent?.includes('SoHo')
+      );
+      assert.ok(sohoLabel, 'SoHo option renders in Areas popover');
+      await act(async () => {
+        sohoLabel.querySelector('input')!.click();
+        setInput?.call(searchInput, 'ramen');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(areasBtn.textContent?.trim(), 'SoHo');
+      assert.equal(searchInput.value, 'ramen');
+
+      saveViewState({ selectedNeighborhood: 'West Village', searchQuery: '' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(areasBtn.textContent?.trim(), 'West Village');
+      assert.equal(searchInput.value, '');
+
+      console.error = () => {};
+      setLS({
+        getItem: (k: string) => origStorage.getItem(k),
+        setItem: () => { throw new Error('QuotaExceededError'); },
+        removeItem: (k: string) => origStorage.removeItem(k),
+        clear: () => origStorage.clear(),
+      });
+      await act(async () => {
+        setInput?.call(searchInput, 'sushi');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      setLS(origStorage);
+      saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(searchInput.value, 'sushi');
+      assert.equal(areasBtn.textContent?.trim(), 'SoHo');
+    } finally {
+      setLS(origStorage);
+      console.error = origErr;
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('persists Open Now and Rent Day toggles once per click under React.StrictMode', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const orig = globalThis.localStorage;
+    let writes = 0;
+    const setLS = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
+    setLS({ getItem: (k: string) => orig.getItem(k), setItem: (k: string, v: string) => { if (k === VIEW_STATE_KEY) writes += 1; orig.setItem(k, v); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
+    try {
+      await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+      const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
+      const rentBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
+      const initialRent = rentBtn.getAttribute('aria-pressed') === 'true';
+      await act(async () => { openBtn.click(); });
+      assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
+      await act(async () => { rentBtn.click(); });
+      assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
+    } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+  });
+});
