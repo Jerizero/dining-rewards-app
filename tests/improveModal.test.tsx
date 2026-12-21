@@ -1,7 +1,7 @@
 import './domSetup';
 import './venueUi.test';
-import './filterFocusSuite';
-import './semanticStructureSuite';
+import './filterFocusSuite.test';
+import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
@@ -1166,9 +1166,12 @@ describe('Location notice dismiss control and retry guard', () => {
         'proximity sort stays active after granted retry'
       );
 
-      // 4. Start a new pending lookup and unmount before it settles
+      // 4. Clear active proximity sort, start a new pending lookup, and unmount before it settles
       const nearMeReady = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
       assert.equal(nearMeReady.disabled, false, 'Near Me re-enables after active lookup completes');
+      await act(async () => {
+        nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
       await act(async () => {
         nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });

@@ -111,6 +111,7 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
       assert.ok(container.querySelector('[role="dialog"]'), 'clicking Manage hidden places opens HiddenPlacesModal');
     } finally {
       await unmount();
+      localStorage.clear();
     }
   });
 });
