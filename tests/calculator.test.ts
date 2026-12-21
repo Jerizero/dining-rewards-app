@@ -148,6 +148,143 @@ test('calculateBestStack falls back to Direct Card when no platform enrolled', (
   assert.equal(direct.rawPercentValue, 8);
 });
 
+test('calculateBestStack respects disabled Bilt, disabled Amex Gold, Rent Day, and empty wallet states', () => {
+  const fullWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+  const noBiltNoAmex = fullWallet.map((c) =>
+    c.id === 'bilt' || c.id === 'amex-gold' ? { ...c, enabled: false } : c
+  );
+  const noAmexOnly = fullWallet.map((c) =>
+    c.id === 'amex-gold' ? { ...c, enabled: false } : c
+  );
+  const emptyWallet = fullWallet.map((c) => ({ ...c, enabled: false }));
+
+  // Bilt-primary venue with Bilt + Amex Gold disabled -> uses CSR (3x Chase UR + 3x Bilt = 6x)
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltNoBiltNoAmex = calculateBestStack(biltVenue, noBiltNoAmex, true);
+  assert.equal(biltNoBiltNoAmex.primaryPlatform, 'Bilt');
+  assert.equal(biltNoBiltNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.match(biltNoBiltNoAmex.directive, /Chase Sapphire/);
+  assert.match(biltNoBiltNoAmex.directive, /3x Chase UR \+ 3x Bilt/);
+  assert.doesNotMatch(biltNoBiltNoAmex.headline, /Rent Day/i);
+  assert.doesNotMatch(biltNoBiltNoAmex.directive, /4x MR|Amex Gold|Bilt Card/i);
+  assert.ok(biltNoBiltNoAmex.details.every((d) => !/4x MR|Amex Gold|Bilt Card/i.test(d)));
+
+  // Resy Rewards + Bilt venue with CSR on and Amex Gold off -> Bilt + CSR wins instead of unattainable Resy
+  const resyAndBiltVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const resyAndBiltNoAmex = calculateBestStack(resyAndBiltVenue, noBiltNoAmex, false);
+  assert.equal(resyAndBiltNoAmex.primaryPlatform, 'Bilt');
+  assert.equal(resyAndBiltNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.equal(resyAndBiltNoAmex.rawPercentValue, 11);
+  assert.match(resyAndBiltNoAmex.directive, /Chase Sapphire/);
+  assert.doesNotMatch(resyAndBiltNoAmex.directive, /Resy|Amex/i);
+
+  // Resy-only venue with Amex Gold disabled -> falls back to achievable Direct Card play instead of Resy
+  const resyVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const resyNoAmex = calculateBestStack(resyVenue, noAmexOnly, false);
+  assert.equal(resyNoAmex.primaryPlatform, 'Direct Card');
+  assert.equal(resyNoAmex.recommendedCard, 'Chase Sapphire Reserve');
+  assert.doesNotMatch(resyNoAmex.recommendedCard, /Gold/i);
+  assert.doesNotMatch(resyNoAmex.directive, /Amex Gold|4x MR|enrolled Amex/i);
+  assert.ok(resyNoAmex.details.every((d) => !/Amex Gold|4x MR/i.test(d)));
+
+  // Empty wallet -> neutral direct-card fallback without disabled card names
+  const directEmpty = calculateBestStack(baseVenue, emptyWallet, false);
+  assert.equal(directEmpty.primaryPlatform, 'Direct Card');
+  assert.equal(directEmpty.rawPercentValue, 0);
+  assert.doesNotMatch(directEmpty.directive, /Amex|Bilt|Chase|Robinhood/i);
+
+  const biltEmpty = calculateBestStack(biltVenue, emptyWallet, true);
+  assert.equal(biltEmpty.primaryPlatform, 'Bilt');
+  assert.match(biltEmpty.effectiveValue, /\+3x Bilt/);
+  assert.doesNotMatch(biltEmpty.directive, /Amex|Bilt Card|Chase|Robinhood/i);
+});
+
+test('wallet consistency audit: all deduplicated catalog venues have zero contradictions when Bilt and Amex Gold are disabled', () => {
+  const noBiltNoAmex: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+  const emptyWallet = noBiltNoAmex.map((c) => ({ ...c, enabled: false }));
+
+  assert.ok(VENUES.length >= 3400, `expected >= 3400 deduplicated venues, got ${VENUES.length}`);
+
+  const contradictions: string[] = [];
+  for (const venue of VENUES) {
+    const mapsUrl = `https://maps.test/?q=${encodeURIComponent(venue.name)}`;
+    for (const isRentDay of [false, true]) {
+      const stack = calculateBestStack(venue, noBiltNoAmex, isRentDay);
+      const stackText = [stack.headline, stack.directive, stack.effectiveValue, stack.recommendedCard, ...stack.details].join(' | ');
+      if (/Amex Gold|American Express Gold|4x MR|Bilt Card|Rent Day|8x total/i.test(stackText)) {
+        contradictions.push(`stack(${venue.id}, rentDay=${isRentDay}): ${stackText}`);
+      }
+      const actions = venueNextActions(venue, mapsUrl, noBiltNoAmex, isRentDay);
+      for (const a of actions) {
+        if (/Amex Gold|American Express Gold|Gold Card|\+3x on Bilt Card|\+6x on Bilt Card|4x MR|8x total/i.test(a.action)) {
+          contradictions.push(`action(${venue.id}, ${a.program}, rentDay=${isRentDay}): ${a.action}`);
+        }
+      }
+    }
+
+    const emptyStack = calculateBestStack(venue, emptyWallet, false);
+    const emptyText = [emptyStack.headline, emptyStack.directive, emptyStack.effectiveValue, emptyStack.recommendedCard, ...emptyStack.details].join(' | ');
+    if (/Amex Gold|American Express Gold|Bilt Card|Bilt Mastercard|Chase Sapphire|Robinhood/i.test(emptyText)) {
+      contradictions.push(`emptyStack(${venue.id}): ${emptyText}`);
+    }
+  }
+
+  assert.deepEqual(contradictions, [], `Found wallet contradictions:\n${contradictions.slice(0, 5).join('\n')}`);
+});
+
+test('wallet parity audit: Bilt stack and Next Actions recommend the same card across all Bilt venues on Rent Day and non-Rent Day', () => {
+  const fullWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+
+  const biltVenues = VENUES.filter((v) => v.bilt?.available);
+  assert.ok(biltVenues.length > 0, 'expected Bilt venues in catalog');
+
+  const mismatches: string[] = [];
+  for (const venue of biltVenues) {
+    const mapsUrl = `https://maps.test/?q=${encodeURIComponent(venue.name)}`;
+    for (const isRentDay of [false, true]) {
+      const biltStack = calculateRankedStacks(venue, fullWallet, isRentDay).find((s) => s.primaryPlatform === 'Bilt');
+      const biltAction = venueNextActions(venue, mapsUrl, fullWallet, isRentDay).find((a) => a.program === 'Bilt');
+      if (!biltStack || !biltAction) continue;
+      if (isRentDay) {
+        if (biltStack.recommendedCard !== 'Bilt Mastercard' || !/\+6x on Bilt Card Rent Day/.test(biltAction.action)) {
+          mismatches.push(`rentDay(${venue.id}): stack=${biltStack.recommendedCard}, action=${biltAction.action}`);
+        }
+      } else {
+        if (biltStack.recommendedCard !== 'American Express Gold' || !/American Express Gold linked in Bilt/.test(biltAction.action)) {
+          mismatches.push(`nonRentDay(${venue.id}): stack=${biltStack.recommendedCard}, action=${biltAction.action}`);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(mismatches, [], `Found Bilt stack/action mismatches:\n${mismatches.slice(0, 5).join('\n')}`);
+});
+
 test('storage helpers hide, unhide, and reset venues in localStorage', () => {
   const store = new Map<string, string>();
   (globalThis as Record<string, unknown>).localStorage = {
@@ -638,11 +775,16 @@ test('venue with no programs still gets directions, and no booking action withou
 
 // JER-788 piece 5: neighborhood filter persistence
 import {
+  VIEW_STATE_KEY,
   getSavedNeighborhood,
   saveNeighborhood,
   getSavedCards,
   saveCards,
   clearAppStorage,
+  loadViewState,
+  saveViewState,
+  hasSavedRentDay,
+  getLocalDateKey,
 } from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
 import {
@@ -660,6 +802,465 @@ test('neighborhood filter round-trips through storage; junk falls back to null',
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '123');
   assert.equal(getSavedNeighborhood(), null);
   localStorage.removeItem('dining_arbitrage_neighborhood_v1');
+});
+
+// Unified versioned view-state persistence & safe storage fallbacks
+const VALID_TEST_NEIGHBORHOODS = ['West Village', 'SoHo', 'East Village', 'Midtown'];
+
+function createMockStorage(initial: Record<string, string> = {}) {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    store,
+    storage: {
+      getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      clear: () => {
+        store.clear();
+      },
+    },
+  };
+}
+
+function withMockStorage(storage: unknown, fn: () => void) {
+  const globalObj = globalThis as Record<string, unknown>;
+  const prev = globalObj.localStorage;
+  globalObj.localStorage = storage;
+  try {
+    fn();
+  } finally {
+    globalObj.localStorage = prev;
+  }
+}
+
+test('loadViewState returns defaults and respects defaultIsRentDay when storage is empty', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+    });
+
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
+    assert.equal(hasSavedRentDay(), false);
+  });
+});
+
+test('saveViewState and loadViewState round-trip all valid view-state fields', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    saveViewState({
+      searchQuery: 'pasta',
+      selectedCuisine: 'Italian',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: true,
+      platformFilter: 'Bilt',
+      sortMode: 'closest',
+      isRentDay: true,
+    });
+
+    assert.equal(hasSavedRentDay(), true);
+    assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
+      searchQuery: 'pasta',
+      selectedCuisine: 'Italian',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: true,
+      platformFilter: 'Bilt',
+      sortMode: 'closest',
+      isRentDay: true,
+    });
+
+    // Explicit false isRentDay overrides defaultIsRentDay = true
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+    });
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, false);
+  });
+});
+
+test('saveViewState without explicit isRentDay preserves defaultIsRentDay on load', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    saveViewState({
+      searchQuery: 'sushi',
+      selectedCuisine: 'Japanese',
+      selectedNeighborhood: 'SoHo',
+      openNowOnly: false,
+      platformFilter: 'inKind',
+      sortMode: 'top-reward',
+    });
+
+    assert.equal(hasSavedRentDay(), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).isRentDay, false);
+  });
+});
+
+test('loadViewState migrates legacy dining_arbitrage_neighborhood_v1 when unified key is absent', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    saveNeighborhood('West Village');
+    const migrated = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(migrated.selectedNeighborhood, 'West Village');
+    assert.equal(migrated.selectedCuisine, 'All');
+
+    // Invalid legacy neighborhood falls back to All
+    saveNeighborhood('Atlantis');
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).selectedNeighborhood, 'All');
+
+    // Once unified key exists (even reset to All), legacy key does not override it
+    saveNeighborhood('SoHo');
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).selectedNeighborhood, 'All');
+  });
+});
+
+test('loadViewState validates schema and falls back cleanly on corrupt JSON or unknown enums', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Corrupt JSON
+    storage.setItem(VIEW_STATE_KEY, '{not valid json');
+    assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+    });
+
+    // Non-object JSON values
+    for (const raw of ['null', '[]', '"text"', '42']) {
+      storage.setItem(VIEW_STATE_KEY, raw);
+      assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).selectedCuisine, 'All');
+    }
+
+    // Partially valid payload with invalid enum/type fields
+    storage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        searchQuery: 123,
+        selectedCuisine: 'Martian',
+        selectedNeighborhood: 'Nonexistent Area',
+        openNowOnly: 'yes',
+        platformFilter: 'UnknownProgram',
+        sortMode: 'unknown-sort',
+        isRentDay: 'true',
+      })
+    );
+    assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, true), {
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: true,
+    });
+
+    // Mix of valid and invalid fields keeps the valid ones
+    storage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        searchQuery: 'ramen',
+        selectedCuisine: 'Japanese',
+        selectedNeighborhood: 'InvalidNeighborhood',
+        openNowOnly: true,
+        platformFilter: 'Seated',
+        sortMode: 'invalid-sort',
+        isRentDay: true,
+        rentDayDate: getLocalDateKey(),
+      })
+    );
+    assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
+      searchQuery: 'ramen',
+      selectedCuisine: 'Japanese',
+      selectedNeighborhood: 'All',
+      openNowOnly: true,
+      platformFilter: 'Seated',
+      sortMode: 'top-reward',
+      isRentDay: true,
+    });
+  });
+});
+
+test('hideVenue and unhideVenue preserve in-memory updates when localStorage.setItem throws QuotaExceededError', () => {
+  const quotaError = new Error('QuotaExceededError');
+  quotaError.name = 'QuotaExceededError';
+
+  const { storage } = createMockStorage();
+  const throwingStorage = {
+    ...storage,
+    setItem: () => {
+      throw quotaError;
+    },
+  };
+  withMockStorage(throwingStorage, () => {
+    // Hiding a second venue when setItem throws must keep both venues in memory
+    const afterFirst = hideVenue(['v-1'], 'v-2');
+    assert.deepEqual(afterFirst, ['v-1', 'v-2']);
+
+    // Duplicate hide is idempotent
+    assert.deepEqual(hideVenue(afterFirst, 'v-2'), ['v-1', 'v-2']);
+
+    // Unhiding when setItem throws must remove only the target venue, not wipe to []
+    const afterUnhide = unhideVenue(['v-1', 'v-2', 'v-3'], 'v-2');
+    assert.deepEqual(afterUnhide, ['v-1', 'v-3']);
+  });
+});
+
+test('blocked localStorage (getItem and setItem throw) never crashes storage helpers', () => {
+  const securityError = new Error('SecurityError');
+  securityError.name = 'SecurityError';
+
+  withMockStorage(
+    {
+      getItem: () => {
+        throw securityError;
+      },
+      setItem: () => {
+        throw securityError;
+      },
+      removeItem: () => {
+        throw securityError;
+      },
+    },
+    () => {
+      assert.deepEqual(getHiddenVenueIds(), []);
+      assert.deepEqual(hideVenue(['v-1'], 'v-2'), ['v-1', 'v-2']);
+      assert.deepEqual(unhideVenue(['v-1', 'v-2'], 'v-1'), ['v-2']);
+      assert.deepEqual(resetHiddenVenues(), []);
+      assert.doesNotThrow(() =>
+        saveViewState({
+          searchQuery: 'tacos',
+          selectedCuisine: 'Mexican',
+          selectedNeighborhood: 'East Village',
+          openNowOnly: true,
+          platformFilter: 'Blackbird',
+          sortMode: 'closest',
+          isRentDay: true,
+        })
+      );
+      assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
+        searchQuery: '',
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        openNowOnly: false,
+        platformFilter: 'all',
+        sortMode: 'top-reward',
+        isRentDay: false,
+      });
+    }
+  );
+});
+
+test('getHiddenVenueIds handles corrupt JSON and non-array payloads safely', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    storage.setItem('dining_arbitrage_hidden_venues_v1', '{broken');
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    storage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify({ id: 'v-1' }));
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    storage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify(['v-1', 42, null, 'v-2']));
+    assert.deepEqual(getHiddenVenueIds(), ['v-1', 'v-2']);
+  });
+});
+
+test('hideVenue and unhideVenue preserve venues hidden in another tab when called with a stale snapshot', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Tab 1 hides venue A
+    assert.deepEqual(hideVenue([], 'A'), ['A']);
+    assert.deepEqual(getHiddenVenueIds(), ['A']);
+
+    // Tab 2 still has stale state [] and hides venue B -> must keep A and add B
+    assert.deepEqual(hideVenue([], 'B'), ['A', 'B']);
+    assert.deepEqual(getHiddenVenueIds(), ['A', 'B']);
+
+    // Tab 1 has stale state ['A'] and unhides A -> must keep B
+    assert.deepEqual(unhideVenue(['A'], 'A'), ['B']);
+    assert.deepEqual(getHiddenVenueIds(), ['B']);
+  });
+});
+
+test('saved isRentDay override applies only on the same local date and expires on later dates', () => {
+  const { storage } = createMockStorage();
+  const dec12 = new Date(2026, 11, 12, 14, 0, 0);
+  const dec13 = new Date(2026, 11, 13, 14, 0, 0);
+  const jan1 = new Date(2027, 0, 1, 14, 0, 0);
+
+  withMockStorage(storage, () => {
+    // Toggling Rent Day on then off on Dec 12 saves false with Dec 12 date
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+      rentDayDate: getLocalDateKey(dec12),
+    });
+
+    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, dec12).isRentDay, false);
+
+    // On Jan 1 (actual Rent Day), the stale Dec 12 override is ignored
+    assert.equal(hasSavedRentDay(jan1), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, jan1).isRentDay, true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, undefined, jan1).isRentDay, true);
+
+    // Leaving Rent Day on on Dec 12 does not keep it on on Dec 13
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: true,
+      rentDayDate: getLocalDateKey(dec12),
+    });
+    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec12).isRentDay, true);
+    assert.equal(hasSavedRentDay(dec13), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
+
+    // Undated legacy isRentDay payload is ignored so automatic detection is never stuck
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ isRentDay: true }));
+    assert.equal(hasSavedRentDay(dec13), false);
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
+  });
+});
+
+test('saveViewState merges with existing stored object so omitted Rent Day override is not deleted', () => {
+  const { storage } = createMockStorage();
+  const today = getLocalDateKey();
+
+  withMockStorage(storage, () => {
+    // Tab 1 saves West Village + same-day Rent Day override
+    saveViewState({
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: true,
+      rentDayDate: today,
+    });
+
+    // Another write without isRentDay/rentDayDate must preserve the stored Rent Day override
+    saveViewState({
+      searchQuery: 'pasta',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: true,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
+
+    assert.equal(hasSavedRentDay(), true);
+    const loaded = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(loaded.searchQuery, 'pasta');
+    assert.equal(loaded.selectedNeighborhood, 'West Village');
+    assert.equal(loaded.openNowOnly, true);
+    assert.equal(loaded.isRentDay, true);
+
+    // Explicit isRentDay still updates the stored override
+    saveViewState({
+      searchQuery: 'pasta',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'West Village',
+      openNowOnly: true,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+      isRentDay: false,
+      rentDayDate: today,
+    });
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, false);
+
+    // Corrupt existing JSON is safely overwritten without throwing
+    storage.setItem(VIEW_STATE_KEY, '{broken');
+    saveViewState({
+      searchQuery: 'ramen',
+      selectedCuisine: 'Japanese',
+      selectedNeighborhood: 'SoHo',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
+    assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).searchQuery, 'ramen');
+  });
+});
+
+test('clearAppStorage also removes unified VIEW_STATE_KEY', () => {
+  const { store, storage } = createMockStorage({
+    [VIEW_STATE_KEY]: JSON.stringify({ selectedNeighborhood: 'West Village' }),
+    unrelated_key: 'keep',
+  });
+  withMockStorage(storage, () => {
+    clearAppStorage();
+    assert.equal(store.has(VIEW_STATE_KEY), false);
+    assert.equal(store.get('unrelated_key'), 'keep');
+  });
+});
+
+test('hideVenue and unhideVenue do not resurrect venues cleared by another tab when given stale currentIds', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Tab 2 cleared hidden list (storage is empty), while Tab 1 still has stale ['A', 'B']
+    assert.deepEqual(unhideVenue(['A', 'B'], 'A'), []);
+    assert.deepEqual(getHiddenVenueIds(), []);
+
+    // Tab 1 hides 'C' with stale ['A', 'B'] -> must persist only ['C'], not resurrect A or B
+    assert.deepEqual(hideVenue(['A', 'B'], 'C'), ['C']);
+    assert.deepEqual(getHiddenVenueIds(), ['C']);
+  });
+});
+
+test('saveViewState partial patch preserves other tabs filters and migrates legacy neighborhood on first write', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    // Legacy neighborhood exists before unified key is written
+    saveNeighborhood('West Village');
+    saveViewState({ openNowOnly: true });
+    const afterFirstPatch = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(afterFirstPatch.selectedNeighborhood, 'West Village');
+    assert.equal(afterFirstPatch.openNowOnly, true);
+
+    // Another tab updates searchQuery without overwriting neighborhood or openNowOnly
+    saveViewState({ searchQuery: 'pasta' });
+    const afterSecondPatch = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.equal(afterSecondPatch.selectedNeighborhood, 'West Village');
+    assert.equal(afterSecondPatch.openNowOnly, true);
+    assert.equal(afterSecondPatch.searchQuery, 'pasta');
+  });
 });
 
 test('getHiddenVenueIds validates array and string elements and tolerates storage errors', () => {
@@ -1184,9 +1785,11 @@ test('inKind valuation reflects active wallet cards and Rent Day boosts instead 
   assert.equal(robinhood.effectiveValue, '~23% back');
   assert.equal(robinhood.recommendedCard, 'Robinhood Gold Card');
 
-  // When all cards are disabled, falls back to the full cards array (Amex Gold 8% on non-Rent Day)
+  // When all cards are disabled, uses neutral fallback (inKind bonus only, 0% card earn, no disabled card names)
   const allDisabled = calculateBestStack(inKindVenue, walletWithOnly([]), false);
-  assert.equal(allDisabled.rawPercentValue, 28);
+  assert.equal(allDisabled.rawPercentValue, 20);
+  assert.equal(allDisabled.effectiveValue, '~20% back');
+  assert.doesNotMatch(allDisabled.recommendedCard, /Amex|Bilt|Chase|Robinhood/i);
 });
 
 test('Blackbird valuation scales strictly across 100, 200, and 350 $FLY and reflects active wallet cards', () => {
