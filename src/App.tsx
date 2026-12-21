@@ -11,7 +11,7 @@ import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
@@ -532,9 +532,12 @@ export const App: React.FC = () => {
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
   const venueRankedStacks = useMemo(() => {
+    const passNow = new Date();
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const options = { now: passNow, walletContext };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
   }, [cards, isRentDay, valuations]);

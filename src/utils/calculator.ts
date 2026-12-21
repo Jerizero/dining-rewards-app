@@ -1,12 +1,31 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
+import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
-interface CalculateOptions {
+export interface WalletContext {
+  activeCards: CardProfile[];
+  effectiveRentDay: boolean;
+  bestCard: CardProfile | undefined;
+  bestCardMult: number;
+  isRentDayWinner: boolean;
+  bestDiningCard: string;
+  bestDiningCardShort: string;
+  bestDiningCardPct: number;
+  defaultCardPoints: string;
+  bestCardIsBilt: boolean;
+  bestAmex: CardProfile | undefined;
+  bestAmexMult: number;
+  bestAmexShort: string;
+  biltCpp: number;
+  amexCpp: number;
+}
+
+export interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
   valuations?: PointValuations;
+  walletContext?: WalletContext;
 }
 
 const RENT_DAY_CAP_WARNING: RecommendationWarning = {
@@ -38,14 +57,13 @@ const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   },
 ];
 
-export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
-  const asOf = options?.asOf ?? CATALOG_AS_OF;
-  const now = options?.now ?? new Date();
-  const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
-    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  const hasInKind = active(venue.inKind);
-  const hasBilt = active(venue.bilt);
-  const hasSeated = active(venue.seated);
+function buildVenueConflicts(
+  venue: Venue,
+  hasInKind: boolean,
+  hasBilt: boolean,
+  hasSeated: boolean
+): ProgramConflict[] {
+  if (!hasInKind && !hasSeated) return [];
   const hasSeatedBookingConflict =
     hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
 
@@ -54,6 +72,14 @@ export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): 
     (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) ||
     (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
+}
+
+export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
+  const now = options?.now ?? new Date();
+  const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
+    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  return buildVenueConflicts(venue, active(venue.inKind), active(venue.bilt), active(venue.seated));
 }
 
 /**
@@ -325,17 +351,11 @@ export function pickBestDiningCard(
   evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
   return evaluatedCards[0] ?? null;
 }
-export function calculateRankedStacks(
-  venue: Venue,
+export function prepareWalletContext(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuationsOrOptions?: PointValuations | CalculateOptions,
-  maybeOptions?: CalculateOptions
-): Recommendation[] {
-  const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
-  const asOf = options?.asOf ?? CATALOG_AS_OF;
-  const now = options?.now ?? new Date();
-  const freshness = venueFreshnessState(venue, asOf, now);
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+): WalletContext {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
   const effectiveRentDay = isRentDay && hasRentDayCard;
@@ -372,6 +392,94 @@ export function calculateRankedStacks(
         ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
 
+  return {
+    activeCards,
+    effectiveRentDay,
+    bestCard,
+    bestCardMult,
+    isRentDayWinner,
+    bestDiningCard,
+    bestDiningCardShort,
+    bestDiningCardPct,
+    defaultCardPoints,
+    bestCardIsBilt: Boolean(bestCard && isBiltPointsCard(bestCard)),
+    bestAmex,
+    bestAmexMult,
+    bestAmexShort: bestAmex ? getCardShortName(bestAmex) : '',
+    biltCpp: getPointCpp('Bilt Points', valuations),
+    amexCpp: getPointCpp('Amex MR', valuations),
+  };
+}
+
+export function calculateRankedStacks(
+  venue: Venue,
+  cards: CardProfile[],
+  isRentDay: boolean,
+  valuationsOrOptions?: PointValuations | CalculateOptions,
+  maybeOptions?: CalculateOptions
+): Recommendation[] {
+  const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
+  const now = options?.now ?? new Date();
+  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations);
+  const {
+    bestCard,
+    bestCardMult,
+    isRentDayWinner,
+    bestDiningCard,
+    bestDiningCardShort,
+    bestDiningCardPct,
+    defaultCardPoints,
+    bestCardIsBilt,
+    bestAmex,
+    bestAmexMult,
+    bestAmexShort,
+    biltCpp,
+    amexCpp,
+  } = wallet;
+
+  const inKindState = venue.inKind?.available
+    ? offerFreshnessState(venue.inKind, asOf, now)
+    : undefined;
+  const seatedState = venue.seated?.available
+    ? offerFreshnessState(venue.seated, asOf, now)
+    : undefined;
+  const biltState = venue.bilt?.available
+    ? offerFreshnessState(venue.bilt, asOf, now)
+    : undefined;
+  const resyState = venue.resyRewards?.available
+    ? offerFreshnessState(venue.resyRewards, asOf, now)
+    : undefined;
+  const blackbirdState = venue.blackbird?.available
+    ? offerFreshnessState(venue.blackbird, asOf, now)
+    : undefined;
+
+  let availableCount = 0;
+  let visibleCount = 0;
+  let hasMuted = false;
+  const tally = (state: Freshness | undefined) => {
+    if (state === undefined) return;
+    availableCount += 1;
+    if (state !== 'hidden') {
+      visibleCount += 1;
+      if (state === 'muted') hasMuted = true;
+    }
+  };
+  tally(inKindState);
+  tally(seatedState);
+  tally(biltState);
+  tally(resyState);
+  tally(blackbirdState);
+
+  const freshness: Freshness =
+    availableCount === 0
+      ? freshnessState(asOf, now)
+      : visibleCount === 0
+        ? 'hidden'
+        : hasMuted
+          ? 'muted'
+          : 'fresh';
+
   if (freshness === 'hidden') {
     const termsLine = venueRewardTermsLine(venue, asOf, now);
     return [
@@ -396,24 +504,12 @@ export function calculateRankedStacks(
     ];
   }
 
-  const inKindActive =
-    Boolean(venue.inKind?.available) &&
-    offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
-  const seatedActive =
-    Boolean(venue.seated?.available) &&
-    offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
-  const biltActive =
-    Boolean(venue.bilt?.available) &&
-    offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
-  const resyActive =
-    Boolean(venue.resyRewards?.available) &&
-    offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
-  const blackbirdActive =
-    Boolean(venue.blackbird?.available) &&
-    offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
+  const inKindActive = inKindState !== undefined && inKindState !== 'hidden';
+  const seatedActive = seatedState !== undefined && seatedState !== 'hidden';
+  const biltActive = biltState !== undefined && biltState !== 'hidden';
+  const resyActive = resyState !== undefined && resyState !== 'hidden';
+  const blackbirdActive = blackbirdState !== undefined && blackbirdState !== 'hidden';
 
-  const biltCpp = getPointCpp('Bilt Points', valuations);
-  const amexCpp = getPointCpp('Amex MR', valuations);
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
 
@@ -438,7 +534,7 @@ export function calculateRankedStacks(
     }
   }
 
-  const conflicts = detectVenueConflicts(venue, { asOf, now });
+  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive);
   const candidates: Recommendation[] = [];
 
   // 1. inKind
@@ -519,7 +615,7 @@ export function calculateRankedStacks(
       roundPercent(totalMr * amexCpp) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0)
     );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
-    const amexShort = getCardShortName(bestAmex);
+    const amexShort = bestAmexShort;
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
@@ -541,7 +637,7 @@ export function calculateRankedStacks(
   if (biltActive && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = venue.bilt.verified === false;
-    const usingBilt = Boolean(bestCard && isBiltPointsCard(bestCard));
+    const usingBilt = bestCardIsBilt;
     const totalPts = usingBilt ? basePts + bestCardMult : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
     const proxyPrefix = isProxy ? '~' : '';
