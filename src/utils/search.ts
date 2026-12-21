@@ -83,3 +83,21 @@ export function matchesSearchTokens(
   if (tokens.length === 0) return true;
   return tokens.every((token) => matchesSearchToken(normalizedHaystack, token));
 }
+
+/**
+ * Returns true if the venue matches the given search query across name, cuisine,
+ * neighborhood, tags, or description using case-, whitespace-, and diacritic-folded
+ * phrase matching (via normalizeSearchQuery and buildVenueSearchText). Empty or
+ * whitespace-only queries match all venues. If precomputedSearchText is provided,
+ * it should be the normalized output of buildVenueSearchText(venue).
+ */
+export function matchesVenueSearch(
+  venue: SearchableVenue,
+  query: string,
+  precomputedSearchText?: string
+): boolean {
+  const normalizedQuery = normalizeSearchQuery(query);
+  if (!normalizedQuery) return true;
+  const haystack = precomputedSearchText ?? buildVenueSearchText(venue);
+  return haystack.includes(normalizedQuery);
+}

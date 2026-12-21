@@ -262,6 +262,17 @@ export function evaluateVenueFreshness(
   };
 }
 
+/** The one-line source/freshness caption shown with a venue's reward numbers. */
+export function rewardTermsLine(asOf: string | Date, programs: string[], now?: Date): string {
+  const state = freshnessState(asOf, now);
+  const src = programs.length ? ` · ${programs.join(' / ')}` : '';
+  if (state === 'hidden') {
+    return `Reward terms last verified ${formatAsOf(asOf)} - too stale to show. Re-verify before relying.${src}`;
+  }
+  const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
+  return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
+}
+
 /** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */
 export function venueRewardTermsLine(
   venue: Venue,
