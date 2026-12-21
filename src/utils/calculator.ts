@@ -1,5 +1,5 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations } from '../types';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF } from '../data/catalogMeta';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
 

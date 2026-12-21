@@ -7,7 +7,7 @@
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
 import { CardProfile, RewardTermMetadata, Venue } from '../types';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF } from '../data/catalogMeta';
 import { pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 

@@ -12,13 +12,13 @@ node scripts/fetch_all_seated.cjs
 node scripts/generate_full_catalog.cjs
 
 TODAY=$(date +%Y-%m-%d)
-sed -i '' "s/export const CATALOG_AS_OF = '[^']*';/export const CATALOG_AS_OF = '$TODAY';/" src/data/venues.ts
+sed -i '' "s/export const CATALOG_AS_OF = '[^']*';/export const CATALOG_AS_OF = '$TODAY';/" src/data/catalogMeta.ts
 
 npm test
 npm run build
 
-if ! git diff --quiet src/data/venues.json src/data/venues.ts; then
-  git add src/data/venues.json src/data/venues.ts
+if ! git diff --quiet src/data/venues.json src/data/catalogMeta.ts; then
+  git add src/data/venues.json src/data/catalogMeta.ts
   git commit -m "data: scheduled weekly NYC catalog refresh ($TODAY)
 
 Verified: npm test passed; npm run build succeeded"

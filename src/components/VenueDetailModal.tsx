@@ -3,7 +3,7 @@ import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from '
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF } from '../data/catalogMeta';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 

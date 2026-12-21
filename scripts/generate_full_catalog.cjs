@@ -231,7 +231,6 @@ for (const loc of nycInKind) {
       match.inKind = {
         available: true,
         bonusPercentage: bonusRate,
-        tierNote: `${bonusRate}% bonus credit on food and beverage via inKind House Account`,
       };
     }
     if (loc.rating && !match.rating) match.rating = loc.rating;
@@ -279,12 +278,10 @@ for (const loc of nycInKind) {
     inKind: {
       available: true,
       bonusPercentage: bonusRate,
-      tierNote: `${bonusRate}% bonus credit on food and beverage via inKind House Account`,
     },
     tags,
     rating: loc.rating || undefined,
     reviewCount: loc.review_count || undefined,
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
   };
 
   finalVenues.push(newV);
@@ -303,7 +300,6 @@ for (const s of seatedRaw) {
 
   const baseRate = Math.round(s.baseReward || s.maxReward || 15);
   const maxRate = Math.max(baseRate, Math.round(s.maxReward || s.baseReward || baseRate));
-  const rateLabel = maxRate > baseRate ? `${baseRate}% to ${maxRate}%` : `${baseRate}%`;
   const seatedReward = {
     available: true,
     rewardPercentage: baseRate,
@@ -311,7 +307,6 @@ for (const s of seatedRaw) {
     maxRewardPercentage: maxRate,
     activationRequired: true,
     bookingRequired: false,
-    notes: `${rateLabel} back via Seated (activate monthly with linked card)`,
   };
 
   const validBookingUrl = validateHttpUrl(s.primaryBookingProvider?.url);
@@ -359,7 +354,6 @@ for (const s of seatedRaw) {
     tags,
     rating: s.placesRating || s.yelpRating || undefined,
     reviewCount: s.placesReviewCount || s.yelpReviewCount || undefined,
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
     bookingUrl: validBookingUrl,
   };
 
@@ -440,7 +434,6 @@ for (const b of biltRaw) {
     tags,
     rating: b.details?.rating?.overallRating || undefined,
     reviewCount: b.details?.rating?.numberOfRatings || undefined,
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
   };
 
   finalVenues.push(newV);
@@ -516,7 +509,6 @@ for (const bb of blackbirdRaw) {
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11.0, closeHour: 23.0 }],
     blackbird: bbReward,
     tags: [neighborhood, cuisine, '10X Club'].filter(Boolean),
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + neighborhood + ' New York')}`,
   };
 
   finalVenues.push(newV);
@@ -538,10 +530,9 @@ const resyRewardsVenues = [
 ];
 for (const rr of resyRewardsVenues) {
   const resyRewards = { available: true, bonusMultiplier: 4, source: RESY_REWARDS_SOURCE };
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rr.name + ' ' + rr.address)}`;
   const match = venuesByNormName.get(normalizeName(rr.name));
   if (match) {
-    Object.assign(match, { address: rr.address, lat: rr.lat, lng: rr.lng, mapsUrl, resyRewards });
+    Object.assign(match, { address: rr.address, lat: rr.lat, lng: rr.lng, resyRewards });
     continue;
   }
   let id = rr.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -560,7 +551,6 @@ for (const rr of resyRewardsVenues) {
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17.0, closeHour: 22.0 }],
     resyRewards,
     tags: [rr.neighborhood, rr.cuisine, 'Resy Rewards'],
-    mapsUrl,
   };
   finalVenues.push(v);
   venuesByNormName.set(normalizeName(rr.name), v);
@@ -627,6 +617,19 @@ const multiPlatform = finalVenues.filter(v => {
   return count >= 2;
 });
 console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
+
+// Strip dead runtime fields (mapsUrl, inKind.tierNote, seated.notes) across all sources
+for (const v of finalVenues) {
+  delete v.mapsUrl;
+  if (v.inKind && 'tierNote' in v.inKind) {
+    const { tierNote: _tierNote, ...cleanInKind } = v.inKind;
+    v.inKind = cleanInKind;
+  }
+  if (v.seated && 'notes' in v.seated) {
+    const { notes: _notes, ...cleanSeated } = v.seated;
+    v.seated = cleanSeated;
+  }
+}
 
 // Write final combined venues.json
 fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
