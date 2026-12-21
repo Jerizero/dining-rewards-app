@@ -107,7 +107,7 @@ export function venueNextActions(
     out.push({
       program: 'inKind',
       kind: 'program',
-      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in credit.`,
+      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit on food and beverage only (excludes tax and tip).`,
       exclusivityGroup: 'in-app-exclusive',
       ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
     });

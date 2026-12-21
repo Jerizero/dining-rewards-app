@@ -27,6 +27,10 @@ function sanitizeCard(raw: unknown): CardProfile | null {
     id: c.id,
     name: c.name.trim(),
     diningMultiplier: clampMultiplier(Number(c.diningMultiplier)),
+    baseMultiplier:
+      typeof c.baseMultiplier === 'number' && Number.isFinite(c.baseMultiplier)
+        ? clampMultiplier(c.baseMultiplier, 1)
+        : 1,
     pointType,
     enabled: c.enabled !== false,
   };

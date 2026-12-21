@@ -325,6 +325,23 @@ export function pickBestDiningCard(
   evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
   return evaluatedCards[0] ?? null;
 }
+
+export function pickBestNonDiningCard(
+  cards: CardProfile[],
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+): EvaluatedCard | null {
+  const activeCards = cards.filter((c) => c.enabled !== false);
+  const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
+    const multiplier =
+      typeof card.baseMultiplier === 'number' && Number.isFinite(card.baseMultiplier)
+        ? clampMultiplier(card.baseMultiplier, 1)
+        : 1;
+    const pct = roundPercent(multiplier * getPointCpp(card.pointType, valuations));
+    return { card, multiplier, pct, isBiltRentDay: false };
+  });
+  evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
+  return evaluatedCards[0] ?? null;
+}
 export function calculateRankedStacks(
   venue: Venue,
   cards: CardProfile[],
@@ -444,19 +461,32 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const bestNonDiningEntry = pickBestNonDiningCard(activeCards, valuations);
+    const bestNonDiningCard = bestNonDiningEntry?.card;
+    const bestNonDiningCardPct = bestNonDiningEntry ? bestNonDiningEntry.pct : 0;
+    const bestNonDiningCardName = bestNonDiningCard ? bestNonDiningCard.name : 'None';
+    const bestNonDiningCardShort = bestNonDiningCard ? getCardShortName(bestNonDiningCard) : '';
+    const bestNonDiningCardPoints = !bestNonDiningCard
+      ? ''
+      : bestNonDiningCard.pointType === 'Cash Back'
+        ? `${bestNonDiningEntry!.multiplier}% Cash Back`
+        : `${bestNonDiningEntry!.multiplier}x ${bestNonDiningCard.pointType}`;
+    const rawVal = bestNonDiningCard ? roundPercent(bonus + bestNonDiningCardPct) : bonus;
+    const inKindWarnings = warnings.filter((w) => w.code !== 'rent-day-cap');
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% bonus${bestCard ? ' + card earn on credit purchase' : ''})`,
+      directive: `Pay in-app with inKind credit (${bonus}% bonus on food & beverage, excl. tax & tip${bestNonDiningCard ? ` + ${bestNonDiningCardShort} non-dining base earn` : ''})`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
-      recommendedCard: bestDiningCard,
+      recommendedCard: bestNonDiningCardName,
       details: [
-        `Pay check in the inKind app for ${bonus}% bonus credit`,
-        `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
+        `Pay check in the inKind app for ${bonus}% bonus credit on food and beverage only (excludes tax and tip)`,
+        bestNonDiningCard
+          ? `Buying inKind credit earns non-dining base spend (${bestNonDiningCardPoints} on ${bestNonDiningCardShort}, not dining multipliers)`
+          : 'Buying inKind credit earns non-dining base spend — enable a card in My Card Wallet to include base card earn',
       ],
-      warnings,
+      warnings: inKindWarnings,
       conflicts,
       freshness,
     });

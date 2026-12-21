@@ -154,6 +154,8 @@ test('venueNextActions flags inKind against Bilt & Seated and flags Seated booki
   const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
 
   assert.equal(byProgram.inKind.exclusivityGroup, 'in-app-exclusive');
+  assert.match(byProgram.inKind.action, /food and beverage only \(excludes tax and tip\)/i);
+  assert.doesNotMatch(byProgram.inKind.action, /Costco/i);
   assert.deepEqual(byProgram.inKind.conflictsWith, ['Bilt', 'Seated']);
   assert.match(byProgram.inKind.conflictNote ?? '', /forfeits card-linked rewards/i);
 
