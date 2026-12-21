@@ -19,6 +19,11 @@ import {
   handleFeedbackRequest,
 } from '../src/utils/feedbackHandler';
 import { POST } from '../api/feedback';
+import {
+  ASYNC_FONT_LINK_SELECTOR,
+  activateAsyncFontStylesheets,
+  type AsyncFontLink,
+} from '../src/utils/fonts';
 
 describe('feedback payload formatting & sanitization', () => {
   it('builds structured payload for venue-card with quick chips and free text', () => {
@@ -978,5 +983,162 @@ describe('vercel.json security headers', () => {
       const cacheControl = rule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
       assert.equal(cacheControl?.value, 'no-cache, no-store, must-revalidate');
     }
+  });
+});
+
+describe('async Google Fonts loading', () => {
+  const EXPECTED_FONTS_HREF =
+    'https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap';
+
+  it('configures non-blocking Google Fonts in index.html without inline handlers or unused weight 800', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+
+    assert.match(
+      html,
+      /<link\s+rel="preconnect"\s+href="https:\/\/fonts\.googleapis\.com"\s*\/>/,
+      'index.html must keep preconnect hint for fonts.googleapis.com'
+    );
+    assert.match(
+      html,
+      /<link\s+rel="preconnect"\s+href="https:\/\/fonts\.gstatic\.com"\s+crossorigin\s*\/>/,
+      'index.html must keep crossorigin preconnect hint for fonts.gstatic.com'
+    );
+
+    const htmlWithoutNoscript = html.replace(/<noscript>[\s\S]*?<\/noscript>/gi, '');
+    const asyncLinkMatch = htmlWithoutNoscript.match(
+      /<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/i
+    );
+    assert.ok(asyncLinkMatch, 'index.html must contain the primary Google Fonts stylesheet link');
+
+    const asyncLinkTag = asyncLinkMatch[0];
+    assert.ok(
+      asyncLinkTag.includes(`href="${EXPECTED_FONTS_HREF}"`),
+      'Google Fonts link must use updated URL without weight 800 and with display=swap'
+    );
+    assert.match(asyncLinkTag, /\brel="stylesheet"/, 'Google Fonts link must keep rel="stylesheet"');
+    assert.match(asyncLinkTag, /\bmedia="print"/, 'Google Fonts link must use media="print"');
+    assert.match(
+      asyncLinkTag,
+      /\bdata-async-fonts(?:\s|=|\/|>)/,
+      'Google Fonts link must include data-async-fonts attribute'
+    );
+    assert.doesNotMatch(
+      asyncLinkTag,
+      /\bon[a-z]+\s*=/i,
+      'Google Fonts link must not use inline event handlers blocked by script-src self'
+    );
+    assert.equal(
+      html.includes('800'),
+      false,
+      'index.html must not request unused Plus Jakarta Sans weight 800'
+    );
+
+    const noscriptMatch = html.match(/<noscript>([\s\S]*?)<\/noscript>/i);
+    assert.ok(noscriptMatch, 'index.html must include a <noscript> fallback for fonts');
+    const noscriptBody = noscriptMatch[1];
+    assert.ok(
+      noscriptBody.includes(`href="${EXPECTED_FONTS_HREF}"`),
+      '<noscript> fallback must load the updated Google Fonts URL'
+    );
+    assert.match(
+      noscriptBody,
+      /\brel="stylesheet"/,
+      '<noscript> fallback must declare rel="stylesheet"'
+    );
+    assert.doesNotMatch(
+      noscriptBody,
+      /\bmedia="print"/,
+      '<noscript> fallback must not restrict stylesheet to media="print"'
+    );
+  });
+
+  it('flips media to all immediately when link.sheet is already populated', () => {
+    let listenerCalls = 0;
+    const link: AsyncFontLink = {
+      media: 'print',
+      sheet: {},
+      addEventListener() {
+        listenerCalls += 1;
+      },
+    };
+
+    let queriedSelector = '';
+    activateAsyncFontStylesheets({
+      querySelectorAll(selector) {
+        queriedSelector = selector;
+        return [link];
+      },
+    });
+
+    assert.equal(queriedSelector, ASYNC_FONT_LINK_SELECTOR);
+    assert.equal(link.media, 'all');
+    assert.equal(listenerCalls, 0);
+  });
+
+  it('registers a one-time load listener and flips media to all when load fires asynchronously', () => {
+    const listeners: Array<{
+      type: string;
+      fn: () => void;
+      options?: { once?: boolean };
+    }> = [];
+    const link: AsyncFontLink = {
+      media: 'print',
+      sheet: null,
+      addEventListener(type, fn, options) {
+        listeners.push({ type, fn, options });
+      },
+    };
+
+    activateAsyncFontStylesheets({
+      querySelectorAll() {
+        return [link];
+      },
+    });
+
+    assert.equal(link.media, 'print');
+    assert.equal(listeners.length, 1);
+    assert.equal(listeners[0].type, 'load');
+    assert.deepEqual(listeners[0].options, { once: true });
+
+    listeners[0].fn();
+    assert.equal(link.media, 'all');
+  });
+
+  it('is idempotent when called twice before and after load', () => {
+    const listeners: Array<() => void> = [];
+    const link: AsyncFontLink = {
+      media: 'print',
+      sheet: null,
+      addEventListener(_type, fn) {
+        listeners.push(fn);
+      },
+    };
+    const root = {
+      querySelectorAll() {
+        return [link];
+      },
+    };
+
+    activateAsyncFontStylesheets(root);
+    activateAsyncFontStylesheets(root);
+    assert.equal(listeners.length, 1, 'must not register duplicate load listeners');
+
+    listeners[0]();
+    assert.equal(link.media, 'all');
+
+    activateAsyncFontStylesheets(root);
+    assert.equal(listeners.length, 1, 'must not register listeners after activation');
+    assert.equal(link.media, 'all');
+  });
+
+  it('handles missing matching links and null root without throwing', () => {
+    assert.doesNotThrow(() => {
+      activateAsyncFontStylesheets({
+        querySelectorAll() {
+          return [];
+        },
+      });
+      activateAsyncFontStylesheets(null);
+    });
   });
 });
