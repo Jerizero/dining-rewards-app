@@ -1,7 +1,7 @@
 import './domSetup';
 import './venueUi.test';
-import './filterFocusSuite';
-import './semanticStructureSuite';
+import './filterFocusSuite.test';
+import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
@@ -12,16 +12,21 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './walletOnboardingBanner.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
+import { WalletModal } from '../src/components/WalletModal';
+import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
+import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
+import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -614,6 +619,223 @@ describe('ImproveModal', () => {
       new RegExp(`${MAX_TEXT_LENGTH} characters or fewer`, 'i')
     );
   });
+
+  it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const firstRequest = createDeferred<Response>();
+      const secondRequest = createDeferred<Response>();
+      let fetchCalls = 0;
+
+      globalThis.fetch = (() => {
+        fetchCalls += 1;
+        return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+      await act(async () => typeInto(textarea, 'Hours are outdated'));
+
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitBtn.focus();
+      assert.equal(document.activeElement, submitBtn, 'submit button starts focused');
+
+      // Initial submit starts pending fetch
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.equal(fetchCalls, 1, 'initial submit triggers one fetch');
+      assert.equal(submitBtn.disabled, false, 'submit button does not use native disabled while sending');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), 'true', 'submit button sets aria-disabled while sending');
+      assert.equal(document.activeElement, submitBtn, 'focus stays on submit button while sending');
+
+      // Rapid repeat clicks and form submits while pending must not trigger duplicate fetches
+      await act(async () => {
+        submitBtn.click();
+        submitBtn.click();
+        dialog.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(fetchCalls, 1, 'duplicate submit attempts are ignored while request is pending');
+
+      // First submit fails
+      await act(async () => {
+        firstRequest.resolve(makeJsonResponse({ ok: false, error: 'Backend offline' }, 503));
+        await firstRequest.promise;
+      });
+
+      assert.ok(dialog.querySelector('[role="alert"]'), 'fallback alert renders on failure');
+      assert.equal(submitBtn.textContent?.trim(), 'Retry submit');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after failure');
+      assert.notEqual(document.activeElement, document.body, 'focus does not drop to document.body');
+      assert.equal(document.activeElement, submitBtn, 'focus remains on submit button after failed Submit');
+
+      // Retry submit while focused on submit button
+      await act(async () => {
+        submitBtn.click();
+      });
+      assert.equal(fetchCalls, 2, 'retry triggers second fetch');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), 'true', 'aria-disabled is set during retry');
+      assert.equal(document.activeElement, submitBtn, 'focus remains on submit button during retry');
+
+      // Retry also fails with a network error
+      await act(async () => {
+        secondRequest.reject(new TypeError('Failed to fetch'));
+        await secondRequest.promise.catch(() => {});
+      });
+
+      assert.equal(submitBtn.textContent?.trim(), 'Retry submit');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after retry failure');
+      assert.notEqual(document.activeElement, document.body, 'focus does not drop to document.body after retry failure');
+      assert.equal(document.activeElement, submitBtn, 'focus remains on submit button after failed Retry submit');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('restores focus to Copy report if focus left the dialog when failedState appears, without stealing in-dialog focus', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const firstRequest = createDeferred<Response>();
+      const secondRequest = createDeferred<Response>();
+      let fetchCalls = 0;
+
+      globalThis.fetch = (() => {
+        fetchCalls += 1;
+        return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => typeInto(textarea, 'Feedback with external focus drop'));
+
+      // 1. Focus leaves the dialog (blurred to body) while request is pending
+      submitBtn.focus();
+      await act(async () => {
+        submitBtn.click();
+      });
+      submitBtn.blur();
+      assert.equal(document.activeElement, document.body, 'focus moved outside dialog before failure');
+
+      await act(async () => {
+        firstRequest.resolve(makeJsonResponse({ ok: false, error: 'Service unavailable' }, 503));
+        await firstRequest.promise;
+      });
+
+      const copyBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Copy report')
+      )!;
+      assert.ok(copyBtn, 'Copy report button renders');
+      assert.equal(
+        document.activeElement,
+        copyBtn,
+        'fallback restores focus to Copy report when focus was outside the dialog'
+      );
+
+      // 2. Focus stays inside the dialog (on Cancel) while retry is pending -> must not jump away
+      const cancelBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Cancel'
+      )!;
+      await act(async () => {
+        submitBtn.click();
+      });
+      cancelBtn.focus();
+      assert.equal(document.activeElement, cancelBtn, 'user moved focus to Cancel while pending');
+
+      await act(async () => {
+        secondRequest.resolve(makeJsonResponse({ ok: false, error: 'Still unavailable' }, 503));
+        await secondRequest.promise;
+      });
+
+      assert.equal(
+        document.activeElement,
+        cancelBtn,
+        'focus stays on Cancel and does not jump to Copy report when already inside dialog'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('keeps focus on textarea when submitting via Cmd/Ctrl+Enter fails and applies muted styling while sending', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const deferred = createDeferred<Response>();
+      globalThis.fetch = (() => deferred.promise) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+      await act(async () => typeInto(textarea, 'Submitting via keyboard shortcut'));
+      textarea.focus();
+      assert.equal(document.activeElement, textarea);
+      assert.ok(submitBtn.className.includes('bg-emerald-500'), 'enabled submit uses emerald background');
+
+      await act(async () => {
+        textarea.dispatchEvent(
+          new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
+        );
+      });
+
+      assert.equal(submitBtn.getAttribute('aria-disabled'), 'true', 'submit sets aria-disabled while sending');
+      assert.ok(submitBtn.className.includes('bg-slate-800'), 'sending submit uses muted background');
+      assert.ok(submitBtn.className.includes('cursor-not-allowed'), 'sending submit uses not-allowed cursor');
+      assert.ok(!submitBtn.className.includes('bg-emerald-500'), 'sending submit removes conflicting emerald class');
+
+      await act(async () => {
+        deferred.resolve(makeJsonResponse({ ok: false, error: 'Unavailable' }, 503));
+        await deferred.promise;
+      });
+
+      assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after failure');
+      assert.ok(submitBtn.className.includes('bg-emerald-500'), 'enabled styling returns after failure');
+      assert.equal(
+        document.activeElement,
+        textarea,
+        'focus stays on textarea after Cmd/Ctrl+Enter failure instead of jumping'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {
@@ -826,7 +1048,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      const notice = container.querySelector('main [role="status"]');
+      const notice = container.querySelector('main div[role="status"]');
       assert.ok(notice, 'location notice banner renders after denied geolocation');
       assert.ok(notice.textContent?.includes('Location is off'), 'notice shows location-off copy');
 
@@ -842,7 +1064,7 @@ describe('Location notice dismiss control and retry guard', () => {
         dismissBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main [role="status"]'), null, 'banner is dismissed on click');
+      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner is dismissed on click');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by highest reward'),
         'sort order remains intact after dismissing banner'
@@ -855,7 +1077,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main [role="status"]'), null, 'banner stays hidden after granted lookup');
+      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner stays hidden after granted lookup');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'granted lookup after dismiss switches to proximity sort'
@@ -903,7 +1125,7 @@ describe('Location notice dismiss control and retry guard', () => {
       assert.equal(callCount, 1);
 
       const getTryAgain = () =>
-        Array.from(container.querySelectorAll('main [role="status"] button')).find(
+        Array.from(container.querySelectorAll('main div[role="status"] button')).find(
           (btn) => btn.textContent?.trim() === 'Try again'
         ) as HTMLButtonElement | undefined;
 
@@ -937,15 +1159,18 @@ describe('Location notice dismiss control and retry guard', () => {
         pending[0].err({ code: 3, PERMISSION_DENIED: 1 });
       });
 
-      assert.equal(container.querySelector('main [role="status"]'), null, 'stale error does not reopen location notice');
+      assert.equal(container.querySelector('main div[role="status"]'), null, 'stale error does not reopen location notice');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'proximity sort stays active after granted retry'
       );
 
-      // 4. Start a new pending lookup and unmount before it settles
+      // 4. Clear active proximity sort, start a new pending lookup, and unmount before it settles
       const nearMeReady = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
       assert.equal(nearMeReady.disabled, false, 'Near Me re-enables after active lookup completes');
+      await act(async () => {
+        nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
       await act(async () => {
         nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
@@ -966,5 +1191,364 @@ describe('Location notice dismiss control and retry guard', () => {
   });
 });
 
+describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
+  it('allows typing intermediate decimal strings like 1.5 and commits/clamps on blur or Enter', async () => {
+    const updates: Array<Record<string, number>> = [];
+    const noop = () => {};
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      return (
+        <WalletModal isOpen onClose={noop} cards={USER_CARDS} valuations={valuations}
+          onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => { updates.push({ ...next }); setValuations(next); }} />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness />));
+    assert.ok(container.textContent?.includes('6x Rent Day'), 'shows Rent Day badge at default 3x dining');
+    await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+    const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+    assert.equal(amexInput.value, '2');
+    const setVal = (val: string) => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(amexInput, val);
+      amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    for (const draft of ['1', '1.', '1.5']) {
+      await act(async () => setVal(draft));
+      assert.equal(amexInput.value, draft);
+      assert.equal(updates.length, 0);
+    }
+    await act(async () => { amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0]['Amex MR'], 1.5);
+    assert.equal(amexInput.value, '1.5');
+    await act(async () => setVal('9.5'));
+    await act(async () => { amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); });
+    assert.equal(updates.length, 2);
+    assert.equal(updates[1]['Amex MR'], 5);
+    assert.equal(amexInput.value, '5');
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
+    const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
+    const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />));
+    assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 6}x Rent Day`), 'shows Rent Day badge at default 3x dining');
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />));
+    assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 8}x`), 'shows edited dining total');
+    assert.ok(!container.textContent?.includes('Rent Day'), 'omits Rent Day suffix when diningMultiplier > rentDayMultiplier');
+    const noop = () => {};
+    await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+    assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <Header
+            userLocation={null}
+            locationLoading={false}
+            onLocateMe={noop}
+            isRentDay={true}
+            onToggleRentDay={noop}
+            hiddenCount={0}
+            onOpenHiddenModal={noop}
+            onOpenWalletModal={noop}
+            onOpenImprove={noop}
+            activeCardCount={1}
+            hasBiltCard={false}
+          />
+        )
+      );
+      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
+      assert.ok(rentDayBtn, 'Rent Day button renders');
+      assert.equal(rentDayBtn.disabled, true, 'Rent Day button is disabled when hasBiltCard=false');
+      assert.equal(rentDayBtn.getAttribute('aria-pressed'), 'false', 'disabled Rent Day button does not report aria-pressed=true');
+      const desktopLabel = rentDayBtn.querySelector('span.hidden');
+      assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
+      const sparkleIcon = rentDayBtn.querySelector('svg');
+      assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
 import './appErrorBoundary.test';
 import './closestSortReset.test';
+
+describe('Cross-tab hidden venues sync', () => {
+  it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
+    localStorage.clear();
+    const venueA = VENUES[0];
+    const venueB = VENUES[1];
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Verify initial hidden count reflects A and B
+      const hiddenBtnBefore = Array.from(container.querySelectorAll('header button')).find((b) =>
+        b.getAttribute('aria-label')?.includes('Hidden') || b.textContent?.includes('2')
+      );
+      assert.ok(hiddenBtnBefore, 'header shows hidden count when venues are hidden');
+
+      // Another tab clicks "restore all" (removes HIDDEN_KEY) and fires storage event
+      localStorage.removeItem(HIDDEN_KEY);
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: HIDDEN_KEY }));
+      });
+
+      // Now hide a visible venue in this tab; A and B must NOT be re-hidden
+      const hideBtn = container.querySelector<HTMLButtonElement>(
+        'main article button[aria-label*="Hide"], main article button[title*="Hide"]'
+      );
+      assert.ok(hideBtn, 'rendered venue card has a Hide button');
+      await act(async () => {
+        hideBtn.click();
+      });
+
+      const storedAfterHide = getHiddenVenueIds();
+      assert.equal(storedAfterHide.length, 1, 'only the newly hidden venue is stored');
+
+      // Another tab calls localStorage.clear() (fires storage event with key: null)
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+      });
+
+      assert.deepEqual(getHiddenVenueIds(), []);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('Cross-tab view state sync', () => {
+  it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Tab 1 selects West Village and enables same-day Rent Day override
+      const today = getLocalDateKey();
+      saveViewState({
+        searchQuery: '',
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'West Village',
+        openNowOnly: false,
+        platformFilter: 'all',
+        sortMode: 'top-reward',
+        isRentDay: true,
+        rentDayDate: today,
+      });
+
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
+      });
+
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Neighborhood"]'
+      );
+      assert.equal(neighborhoodSelect?.value, 'West Village');
+
+      // Tab 2 now toggles Open Now; West Village and Rent Day override must be preserved
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Open'
+      );
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => {
+        openNowBtn.click();
+      });
+
+      const savedAfterToggle = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(savedAfterToggle.openNowOnly, true);
+      assert.equal(savedAfterToggle.selectedNeighborhood, 'West Village');
+      assert.equal(savedAfterToggle.isRentDay, true);
+      assert.equal(savedAfterToggle.rentDayDate, today);
+
+      // Tab 1 clears localStorage (key: null) -> Tab 2 resets to defaults without re-writing cleared key
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+      });
+
+      assert.equal(neighborhoodSelect?.value, 'All');
+      assert.equal(localStorage.getItem(VIEW_STATE_KEY), null);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('preserves another tab filters when a stale tab toggles Open Now before storage event fires', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      saveViewState({ selectedNeighborhood: 'West Village' });
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => { openNowBtn.click(); });
+      const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(saved.openNowOnly, true);
+      assert.equal(saved.selectedNeighborhood, 'West Village');
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not resurrect cleared hidden venues when a stale tab hides a venue before storage event fires', async () => {
+    localStorage.clear();
+    const [venueA, venueB] = VENUES;
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      localStorage.removeItem(HIDDEN_KEY);
+      const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label*="Hide"], main article button[title*="Hide"]');
+      assert.ok(hideBtn, 'rendered venue card has a Hide button');
+      await act(async () => { hideBtn.click(); });
+      const storedAfterHide = getHiddenVenueIds();
+      assert.equal(storedAfterHide.length, 1);
+      assert.equal(storedAfterHide.includes(venueA.id), false);
+      assert.equal(storedAfterHide.includes(venueB.id), false);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('hydrates stale React filters from storage before persisting a local toggle so UI matches storage', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      saveViewState({ selectedNeighborhood: 'West Village' });
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
+      assert.equal(neighborhoodSelect?.value, 'All');
+      const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
+      assert.ok(openNowBtn, 'FilterBar renders Open button');
+      await act(async () => { openNowBtn.click(); });
+      assert.equal(neighborhoodSelect?.value, 'West Village');
+      const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(saved.selectedNeighborhood, 'West Village');
+      assert.equal(saved.openNowOnly, true);
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('syncs edited fields from another tab after successful persist, and preserves unsaved fields on write failure', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const origStorage = globalThis.localStorage;
+    const origErr = console.error;
+    const setLS = (value: unknown) =>
+      Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+    try {
+      await act(async () => root.render(<App />));
+      const searchInput = container.querySelector<HTMLInputElement>('search input')!;
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+
+      await act(async () => {
+        setSelect?.call(neighborhoodSelect, 'SoHo');
+        neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+        setInput?.call(searchInput, 'ramen');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(neighborhoodSelect.value, 'SoHo');
+      assert.equal(searchInput.value, 'ramen');
+
+      saveViewState({ selectedNeighborhood: 'West Village', searchQuery: '' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(neighborhoodSelect.value, 'West Village');
+      assert.equal(searchInput.value, '');
+
+      console.error = () => {};
+      setLS({
+        getItem: (k: string) => origStorage.getItem(k),
+        setItem: () => { throw new Error('QuotaExceededError'); },
+        removeItem: (k: string) => origStorage.removeItem(k),
+        clear: () => origStorage.clear(),
+      });
+      await act(async () => {
+        setInput?.call(searchInput, 'sushi');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      setLS(origStorage);
+      saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(searchInput.value, 'sushi');
+      assert.equal(neighborhoodSelect.value, 'SoHo');
+    } finally {
+      setLS(origStorage);
+      console.error = origErr;
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('persists Open Now and Rent Day toggles once per click under React.StrictMode', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const orig = globalThis.localStorage;
+    let writes = 0;
+    const setLS = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
+    setLS({ getItem: (k: string) => orig.getItem(k), setItem: (k: string, v: string) => { if (k === VIEW_STATE_KEY) writes += 1; orig.setItem(k, v); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
+    try {
+      await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+      const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
+      const rentBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
+      const initialRent = rentBtn.getAttribute('aria-pressed') === 'true';
+      await act(async () => { openBtn.click(); });
+      assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
+      await act(async () => { rentBtn.click(); });
+      assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
+    } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+  });
+});

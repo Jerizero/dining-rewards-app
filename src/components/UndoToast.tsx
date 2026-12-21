@@ -1,7 +1,7 @@
 import React, { RefObject, useCallback, useEffect, useRef } from 'react';
 import { EyeOff, RotateCcw, X } from 'lucide-react';
 
-export interface UndoToastProps {
+interface UndoToastProps {
   message: string;
   onUndo: () => void;
   onDismiss: () => void;
