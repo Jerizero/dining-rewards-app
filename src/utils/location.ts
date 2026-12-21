@@ -19,7 +19,6 @@ export function resolveEffectiveSortMode(
 
 export interface LocationOutcome {
   userLocation: { lat: number; lng: number } | null;
-  setClosest: boolean;
   notice: string | null;
 }
 
@@ -28,9 +27,9 @@ export const LOCATION_OFF_NOTICE =
 
 export function locationOutcome(result: LocationResult): LocationOutcome {
   if (result.kind === 'granted') {
-    return { userLocation: { lat: result.lat, lng: result.lng }, setClosest: true, notice: null };
+    return { userLocation: { lat: result.lat, lng: result.lng }, notice: null };
   }
-  return { userLocation: null, setClosest: false, notice: LOCATION_OFF_NOTICE };
+  return { userLocation: null, notice: LOCATION_OFF_NOTICE };
 }
 
 export interface GeoLike {
