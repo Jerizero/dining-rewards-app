@@ -190,4 +190,15 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       );
     }
   });
+
+  it('falls back to calculateRankedStacks when an empty rankedStacks array is passed', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay rankedStacks={[]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Swagat/);
+        assert.match(text, /1,000 pt cap/);
+      }
+    );
+  });
 });
