@@ -1,7 +1,7 @@
 import './domSetup';
 import './venueUi.test';
-import './filterFocusSuite';
-import './semanticStructureSuite';
+import './filterFocusSuite.test';
+import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';

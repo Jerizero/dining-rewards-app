@@ -1,5 +1,5 @@
 import './domSetup';
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
@@ -111,8 +111,24 @@ describe('resolveEffectiveSortMode', () => {
 });
 
 describe('Closest toggle geolocation & unified reset', () => {
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const originalGeolocationDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+
   beforeEach(() => {
     installLocalStorage();
+  });
+
+  afterEach(() => {
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
+    if (originalGeolocationDescriptor) {
+      Object.defineProperty(navigator, 'geolocation', originalGeolocationDescriptor);
+    } else {
+      delete (navigator as unknown as Record<string, unknown>).geolocation;
+    }
   });
 
   it('requests geolocation on Closest toggle, locks duplicate clicks while pending, and keeps top-reward order until resolved', async () => {
