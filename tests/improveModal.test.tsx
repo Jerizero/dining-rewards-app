@@ -615,6 +615,223 @@ describe('ImproveModal', () => {
       new RegExp(`${MAX_TEXT_LENGTH} characters or fewer`, 'i')
     );
   });
+
+  it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const firstRequest = createDeferred<Response>();
+      const secondRequest = createDeferred<Response>();
+      let fetchCalls = 0;
+
+      globalThis.fetch = (() => {
+        fetchCalls += 1;
+        return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+      await act(async () => typeInto(textarea, 'Hours are outdated'));
+
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitBtn.focus();
+      assert.equal(document.activeElement, submitBtn, 'submit button starts focused');
+
+      // Initial submit starts pending fetch
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.equal(fetchCalls, 1, 'initial submit triggers one fetch');
+      assert.equal(submitBtn.disabled, false, 'submit button does not use native disabled while sending');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), 'true', 'submit button sets aria-disabled while sending');
+      assert.equal(document.activeElement, submitBtn, 'focus stays on submit button while sending');
+
+      // Rapid repeat clicks and form submits while pending must not trigger duplicate fetches
+      await act(async () => {
+        submitBtn.click();
+        submitBtn.click();
+        dialog.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(fetchCalls, 1, 'duplicate submit attempts are ignored while request is pending');
+
+      // First submit fails
+      await act(async () => {
+        firstRequest.resolve(makeJsonResponse({ ok: false, error: 'Backend offline' }, 503));
+        await firstRequest.promise;
+      });
+
+      assert.ok(dialog.querySelector('[role="alert"]'), 'fallback alert renders on failure');
+      assert.equal(submitBtn.textContent?.trim(), 'Retry submit');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after failure');
+      assert.notEqual(document.activeElement, document.body, 'focus does not drop to document.body');
+      assert.equal(document.activeElement, submitBtn, 'focus remains on submit button after failed Submit');
+
+      // Retry submit while focused on submit button
+      await act(async () => {
+        submitBtn.click();
+      });
+      assert.equal(fetchCalls, 2, 'retry triggers second fetch');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), 'true', 'aria-disabled is set during retry');
+      assert.equal(document.activeElement, submitBtn, 'focus remains on submit button during retry');
+
+      // Retry also fails with a network error
+      await act(async () => {
+        secondRequest.reject(new TypeError('Failed to fetch'));
+        await secondRequest.promise.catch(() => {});
+      });
+
+      assert.equal(submitBtn.textContent?.trim(), 'Retry submit');
+      assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after retry failure');
+      assert.notEqual(document.activeElement, document.body, 'focus does not drop to document.body after retry failure');
+      assert.equal(document.activeElement, submitBtn, 'focus remains on submit button after failed Retry submit');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('restores focus to Copy report if focus left the dialog when failedState appears, without stealing in-dialog focus', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const firstRequest = createDeferred<Response>();
+      const secondRequest = createDeferred<Response>();
+      let fetchCalls = 0;
+
+      globalThis.fetch = (() => {
+        fetchCalls += 1;
+        return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => typeInto(textarea, 'Feedback with external focus drop'));
+
+      // 1. Focus leaves the dialog (blurred to body) while request is pending
+      submitBtn.focus();
+      await act(async () => {
+        submitBtn.click();
+      });
+      submitBtn.blur();
+      assert.equal(document.activeElement, document.body, 'focus moved outside dialog before failure');
+
+      await act(async () => {
+        firstRequest.resolve(makeJsonResponse({ ok: false, error: 'Service unavailable' }, 503));
+        await firstRequest.promise;
+      });
+
+      const copyBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Copy report')
+      )!;
+      assert.ok(copyBtn, 'Copy report button renders');
+      assert.equal(
+        document.activeElement,
+        copyBtn,
+        'fallback restores focus to Copy report when focus was outside the dialog'
+      );
+
+      // 2. Focus stays inside the dialog (on Cancel) while retry is pending -> must not jump away
+      const cancelBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Cancel'
+      )!;
+      await act(async () => {
+        submitBtn.click();
+      });
+      cancelBtn.focus();
+      assert.equal(document.activeElement, cancelBtn, 'user moved focus to Cancel while pending');
+
+      await act(async () => {
+        secondRequest.resolve(makeJsonResponse({ ok: false, error: 'Still unavailable' }, 503));
+        await secondRequest.promise;
+      });
+
+      assert.equal(
+        document.activeElement,
+        cancelBtn,
+        'focus stays on Cancel and does not jump to Copy report when already inside dialog'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('keeps focus on textarea when submitting via Cmd/Ctrl+Enter fails and applies muted styling while sending', async () => {
+    const originalFetch = globalThis.fetch;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      const deferred = createDeferred<Response>();
+      globalThis.fetch = (() => deferred.promise) as typeof fetch;
+
+      await act(async () =>
+        root.render(
+          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+      await act(async () => typeInto(textarea, 'Submitting via keyboard shortcut'));
+      textarea.focus();
+      assert.equal(document.activeElement, textarea);
+      assert.ok(submitBtn.className.includes('bg-emerald-500'), 'enabled submit uses emerald background');
+
+      await act(async () => {
+        textarea.dispatchEvent(
+          new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
+        );
+      });
+
+      assert.equal(submitBtn.getAttribute('aria-disabled'), 'true', 'submit sets aria-disabled while sending');
+      assert.ok(submitBtn.className.includes('bg-slate-800'), 'sending submit uses muted background');
+      assert.ok(submitBtn.className.includes('cursor-not-allowed'), 'sending submit uses not-allowed cursor');
+      assert.ok(!submitBtn.className.includes('bg-emerald-500'), 'sending submit removes conflicting emerald class');
+
+      await act(async () => {
+        deferred.resolve(makeJsonResponse({ ok: false, error: 'Unavailable' }, 503));
+        await deferred.promise;
+      });
+
+      assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after failure');
+      assert.ok(submitBtn.className.includes('bg-emerald-500'), 'enabled styling returns after failure');
+      assert.equal(
+        document.activeElement,
+        textarea,
+        'focus stays on textarea after Cmd/Ctrl+Enter failure instead of jumping'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {
