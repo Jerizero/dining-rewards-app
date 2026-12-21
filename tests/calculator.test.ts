@@ -2245,7 +2245,7 @@ test('USER_CARDS covers all 5 pointType ecosystems including CapOne Miles preset
     assert.ok(covered.has(pt), `Expected USER_CARDS to include preset for ${pt}`);
   }
   const savor = USER_CARDS.find((c) => c.id === 'capone-savor');
-  assert.ok(savor && savor.diningMultiplier === 3 && savor.pointType === 'CapOne Miles');
+  assert.ok(savor && savor.diningMultiplier === 3 && savor.pointType === 'Cash Back');
   const vx = USER_CARDS.find((c) => c.id === 'capone-vx');
   assert.ok(vx && vx.diningMultiplier === 2 && vx.pointType === 'CapOne Miles');
   const csp = USER_CARDS.find((c) => c.id === 'csp');
@@ -2285,6 +2285,7 @@ test('calculateBestStack dynamically scores CapOne, custom cards, edited multipl
     'Bilt Points': 1.0,
     'Chase UR': 1.0,
     'CapOne Miles': 1.0,
+    'Citi TYP': 1.0,
     'Cash Back': 1.0,
   };
   const atLowCpp = calculateBestStack(venue, USER_CARDS, false, atCashCpp);
@@ -2544,6 +2545,80 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
     const reloaded = loadWalletCards(USER_CARDS);
     assert.equal(reloaded.find((c) => c.id === 'amex-gold')?.enabled, true);
     assert.equal(loadPointValuations()['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('Citi TYP valuation, Savor Cash Back vs CapOne Miles scoring, Bilt Rewards Network note, and legacy storage compatibility', async () => {
+  const { BILT_REWARDS_NETWORK_NOTE, getPointCpp } = await import('../src/utils/calculator');
+  const { loadDiningCredits, saveDiningCredits, DINING_CREDITS_KEY } = await import('../src/utils/storage');
+
+  // 1. Citi TYP default valuation (1.8 cpp) and ranking
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Citi TYP'], 1.8);
+  assert.equal(getPointCpp('Citi TYP', DEFAULT_POINT_VALUATIONS), 1.8);
+  assert.equal(getPointCpp('TYP', DEFAULT_POINT_VALUATIONS), 1.8);
+  const citiWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'custom-citi', name: 'Citi Custom Cash', diningMultiplier: 5, pointType: 'Citi TYP', enabled: true, isCustom: true },
+  ];
+  const citiWins = calculateBestStack(baseVenue, citiWallet, false, DEFAULT_POINT_VALUATIONS);
+  assert.equal(citiWins.recommendedCard, 'Citi Custom Cash');
+  assert.equal(citiWins.rawPercentValue, 9.0);
+  const citiLowered = calculateBestStack(baseVenue, citiWallet, false, { ...DEFAULT_POINT_VALUATIONS, 'Citi TYP': 1.0 });
+  assert.equal(citiLowered.recommendedCard, 'American Express Gold');
+  assert.equal(citiLowered.rawPercentValue, 8.0);
+
+  // 2. Fresh capone-savor scores 3.0% (Cash Back) and toggled CapOne Miles scores 5.4%
+  const defaultSavor = USER_CARDS.find((c) => c.id === 'capone-savor')!;
+  const savorCash = calculateBestStack(baseVenue, [{ ...defaultSavor, enabled: true }], false, DEFAULT_POINT_VALUATIONS);
+  assert.equal(savorCash.rawPercentValue, 3.0);
+  const savorMiles = calculateBestStack(
+    baseVenue,
+    [{ ...defaultSavor, pointType: 'CapOne Miles', enabled: true }],
+    false,
+    DEFAULT_POINT_VALUATIONS
+  );
+  assert.equal(savorMiles.rawPercentValue, 5.4);
+
+  // 3. Bilt Neighborhood Dining stack includes Rewards Network exclusivity note
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltStack = calculateBestStack(biltVenue, citiWallet, false, DEFAULT_POINT_VALUATIONS);
+  assert.ok(biltStack.details.includes(BILT_REWARDS_NETWORK_NOTE));
+
+  // 4. Legacy localStorage without Citi TYP merges cleanly & preserves saved Savor mode
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  try {
+    store.set(
+      'dining_arbitrage_valuations_v1',
+      JSON.stringify({ 'Amex MR': 1.6, 'Bilt Points': 1.7, 'Chase UR': 1.9, 'CapOne Miles': 1.5, 'Cash Back': 1.0 })
+    );
+    const mergedVals = loadPointValuations();
+    assert.equal(mergedVals['Amex MR'], 1.6);
+    assert.equal(mergedVals['Citi TYP'], 1.8);
+
+    store.set(
+      'dining_arbitrage_cards_v2',
+      JSON.stringify([{ id: 'capone-savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles', enabled: true }])
+    );
+    const savedCards = loadWalletCards(USER_CARDS);
+    assert.equal(savedCards.find((c) => c.id === 'capone-savor')?.pointType, 'CapOne Miles');
+
+    saveDiningCredits({ resy: { enabled: true, label: 'Amex Resy' }, opentable: { enabled: false, label: 'OpenTable credit' } });
+    assert.equal(loadDiningCredits().resy.enabled, true);
+    assert.equal(loadDiningCredits().resy.label, 'Amex Resy');
+    clearAppStorage();
+    assert.equal(store.has(DINING_CREDITS_KEY), false);
+    assert.equal(loadDiningCredits().resy.enabled, false);
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }

@@ -16,6 +16,9 @@ const RENT_DAY_CAP_WARNING: RecommendationWarning = {
     'Bilt Rent Day 2x caps at 1,000 bonus pts ($333.33 spend). Bonus earn drops after $333.33 and Amex Gold wins above $692.31.',
 };
 
+export const BILT_REWARDS_NETWORK_NOTE =
+  'Rewards Network note: Linking a card to Bilt Dining unlinks it from other Rewards Network portals (AAdvantage Dining, Delta SkyMiles Dining, Rakuten Dining).';
+
 /** Deterministic exclusivity map for overlapping dining reward programs. */
 const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   {
@@ -65,6 +68,7 @@ export const POINT_TYPE_CENTS_PER_POINT: PointValuations = {
   'Bilt Points': 1.8,
   'Chase UR': 2.0,
   'CapOne Miles': 1.8,
+  'Citi TYP': 1.8,
   'Cash Back': 1.0,
 };
 
@@ -106,6 +110,9 @@ export function getPointCpp(
   if (pointType === 'Bilt') return clampValuation(valuations['Bilt Points'], DEFAULT_POINT_VALUATIONS['Bilt Points']);
   if (pointType === 'UR') return clampValuation(valuations['Chase UR'], DEFAULT_POINT_VALUATIONS['Chase UR']);
   if (pointType === 'CapOne') return clampValuation(valuations['CapOne Miles'], DEFAULT_POINT_VALUATIONS['CapOne Miles']);
+  if (pointType === 'Citi TYP' || pointType === 'TYP') {
+    return clampValuation(valuations['Citi TYP'], DEFAULT_POINT_VALUATIONS['Citi TYP']);
+  }
   return 1.0;
 }
 
@@ -494,6 +501,7 @@ export function calculateRankedStacks(
           ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
+      details.push(BILT_REWARDS_NETWORK_NOTE);
     }
     candidates.push({
       primaryPlatform: 'Seated',
@@ -530,6 +538,7 @@ export function calculateRankedStacks(
       details: [
         `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
         `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
+        ...(biltDiningBonusPts > 0 ? [BILT_REWARDS_NETWORK_NOTE] : []),
       ],
       warnings,
       conflicts,
@@ -576,6 +585,7 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    details.push(BILT_REWARDS_NETWORK_NOTE);
     candidates.push({
       primaryPlatform: 'Bilt',
       headline,
@@ -607,6 +617,7 @@ export function calculateRankedStacks(
     details.push(venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks');
     if (stackBilt) {
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
+      details.push(BILT_REWARDS_NETWORK_NOTE);
     }
     candidates.push({
       primaryPlatform: 'Blackbird',

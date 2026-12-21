@@ -12,9 +12,10 @@ import {
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
+import { getVenueCreditBadgeLabel } from '../utils/nextActions';
 import { CATALOG_AS_OF } from '../data/venues';
 
 interface VenueCardProps {
@@ -22,6 +23,7 @@ interface VenueCardProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   valuations?: PointValuations;
+  diningCredits?: DiningCreditPreferences;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -38,6 +40,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   userCards,
   isRentDay,
   valuations,
+  diningCredits,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -68,6 +71,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
+  const creditBadge = getVenueCreditBadgeLabel(venue.bookingUrl, diningCredits);
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -449,6 +453,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           {resyVisible && venue.resyRewards && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
               Resy Rewards +{venue.resyRewards.bonusMultiplier || 4}x MR
+            </span>
+          )}
+          {creditBadge && (
+            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/35">
+              {creditBadge}
             </span>
           )}
           <span

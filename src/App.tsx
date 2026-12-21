@@ -10,7 +10,7 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointType, PointValuations, DiningCreditPreferences } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -21,6 +21,7 @@ import {
   CARDS_V2_KEY,
   VALUATIONS_KEY,
   WALLET_CONFIRMED_KEY,
+  DINING_CREDITS_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
   type PersistedViewState,
@@ -35,6 +36,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadDiningCredits,
+  saveDiningCredits,
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
@@ -118,6 +121,7 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [diningCredits, setDiningCredits] = useState<DiningCreditPreferences>(() => loadDiningCredits());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
@@ -264,6 +268,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === DINING_CREDITS_KEY) {
+        setDiningCredits(loadDiningCredits());
+      }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
@@ -333,6 +340,18 @@ export const App: React.FC = () => {
     setWalletConfirmed(true);
   };
 
+  const handleUpdateCardPointType = (cardId: string, pointType: PointType) => {
+    setCards((prev) => {
+      const updated = prev.map((c) =>
+        c.id === cardId ? { ...c, pointType } : c
+      );
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
   const handleAddCustomCard = (card: CardProfile) => {
     setCards((prev) => {
       const updated = [...prev, card];
@@ -356,6 +375,11 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateDiningCredits = (next: DiningCreditPreferences) => {
+    setDiningCredits(next);
+    saveDiningCredits(next);
   };
 
   const handleConfirmWalletDefaults = useCallback(() => {
@@ -832,6 +856,7 @@ export const App: React.FC = () => {
                 userCards={cards}
                 isRentDay={isRentDay}
                 valuations={valuations}
+                diningCredits={diningCredits}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -881,6 +906,7 @@ export const App: React.FC = () => {
         userCards={cards}
         isRentDay={isRentDay}
         valuations={valuations}
+        diningCredits={diningCredits}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
@@ -900,11 +926,14 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        diningCredits={diningCredits}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
+        onUpdateCardPointType={handleUpdateCardPointType}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateDiningCredits={handleUpdateDiningCredits}
       />
 
       {/* Improve / Flag Feedback Modal */}
