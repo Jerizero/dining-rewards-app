@@ -54,7 +54,7 @@ export type Neighborhood =
   | 'Area unknown'
   | (string & {});
 
-export type SortMode = 'top-reward' | 'closest' | 'price-asc' | 'name';
+export type SortMode = 'top-reward' | 'closest';
 
 export type ViewMode = 'list' | 'map';
 
@@ -139,13 +139,18 @@ export interface Venue {
   bookingUrl?: string;
 }
 
+export type PointType = 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles';
+
+export type PointValuations = Record<PointType, number>;
+
 export interface CardProfile {
   id: string;
   name: string;
   diningMultiplier: number;
   rentDayMultiplier?: number;
-  pointType: 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles';
+  pointType: PointType;
   enabled?: boolean;
+  isCustom?: boolean;
 }
 
 export interface RecommendationWarning {
