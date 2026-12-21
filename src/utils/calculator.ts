@@ -469,7 +469,7 @@ export function calculateRankedStacks(
     const hasRange = maxReward !== undefined && maxReward > baseReward;
     const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
     const stackBilt = biltDiningBonusPts > 0;
-    const biltIsProxy = venue.bilt?.verified === false;
+    const biltIsProxy = venue.bilt?.verified !== true;
     const rawVal = roundPercent(baseReward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0));
     const cardClause = stackBilt
       ? biltIsProxy
@@ -540,7 +540,7 @@ export function calculateRankedStacks(
   // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
   if (biltActive && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
-    const isProxy = venue.bilt.verified === false;
+    const isProxy = venue.bilt.verified !== true;
     const usingBilt = Boolean(bestCard && isBiltPointsCard(bestCard));
     const totalPts = usingBilt ? basePts + bestCardMult : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);

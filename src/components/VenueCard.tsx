@@ -89,8 +89,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       case 'Bilt':
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: venue.bilt?.verified === false
+          label: venue.bilt?.verified !== true ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: venue.bilt?.verified !== true
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
@@ -418,7 +418,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           })()}
 
           {biltVisible && venue.bilt && (() => {
-            const isProxy = venue.bilt.verified === false;
+            const isProxy = venue.bilt.verified !== true;
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard

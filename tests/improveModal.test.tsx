@@ -1234,7 +1234,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
   });
 
   it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
-    const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
+    const rawBiltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
+    const biltVenue = { ...rawBiltVenue, bilt: { ...rawBiltVenue.bilt!, verified: true } };
     const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
     const container = document.createElement('div');
     document.body.appendChild(container);

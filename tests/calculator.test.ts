@@ -115,7 +115,7 @@ test('calculateBestStack picks highest arbitrage platform (incl. Seated+Bilt+Ame
     ...baseVenue,
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, rewardPercentage: 15, bookingRequired: false },
-    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
   };
   const regular = calculateBestStack(overlapped, cards, false);
   // Seated (15%) + Amex Gold 4x (8%) + Bilt Neighborhood Dining 5x (9%) = 32% beats inKind (26%)
@@ -125,7 +125,7 @@ test('calculateBestStack picks highest arbitrage platform (incl. Seated+Bilt+Ame
   assert.ok(regular.details.some((d) => d.includes('Also on:')));
 
   const rentDayOnlyBilt = calculateBestStack(
-    { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } },
+    { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true } },
     cards,
     true
   );
@@ -166,7 +166,7 @@ test('calculateBestStack respects disabled Bilt, disabled Amex Gold, Rent Day, a
   // Bilt-primary venue with Bilt + Amex Gold disabled -> uses CSR (3x Chase UR + 3x Bilt = 6x)
   const biltVenue: Venue = {
     ...baseVenue,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
   const biltNoBiltNoAmex = calculateBestStack(biltVenue, noBiltNoAmex, true);
   assert.equal(biltNoBiltNoAmex.primaryPlatform, 'Bilt');
@@ -705,7 +705,7 @@ test('next actions cover each available program with its own number, directions 
     cuisine: 'Italian', priceRange: '$$', description: '', hours: [],
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, rewardPercentage: 15, bookingRequired: true },
-    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
     blackbird: { available: true, flyEarn: 50 },
     bookingUrl: 'https://example.test/book',
   };
@@ -779,6 +779,39 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   const biltCardStack = calculateBestStack(proxyBiltOnly, biltCardOnly, false);
   assert.match(biltCardStack.headline, /~6x Bilt Points.*unverified/i);
   assert.match(biltCardStack.effectiveValue, /^~6x/);
+});
+
+test('calculateBestStack fails closed when bilt.verified is undefined and keeps confirmed copy only when verified is true', () => {
+  const unverifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true };
+  const confirmedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true };
+
+  // Seated + Bilt with verified: undefined fails closed with proxy warning while keeping math unchanged
+  const seatedUnverified = calculateBestStack(
+    { ...baseVenue, seated: { available: true, rewardPercentage: 10, bookingRequired: false }, bilt: unverifiedBilt },
+    cards,
+    false
+  );
+  assert.equal(seatedUnverified.primaryPlatform, 'Seated');
+  assert.equal(seatedUnverified.rawPercentValue, 23);
+  assert.match(seatedUnverified.directive, /confirm Bilt in app/i);
+  assert.ok(seatedUnverified.details.some((d) => /unverified proxy/i.test(d)));
+
+  // Bilt-only with verified: undefined matches verified: false across standard, Bilt-card, and empty wallets
+  const biltUndefined = calculateBestStack({ ...baseVenue, bilt: unverifiedBilt }, cards, false);
+  assert.equal(biltUndefined.rawPercentValue, 13);
+  assert.match(biltUndefined.headline, /~3x Bilt \+ 4x MR \(unverified\)/);
+  assert.match(biltUndefined.directive, /confirm Bilt in app/i);
+
+  const biltEmpty = calculateBestStack({ ...baseVenue, bilt: unverifiedBilt }, [], false);
+  assert.equal(biltEmpty.rawPercentValue, 5);
+  assert.match(biltEmpty.headline, /~\+3x Bilt Neighborhood Dining \(unverified\)/);
+  assert.match(biltEmpty.directive, /confirm Bilt in app/i);
+
+  // verified: true keeps confirmed copy without tilde or unverified tag
+  const biltConfirmed = calculateBestStack({ ...baseVenue, bilt: confirmedBilt }, cards, false);
+  assert.equal(biltConfirmed.rawPercentValue, 13);
+  assert.equal(biltConfirmed.headline, '3x Bilt + 4x MR');
+  assert.doesNotMatch(biltConfirmed.directive, /confirm Bilt in app/i);
 });
 
 test('venue with no programs still gets directions, and no booking action without a bookingUrl', () => {
@@ -2017,7 +2050,7 @@ test('Bilt Neighborhood Dining only combines Nx with Bilt Points cards and keeps
   const biltVenue: Venue = {
     ...baseVenue,
     id: 'bilt-only',
-    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
   };
 
   // Cash-back card (Robinhood 3%) must not be summed as 5 + 3 = 8x
@@ -2133,7 +2166,7 @@ test('program-scoped ranking on shipped catalog leads every filtered venue with 
 });
 
 // Wallet card stacking math across single-card and empty wallets
-const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true } };
+const biltVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true } };
 const resyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
 const seatedVenue: Venue = { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false } };
 

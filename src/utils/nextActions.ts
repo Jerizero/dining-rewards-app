@@ -137,7 +137,7 @@ export function venueNextActions(
     });
   }
   if (hasBilt && venue.bilt) {
-    const isProxy = venue.bilt.verified === false;
+    const isProxy = venue.bilt.verified !== true;
     const tilde = isProxy ? '~' : '';
     const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
     const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
