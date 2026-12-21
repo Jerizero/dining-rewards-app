@@ -29,6 +29,8 @@ interface VenueCardProps {
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
+  isSelected?: boolean;
+  onSelectVenue?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
 }
@@ -45,6 +47,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   onHideVenue,
   onFlagVenue,
   onShowDetails,
+  isSelected = false,
+  onSelectVenue,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -161,10 +165,26 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
         : null;
 
+  const handleCardClick = onSelectVenue
+    ? (e: React.MouseEvent<HTMLElement>) => {
+        if ((e.target as HTMLElement | null)?.closest('a, button, input, select, textarea')) {
+          return;
+        }
+        onSelectVenue(venue);
+      }
+    : undefined;
+
   return (
     <article
       aria-labelledby={headingId}
-      className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80"
+      aria-current={isSelected ? 'true' : undefined}
+      data-venue-card={venue.id}
+      onClick={handleCardClick}
+      className={`bg-[#141923] border rounded-xl overflow-hidden shadow-sm transition-colors duration-150 scroll-mt-[calc(var(--sticky-chrome-offset,10rem)+1rem)] ${
+        isSelected
+          ? 'border-emerald-400/80 ring-1 ring-emerald-400/40'
+          : 'border-slate-700/60 hover:border-slate-500/80'
+      }${onSelectVenue ? ' cursor-pointer' : ''}`}
     >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">

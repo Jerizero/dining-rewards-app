@@ -3,12 +3,14 @@ import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
 import { VenueDetailModal } from './components/VenueDetailModal';
+import { DesktopStackWorkbench } from './components/DesktopStackWorkbench';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
+import { useDesktopWorkbenchKeys } from './hooks/useDesktopWorkbenchKeys';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
@@ -111,9 +113,29 @@ export const App: React.FC = () => {
   >(null);
 
   const mainRef = useRef<HTMLElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
+
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  );
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setIsDesktop(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    mq.addListener?.(sync);
+    return () => mq.removeListener?.(sync);
+  }, []);
 
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
@@ -496,8 +518,32 @@ export const App: React.FC = () => {
     setFeedbackTarget({ surface: 'venue-card', venue });
   }, []);
 
-  const handleShowDetails = useCallback((venue: Venue) => {
-    setDetailVenue(venue);
+  const handleShowDetails = useCallback(
+    (venue: Venue) => {
+      if (isDesktop) {
+        setSelectedVenueId(venue.id);
+        return;
+      }
+      setDetailVenue(venue);
+    },
+    [isDesktop]
+  );
+
+  const handleSelectVenue = useCallback((venue: Venue) => {
+    setSelectedVenueId(venue.id);
+  }, []);
+
+  const scrollToVenueCard = useCallback((venueId: string) => {
+    const cards = mainRef.current?.querySelectorAll<HTMLElement>('article[data-venue-card]');
+    if (!cards) return;
+    for (const card of cards) {
+      if (card.getAttribute('data-venue-card') === venueId) {
+        if (typeof card.scrollIntoView === 'function') {
+          card.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+    }
   }, []);
 
   // Undo hide action (LIFO)
@@ -620,7 +666,38 @@ export const App: React.FC = () => {
     () => filteredVenues.slice(0, visibleCount),
     [filteredVenues, visibleCount]
   );
-  visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
+  const visibleVenueIds = useMemo(
+    () => visibleVenues.map(({ venue }) => venue.id),
+    [visibleVenues]
+  );
+  visibleVenueIdsRef.current = visibleVenueIds;
+
+  const selectedVenueEntry = useMemo(() => {
+    if (visibleVenues.length === 0) return null;
+    return (
+      visibleVenues.find(({ venue }) => venue.id === selectedVenueId) ??
+      visibleVenues[0]
+    );
+  }, [visibleVenues, selectedVenueId]);
+
+  const effectiveSelectedVenueId = selectedVenueEntry?.venue.id ?? null;
+
+  const selectedRankedStacks = useMemo(() => {
+    if (!selectedVenueEntry) return undefined;
+    return venueRankedStacks.get(selectedVenueEntry.venue.id);
+  }, [selectedVenueEntry, venueRankedStacks]);
+
+  useDesktopWorkbenchKeys({
+    enabled: isDesktop,
+    isModalOpen: detailVenue !== null || isModalOpen || isWalletOpen || feedbackTarget !== null,
+    venueIds: visibleVenueIds,
+    selectedVenueId: effectiveSelectedVenueId,
+    onSelectVenue: setSelectedVenueId,
+    searchInputRef,
+    searchQuery,
+    onClearSearch: () => handleSearchChange(''),
+    onScrollToVenue: scrollToVenueCard,
+  });
 
   useEffect(() => {
     if (!pendingFeedFocus) return;
@@ -725,6 +802,7 @@ export const App: React.FC = () => {
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          searchInputRef={searchInputRef}
         />
       </div>
 
@@ -733,7 +811,7 @@ export const App: React.FC = () => {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
+        className="flex-1 p-4 max-w-2xl lg:max-w-7xl w-full mx-auto pb-24 focus:outline-none"
       >
         {!walletConfirmed && (
           <WalletOnboardingBanner
@@ -803,60 +881,83 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {filteredVenues.length === 0 ? (
-          <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
-            <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
-            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
-              Try toggling off "Open Now", clearing your search, or unhiding spots.
-            </p>
-            <button
-              ref={resetFiltersButtonRef}
-              type="button"
-              onClick={() => {
-                mainRef.current?.focus();
-                handleResetFilters();
-              }}
-              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              Reset All Filters
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
-              <VenueCard
-                key={venue.id}
-                venue={venue}
-                userCards={cards}
-                isRentDay={isRentDay}
-                valuations={valuations}
-                distance={distance}
-                stack={stack}
-                higherOverallStack={higherOverallStack}
-                isOpen={isOpen}
-                onHideVenue={handleHideVenue}
-                onFlagVenue={handleFlagVenue}
-                onShowDetails={handleShowDetails}
-              />
-            ))}
-
-            {filteredVenues.length > visibleCount && (
-              <div className="pt-4 text-center">
+        <div className="lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:items-start lg:gap-5">
+          <div className="min-w-0">
+            {filteredVenues.length === 0 ? (
+              <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
+                <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
+                <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
+                  Try toggling off "Open Now", clearing your search, or unhiding spots.
+                </p>
                 <button
+                  ref={resetFiltersButtonRef}
                   type="button"
-                  onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                  onClick={() => {
+                    mainRef.current?.focus();
+                    handleResetFilters();
+                  }}
+                  className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
-                  <span>
-                    Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
-                  </span>
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reset All Filters
                 </button>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
+                  <VenueCard
+                    key={venue.id}
+                    venue={venue}
+                    userCards={cards}
+                    isRentDay={isRentDay}
+                    valuations={valuations}
+                    distance={distance}
+                    stack={stack}
+                    higherOverallStack={higherOverallStack}
+                    isOpen={isOpen}
+                    isSelected={isDesktop && effectiveSelectedVenueId === venue.id}
+                    onSelectVenue={isDesktop ? handleSelectVenue : undefined}
+                    onHideVenue={handleHideVenue}
+                    onFlagVenue={handleFlagVenue}
+                    onShowDetails={handleShowDetails}
+                  />
+                ))}
+
+                {filteredVenues.length > visibleCount && (
+                  <div className="pt-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
+                      className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                    >
+                      <span>
+                        Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
+
+          {isDesktop && (
+            <div className="hidden lg:block min-w-0">
+              <DesktopStackWorkbench
+                venue={selectedVenueEntry?.venue ?? null}
+                userCards={cards}
+                isRentDay={isRentDay}
+                valuations={valuations}
+                rankedStacks={selectedRankedStacks}
+                activePlatformFilter={platformFilter}
+                isOpen={selectedVenueEntry?.isOpen}
+                distance={selectedVenueEntry?.distance}
+                now={now}
+                onResetFilters={handleResetFilters}
+              />
+            </div>
+          )}
+        </div>
       </main>
 
       {/* Persistent polite live region for hide/undo status updates */}
