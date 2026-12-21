@@ -12,21 +12,17 @@ import {
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile, Recommendation } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
-import {
-  effectiveVerifiedAt,
-  offerFreshnessState,
-  venueFreshnessState,
-  venueRewardTermsLine,
-} from '../utils/freshness';
+import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 
 interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  valuations?: PointValuations;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -42,6 +38,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  valuations,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -55,28 +52,24 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
-  const freshness = venueFreshnessState(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
+  const {
+    freshness,
+    effectiveVerifiedAt: verifiedDate,
+    termsLine,
+    visibleOffers: {
+      inKind: inKindVisible,
+      seated: seatedVisible,
+      bilt: biltVisible,
+      blackbird: blackbirdVisible,
+      resyRewards: resyVisible,
+    },
+  } = evaluateVenueFreshness(venue, asOf, now);
+  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
 
-  const inKindVisible =
-    Boolean(venue.inKind?.available) &&
-    offerFreshnessState(venue.inKind, asOf, now) !== 'hidden';
-  const seatedVisible =
-    Boolean(venue.seated?.available) &&
-    offerFreshnessState(venue.seated, asOf, now) !== 'hidden';
-  const biltVisible =
-    Boolean(venue.bilt?.available) &&
-    offerFreshnessState(venue.bilt, asOf, now) !== 'hidden';
-  const blackbirdVisible =
-    Boolean(venue.blackbird?.available) &&
-    offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden';
-  const resyVisible =
-    Boolean(venue.resyRewards?.available) &&
-    offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden';
   const visibleProgramCount =
     Number(inKindVisible) +
     Number(seatedVisible) +
@@ -85,7 +78,6 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     Number(resyVisible);
   const detailsButtonLabel =
     visibleProgramCount >= 2 ? 'All programs' : 'Details';
-
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
     switch (stack.primaryPlatform) {
@@ -142,12 +134,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
   // JER-788: reward numbers always carry their data age and source; too-stale terms
   // are withheld instead of shown as bare numbers.
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
-  const verifiedDate = effectiveVerifiedAt(venue, asOf, now);
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
-  const showBiltRentDay = Boolean(activeBiltCard) && isRentDay;
+  const showBiltRentDay = Boolean(
+    activeBiltCard &&
+      isRentDay &&
+      activeBiltCard.rentDayMultiplier &&
+      activeBiltCard.rentDayMultiplier > activeBiltCard.diningMultiplier
+  );
   const editorialDesc = getEditorialDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
@@ -437,8 +432,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
-            const rawMultText = showBiltRentDay
-              ? `${venue.bilt.baseMultiplier + (activeBiltCard?.rentDayMultiplier ?? 6)}x Rent Day`
+            const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
+              ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard
                 ? `${venue.bilt.baseMultiplier + (activeBiltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;
