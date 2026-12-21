@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { WalletOnboardingBanner } from '../src/components/WalletOnboardingBanner';
 import { USER_CARDS } from '../src/data/venues';
-import { CARDS_STORAGE_KEY, WALLET_CONFIRMED_KEY, saveCards } from '../src/utils/storage';
+import { CARDS_STORAGE_KEY, CARDS_V2_KEY, WALLET_CONFIRMED_KEY, saveCards } from '../src/utils/storage';
 
 function mount(element: React.ReactElement) {
   const container = document.createElement('div');
@@ -205,7 +205,7 @@ describe('WalletOnboardingBanner', () => {
 
       assert.equal(getBanner(viewToggle.container), null, 'toggling a card auto-dismisses the banner');
       assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation key is saved on toggle');
-      assert.notEqual(localStorage.getItem(CARDS_STORAGE_KEY), null, 'cards are saved on toggle');
+      assert.notEqual(localStorage.getItem(CARDS_V2_KEY), null, 'cards are saved on toggle');
     } finally {
       await viewToggle.unmount();
     }
@@ -224,10 +224,10 @@ describe('WalletOnboardingBanner', () => {
       const dialog = viewClose.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
       assert.ok(dialog, 'WalletModal opens');
 
-      const saveBtn = findButtonByText(dialog, 'Save Wallet Setup')!;
-      saveBtn.focus();
+      const doneBtn = findButtonByText(dialog, 'Done')!;
+      doneBtn.focus();
       await act(async () => {
-        saveBtn.click();
+        doneBtn.click();
       });
 
       assert.equal(

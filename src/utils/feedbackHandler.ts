@@ -10,7 +10,7 @@ const LINEAR_GRAPHQL_URL = 'https://api.linear.app/graphql';
 const LINEAR_TEAM_KEY = 'JER';
 const LINEAR_TIMEOUT_MS = 8000;
 
-export interface RateLimiter {
+interface RateLimiter {
   check(
     key: string,
     now?: number
@@ -225,7 +225,7 @@ async function callLinearGraphQL(
   return parsed.data;
 }
 
-export async function createLinearFeedbackIssue(
+async function createLinearFeedbackIssue(
   payload: FeedbackPayload,
   deps: { apiKey: string; fetchFn?: typeof fetch; teamId?: string }
 ): Promise<{ identifier: string; url: string; title: string }> {
@@ -321,7 +321,7 @@ function isAllowedOrigin(request: Request, allowedOrigins?: readonly string[]): 
   return true;
 }
 
-export interface FeedbackHandlerDeps {
+interface FeedbackHandlerDeps {
   apiKey?: string;
   fetchFn?: typeof fetch;
   rateLimiter?: RateLimiter;
