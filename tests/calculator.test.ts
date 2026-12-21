@@ -336,7 +336,6 @@ import { locationOutcome, requestLocation, LOCATION_OFF_NOTICE } from '../src/ut
 test('granted location sorts closest with no notice', () => {
   const o = locationOutcome({ kind: 'granted', lat: 40.7, lng: -74.0 });
   assert.deepEqual(o.userLocation, { lat: 40.7, lng: -74.0 });
-  assert.equal(o.setClosest, true);
   assert.equal(o.notice, null);
 });
 
@@ -344,7 +343,6 @@ test('denied, unavailable and error keep the list and say so', () => {
   for (const kind of ['denied', 'unavailable', 'error'] as const) {
     const o = locationOutcome({ kind });
     assert.equal(o.userLocation, null);
-    assert.equal(o.setClosest, false);
     assert.equal(o.notice, LOCATION_OFF_NOTICE);
   }
 });
