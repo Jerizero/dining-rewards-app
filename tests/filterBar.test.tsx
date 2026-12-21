@@ -238,8 +238,8 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
       const walletDialog = container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]');
       assert.ok(walletDialog, 'Manage Wallet opens WalletModal');
 
-      const amexToggle = Array.from(walletDialog.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('American Express Gold')
+      const amexToggle = walletDialog.querySelector<HTMLButtonElement>(
+        'button[aria-label="Enable American Express Gold"]'
       );
       assert.ok(amexToggle, 'Amex Gold toggle renders in WalletModal');
       await act(async () => {
