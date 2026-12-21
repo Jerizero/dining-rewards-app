@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -171,6 +171,35 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               <>
                 <p className="text-sm font-bold text-white">{stack.headline}</p>
                 <p className="text-xs leading-relaxed text-zinc-200 text-pretty">{stack.directive}</p>
+                {(stack.breakdown ?? []).length > 0 && (
+                  <div className="rounded-lg bg-zinc-900/60 border border-zinc-700/50 px-2.5 py-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <span>Stack math</span>
+                      {stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0 && (
+                        <span className={`normal-case font-medium tabular-nums ${stack.isExactTie ? 'text-sky-300' : stack.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                          {formatMarginLabel(stack, true)}
+                        </span>
+                      )}
+                    </div>
+                    <ul className="space-y-1">
+                      {(stack.breakdown ?? []).map((layer, idx) => (
+                        <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
+                          <span className="text-zinc-300 min-w-0 break-words">
+                            <span className="font-medium text-zinc-100">{layer.label}</span>
+                            <span className="text-zinc-400"> · {layer.formula}</span>
+                          </span>
+                          <span className="font-mono text-emerald-400 shrink-0 tabular-nums">
+                            +{formatPercent(layer.percentValue)}%
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="pt-1 border-t border-white/5 flex items-center justify-between text-[11px] font-semibold">
+                      <span className="text-zinc-300">Total estimated return</span>
+                      <span className="font-mono text-emerald-400 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
+                    </div>
+                  </div>
+                )}
                 <div className="pt-2 flex items-center gap-2 text-xs text-zinc-400 border-t border-white/5">
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
@@ -251,7 +280,32 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                             {isBest ? '#1 Best' : `#${idx + 1}`}{isActive ? ' · Active filter' : ''}
                           </span>
                         </div>
-                        <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
+                        <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
+                          {item.marginVsNextPct !== undefined && (
+                            <span
+                              className={`text-[10px] font-mono tabular-nums ${
+                                item.isExactTie ? 'text-sky-300' : isBest ? (item.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-400') : 'text-zinc-400'
+                              }`}
+                            >
+                              {formatMarginLabel(item, isBest)}
+                            </span>
+                          )}
+                        </div>
+                        {(item.breakdown ?? []).length > 0 && (
+                          <ul className="space-y-0.5 pt-1 border-t border-white/5">
+                            {(item.breakdown ?? []).map((layer, layerIdx) => (
+                              <li key={`${layer.kind}-${layer.label}-${layerIdx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
+                                <span className="text-zinc-400 min-w-0 break-words">
+                                  <span className="text-zinc-200 font-medium">{layer.label}</span> · {layer.formula}
+                                </span>
+                                <span className="font-mono text-zinc-200 shrink-0 tabular-nums">
+                                  +{formatPercent(layer.percentValue)}%
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                         <div className="text-[11px] text-zinc-400">
                           Card: <span className="text-zinc-200 font-medium">{item.recommendedCard}</span>
                         </div>
