@@ -33,7 +33,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  useDialogA11y({
+  const { backdropProps } = useDialogA11y({
     isOpen: venue !== null,
     onClose,
     containerRef: dialogRef,
@@ -104,9 +104,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="venue-detail-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <div

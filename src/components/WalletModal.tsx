@@ -50,7 +50,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newMultiplier, setNewMultiplier] = useState('3');
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
 
-  useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
+  const { backdropProps } = useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
 
   if (!isOpen) return null;
 
@@ -100,9 +100,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="wallet-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <div

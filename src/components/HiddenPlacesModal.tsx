@@ -29,7 +29,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   });
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
-  useDialogA11y({
+  const { backdropProps } = useDialogA11y({
     isOpen,
     onClose,
     containerRef: dialogRef,
@@ -81,9 +81,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="hidden-places-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <div

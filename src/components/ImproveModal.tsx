@@ -96,7 +96,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     }
   };
 
-  useDialogA11y({
+  const { backdropProps } = useDialogA11y({
     isOpen,
     onClose,
     containerRef: dialogRef,
@@ -325,9 +325,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="improve-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
     >
       <div
