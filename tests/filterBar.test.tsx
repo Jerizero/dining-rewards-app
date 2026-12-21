@@ -81,7 +81,7 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    await renderFilterBar(root, 'price-asc');
+    await renderFilterBar(root, 'closest');
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders for fallback sortMode');
@@ -199,6 +199,7 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
   });
 
   it('shows 0 venues and an Amex MR empty-state with working Manage Wallet when Amex Gold is disabled', async () => {
+    localStorage.clear();
     saveCards(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)));
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -247,6 +248,7 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
 
       assert.ok(container.querySelectorAll('article').length >= 6, 're-enabling Amex Gold restores Resy Rewards venues');
     } finally {
+      localStorage.clear();
       saveCards(USER_CARDS);
       await act(async () => root.unmount());
       container.remove();
