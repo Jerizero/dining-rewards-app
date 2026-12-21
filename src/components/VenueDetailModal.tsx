@@ -12,6 +12,7 @@ interface VenueDetailModalProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
@@ -24,6 +25,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   userCards,
   isRentDay,
   valuations,
+  inKindCreditDiscountPct,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
@@ -47,7 +49,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
+      : calculateRankedStacks(venue, userCards, isRentDay, {
+          asOf,
+          now,
+          valuations,
+          inKindCreditDiscountPct,
+        });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);

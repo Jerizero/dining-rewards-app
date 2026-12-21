@@ -22,6 +22,7 @@ interface VenueCardProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -38,6 +39,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   userCards,
   isRentDay,
   valuations,
+  inKindCreditDiscountPct,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -63,7 +65,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       resyRewards: resyVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  const stack =
+    precomputedStack ??
+    calculateBestStack(venue, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      inKindCreditDiscountPct,
+    });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);

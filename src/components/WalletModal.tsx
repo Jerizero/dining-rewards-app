@@ -2,18 +2,20 @@ import React, { useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, DEFAULT_POINT_VALUATIONS, MAX_INKIND_CREDIT_DISCOUNT_PCT, MIN_MULTIPLIER, MAX_MULTIPLIER, clampInKindDiscount, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
 
 interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   cards: CardProfile[];
   valuations: PointValuations;
+  inKindCreditDiscountPct?: number;
   onToggleCard: (id: string) => void;
   onUpdateCardMultiplier: (id: string, multiplier: number) => void;
   onAddCustomCard: (card: CardProfile) => void;
   onDeleteCustomCard: (id: string) => void;
   onUpdateValuations: (valuations: PointValuations) => void;
+  onUpdateInKindCreditDiscount?: (discountPct: number) => void;
 }
 
 const POINT_TYPES: PointType[] = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
@@ -33,11 +35,13 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onClose,
   cards,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   onToggleCard,
   onUpdateCardMultiplier,
   onAddCustomCard,
   onDeleteCustomCard,
   onUpdateValuations,
+  onUpdateInKindCreditDiscount,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -45,6 +49,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
+  const [inKindDiscountDraft, setInKindDiscountDraft] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newMultiplier, setNewMultiplier] = useState('3');
@@ -93,6 +98,17 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       onUpdateValuations({ ...valuations, [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]) });
     }
     clearCppDraft(pt);
+  };
+
+  const commitInKindDiscountEdit = () => {
+    if (inKindDiscountDraft === null) return;
+    const parsed = parseFloat(inKindDiscountDraft);
+    if (Number.isFinite(parsed)) {
+      onUpdateInKindCreditDiscount?.(
+        clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT)
+      );
+    }
+    setInKindDiscountDraft(null);
   };
 
   return (
@@ -386,7 +402,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 onClick={() => {
                   setCppDrafts({});
+                  setInKindDiscountDraft(null);
                   onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
+                  onUpdateInKindCreditDiscount?.(DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
                 }}
                 className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
@@ -432,6 +450,42 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   </div>
                 );
               })}
+            </div>
+
+            <div className="pt-2 border-t border-zinc-800">
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                <div className="min-w-0">
+                  <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-white">
+                    inKind Credit Discount (%)
+                  </label>
+                  <p className="text-[11px] text-text-muted-neutral text-pretty">
+                    Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default 0%)
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    id="inkind-credit-discount"
+                    type="text"
+                    inputMode="decimal"
+                    value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
+                    onChange={(e) => setInKindDiscountDraft(e.target.value)}
+                    onBlur={commitInKindDiscountEdit}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitInKindDiscountEdit();
+                      }
+                      if (e.key === 'Escape' && inKindDiscountDraft !== null) {
+                        e.preventDefault();
+                        e.nativeEvent.stopPropagation();
+                        setInKindDiscountDraft(null);
+                      }
+                    }}
+                    className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <span className="text-xs text-zinc-400 w-8">%</span>
+                </div>
+              </div>
             </div>
           </div>
         )}

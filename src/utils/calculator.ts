@@ -7,6 +7,7 @@ interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
 }
 
 const RENT_DAY_CAP_WARNING: RecommendationWarning = {
@@ -84,6 +85,9 @@ export const MIN_MULTIPLIER = 0.5;
 export const MAX_MULTIPLIER = 20;
 export const MIN_VALUATION_CPP = 0.5;
 export const MAX_VALUATION_CPP = 5.0;
+export const DEFAULT_INKIND_CREDIT_DISCOUNT_PCT = 0;
+export const MIN_INKIND_CREDIT_DISCOUNT_PCT = 0;
+export const MAX_INKIND_CREDIT_DISCOUNT_PCT = 35;
 
 export function clampMultiplier(value: number, fallback = 3): number {
   if (!Number.isFinite(value)) return fallback;
@@ -93,6 +97,17 @@ export function clampMultiplier(value: number, fallback = 3): number {
 export function clampValuation(value: number, fallback = 1.0): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(MAX_VALUATION_CPP, Math.max(MIN_VALUATION_CPP, Math.round(value * 100) / 100));
+}
+
+export function clampInKindDiscount(
+  value: number,
+  fallback = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(
+    MAX_INKIND_CREDIT_DISCOUNT_PCT,
+    Math.max(MIN_INKIND_CREDIT_DISCOUNT_PCT, Math.round(value * 10) / 10)
+  );
 }
 
 export function getPointCpp(
@@ -416,6 +431,17 @@ export function calculateRankedStacks(
   const amexCpp = getPointCpp('Amex MR', valuations);
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const blackbirdFly =
+    blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
+      ? venue.blackbird.flyEarn
+      : 0;
+  const blackbirdFlyPct =
+    blackbirdFly > 0
+      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS)
+      : 0;
+  const inKindDiscountPct = clampInKindDiscount(
+    options?.inKindCreditDiscountPct ?? DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
+  );
 
   const warnings: RecommendationWarning[] = [];
   if (isRentDayWinner) {
@@ -441,21 +467,36 @@ export function calculateRankedStacks(
   const conflicts = detectVenueConflicts(venue, { asOf, now });
   const candidates: Recommendation[] = [];
 
-  // 1. inKind
+  // 1. inKind (app credit — does not earn dining card multipliers; stacks with payment-independent Blackbird check-in)
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const stackBlackbird = blackbirdFlyPct > 0;
+    const rawVal = roundPercent(
+      bonus + inKindDiscountPct + (stackBlackbird ? blackbirdFlyPct : 0)
+    );
+    const discountDisplay = formatPercent(inKindDiscountPct);
+    const discountClause =
+      inKindDiscountPct > 0 ? ` + ${discountDisplay}% user credit discount` : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const details = [`Pay check in the inKind app for ${bonus}% bonus credit`];
+    if (inKindDiscountPct > 0) {
+      details.push(
+        `Includes +${discountDisplay}% user-configured inKind credit discount (from Wallet settings)`
+      );
+    }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+      );
+    }
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% bonus${bestCard ? ' + card earn on credit purchase' : ''})`,
+      directive: `Pay in-app with inKind credit (${bonus}% bonus${discountClause})${blackbirdSuffix}`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
-      recommendedCard: bestDiningCard,
-      details: [
-        `Pay check in the inKind app for ${bonus}% bonus credit`,
-        `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
-      ],
+      recommendedCard: 'inKind App Credit',
+      details,
       warnings,
       conflicts,
       freshness,

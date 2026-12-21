@@ -1233,6 +1233,52 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     container.remove();
   });
 
+  it('commits, reverts on Escape without closing, and resets inKind Credit Discount (%) in WalletModal', async () => {
+    const discountUpdates: number[] = [];
+    let closeCalls = 0;
+    const noop = () => {};
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      const [discount, setDiscount] = useState(0);
+      return (
+        <WalletModal isOpen onClose={() => { closeCalls += 1; }} cards={USER_CARDS} valuations={valuations}
+          inKindCreditDiscountPct={discount} onToggleCard={noop} onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={setValuations}
+          onUpdateInKindCreditDiscount={(next) => { discountUpdates.push(next); setDiscount(next); }} />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Harness />));
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+      const input = document.getElementById('inkind-credit-discount') as HTMLInputElement;
+      assert.equal(input.value, '0');
+      const setVal = (val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+      await act(async () => setVal('10'));
+      await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+      assert.deepEqual(discountUpdates, [10]);
+      assert.equal(input.value, '10');
+      input.focus();
+      await act(async () => setVal('25'));
+      await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      assert.equal(input.value, '10');
+      assert.equal(closeCalls, 0);
+      assert.equal(document.activeElement, input);
+      const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset defaults')) as HTMLButtonElement;
+      await act(async () => resetBtn.click());
+      assert.equal(discountUpdates[discountUpdates.length - 1], 0);
+      assert.equal(input.value, '0');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
     const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
     const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
