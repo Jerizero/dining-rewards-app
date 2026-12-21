@@ -26,7 +26,7 @@ export interface ProgramAction {
   exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
 }
 
-export interface NextActionsOptions {
+interface NextActionsOptions {
   asOf?: string | Date;
   now?: Date;
   userCards?: CardProfile[];
