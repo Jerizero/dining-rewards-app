@@ -1,27 +1,21 @@
 const fs = require('fs');
-const https = require('https');
 const path = require('path');
 
 const RAW_DIR = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
 const OUTPUT_FILE = path.join(RAW_DIR, 'bilt/all_bilt_nyc.json');
 const PAGE_SIZE = 50;
+const FETCH_TIMEOUT_MS = 15000;
 
-function fetchPage(page) {
-  return new Promise((resolve, reject) => {
-    const url = `https://aadvantagedining.com/api/v2/Merchants/Search?location=New%20York%2C%20NY&pageNo=${page}&pageSize=${PAGE_SIZE}`;
-    https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try {
-          const json = JSON.parse(data);
-          resolve(json);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }).on('error', reject);
+async function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  const url = `https://aadvantagedining.com/api/v2/Merchants/Search?location=New%20York%2C%20NY&pageNo=${page}&pageSize=${PAGE_SIZE}`;
+  const res = await fetchImpl(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(timeoutMs),
   });
+  if (!res.ok) {
+    throw new Error(`Bilt API request failed (HTTP ${res.status})`);
+  }
+  return res.json();
 }
 
 async function main() {
@@ -51,4 +45,8 @@ async function main() {
   console.log('Saved to:', OUTPUT_FILE);
 }
 
-main().catch(console.error);
+if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+  main().catch(console.error);
+}
+
+module.exports = { fetchPage, FETCH_TIMEOUT_MS, main };
