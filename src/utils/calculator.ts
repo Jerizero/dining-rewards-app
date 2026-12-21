@@ -102,10 +102,6 @@ export function getPointCpp(
   if (pointType in valuations) {
     return clampValuation(valuations[pointType as PointType], DEFAULT_POINT_VALUATIONS[pointType as PointType] ?? 1.0);
   }
-  if (pointType === 'MR') return clampValuation(valuations['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
-  if (pointType === 'Bilt') return clampValuation(valuations['Bilt Points'], DEFAULT_POINT_VALUATIONS['Bilt Points']);
-  if (pointType === 'UR') return clampValuation(valuations['Chase UR'], DEFAULT_POINT_VALUATIONS['Chase UR']);
-  if (pointType === 'CapOne') return clampValuation(valuations['CapOne Miles'], DEFAULT_POINT_VALUATIONS['CapOne Miles']);
   return 1.0;
 }
 
@@ -143,13 +139,11 @@ function resolveCalculateArgs(
 }
 
 function isAmexMrCard(card: CardProfile): boolean {
-  const pt = card.pointType as string;
-  return pt === 'Amex MR' || pt === 'MR';
+  return card.pointType === 'Amex MR';
 }
 
 function isBiltPointsCard(card: CardProfile): boolean {
-  const pt = card.pointType as string;
-  return pt === 'Bilt Points' || pt === 'Bilt';
+  return card.pointType === 'Bilt Points';
 }
 
 function roundPercent(value: number): number {
