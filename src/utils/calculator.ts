@@ -416,6 +416,14 @@ export function calculateRankedStacks(
   const amexCpp = getPointCpp('Amex MR', valuations);
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const blackbirdFly =
+    blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
+      ? venue.blackbird.flyEarn
+      : 0;
+  const blackbirdFlyPct =
+    blackbirdFly > 0
+      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS)
+      : 0;
 
   const warnings: RecommendationWarning[] = [];
   if (isRentDayWinner) {
@@ -444,18 +452,28 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const stackBlackbird = blackbirdFlyPct > 0;
+    const rawVal = roundPercent(
+      bonus + (bestCard ? bestDiningCardPct : 0) + (stackBlackbird ? blackbirdFlyPct : 0)
+    );
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const details = [
+      `Pay check in the inKind app for ${bonus}% bonus credit`,
+      `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
+    ];
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+      );
+    }
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% bonus${bestCard ? ' + card earn on credit purchase' : ''})`,
+      directive: `Pay in-app with inKind credit (${bonus}% bonus${bestCard ? ' + card earn on credit purchase' : ''})${blackbirdSuffix}`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
-      details: [
-        `Pay check in the inKind app for ${bonus}% bonus credit`,
-        `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
-      ],
+      details,
       warnings,
       conflicts,
       freshness,

@@ -21,8 +21,8 @@ export interface ProgramAction {
   conflictsWith?: string[];
   /** Human-readable exclusivity warning when conflictsWith is non-empty. */
   conflictNote?: string;
-  /** Grouping hint for the detail view: stackable card-linked vs mutually exclusive in-app vs venue utility. */
-  exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
+  /** Grouping hint for the detail view: stackable card-linked vs payment-independent check-in vs mutually exclusive in-app vs venue utility. */
+  exclusivityGroup?: 'card-linked' | 'check-in' | 'in-app-exclusive' | 'venue';
 }
 
 interface NextActionsOptions {
@@ -185,7 +185,7 @@ export function venueNextActions(
       program: 'Blackbird',
       kind: 'program',
       action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
-      exclusivityGroup: 'card-linked',
+      exclusivityGroup: 'check-in',
     });
   }
   // The venue itself: directions always work, reservation only when the record carries a link.

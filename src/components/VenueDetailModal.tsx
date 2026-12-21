@@ -61,6 +61,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   );
 
   const cardLinkedActions = actions.filter((a) => a.exclusivityGroup === 'card-linked');
+  const checkInActions = actions.filter((a) => a.exclusivityGroup === 'check-in');
   const inAppExclusiveActions = actions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
   const venueUtilityActions = actions.filter((a) => a.exclusivityGroup === 'venue');
   const showGroupedActions =
@@ -292,6 +293,17 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     {inAppExclusiveActions.map(renderActionItem)}
                   </ul>
                 </div>
+
+                {checkInActions.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-emerald-400/90 uppercase tracking-wider mb-1.5">
+                      Check-in (stacks with any payment)
+                    </p>
+                    <ul className="space-y-1.5">
+                      {checkInActions.map(renderActionItem)}
+                    </ul>
+                  </div>
+                )}
 
                 {venueUtilityActions.length > 0 && (
                   <div>

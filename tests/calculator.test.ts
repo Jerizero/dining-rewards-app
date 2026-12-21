@@ -2548,3 +2548,100 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
 });
+
+test('Blackbird check-in stacks onto inKind for Employees Only, Superiority Burger, David Burke Tavern, and Sotto La Luna', () => {
+  const byId = new Map(VENUES.map((v) => [v.id, v]));
+
+  // Employees Only: inKind 20% + Amex Gold 8% + Blackbird 2.5% (250 $FLY) = 30.5%
+  const employeesOnly = byId.get('employees-only');
+  assert.ok(employeesOnly, 'Expected Employees Only in catalog');
+  const eoBest = calculateBestStack(employeesOnly, USER_CARDS, false);
+  assert.equal(eoBest.primaryPlatform, 'inKind');
+  assert.equal(eoBest.rawPercentValue, 30.5);
+  assert.equal(eoBest.effectiveValue, '~30.5% back');
+  assert.match(eoBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(eoBest.details.some((d) => d.includes('+250 $FLY') && d.includes('~+2.5%')));
+
+  // Superiority Burger: inKind 20% + Amex Gold 8% + Blackbird 1.5% (150 $FLY) = 29.5%
+  const superiorityBurger = byId.get('superiority-burger');
+  assert.ok(superiorityBurger, 'Expected Superiority Burger in catalog');
+  const sbBest = calculateBestStack(superiorityBurger, USER_CARDS, false);
+  assert.equal(sbBest.primaryPlatform, 'inKind');
+  assert.equal(sbBest.rawPercentValue, 29.5);
+  assert.equal(sbBest.effectiveValue, '~29.5% back');
+  assert.match(sbBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(sbBest.details.some((d) => d.includes('+150 $FLY') && d.includes('~+1.5%')));
+
+  // David Burke Tavern: inKind 20% + Amex Gold 8% + Blackbird 2% (200 $FLY) = 30%
+  const davidBurke = byId.get('david-burke-tavern');
+  assert.ok(davidBurke, 'Expected David Burke Tavern in catalog');
+  const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
+  const dbtInKind = dbtRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(dbtInKind, 'Expected inKind candidate for David Burke Tavern');
+  assert.equal(dbtInKind.rawPercentValue, 30);
+  assert.equal(dbtInKind.effectiveValue, '~30% back');
+  assert.match(dbtInKind.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(dbtInKind.details.some((d) => d.includes('+200 $FLY') && d.includes('~+2%')));
+
+  // Sotto La Luna: inKind 20% + Amex Gold 8% + Blackbird 2% (200 $FLY) = 30%
+  const sottoLaLuna = byId.get('sotto-la-luna');
+  assert.ok(sottoLaLuna, 'Expected Sotto La Luna in catalog');
+  const sllBest = calculateBestStack(sottoLaLuna, USER_CARDS, false);
+  assert.equal(sllBest.primaryPlatform, 'inKind');
+  assert.equal(sllBest.rawPercentValue, 30);
+  assert.equal(sllBest.effectiveValue, '~30% back');
+  assert.match(sllBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(sllBest.details.some((d) => d.includes('+200 $FLY') && d.includes('~+2%')));
+
+  // Empty wallet: inKind 20% + Blackbird 2% (200 $FLY) = 22% with no leaked card names
+  const emptyWallet: CardProfile[] = [];
+  const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+  const emptyBest = calculateBestStack(sottoLaLuna, emptyWallet, false);
+  assert.equal(emptyBest.primaryPlatform, 'inKind');
+  assert.equal(emptyBest.rawPercentValue, 22);
+  assert.equal(emptyBest.effectiveValue, '~22% back');
+  assert.equal(emptyBest.directive, 'Pay in-app with inKind credit (20% bonus); tap Blackbird puck at arrival');
+  assert.ok(emptyBest.details.some((d) => d.includes('+200 $FLY') && d.includes('~+2%')));
+  assert.doesNotMatch([emptyBest.recommendedCard, emptyBest.directive, ...emptyBest.details].join(' '), leakedCard);
+});
+
+test('inKind omits Blackbird when absent, unavailable, zero-earn, or hidden by staleness', () => {
+  const inKindOnlyVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const inKindOnly = calculateBestStack(inKindOnlyVenue, USER_CARDS, false);
+  assert.equal(inKindOnly.primaryPlatform, 'inKind');
+  assert.equal(inKindOnly.rawPercentValue, 28);
+  assert.doesNotMatch(inKindOnly.directive, /Blackbird/i);
+  assert.equal(inKindOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  const unavailableBb: Venue = {
+    ...inKindOnlyVenue,
+    blackbird: { available: false, flyEarn: 200 },
+  };
+  const unavailableRes = calculateBestStack(unavailableBb, USER_CARDS, false);
+  assert.equal(unavailableRes.rawPercentValue, 28);
+  assert.doesNotMatch(unavailableRes.directive, /Blackbird/i);
+
+  const zeroFlyBb: Venue = {
+    ...inKindOnlyVenue,
+    blackbird: { available: true, flyEarn: 0 },
+  };
+  const zeroFlyRes = calculateBestStack(zeroFlyBb, USER_CARDS, false);
+  assert.equal(zeroFlyRes.rawPercentValue, 28);
+  assert.doesNotMatch(zeroFlyRes.directive, /Blackbird/i);
+
+  const now = new Date('2026-12-06T12:00:00Z');
+  const staleBb: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-01' },
+    blackbird: { available: true, flyEarn: 200, verifiedAt: '2026-10-01' }, // >45 days -> hidden
+  };
+  const staleRanked = calculateRankedStacks(staleBb, USER_CARDS, false, { asOf: '2026-12-06', now });
+  const staleInKind = staleRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(staleInKind);
+  assert.equal(staleInKind.rawPercentValue, 28);
+  assert.doesNotMatch(staleInKind.directive, /Blackbird/i);
+  assert.equal(staleInKind.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+});
