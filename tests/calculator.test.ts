@@ -333,19 +333,34 @@ test('terms line: muted flags staleness, hidden withholds numbers and names the 
 
 
 // JER-788 piece 2: Near Me never invents a position
-import { locationOutcome, requestLocation, LOCATION_OFF_NOTICE } from '../src/utils/location';
+import {
+  locationOutcome,
+  requestLocation,
+  LOCATION_OFF_NOTICE,
+  LOCATION_UNAVAILABLE_NOTICE,
+  LOCATION_TIMEOUT_NOTICE,
+  LOCATION_ERROR_NOTICE,
+} from '../src/utils/location';
 
 test('granted location sorts closest with no notice', () => {
   const o = locationOutcome({ kind: 'granted', lat: 40.7, lng: -74.0 });
   assert.deepEqual(o.userLocation, { lat: 40.7, lng: -74.0 });
   assert.equal(o.notice, null);
+  assert.equal(o.canRetry, false);
 });
 
-test('denied, unavailable and error keep the list and say so', () => {
-  for (const kind of ['denied', 'unavailable', 'error'] as const) {
+test('denied, unavailable, timeout and error keep the list and return distinct notices', () => {
+  const cases = [
+    { kind: 'denied' as const, notice: LOCATION_OFF_NOTICE, canRetry: true },
+    { kind: 'unavailable' as const, notice: LOCATION_UNAVAILABLE_NOTICE, canRetry: false },
+    { kind: 'timeout' as const, notice: LOCATION_TIMEOUT_NOTICE, canRetry: true },
+    { kind: 'error' as const, notice: LOCATION_ERROR_NOTICE, canRetry: true },
+  ];
+  for (const { kind, notice, canRetry } of cases) {
     const o = locationOutcome({ kind });
     assert.equal(o.userLocation, null);
-    assert.equal(o.notice, LOCATION_OFF_NOTICE);
+    assert.equal(o.notice, notice);
+    assert.equal(o.canRetry, canRetry);
   }
 });
 
@@ -358,6 +373,10 @@ test('requestLocation maps browser outcomes, never fabricates coordinates', asyn
     getCurrentPosition: (_ok, err) => err({ code: 1, PERMISSION_DENIED: 1 }),
   });
   assert.deepEqual(denied, { kind: 'denied' });
+  const timedOut = await requestLocation({
+    getCurrentPosition: (_ok, err) => err({ code: 3, PERMISSION_DENIED: 1, TIMEOUT: 3 }),
+  });
+  assert.deepEqual(timedOut, { kind: 'timeout' });
   const failed = await requestLocation({
     getCurrentPosition: (_ok, err) => err({ code: 2, PERMISSION_DENIED: 1 }),
   });
