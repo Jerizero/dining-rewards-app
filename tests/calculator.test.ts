@@ -2548,3 +2548,91 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
 });
+
+test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {
+  const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+  let formatCalls = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function (...args) {
+    formatCalls += 1;
+    return originalFormatToParts.apply(this, args);
+  };
+
+  try {
+    const lunch = [{ days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 15 }];
+    const dinner = [{ days: [5], openHour: 17, closeHour: 26 }];
+
+    // Fresh unique timestamp (with non-zero ms) to guarantee an initial cache miss:
+    // Friday, Aug 14 2026 12:30:00.123 PM EDT = 2026-08-14T16:30:00.123Z
+    const sharedDate = new Date('2026-08-14T16:30:00.123Z');
+    const sameTimestampCopy = new Date(sharedDate.getTime());
+
+    for (let i = 0; i < 20; i++) {
+      assert.equal(isOpenNow(lunch, sharedDate), true);
+      assert.equal(isOpenNow(dinner, sharedDate), false);
+    }
+    assert.equal(isOpenNow(lunch, sameTimestampCopy), true);
+    assert.equal(isNycRentDay(sharedDate), false);
+    assert.equal(formatCalls, 1, 'Expected formatToParts to run once for repeated calls with the same timestamp');
+
+    // Different timestamp triggers a new formatToParts call (Sat Aug 15 2026 1:30 AM EDT -> Fri overnight carryover)
+    const overnightDate = new Date('2026-08-15T05:30:00.123Z');
+    assert.equal(isOpenNow(dinner, overnightDate), true);
+    assert.equal(isOpenNow(lunch, overnightDate), false);
+    assert.equal(formatCalls, 2, 'Expected formatToParts to run again when timestamp changes');
+
+    // Repeated calls with the new timestamp hit the cache
+    assert.equal(isOpenNow(dinner, overnightDate), true);
+    assert.equal(formatCalls, 2);
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
+
+test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transitions, overnight carryover, and invalid Date', () => {
+  const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+  let formatCalls = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function (...args) {
+    formatCalls += 1;
+    return originalFormatToParts.apply(this, args);
+  };
+
+  try {
+    const sundayEarly = [{ days: [0], openHour: 2.5, closeHour: 5 }]; // Sun 2:30 AM -> 5:00 AM ET
+    const satOvernight = [{ days: [6], openHour: 20, closeHour: 26 }]; // Sat 8:00 PM -> Sun 2:00 AM ET
+
+    // Mutating the same Date instance via setTime must bust the cache:
+    // Spring-forward 2026-03-08: 06:59:00.321Z = Sun 1:59 AM EST (inside Sat overnight, before Sun 2:30 AM)
+    const mutableDate = new Date('2026-03-08T06:59:00.321Z');
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(isOpenNow(sundayEarly, mutableDate), false);
+    assert.equal(formatCalls, 1);
+
+    // 2 minutes later across spring-forward: 07:01:00.321Z = Sun 3:01 AM EDT (past Sat overnight, inside Sun 2:30-5 AM)
+    mutableDate.setTime(Date.parse('2026-03-08T07:01:00.321Z'));
+    assert.equal(isOpenNow(satOvernight, mutableDate), false);
+    assert.equal(isOpenNow(sundayEarly, mutableDate), true);
+    assert.equal(formatCalls, 2);
+
+    // Fall-back 2026-11-01 (Rent Day!): 04:30:00.321Z = Sun Nov 1 12:30 AM EDT (inside Sat overnight & Rent Day)
+    mutableDate.setTime(Date.parse('2026-11-01T04:30:00.321Z'));
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(isNycRentDay(mutableDate), true);
+    assert.equal(formatCalls, 3);
+
+    // Fall-back 2026-11-01: 06:30:00.321Z = Sun Nov 1 1:30 AM EST (repeated 1:30 AM hour, still inside Sat overnight)
+    mutableDate.setTime(Date.parse('2026-11-01T06:30:00.321Z'));
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(isOpenNow(sundayEarly, mutableDate), false);
+    assert.equal(formatCalls, 4);
+
+    // Invalid Date still throws RangeError and does not corrupt the cached valid timestamp
+    const invalidDate = new Date('invalid');
+    assert.throws(() => isOpenNow(satOvernight, invalidDate), RangeError);
+    assert.throws(() => isNycRentDay(invalidDate), RangeError);
+    const callsAfterInvalid = formatCalls;
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(formatCalls, callsAfterInvalid, 'Expected valid cached entry to remain intact after invalid Date');
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
