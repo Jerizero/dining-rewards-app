@@ -1,7 +1,6 @@
 import { Venue, CardProfile } from '../types';
 import venuesJson from './venues.json';
-import venueDedupeDropsJson from './venue-dedupe-drops.json';
-import type { DedupeDrop } from '../utils/dedupe';
+import { dedupeVenues, DedupeDrop } from '../utils/dedupe';
 
 /**
  * Date the venue catalog's reward terms were last verified/refreshed, matching the
@@ -57,8 +56,8 @@ export const USER_CARDS: CardProfile[] = [
   },
 ];
 
-// JER-788 piece 3: venues.json is pre-deduplicated offline by scripts/generate_full_catalog.cjs
-// (same normalized name within 300m, or 2 miles for centroid rows; richer record wins).
-// The dropped audit records live in venue-dedupe-drops.json.
-export const VENUES: Venue[] = venuesJson as Venue[];
-export const VENUE_DEDUPE_DROPS: DedupeDrop[] = venueDedupeDropsJson as DedupeDrop[];
+// JER-788 piece 3: duplicate venue records collapse at load (same normalized name within
+// 300m; the richer record wins). The dropped rows stay visible in VENUE_DEDUPE_DROPS.
+const catalogDedupe = dedupeVenues(venuesJson as Venue[]);
+export const VENUES: Venue[] = catalogDedupe.venues;
+export const VENUE_DEDUPE_DROPS: DedupeDrop[] = catalogDedupe.dropped;

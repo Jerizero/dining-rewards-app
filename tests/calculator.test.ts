@@ -2550,14 +2550,6 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   }
 });
 
-test('shipped VENUES catalog is pre-deduplicated offline with zero runtime drops', () => {
-  const recheck = dedupeVenues(VENUES);
-  assert.equal(recheck.dropped.length, 0);
-  assert.equal(recheck.venues.length, VENUES.length);
-  assert.equal(VENUE_DEDUPE_DROPS.length, 10);
-  assert.ok(VENUE_DEDUPE_DROPS.some((d) => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
-});
-
 test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
   const index = createVenueSearchIndex();
   assert.equal(index.size(), 0);

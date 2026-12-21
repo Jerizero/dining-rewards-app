@@ -14412,9 +14412,7 @@
       "Cafe",
       "Coffee",
       "Pastries",
-      "Midtown",
-      "American (New)",
-      "Dessert/Bakery"
+      "Midtown"
     ],
     "rating": 4.5,
     "reviewCount": 781,
@@ -14424,11 +14422,6 @@
       "rewardPercentage": 21,
       "bookingRequired": false,
       "notes": "21% back via Seated (gift cards for Amazon/Lyft)"
-    },
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
     }
   },
   {
@@ -22328,10 +22321,7 @@
       "Business Dining",
       "Wine",
       "Farm To Table",
-      "Upper East Side",
-      "Lenox Hill",
-      "Italian",
-      "10X Club"
+      "Upper East Side"
     ],
     "rating": 4.3,
     "reviewCount": 592,
@@ -22342,13 +22332,7 @@
       "bookingRequired": false,
       "notes": "20% back via Seated (gift cards for Amazon/Lyft)"
     },
-    "bookingUrl": "https://www.opentable.com/restaurant/profile/18622/reserve",
-    "blackbird": {
-      "available": true,
-      "flyEarn": 200,
-      "perkTitle": "200 $FLY per visit + Tier Rewards",
-      "hasResyHook": true
-    }
+    "bookingUrl": "https://www.opentable.com/restaurant/profile/18622/reserve"
   },
   {
     "id": "macao-trading-company",
@@ -25467,15 +25451,15 @@
     }
   },
   {
-    "id": "el-bar-nyc",
-    "name": "El Bar NYC",
+    "id": "el-bar",
+    "name": "El Bar",
     "neighborhood": "Chelsea",
-    "address": "25 11th Ave, New York City, NY 10011",
-    "lat": 40.74358367919922,
-    "lng": -74.01160430908203,
+    "address": "25 11th Ave, New York, NY 10011",
+    "lat": 40.742941,
+    "lng": -74.0091145,
     "cuisine": "Cocktails & Bar",
     "priceRange": "$$",
-    "description": "Head to the westernmost end of Pier 57 in New York City to explore 400 tequilas and mezcals while overlooking stunning views of Little Island and Lowe...",
+    "description": "El Bar in Chelsea offering signature Cocktails & Bar fare. Rated 4.2★.",
     "hours": [
       {
         "days": [
@@ -25487,39 +25471,24 @@
           5,
           6
         ],
-        "openHour": 12,
+        "openHour": 11.5,
         "closeHour": 23
       }
     ],
-    "seated": {
-      "available": true,
-      "rewardPercentage": 18,
-      "bookingRequired": false,
-      "notes": "18% back via Seated (gift cards for Amazon/Lyft)"
-    },
-    "tags": [
-      "drinks",
-      "bar",
-      "trendy",
-      "Chelsea",
-      "Cocktails",
-      "Bar Food",
-      "Cocktail Bar"
-    ],
-    "rating": 4.1,
-    "reviewCount": 51,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=El%20Bar%20NYC%2025%2011th%20Ave%2C%20New%20York%20City%2C%20NY%2010011",
-    "bookingUrl": "https://resy.com/cities/new-york-ny/venues/el-bar?rwg_token=ACgRB3d9fnS3CT3iD6uFDCSEq78xUDxX12yu0gzTrlPAculP1hrNM9XnTFIgMRmxYEEee_obefCxoqTPrRDLUhSl9vvs5zZbSejVyls_3LkJEJQq6hy31Rw%3D&date=2025-12-09&seats=2",
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
-    },
     "inKind": {
       "available": true,
       "bonusPercentage": 20,
       "tierNote": "20% bonus credit on food and beverage via inKind House Account"
-    }
+    },
+    "tags": [
+      "Cocktails",
+      "Bar Food",
+      "Cocktail Bar",
+      "Chelsea"
+    ],
+    "rating": 4.2,
+    "reviewCount": 48,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=El%20Bar%2025%2011th%20Ave%2C%20New%20York%2C%20NY%2010011"
   },
   {
     "id": "miru",
@@ -40597,15 +40566,15 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Yamasaki%2025%20Broad%20Street%2C%20New%20York%2C%20NY%2010004"
   },
   {
-    "id": "hen-house",
-    "name": "Hen House",
+    "id": "hen-house-nyc",
+    "name": "Hen House NYC",
     "neighborhood": "East Village",
-    "address": "120 1st Ave, New York, NY 10009",
-    "lat": 40.72715,
-    "lng": -73.98563,
-    "cuisine": "American",
+    "address": "120 1st Avenue, New York, NY 10009",
+    "lat": 40.7270241,
+    "lng": -73.9854388,
+    "cuisine": "Middle Eastern",
     "priceRange": "$$",
-    "description": "Hen House in East Village offering American cuisine. Earns 3x Bilt points with any linked card.",
+    "description": "Hen House NYC in East Village offering signature Middle Eastern fare. Rated 4.3★.",
     "hours": [
       {
         "days": [
@@ -40617,31 +40586,24 @@
           5,
           6
         ],
-        "openHour": 11,
+        "openHour": 11.5,
         "closeHour": 23
       }
     ],
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
-    },
-    "tags": [
-      "American (Traditional)",
-      "Breakfast",
-      "East Village",
-      "Lebanese",
-      "Brunch",
-      "Fast Casual"
-    ],
-    "rating": 4.7,
-    "reviewCount": 22,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Hen%20House%20120%201st%20Ave%2C%20New%20York%2C%20NY%2010009",
     "inKind": {
       "available": true,
       "bonusPercentage": 20,
       "tierNote": "20% bonus credit on food and beverage via inKind House Account"
-    }
+    },
+    "tags": [
+      "Lebanese",
+      "Brunch",
+      "Fast Casual",
+      "East Village"
+    ],
+    "rating": 4.3,
+    "reviewCount": 464,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Hen%20House%20NYC%20120%201st%20Avenue%2C%20New%20York%2C%20NY%2010009"
   },
   {
     "id": "biarritz-kosher-pizza-and-wine-bar",
@@ -42243,15 +42205,15 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Papi%20Pasta%20%26%20Pizza%20485%20Fashion%20Ave%2C%20New%20York%2C%20NY%2010018"
   },
   {
-    "id": "forno-d-oro",
-    "name": "Forno D' Oro",
+    "id": "forno-d-oro-nyc",
+    "name": "Forno D'Oro NYC",
     "neighborhood": "Chelsea",
     "address": "196 8th Ave, New York, NY 10011",
-    "lat": 40.74332,
-    "lng": -73.99992,
+    "lat": 40.7432474,
+    "lng": -73.9996989,
     "cuisine": "Italian",
-    "priceRange": "$$$",
-    "description": "Forno D' Oro in Chelsea offering Italian cuisine. Earns 3x Bilt points with any linked card.",
+    "priceRange": "$$",
+    "description": "Forno D'Oro NYC in Chelsea offering signature Italian fare. Rated 4.8★.",
     "hours": [
       {
         "days": [
@@ -42263,29 +42225,24 @@
           5,
           6
         ],
-        "openHour": 11,
+        "openHour": 11.5,
         "closeHour": 23
       }
     ],
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
-    },
-    "tags": [
-      "Italian",
-      "Chelsea",
-      "Cocktail Bar",
-      "Pizza"
-    ],
-    "rating": 4.6,
-    "reviewCount": 9,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Forno%20D'%20Oro%20196%208th%20Ave%2C%20New%20York%2C%20NY%2010011",
     "inKind": {
       "available": true,
       "bonusPercentage": 20,
       "tierNote": "20% bonus credit on food and beverage via inKind House Account"
-    }
+    },
+    "tags": [
+      "Italian",
+      "Cocktail Bar",
+      "Pizza",
+      "Chelsea"
+    ],
+    "rating": 4.8,
+    "reviewCount": 344,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Forno%20D'Oro%20NYC%20196%208th%20Ave%2C%20New%20York%2C%20NY%2010011"
   },
   {
     "id": "mamasushi-williamsburg",
@@ -53344,15 +53301,15 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Brasserie%20Cognac%20-%20Central%20Park%20South%20922%207th%20Avenue%2C%20New%20York%2C%20NY%2010019"
   },
   {
-    "id": "swagat",
-    "name": "Swagat",
+    "id": "swagat-nyc",
+    "name": "Swagat NYC",
     "neighborhood": "Upper West Side",
-    "address": "411A Amsterdam Ave, New York City, NY 10024",
-    "lat": 40.783504486083984,
-    "lng": -73.97773742675781,
+    "address": "411A Amsterdam Avenue, New York, NY 10024",
+    "lat": 40.7835351,
+    "lng": -73.9777849,
     "cuisine": "Indian",
     "priceRange": "$$",
-    "description": "\"The restaurant is owned by Lala Sharma, a famous hotelier from Delhi Bukhara and brings forth the best in Indian culinary tradition. The rich, intric...",
+    "description": "Swagat NYC in Upper West Side offering signature Indian fare. Rated 4.3★.",
     "hours": [
       {
         "days": [
@@ -53364,38 +53321,24 @@
           5,
           6
         ],
-        "openHour": 12,
+        "openHour": 11.5,
         "closeHour": 23
       }
     ],
-    "seated": {
-      "available": true,
-      "rewardPercentage": 30,
-      "bookingRequired": false,
-      "notes": "30% back via Seated (gift cards for Amazon/Lyft)"
-    },
-    "tags": [
-      "chill",
-      "indian",
-      "authentic",
-      "Upper West Side",
-      "Vegetarian",
-      "Vegan",
-      "Highly Rated"
-    ],
-    "rating": 4.3,
-    "reviewCount": 551,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Swagat%20411A%20Amsterdam%20Ave%2C%20New%20York%20City%2C%20NY%2010024",
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
-    },
     "inKind": {
       "available": true,
       "bonusPercentage": 25,
       "tierNote": "25% bonus credit on food and beverage via inKind House Account"
-    }
+    },
+    "tags": [
+      "Vegetarian",
+      "Vegan",
+      "Highly Rated",
+      "Upper West Side"
+    ],
+    "rating": 4.3,
+    "reviewCount": 544,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Swagat%20NYC%20411A%20Amsterdam%20Avenue%2C%20New%20York%2C%20NY%2010024"
   },
   {
     "id": "altomar",
@@ -55895,15 +55838,15 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Docks%20Off%205th%2025%20West%2051st%20Street%2C%20New%20York%2C%20NY%2010019"
   },
   {
-    "id": "deux-luxe-nyc",
-    "name": "Deux Luxe NYC",
+    "id": "deux-luxe",
+    "name": "Deux Luxe",
     "neighborhood": "Chinatown & Little Italy",
     "address": "384 Broome St, New York, NY 10013",
-    "lat": 40.72042,
-    "lng": -73.99665,
+    "lat": 40.7206081,
+    "lng": -73.9965332,
     "cuisine": "American",
-    "priceRange": "$$",
-    "description": "Deux Luxe NYC in Chinatown & Little Italy offering American cuisine. Earns 3x Bilt points with any linked card.",
+    "priceRange": "$",
+    "description": "Deux Luxe in Chinatown & Little Italy offering signature American fare. Rated 4.6★.",
     "hours": [
       {
         "days": [
@@ -55915,30 +55858,24 @@
           5,
           6
         ],
-        "openHour": 11,
+        "openHour": 11.5,
         "closeHour": 23
       }
     ],
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
-    },
-    "tags": [
-      "American (New)",
-      "Chinatown & Little Italy",
-      "Fast Casual",
-      "Sandwiches",
-      "Comfort Food"
-    ],
-    "rating": 4.7,
-    "reviewCount": 39,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Deux%20Luxe%20NYC%20384%20Broome%20St%2C%20New%20York%2C%20NY%2010013",
     "inKind": {
       "available": true,
       "bonusPercentage": 20,
       "tierNote": "20% bonus credit on food and beverage via inKind House Account"
-    }
+    },
+    "tags": [
+      "Fast Casual",
+      "Sandwiches",
+      "Comfort Food",
+      "Chinatown & Little Italy"
+    ],
+    "rating": 4.6,
+    "reviewCount": 400,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Deux%20Luxe%20384%20Broome%20St%2C%20New%20York%2C%20NY%2010013"
   },
   {
     "id": "aliya-cocktail-den",
@@ -60145,6 +60082,52 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Sandwell%20Upper%20West%20Side%20412%20Amsterdam%20Ave%2C%20New%20York%20City%2C%20NY%2010024"
   },
   {
+    "id": "swagat",
+    "name": "Swagat",
+    "neighborhood": "Upper West Side",
+    "address": "411A Amsterdam Ave, New York City, NY 10024",
+    "lat": 40.783504486083984,
+    "lng": -73.97773742675781,
+    "cuisine": "Indian",
+    "priceRange": "$$",
+    "description": "\"The restaurant is owned by Lala Sharma, a famous hotelier from Delhi Bukhara and brings forth the best in Indian culinary tradition. The rich, intric...",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 12,
+        "closeHour": 23
+      }
+    ],
+    "seated": {
+      "available": true,
+      "rewardPercentage": 30,
+      "bookingRequired": false,
+      "notes": "30% back via Seated (gift cards for Amazon/Lyft)"
+    },
+    "tags": [
+      "chill",
+      "indian",
+      "authentic",
+      "Upper West Side"
+    ],
+    "rating": 4.3,
+    "reviewCount": 551,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Swagat%20411A%20Amsterdam%20Ave%2C%20New%20York%20City%2C%20NY%2010024",
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    }
+  },
+  {
     "id": "bonsaii-tapas-wine-bar",
     "name": "Bonsaii Tapas & Wine Bar",
     "neighborhood": "Midtown",
@@ -60937,9 +60920,7 @@
       "italian",
       "mediterranean",
       "fine dining",
-      "Upper East Side",
-      "Italian",
-      "10X Club"
+      "Upper East Side"
     ],
     "rating": 4.6,
     "reviewCount": 76,
@@ -60948,12 +60929,6 @@
       "available": true,
       "baseMultiplier": 3,
       "isNeighborhoodPartner": true
-    },
-    "blackbird": {
-      "available": true,
-      "flyEarn": 200,
-      "perkTitle": "200 $FLY per visit + Tier Rewards",
-      "hasResyHook": true
     }
   },
   {
@@ -65729,6 +65704,53 @@
     "reviewCount": 574,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Giorgio's%20of%20Gramercy%2027%20E%2021st%20St%2C%20New%20York%2C%20NY%2010010",
     "bookingUrl": "https://www.opentable.com/restaurant/profile/11560/reserve?restref=11560"
+  },
+  {
+    "id": "el-bar-nyc",
+    "name": "El Bar NYC",
+    "neighborhood": "Chelsea",
+    "address": "25 11th Ave, New York City, NY 10011",
+    "lat": 40.74358367919922,
+    "lng": -74.01160430908203,
+    "cuisine": "Cocktails & Bar",
+    "priceRange": "$$",
+    "description": "Head to the westernmost end of Pier 57 in New York City to explore 400 tequilas and mezcals while overlooking stunning views of Little Island and Lowe...",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 12,
+        "closeHour": 23
+      }
+    ],
+    "seated": {
+      "available": true,
+      "rewardPercentage": 18,
+      "bookingRequired": false,
+      "notes": "18% back via Seated (gift cards for Amazon/Lyft)"
+    },
+    "tags": [
+      "drinks",
+      "bar",
+      "trendy",
+      "Chelsea"
+    ],
+    "rating": 4.1,
+    "reviewCount": 51,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=El%20Bar%20NYC%2025%2011th%20Ave%2C%20New%20York%20City%2C%20NY%2010011",
+    "bookingUrl": "https://resy.com/cities/new-york-ny/venues/el-bar?rwg_token=ACgRB3d9fnS3CT3iD6uFDCSEq78xUDxX12yu0gzTrlPAculP1hrNM9XnTFIgMRmxYEEee_obefCxoqTPrRDLUhSl9vvs5zZbSejVyls_3LkJEJQq6hy31Rw%3D&date=2025-12-09&seats=2",
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    }
   },
   {
     "id": "buceo-95",
@@ -78498,15 +78520,15 @@
     }
   },
   {
-    "id": "salvaje-social-club",
-    "name": "Salvaje Social Club",
+    "id": "salvaje-social-club-nyc",
+    "name": "Salvaje Social Club NYC",
     "neighborhood": "Queens",
-    "address": "7911 Northern Blvd, Jackson Heights, NY 11372",
-    "lat": 40.75532,
-    "lng": -73.88749,
-    "cuisine": "Cocktails & Bar",
+    "address": "79-11 Northern Blvd, New York City, NY 11372",
+    "lat": 40.755653381347656,
+    "lng": -73.8875961303711,
+    "cuisine": "Spanish",
     "priceRange": "$$",
-    "description": "Salvaje Social Club in Queens offering Cocktails & Bar cuisine. Earns 3x Bilt points with any linked card.",
+    "description": "Salvaje Social Club NYC is a lively, jungle-themed lounge known for its creative cocktails, flavorful Latin fusion small plates, and energetic, club-l...",
     "hours": [
       {
         "days": [
@@ -78518,31 +78540,25 @@
           5,
           6
         ],
-        "openHour": 11,
+        "openHour": 12,
         "closeHour": 23
       }
     ],
-    "bilt": {
-      "available": true,
-      "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
-    },
-    "tags": [
-      "Bar/Club/Lounge",
-      "Queens",
-      "latin american",
-      "tacos",
-      "tapas"
-    ],
-    "rating": 5,
-    "reviewCount": 6,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Salvaje%20Social%20Club%207911%20Northern%20Blvd%2C%20Jackson%20Heights%2C%20NY%2011372",
     "seated": {
       "available": true,
       "rewardPercentage": 26,
       "bookingRequired": false,
       "notes": "26% back via Seated (gift cards for Amazon/Lyft)"
     },
+    "tags": [
+      "latin american",
+      "tacos",
+      "tapas",
+      "Queens"
+    ],
+    "rating": 4.7,
+    "reviewCount": 1465,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Salvaje%20Social%20Club%20NYC%2079-11%20Northern%20Blvd%2C%20New%20York%20City%2C%20NY%2011372",
     "bookingUrl": "https://www.opentable.com/r/salvaje-queens?ref=1068"
   },
   {
@@ -88763,19 +88779,11 @@
     },
     "tags": [
       "Seafood",
-      "Midtown",
-      "Midtown East",
-      "10X Club"
+      "Midtown"
     ],
     "rating": 4.8,
     "reviewCount": 19,
-    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Pesce%20Lulu%20Seafood%20Kitchen%20157%20E%2053rd%20St%2C%20New%20York%2C%20NY%2010022",
-    "blackbird": {
-      "available": true,
-      "flyEarn": 200,
-      "perkTitle": "200 $FLY per visit + Tier Rewards",
-      "hasResyHook": true
-    }
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Pesce%20Lulu%20Seafood%20Kitchen%20157%20E%2053rd%20St%2C%20New%20York%2C%20NY%2010022"
   },
   {
     "id": "il-monello",
@@ -89351,6 +89359,44 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Little%20Thai%20Kitchen%20243%20E%2053rd%20St%2C%20New%20York%2C%20NY%2010022"
   },
   {
+    "id": "forno-d-oro",
+    "name": "Forno D' Oro",
+    "neighborhood": "Chelsea",
+    "address": "196 8th Ave, New York, NY 10011",
+    "lat": 40.74332,
+    "lng": -73.99992,
+    "cuisine": "Italian",
+    "priceRange": "$$$",
+    "description": "Forno D' Oro in Chelsea offering Italian cuisine. Earns 3x Bilt points with any linked card.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    },
+    "tags": [
+      "Italian",
+      "Chelsea"
+    ],
+    "rating": 4.6,
+    "reviewCount": 9,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Forno%20D'%20Oro%20196%208th%20Ave%2C%20New%20York%2C%20NY%2010011"
+  },
+  {
     "id": "yakiniku-futago",
     "name": "Yakiniku Futago",
     "neighborhood": "Flatiron & NoMad",
@@ -89815,6 +89861,45 @@
     "rating": 4.8,
     "reviewCount": 49,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Milk%20%26%20Hops%2FTwist%20166%209th%20Ave%2C%20New%20York%2C%20NY%2010011"
+  },
+  {
+    "id": "sip-co-1",
+    "name": "Sip & Co.",
+    "neighborhood": "Midtown",
+    "address": "41 W 58th St, New York, NY 10019",
+    "lat": 40.764356,
+    "lng": -73.975184,
+    "cuisine": "Bakery & Coffee",
+    "priceRange": "$$",
+    "description": "Sip & Co. in Midtown offering Bakery & Coffee cuisine. Earns 3x Bilt points with any linked card.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    },
+    "tags": [
+      "American (New)",
+      "Dessert/Bakery",
+      "Midtown"
+    ],
+    "rating": 4.8,
+    "reviewCount": 131,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Sip%20%26%20Co.%2041%20W%2058th%20St%2C%20New%20York%2C%20NY%2010019"
   },
   {
     "id": "seguidilla",
@@ -91651,6 +91736,45 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=MaLa%20Project%20-%20East%20Village%20122%201ST%20AVE%2C%20NEW%20YORK%2C%20NY%2010009"
   },
   {
+    "id": "hen-house",
+    "name": "Hen House",
+    "neighborhood": "East Village",
+    "address": "120 1st Ave, New York, NY 10009",
+    "lat": 40.72715,
+    "lng": -73.98563,
+    "cuisine": "American",
+    "priceRange": "$$",
+    "description": "Hen House in East Village offering American cuisine. Earns 3x Bilt points with any linked card.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    },
+    "tags": [
+      "American (Traditional)",
+      "Breakfast",
+      "East Village"
+    ],
+    "rating": 4.7,
+    "reviewCount": 22,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Hen%20House%20120%201st%20Ave%2C%20New%20York%2C%20NY%2010009"
+  },
+  {
     "id": "negril-village",
     "name": "Negril Village",
     "neighborhood": "Greenwich Village",
@@ -93314,6 +93438,44 @@
     "rating": 4.8,
     "reviewCount": 24,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Retro%20Polish%20Restaurant%20and%20Wine%20Bar%20853%20Manhattan%20Ave%2C%20Brooklyn%2C%20NY%2011222"
+  },
+  {
+    "id": "deux-luxe-nyc",
+    "name": "Deux Luxe NYC",
+    "neighborhood": "Chinatown & Little Italy",
+    "address": "384 Broome St, New York, NY 10013",
+    "lat": 40.72042,
+    "lng": -73.99665,
+    "cuisine": "American",
+    "priceRange": "$$",
+    "description": "Deux Luxe NYC in Chinatown & Little Italy offering American cuisine. Earns 3x Bilt points with any linked card.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    },
+    "tags": [
+      "American (New)",
+      "Chinatown & Little Italy"
+    ],
+    "rating": 4.7,
+    "reviewCount": 39,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Deux%20Luxe%20NYC%20384%20Broome%20St%2C%20New%20York%2C%20NY%2010013"
   },
   {
     "id": "dig-inn-rye-ridge",
@@ -99653,6 +99815,44 @@
     "rating": 4.8,
     "reviewCount": 11,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Poke%20Tiky%20Bar%20564%20Vanderbilt%20Ave%2C%20Brooklyn%2C%20NY%2011238"
+  },
+  {
+    "id": "salvaje-social-club",
+    "name": "Salvaje Social Club",
+    "neighborhood": "Queens",
+    "address": "7911 Northern Blvd, Jackson Heights, NY 11372",
+    "lat": 40.75532,
+    "lng": -73.88749,
+    "cuisine": "Cocktails & Bar",
+    "priceRange": "$$",
+    "description": "Salvaje Social Club in Queens offering Cocktails & Bar cuisine. Earns 3x Bilt points with any linked card.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "bilt": {
+      "available": true,
+      "baseMultiplier": 3,
+      "isNeighborhoodPartner": true
+    },
+    "tags": [
+      "Bar/Club/Lounge",
+      "Queens"
+    ],
+    "rating": 5,
+    "reviewCount": 6,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Salvaje%20Social%20Club%207911%20Northern%20Blvd%2C%20Jackson%20Heights%2C%20NY%2011372"
   },
   {
     "id": "kg-delicatessen",
@@ -135336,6 +135536,82 @@
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=B%C4%81ng%20Bar%20Columbus%20Circle%20New%20York"
   },
   {
+    "id": "la-piovra",
+    "name": "La Piovra",
+    "neighborhood": "Upper East Side",
+    "address": "La Piovra, Upper East Side, New York, NY",
+    "lat": 40.758,
+    "lng": -73.9855,
+    "cuisine": "Italian",
+    "priceRange": "$$$",
+    "description": "La Piovra in Upper East Side. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "blackbird": {
+      "available": true,
+      "flyEarn": 200,
+      "perkTitle": "200 $FLY per visit + Tier Rewards",
+      "hasResyHook": true
+    },
+    "tags": [
+      "Upper East Side",
+      "Italian",
+      "10X Club"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=La%20Piovra%20Upper%20East%20Side%20New%20York"
+  },
+  {
+    "id": "amali-nyc",
+    "name": "Amali NYC",
+    "neighborhood": "Lenox Hill",
+    "address": "Amali NYC, Lenox Hill, New York, NY",
+    "lat": 40.758,
+    "lng": -73.9855,
+    "cuisine": "Italian",
+    "priceRange": "$$$",
+    "description": "Amali NYC in Lenox Hill. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "blackbird": {
+      "available": true,
+      "flyEarn": 200,
+      "perkTitle": "200 $FLY per visit + Tier Rewards",
+      "hasResyHook": true
+    },
+    "tags": [
+      "Lenox Hill",
+      "Italian",
+      "10X Club"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amali%20NYC%20Lenox%20Hill%20New%20York"
+  },
+  {
     "id": "le-veau-d-or",
     "name": "Le Veau d'Or",
     "neighborhood": "Lenox Hill",
@@ -136094,6 +136370,44 @@
       "10X Club"
     ],
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=la%20co%20ce%20(la%20cocina%20central)%20Midtown%20East%20New%20York"
+  },
+  {
+    "id": "pesce-lulu-seafood-kitchen-nyc",
+    "name": "Pesce lulu Seafood Kitchen NYC",
+    "neighborhood": "Midtown East",
+    "address": "Pesce lulu Seafood Kitchen NYC, Midtown East, New York, NY",
+    "lat": 40.758,
+    "lng": -73.9855,
+    "cuisine": "Seafood",
+    "priceRange": "$$",
+    "description": "Pesce lulu Seafood Kitchen NYC in Midtown East. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+    "hours": [
+      {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "openHour": 11,
+        "closeHour": 23
+      }
+    ],
+    "blackbird": {
+      "available": true,
+      "flyEarn": 200,
+      "perkTitle": "200 $FLY per visit + Tier Rewards",
+      "hasResyHook": true
+    },
+    "tags": [
+      "Midtown East",
+      "Seafood",
+      "10X Club"
+    ],
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Pesce%20lulu%20Seafood%20Kitchen%20NYC%20Midtown%20East%20New%20York"
   },
   {
     "id": "devoci-n",

@@ -119,123 +119,6 @@ function normalizeName(name) {
     .replace(/ nyc$/, '');
 }
 
-const DUPLICATE_RADIUS_MILES = 300 / 1609.34;
-const CENTROID_RADIUS_MILES = 2;
-
-function calculateDistanceMiles(lat1, lon1, lat2, lon2) {
-  const R = 3958.8; // miles
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-function hasStreetAddress(v) {
-  return /^\d+\s/.test((v.address || '').trim());
-}
-
-function programCount(v) {
-  return [v.inKind, v.seated, v.bilt, v.blackbird, v.resyRewards].filter((p) => p?.available).length;
-}
-
-function mergeProgram(winnerVal, loserVal) {
-  if (winnerVal?.available) return winnerVal;
-  if (loserVal?.available) return loserVal;
-  return winnerVal;
-}
-
-function mergeVenues(winner, loser) {
-  const merged = { ...winner };
-
-  const inKind = mergeProgram(winner.inKind, loser.inKind);
-  if (inKind !== undefined) merged.inKind = inKind;
-
-  const seated = mergeProgram(winner.seated, loser.seated);
-  if (seated !== undefined) merged.seated = seated;
-
-  const bilt = mergeProgram(winner.bilt, loser.bilt);
-  if (bilt !== undefined) merged.bilt = bilt;
-
-  const blackbird = mergeProgram(winner.blackbird, loser.blackbird);
-  if (blackbird !== undefined) merged.blackbird = blackbird;
-
-  const resyRewards = mergeProgram(winner.resyRewards, loser.resyRewards);
-  if (resyRewards !== undefined) merged.resyRewards = resyRewards;
-
-  if (!merged.bookingUrl && loser.bookingUrl) {
-    merged.bookingUrl = loser.bookingUrl;
-  }
-  if (merged.rating === undefined && loser.rating !== undefined) {
-    merged.rating = loser.rating;
-  }
-  if (merged.reviewCount === undefined && loser.reviewCount !== undefined) {
-    merged.reviewCount = loser.reviewCount;
-  }
-  if (winner.tags || loser.tags) {
-    merged.tags = Array.from(new Set([...(winner.tags ?? []), ...(loser.tags ?? [])]));
-  }
-
-  return merged;
-}
-
-function richerVenue(a, b) {
-  const street = Number(hasStreetAddress(b)) - Number(hasStreetAddress(a));
-  if (street !== 0) return street > 0 ? b : a;
-  const programs = programCount(b) - programCount(a);
-  if (programs !== 0) return programs > 0 ? b : a;
-  return (b.description || '').length > (a.description || '').length ? b : a;
-}
-
-function dedupeVenues(venues) {
-  const kept = [];
-  const dropped = [];
-  const byNormalizedName = new Map();
-
-  for (const v of venues) {
-    const norm = normalizeName(v.name);
-    const bucket = byNormalizedName.get(norm);
-    const vHasStreet = hasStreetAddress(v);
-
-    let twinIndex = -1;
-    if (bucket) {
-      for (const idx of bucket) {
-        const k = kept[idx];
-        const miles = calculateDistanceMiles(k.lat, k.lng, v.lat, v.lng);
-        if (
-          miles <= DUPLICATE_RADIUS_MILES ||
-          ((!hasStreetAddress(k) || !vHasStreet) && miles <= CENTROID_RADIUS_MILES)
-        ) {
-          twinIndex = idx;
-          break;
-        }
-      }
-    }
-
-    if (twinIndex === -1) {
-      const nextIndex = kept.length;
-      kept.push(v);
-      if (bucket) {
-        bucket.push(nextIndex);
-      } else {
-        byNormalizedName.set(norm, [nextIndex]);
-      }
-      continue;
-    }
-
-    const winner = richerVenue(kept[twinIndex], v);
-    const loser = winner === kept[twinIndex] ? v : kept[twinIndex];
-    kept[twinIndex] = mergeVenues(winner, loser);
-    dropped.push({ keptId: winner.id, droppedId: loser.id, name: winner.name });
-  }
-  return { venues: kept, dropped };
-}
-
 function validateHttpUrl(raw) {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -731,34 +614,27 @@ console.log(`\nChanged vs current venues.json: ${changed.filter((c) => c.hood).l
 const step = Math.max(1, Math.floor(changed.length / 20));
 for (let i = 0; i < changed.length && i / step < 20; i += step) console.log(`  ${changed[i].v.name}: ${changed[i].fields.join('; ')}`);
 
-const { venues: dedupedVenues, dropped: dedupeDrops } = dedupeVenues(finalVenues);
-
 console.log(`\n=== CATALOG SUMMARY ===`);
-console.log(`Total Venues in Directory: ${dedupedVenues.length} (dropped ${dedupeDrops.length} duplicates)`);
-console.log(`inKind Active: ${dedupedVenues.filter(v => v.inKind?.available).length}`);
-console.log(`Seated Active: ${dedupedVenues.filter(v => v.seated?.available).length}`);
-console.log(`Bilt Active: ${dedupedVenues.filter(v => v.bilt?.available).length}`);
-console.log(`Blackbird Active: ${dedupedVenues.filter(v => v.blackbird?.available).length}`);
-console.log(`Resy Rewards Active: ${dedupedVenues.filter(v => v.resyRewards?.available).length}`);
+console.log(`Total Venues in Directory: ${finalVenues.length}`);
+console.log(`inKind Active: ${finalVenues.filter(v => v.inKind?.available).length}`);
+console.log(`Seated Active: ${finalVenues.filter(v => v.seated?.available).length}`);
+console.log(`Bilt Active: ${finalVenues.filter(v => v.bilt?.available).length}`);
+console.log(`Blackbird Active: ${finalVenues.filter(v => v.blackbird?.available).length}`);
+console.log(`Resy Rewards Active: ${finalVenues.filter(v => v.resyRewards?.available).length}`);
 
-const multiPlatform = dedupedVenues.filter(v => {
+const multiPlatform = finalVenues.filter(v => {
   const count = (v.inKind ? 1 : 0) + (v.seated ? 1 : 0) + (v.bilt ? 1 : 0) + (v.blackbird ? 1 : 0);
   return count >= 2;
 });
 console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
-// Write final deduplicated venues.json and dedupe audit log
-const dropsOutputPath =
-  process.env.DINING_DEDUPE_DROPS_PATH ||
-  path.join(path.dirname(jsonOutputPath), 'venue-dedupe-drops.json');
-fs.writeFileSync(jsonOutputPath, JSON.stringify(dedupedVenues, null, 2), 'utf8');
-fs.writeFileSync(dropsOutputPath, JSON.stringify(dedupeDrops, null, 2) + '\n', 'utf8');
-console.log(`Wrote ${dedupedVenues.length} venues to ${jsonOutputPath}`);
-console.log(`Wrote ${dedupeDrops.length} dedupe drops to ${dropsOutputPath}`);
+// Write final combined venues.json
+fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
+console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
 }
 
 if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
   generateCatalog();
 }
 
-module.exports = { loadCuratedVenues, parseCuratedVenuesSource, generateCatalog, dedupeVenues };
+module.exports = { loadCuratedVenues, parseCuratedVenuesSource, generateCatalog };
