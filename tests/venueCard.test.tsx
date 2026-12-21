@@ -163,7 +163,7 @@ describe('WalletModal dining programs tab and VenueDetailModal ranking', () => {
         )
       );
       const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-      assert.deepEqual(tabs.map((t) => t.textContent?.trim()), ['Cards (2)', 'Dining Programs (3)']);
+      assert.deepEqual(tabs.map((t) => t.textContent?.trim()), ['Cards (2)', 'Programs (3)', 'Point Values']);
       assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
       await act(async () => tabs[1].click());
       assert.equal(tabs[1].getAttribute('aria-selected'), 'true');

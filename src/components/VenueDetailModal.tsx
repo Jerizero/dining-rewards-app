@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
-import { Venue, CardProfile, DiningProgram, Recommendation } from '../types';
+import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -11,6 +11,7 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  valuations?: PointValuations;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   enabledPrograms?: ReadonlySet<DiningProgram>;
@@ -23,6 +24,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  valuations,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   enabledPrograms,
@@ -47,7 +49,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, enabledPrograms });
+      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations, enabledPrograms });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);
