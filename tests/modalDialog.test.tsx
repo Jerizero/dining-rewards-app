@@ -1,3 +1,4 @@
+import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef } from 'react';
@@ -5,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { ModalDialog } from '../src/components/ModalDialog';
 import { WalletModal } from '../src/components/WalletModal';
 import { USER_CARDS } from '../src/data/venues';
+import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 
 describe('ModalDialog shared shell', () => {
   it('handles backdrop click, Escape dismissal, and Tab / Shift+Tab focus trapping', async () => {
@@ -56,7 +58,19 @@ describe('ModalDialog shared shell', () => {
       assert.ok(dialog.firstElementChild?.className.includes('bg-[#141923]'), 'slate surface preserves panel token');
       await act(async () => { rafQueue.splice(0).forEach((cb) => cb(0)); });
       assert.equal((document.activeElement as HTMLElement)?.getAttribute('aria-label'), 'Preferred input');
-      await act(async () => root.render(<WalletModal isOpen onClose={() => {}} cards={USER_CARDS} onToggleCard={() => {}} />));
+      await act(async () => root.render(
+        <WalletModal
+          isOpen
+          onClose={() => {}}
+          cards={USER_CARDS}
+          valuations={DEFAULT_POINT_VALUATIONS}
+          onToggleCard={() => {}}
+          onUpdateCardMultiplier={() => {}}
+          onAddCustomCard={() => {}}
+          onDeleteCustomCard={() => {}}
+          onUpdateValuations={() => {}}
+        />
+      ));
       await act(async () => { rafQueue.splice(0).forEach((cb) => cb(0)); });
       assert.equal((document.activeElement as HTMLElement)?.getAttribute('aria-label'), 'Close card wallet dialog');
     } finally { window.requestAnimationFrame = origRaf; await act(async () => root.unmount()); container.remove(); }
