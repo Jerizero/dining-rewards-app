@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
-import { Venue, CardProfile } from '../types';
+import { Venue, CardProfile, Recommendation } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatRewardBadge, formatCheckAmount, REFERENCE_CHECK_DOLLARS } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -12,6 +12,7 @@ interface VenueDetailModalProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   checkDollars?: number;
+  rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
   asOf?: string | Date;
@@ -23,6 +24,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   userCards,
   isRentDay,
   checkDollars,
+  rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
   asOf = CATALOG_AS_OF,
@@ -42,20 +44,19 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   const open = isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
-  const rankedStacks = calculateRankedStacks(venue, userCards, isRentDay, {
-    asOf,
-    now,
-    checkDollars,
-  });
+  const rankedStacks =
+    providedRankedStacks && providedRankedStacks.length > 0
+      ? providedRankedStacks
+      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, checkDollars });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, { asOf, now }), freshness);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
-  const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
+  const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
+  const inKindConflicts = (stack?.conflicts ?? []).filter((c) => c.code === 'inkind-vs-card-linked');
   const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = stack.conflicts.find(
+  const seatedBookingConflict = (stack?.conflicts ?? []).find(
     (c) => c.code === 'seated-booking-vs-third-party'
   );
 
@@ -157,13 +158,13 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5">
                 <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
-                {freshness !== 'hidden' && (
+                {freshness !== 'hidden' && stack && (
                   <span className="text-[10px] text-zinc-400 tabular-nums">
                     · {formatCheckAmount(stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS)} check
                   </span>
                 )}
               </div>
-              {freshness !== 'hidden' && (
+              {freshness !== 'hidden' && stack && (
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
                   {formatRewardBadge(stack)}
                 </span>
@@ -171,6 +172,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             </div>
             {freshness === 'hidden' ? (
               <p className="text-xs text-text-muted-neutral italic text-pretty">{termsLine}</p>
+            ) : !stack ? (
+              <p className="text-xs text-text-muted-neutral italic text-pretty">No reward stack available for the current wallet settings.</p>
             ) : (
               <>
                 <p className="text-sm font-bold text-white">{stack.headline}</p>
