@@ -145,3 +145,66 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     container.remove();
   });
 });
+
+describe('FilterBar multi-program popover and Stackable (2+) toggle', () => {
+  it('supports multi-select checkboxes, All/Any match mode, conflict note, Escape focus return, and Reset', async () => {
+    function Wrapper() {
+      const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+      const [matchMode, setMatchMode] = useState<'all' | 'any'>('all');
+      const [stackableOnly, setStackableOnly] = useState(false);
+      return (
+        <FilterBar
+          searchQuery="" onSearchChange={() => {}} selectedCuisine="All" onCuisineChange={() => {}}
+          selectedNeighborhood="All" onNeighborhoodChange={() => {}} neighborhoods={['All']}
+          openNowOnly={false} onToggleOpenNow={() => {}}
+          selectedPlatforms={selectedPlatforms} onSelectedPlatformsChange={setSelectedPlatforms}
+          platformMatchMode={matchMode} onPlatformMatchModeChange={setMatchMode}
+          stackableOnly={stackableOnly} onToggleStackableOnly={() => setStackableOnly((v) => !v)}
+          sortMode="top-reward" onSortModeChange={() => {}}
+        />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Wrapper />));
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+      const stackableBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Stackable (2+)'))!;
+      assert.equal(trigger.textContent?.trim(), 'All Programs');
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+
+      await act(async () => stackableBtn.click());
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'true');
+      await act(async () => trigger.click());
+      const dialog = container.querySelector('#program-filter-popover')!;
+      const checkboxes = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+      assert.equal(checkboxes.length, 5);
+
+      await act(async () => { checkboxes[1].click(); });
+      await act(async () => { checkboxes[2].click(); });
+      assert.equal(trigger.textContent?.trim(), 'Seated + Bilt');
+      assert.ok(dialog.querySelector('[role="group"][aria-label="Match mode"]'));
+      assert.equal(dialog.querySelector('[role="note"]'), null);
+
+      await act(async () => { checkboxes[0].click(); });
+      assert.match(dialog.querySelector('[role="note"]')?.textContent ?? '', /inKind forfeits/);
+      const anyBtn = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Any')!;
+      await act(async () => anyBtn.click());
+      assert.equal(anyBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(dialog.querySelector('[role="note"]'), null);
+
+      await act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      assert.equal(container.querySelector('#program-filter-popover'), null);
+      assert.equal(document.activeElement, trigger);
+
+      await act(async () => container.querySelector<HTMLButtonElement>('button[title="Reset filters"]')!.click());
+      assert.equal(trigger.textContent?.trim(), 'All Programs');
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+

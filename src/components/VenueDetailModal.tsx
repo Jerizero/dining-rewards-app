@@ -13,7 +13,7 @@ interface VenueDetailModalProps {
   isRentDay: boolean;
   valuations?: PointValuations;
   rankedStacks?: Recommendation[];
-  activePlatformFilter?: string;
+  activePlatformFilter?: string | readonly string[];
   onClose: () => void;
   asOf?: string | Date;
   now?: Date;
@@ -230,7 +230,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {rankedStacks.map((item, idx) => {
                   const isBest = idx === 0;
-                  const isActive = activePlatformFilter !== 'all' && item.primaryPlatform === activePlatformFilter;
+                  const isActive = Array.isArray(activePlatformFilter)
+                    ? activePlatformFilter.includes(item.primaryPlatform)
+                    : activePlatformFilter !== 'all' && item.primaryPlatform === activePlatformFilter;
                   const borderCls = isBest
                     ? `border-zinc-700/80 border-t-2 border-t-emerald-500${isActive ? ' ring-1 ring-emerald-500/30' : ''}`
                     : isActive

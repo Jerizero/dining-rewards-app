@@ -38,6 +38,30 @@ const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   },
 ];
 
+export const STACKABLE_PROGRAM_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['Seated', 'Bilt'], ['Resy Rewards', 'Bilt'], ['Blackbird', 'Bilt'],
+  ['Blackbird', 'Seated'], ['Blackbird', 'inKind'], ['Blackbird', 'Resy Rewards'],
+];
+
+export function isVenueStackable(venue: Venue, options?: CalculateOptions): boolean {
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
+  const now = options?.now ?? new Date();
+  const isFresh = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
+    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const active: Record<string, boolean> = {
+    inKind: isFresh(venue.inKind), Seated: isFresh(venue.seated), Bilt: isFresh(venue.bilt),
+    Blackbird: isFresh(venue.blackbird), 'Resy Rewards': isFresh(venue.resyRewards),
+  };
+  return STACKABLE_PROGRAM_PAIRS.some(([a, b]) => active[a] && active[b]);
+}
+
+export function getSelectedProgramConflict(selectedPrograms: readonly string[]): string | null {
+  const targets = PROGRAM_EXCLUSIVITY
+    .filter(({ code, programs: [a, b] }) => code === 'inkind-vs-card-linked' && selectedPrograms.includes(a) && selectedPrograms.includes(b))
+    .map(({ programs: [, b] }) => b);
+  return targets.length > 0 ? `inKind forfeits ${targets.join(' & ')} — these programs cannot stack on one payment.` : null;
+}
+
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
@@ -652,11 +676,12 @@ export function calculateRankedStacks(
 
 export function selectScopedStack(
   rankedStacks: Recommendation[],
-  platformFilter: string
+  platformFilter: string | readonly string[]
 ): { stack: Recommendation; higherOverallStack?: Recommendation } {
   const overallBest = rankedStacks[0];
-  if (platformFilter === 'all') return { stack: overallBest };
-  const stack = rankedStacks.find((s) => s.primaryPlatform === platformFilter) ?? overallBest;
+  const selected = (Array.isArray(platformFilter) ? platformFilter : [platformFilter]).filter((p) => p && p !== 'all');
+  if (selected.length === 0) return { stack: overallBest };
+  const stack = rankedStacks.find((s) => selected.includes(s.primaryPlatform)) ?? overallBest;
   const higherOverallStack =
     overallBest && overallBest.primaryPlatform !== stack.primaryPlatform && overallBest.rawPercentValue > stack.rawPercentValue
       ? overallBest
