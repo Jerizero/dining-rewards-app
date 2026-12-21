@@ -154,7 +154,7 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
         form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
       });
       assert.equal(container.querySelector('[role="dialog"]'), null, 'picker closes on selection');
-      assert.equal(container.querySelector('main [role="status"]'), null, 'locationNotice cleared');
+      assert.equal(container.querySelector('main div[role="status"]'), null, 'locationNotice cleared');
       assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to 10014/);
       assert.ok(container.querySelector('header button[aria-label="Near 10014"]'), 'header shows Near 10014');
       assert.ok(

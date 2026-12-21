@@ -5,11 +5,12 @@ import { VenueCard } from './components/VenueCard';
 import { VenueDetailModal } from './components/VenueDetailModal';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
+import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { VENUES, USER_CARDS } from './data/venues';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import {
@@ -24,6 +25,10 @@ import {
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
 import {
+  CARDS_STORAGE_KEY,
+  CARDS_V2_KEY,
+  VALUATIONS_KEY,
+  WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
   MANUAL_LOCATION_KEY,
@@ -35,8 +40,12 @@ import {
   loadViewState,
   saveViewState,
   getLocalDateKey,
-  getSavedCards,
-  saveCards,
+  loadWalletCards,
+  saveWalletCards,
+  loadPointValuations,
+  savePointValuations,
+  isWalletConfirmed,
+  markWalletConfirmed,
   getSavedManualLocation,
   saveManualLocation,
 } from './utils/storage';
@@ -123,9 +132,26 @@ export const App: React.FC = () => {
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
 
-  // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
+  // Wallet Customizer Modal & First-Visit Banner
+  const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
+  const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
+
+  const activeCardCount = useMemo(
+    () => cards.filter((c) => c.enabled !== false).length,
+    [cards]
+  );
+  const hasBiltCard = useMemo(
+    () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
+    [cards]
+  );
+
+  useEffect(() => {
+    if (!hasBiltCard && isRentDay) {
+      setIsRentDay(false);
+    }
+  }, [hasBiltCard, isRentDay]);
 
   // Geolocation & manual starting point
   const [locationLoading, setLocationLoading] = useState(false);
@@ -231,7 +257,7 @@ export const App: React.FC = () => {
     []
   );
 
-  // Sync hidden venues, view state, and manual location across tabs when another tab updates or clears storage
+  // Sync hidden venues, view state, wallet state, and manual location across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
@@ -250,6 +276,18 @@ export const App: React.FC = () => {
           if (next) return next;
           return prev?.kind === 'manual' ? null : prev;
         });
+      }
+      if (
+        e.key === null ||
+        e.key === CARDS_STORAGE_KEY ||
+        e.key === CARDS_V2_KEY ||
+        e.key === WALLET_CONFIRMED_KEY
+      ) {
+        setCards(loadWalletCards(USER_CARDS));
+        setWalletConfirmed(isWalletConfirmed());
+      }
+      if (e.key === null || e.key === VALUATIONS_KEY) {
+        setValuations(loadPointValuations());
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -301,10 +339,61 @@ export const App: React.FC = () => {
       const updated = prev.map((c) =>
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
-      saveCards(updated);
+      saveWalletCards(updated);
       return updated;
     });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
   };
+
+  const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
+    setCards((prev) => {
+      const updated = prev.map((c) =>
+        c.id === cardId ? { ...c, diningMultiplier: multiplier } : c
+      );
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleAddCustomCard = (card: CardProfile) => {
+    setCards((prev) => {
+      const updated = [...prev, card];
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleDeleteCustomCard = (cardId: string) => {
+    setCards((prev) => {
+      const updated = prev.filter((c) => c.id !== cardId);
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleUpdateValuations = (next: PointValuations) => {
+    setValuations(next);
+    savePointValuations(next);
+  };
+
+  const handleConfirmWalletDefaults = useCallback(() => {
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+    mainRef.current?.focus();
+  }, []);
+
+  const handleCloseWallet = useCallback(() => {
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+    setIsWalletOpen(false);
+  }, []);
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
   // current sort and says so inline. Never invent a position.
@@ -464,10 +553,10 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
     }
     return stacks;
-  }, [cards, isRentDay]);
+  }, [cards, isRentDay, valuations]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -632,6 +721,8 @@ export const App: React.FC = () => {
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+          activeCardCount={activeCardCount}
+          hasBiltCard={hasBiltCard}
           improveButtonRef={improveButtonRef}
           isLocationPickerOpen={isLocationPickerOpen}
           onToggleLocationPicker={() => {
@@ -672,8 +763,14 @@ export const App: React.FC = () => {
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
+        {!walletConfirmed && (
+          <WalletOnboardingBanner
+            onCustomize={() => setIsWalletOpen(true)}
+            onConfirmDefaults={handleConfirmWalletDefaults}
+          />
+        )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
-          <span aria-live="polite" className="tabular-nums">
+          <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
@@ -755,6 +852,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                valuations={valuations}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -803,6 +901,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        valuations={valuations}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
@@ -819,9 +918,14 @@ export const App: React.FC = () => {
       {/* Wallet Settings Modal */}
       <WalletModal
         isOpen={isWalletOpen}
-        onClose={() => setIsWalletOpen(false)}
+        onClose={handleCloseWallet}
         cards={cards}
+        valuations={valuations}
         onToggleCard={handleToggleCard}
+        onUpdateCardMultiplier={handleUpdateCardMultiplier}
+        onAddCustomCard={handleAddCustomCard}
+        onDeleteCustomCard={handleDeleteCustomCard}
+        onUpdateValuations={handleUpdateValuations}
       />
 
       {/* Improve / Flag Feedback Modal */}

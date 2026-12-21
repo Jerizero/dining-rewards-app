@@ -111,7 +111,7 @@ export function validateLocationQuery(
   return { anchor: null, error: 'Enter a 5-digit NYC ZIP (e.g. 10014) or pick a neighborhood below.' };
 }
 
-export type LocationResult =
+type LocationResult =
   | { kind: 'granted'; lat: number; lng: number }
   | { kind: 'denied' }
   | { kind: 'unavailable' }
@@ -124,9 +124,8 @@ export function resolveEffectiveSortMode(
   return sortMode === 'closest' && userLocation !== null ? 'closest' : 'top-reward';
 }
 
-export interface LocationOutcome {
+interface LocationOutcome {
   userLocation: { lat: number; lng: number } | null;
-  setClosest: boolean;
   notice: string | null;
 }
 
@@ -139,12 +138,12 @@ export function toGpsAnchor(coords: { lat: number; lng: number }): LocationAncho
 
 export function locationOutcome(result: LocationResult): LocationOutcome {
   if (result.kind === 'granted') {
-    return { userLocation: { lat: result.lat, lng: result.lng }, setClosest: true, notice: null };
+    return { userLocation: { lat: result.lat, lng: result.lng }, notice: null };
   }
-  return { userLocation: null, setClosest: false, notice: LOCATION_OFF_NOTICE };
+  return { userLocation: null, notice: LOCATION_OFF_NOTICE };
 }
 
-export interface GeoLike {
+interface GeoLike {
   getCurrentPosition(
     ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
     err: (e: { code: number; PERMISSION_DENIED: number }) => void,
