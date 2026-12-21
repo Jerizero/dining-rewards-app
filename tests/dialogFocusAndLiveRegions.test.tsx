@@ -53,7 +53,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       const firstName = cards()[0].querySelector('h2 a')!.textContent!.trim();
 
       // Persistent status region is mounted before any hide action
-      const statusRegion = view.container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+      const statusRegion = view.container.querySelector('.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]');
       assert.ok(statusRegion, 'persistent polite status region is mounted in App');
 
       // Hide first card -> focus moves to second card's primary link
@@ -75,8 +75,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
       );
       assert.equal(
         view.container.querySelectorAll('[role="status"]').length,
-        1,
-        'only App persistent live region has role="status" while UndoToast is mounted'
+        2,
+        'only feed results summary and App persistent live region have role="status" while UndoToast is mounted'
       );
 
       // Click Undo in UndoToast -> restores venue and returns focus to its primary link
@@ -447,7 +447,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
     try {
       const appStatusRegion = view.container.querySelector(
-        '[role="status"][aria-live="polite"][aria-atomic="true"]'
+        '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
       )!;
       assert.ok(appStatusRegion, 'App persistent live region is mounted');
 
@@ -630,6 +630,95 @@ describe('Fallback focus restoration and persistent live regions', () => {
       globalThis.fetch = originalFetch;
       await view.unmount();
       trigger.remove();
+    }
+  });
+
+  it('exposes role="status" and aria-atomic="true" on feed results summary and updates full text across filtering, pagination, and zero-result states', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    const setSelectValue = (el: HTMLSelectElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+
+    try {
+      const summary = view.container.querySelector<HTMLSpanElement>('main span[role="status"]');
+      assert.ok(summary, 'feed results summary renders with role="status"');
+      assert.equal(summary.getAttribute('aria-live'), 'polite', 'feed results summary uses aria-live="polite"');
+      assert.equal(summary.getAttribute('aria-atomic'), 'true', 'feed results summary uses aria-atomic="true"');
+
+      const totalCount = VENUES.length;
+      const initialVisible = Math.min(40, totalCount);
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${initialVisible} of ${totalCount} spots sorted by highest reward`,
+        'initial summary shows default visible and total venue counts'
+      );
+
+      // Pagination: Load 40 More Spots updates the summary counts
+      if (totalCount > 40) {
+        const loadMoreBtn = Array.from(view.container.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
+          b.textContent?.includes('Load 40 More Spots')
+        );
+        assert.ok(loadMoreBtn, 'Load 40 More Spots button renders when feed exceeds 40 venues');
+        await act(async () => {
+          loadMoreBtn.click();
+        });
+        assert.equal(
+          summary.textContent?.trim(),
+          `Showing ${Math.min(80, totalCount)} of ${totalCount} spots sorted by highest reward`,
+          'pagination updates visible count in feed results summary'
+        );
+      }
+
+      // Rewards platform filtering: updates counts and platform sort description
+      const programSelect = view.container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      assert.ok(programSelect, 'Rewards Program select renders');
+      await act(async () => {
+        setSelectValue(programSelect, 'inKind');
+      });
+      const inKindTotal = VENUES.filter((v) => v.inKind?.available).length;
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${Math.min(40, inKindTotal)} of ${inKindTotal} spots sorted by highest inKind reward`,
+        'rewards platform filter updates summary counts and sort label'
+      );
+
+      // Reset platform back to All before search filtering
+      await act(async () => {
+        setSelectValue(programSelect, 'all');
+      });
+
+      // Search filtering: narrows to matching venue(s)
+      const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
+      const searchInput = view.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      )!;
+      assert.ok(searchInput, 'search input renders');
+      await act(async () => {
+        setInputValue(searchInput, uniqueVenue.name);
+      });
+      const matchedCount = view.container.querySelectorAll('main article').length;
+      assert.ok(matchedCount >= 1 && matchedCount < totalCount, 'search narrows visible venue cards');
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${matchedCount} of ${matchedCount} spots sorted by highest reward`,
+        'search filter updates full summary text'
+      );
+
+      // Zero-result state: announces 0 of 0 spots cleanly
+      await act(async () => {
+        setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
+      });
+      assert.equal(
+        summary.textContent?.trim(),
+        'Showing 0 of 0 spots sorted by highest reward',
+        'zero-result search updates full summary text to 0 of 0 spots'
+      );
+    } finally {
+      await view.unmount();
     }
   });
 });

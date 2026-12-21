@@ -4,7 +4,7 @@
 
 import type { SortMode } from '../types';
 
-export type LocationResult =
+type LocationResult =
   | { kind: 'granted'; lat: number; lng: number }
   | { kind: 'denied' }
   | { kind: 'unavailable' }
@@ -20,9 +20,8 @@ export function resolveEffectiveSortMode(
   return sortMode;
 }
 
-export interface LocationOutcome {
+interface LocationOutcome {
   userLocation: { lat: number; lng: number } | null;
-  setClosest: boolean;
   notice: string | null;
 }
 
@@ -31,12 +30,12 @@ export const LOCATION_OFF_NOTICE =
 
 export function locationOutcome(result: LocationResult): LocationOutcome {
   if (result.kind === 'granted') {
-    return { userLocation: { lat: result.lat, lng: result.lng }, setClosest: true, notice: null };
+    return { userLocation: { lat: result.lat, lng: result.lng }, notice: null };
   }
-  return { userLocation: null, setClosest: false, notice: LOCATION_OFF_NOTICE };
+  return { userLocation: null, notice: LOCATION_OFF_NOTICE };
 }
 
-export interface GeoLike {
+interface GeoLike {
   getCurrentPosition(
     ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
     err: (e: { code: number; PERMISSION_DENIED: number }) => void,

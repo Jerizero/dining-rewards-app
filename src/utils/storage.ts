@@ -1,10 +1,122 @@
-import type { CardProfile, CuisineType, Neighborhood, SortMode } from '../types';
+import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
 import { USER_CARDS } from '../data/venues';
+import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
+export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
+export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
+export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
+export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
+
+const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
+
+function sanitizeCard(raw: unknown): CardProfile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Partial<CardProfile>;
+  if (typeof c.id !== 'string' || !c.id.trim() || typeof c.name !== 'string' || !c.name.trim()) {
+    return null;
+  }
+  const pointType: PointType =
+    typeof c.pointType === 'string' && VALID_POINT_TYPES.has(c.pointType)
+      ? (c.pointType as PointType)
+      : 'Cash Back';
+  const card: CardProfile = {
+    id: c.id,
+    name: c.name.trim(),
+    diningMultiplier: clampMultiplier(Number(c.diningMultiplier)),
+    pointType,
+    enabled: c.enabled !== false,
+  };
+  if (typeof c.rentDayMultiplier === 'number' && Number.isFinite(c.rentDayMultiplier)) {
+    card.rentDayMultiplier = clampMultiplier(c.rentDayMultiplier, 6);
+  }
+  if (c.isCustom === true) {
+    card.isCustom = true;
+  }
+  return card;
+}
+
+function mergePresets(saved: CardProfile[], presets: CardProfile[]): CardProfile[] {
+  const byId = new Set(saved.map((c) => c.id));
+  const merged = [...saved];
+  for (const preset of presets) {
+    if (!byId.has(preset.id)) {
+      merged.push({ ...preset, enabled: false });
+    }
+  }
+  return merged;
+}
+
+export function loadWalletCards(presets: CardProfile[]): CardProfile[] {
+  try {
+    const rawV2 = localStorage.getItem(CARDS_V2_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (Array.isArray(parsed)) {
+        const sanitized = parsed.map(sanitizeCard).filter((c): c is CardProfile => c !== null);
+        if (sanitized.length > 0) {
+          return mergePresets(sanitized, presets);
+        }
+      }
+    }
+
+    const rawV1 = localStorage.getItem(CARDS_STORAGE_KEY);
+    if (rawV1) {
+      const parsed = JSON.parse(rawV1);
+      if (Array.isArray(parsed)) {
+        const sanitized = parsed.map(sanitizeCard).filter((c): c is CardProfile => c !== null);
+        if (sanitized.length > 0) {
+          const migrated = mergePresets(sanitized, presets);
+          saveWalletCards(migrated);
+          return migrated;
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load wallet cards from localStorage', e);
+  }
+  return presets.map((c) => ({ ...c, enabled: c.enabled !== false }));
+}
+
+export function saveWalletCards(cards: CardProfile[]): void {
+  try {
+    localStorage.setItem(CARDS_V2_KEY, JSON.stringify(cards));
+  } catch (e) {
+    console.error('Failed to save wallet cards to localStorage', e);
+  }
+}
+
+export function loadPointValuations(): PointValuations {
+  try {
+    const raw = localStorage.getItem(VALUATIONS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const result = { ...DEFAULT_POINT_VALUATIONS };
+        for (const key of Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[]) {
+          if (key in parsed) {
+            result[key] = clampValuation(Number(parsed[key]), DEFAULT_POINT_VALUATIONS[key]);
+          }
+        }
+        return result;
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load point valuations from localStorage', e);
+  }
+  return { ...DEFAULT_POINT_VALUATIONS };
+}
+
+export function savePointValuations(valuations: PointValuations): void {
+  try {
+    localStorage.setItem(VALUATIONS_KEY, JSON.stringify(valuations));
+  } catch (e) {
+    console.error('Failed to save point valuations to localStorage', e);
+  }
+}
 
 export const VALID_CUISINES: readonly CuisineType[] = [
   'All',
@@ -301,8 +413,6 @@ export function saveNeighborhood(neighborhood: string): void {
   }
 }
 
-const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
-
 export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(CARDS_STORAGE_KEY) || 'null');
@@ -328,11 +438,35 @@ export function saveCards(cards: CardProfile[]): void {
   }
 }
 
+export function isWalletConfirmed(): boolean {
+  try {
+    return (
+      localStorage.getItem(WALLET_CONFIRMED_KEY) === 'true' ||
+      localStorage.getItem(CARDS_STORAGE_KEY) !== null ||
+      localStorage.getItem(CARDS_V2_KEY) !== null
+    );
+  } catch (e) {
+    console.error('Failed to read wallet confirmation state from localStorage', e);
+    return false;
+  }
+}
+
+export function markWalletConfirmed(): void {
+  try {
+    localStorage.setItem(WALLET_CONFIRMED_KEY, 'true');
+  } catch (e) {
+    console.error('Failed to save wallet confirmation state', e);
+  }
+}
+
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
     localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(CARDS_V2_KEY);
+    localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
