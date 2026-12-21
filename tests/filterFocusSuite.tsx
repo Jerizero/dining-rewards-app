@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
+import { VIEW_STATE_KEY } from '../src/utils/storage';
 import type { CuisineType, Neighborhood, SortMode } from '../src/types';
 
 function typeIntoInput(el: HTMLInputElement, value: string) {
@@ -266,6 +267,11 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       });
 
       assert.equal(searchInput.value, '', 'search query is cleared by one-tap relaxation');
+      assert.equal(
+        JSON.parse(localStorage.getItem(VIEW_STATE_KEY) ?? '{}').searchQuery,
+        '',
+        'relaxed filter state is persisted to unified view state storage'
+      );
       assert.ok(
         main.querySelectorAll('article').length > 0,
         'venue cards are restored after relaxing the search filter'
