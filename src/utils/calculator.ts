@@ -1,14 +1,15 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, SeatedReward } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, SeatedReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { getVisibleOffers, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
-export interface CalculateOptions {
+interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
+  valuations?: PointValuations;
 }
 
-export const RENT_DAY_CAP_WARNING: RecommendationWarning = {
+const RENT_DAY_CAP_WARNING: RecommendationWarning = {
   code: 'rent-day-cap',
   label: '1,000 pt cap ($333 max)',
   detail:
@@ -16,7 +17,7 @@ export const RENT_DAY_CAP_WARNING: RecommendationWarning = {
 };
 
 /** Deterministic exclusivity map for overlapping dining reward programs. */
-export const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
+const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   {
     code: 'inkind-vs-card-linked',
     programs: ['inKind', 'Bilt'],
@@ -49,6 +50,120 @@ export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): 
     (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) ||
     (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
+}
+
+/**
+ * Documented cents-per-point (CPP) valuations for each supported CardProfile.pointType.
+ * Used to convert credit card dining multipliers into comparable percentage returns.
+ */
+export const POINT_TYPE_CENTS_PER_POINT: PointValuations = {
+  'Amex MR': 2.0,
+  'Bilt Points': 1.8,
+  'Chase UR': 2.0,
+  'CapOne Miles': 1.8,
+  'Cash Back': 1.0,
+};
+
+export const DEFAULT_POINT_VALUATIONS: PointValuations = POINT_TYPE_CENTS_PER_POINT;
+
+/**
+ * Valuation of Blackbird $FLY in cents per token (100 $FLY = $1.00 = 1.0 cent/token).
+ */
+export const FLY_CENTS_PER_TOKEN = 1.0;
+
+/**
+ * Reference dining check size in USD used to convert flat $FLY check-in rewards into a percentage.
+ */
+export const REFERENCE_CHECK_DOLLARS = 100;
+
+export const MIN_MULTIPLIER = 0.5;
+export const MAX_MULTIPLIER = 20;
+export const MIN_VALUATION_CPP = 0.5;
+export const MAX_VALUATION_CPP = 5.0;
+
+export function clampMultiplier(value: number, fallback = 3): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(MAX_MULTIPLIER, Math.max(MIN_MULTIPLIER, Math.round(value * 10) / 10));
+}
+
+export function clampValuation(value: number, fallback = 1.0): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(MAX_VALUATION_CPP, Math.max(MIN_VALUATION_CPP, Math.round(value * 100) / 100));
+}
+
+export function getPointCpp(
+  pointType: string,
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+): number {
+  if (pointType in valuations) {
+    return clampValuation(valuations[pointType as PointType], DEFAULT_POINT_VALUATIONS[pointType as PointType] ?? 1.0);
+  }
+  if (pointType === 'MR') return clampValuation(valuations['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
+  if (pointType === 'Bilt') return clampValuation(valuations['Bilt Points'], DEFAULT_POINT_VALUATIONS['Bilt Points']);
+  if (pointType === 'UR') return clampValuation(valuations['Chase UR'], DEFAULT_POINT_VALUATIONS['Chase UR']);
+  if (pointType === 'CapOne') return clampValuation(valuations['CapOne Miles'], DEFAULT_POINT_VALUATIONS['CapOne Miles']);
+  return 1.0;
+}
+
+export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean): number {
+  const raw =
+    isRentDay && card.rentDayMultiplier
+      ? Math.max(card.diningMultiplier, card.rentDayMultiplier)
+      : card.diningMultiplier;
+  return clampMultiplier(raw);
+}
+
+export function getCardEffectivePercent(
+  card: CardProfile,
+  isRentDay: boolean,
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+): number {
+  return getEffectiveCardMultiplier(card, isRentDay) * getPointCpp(card.pointType, valuations);
+}
+
+function isPointValuations(value: PointValuations | CalculateOptions | undefined): value is PointValuations {
+  return Boolean(value && typeof value === 'object' && 'Amex MR' in value);
+}
+
+function resolveCalculateArgs(
+  valuationsOrOptions?: PointValuations | CalculateOptions,
+  maybeOptions?: CalculateOptions
+): { valuations: PointValuations; options?: CalculateOptions } {
+  if (isPointValuations(valuationsOrOptions)) {
+    return { valuations: valuationsOrOptions, options: maybeOptions };
+  }
+  return {
+    valuations: valuationsOrOptions?.valuations ?? DEFAULT_POINT_VALUATIONS,
+    options: valuationsOrOptions,
+  };
+}
+
+function isAmexMrCard(card: CardProfile): boolean {
+  const pt = card.pointType as string;
+  return pt === 'Amex MR' || pt === 'MR';
+}
+
+function isBiltPointsCard(card: CardProfile): boolean {
+  const pt = card.pointType as string;
+  return pt === 'Bilt Points' || pt === 'Bilt';
+}
+
+function roundPercent(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function formatPercent(value: number): string {
+  const rounded = roundPercent(value);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function getCardShortName(card: CardProfile): string {
+  if (card.id === 'bilt') return 'Bilt Card';
+  if (card.id === 'amex-gold') return 'Amex Gold';
+  if (card.id === 'csr') return 'Chase Sapphire';
+  if (card.id === 'csp') return 'Sapphire Preferred';
+  if (card.id === 'robinhood') return 'Robinhood Gold';
+  return card.name;
 }
 
 const NYC_TIME_ZONE = 'America/New_York';
@@ -190,66 +305,6 @@ export function formatSeatedRateRange(
 export function buildGoogleMapsSearchUrl(venue: Pick<Venue, 'name' | 'address'>): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue.name} ${venue.address}`)}`;
 }
-
-/**
- * Documented cents-per-point (CPP) valuations for each supported CardProfile.pointType.
- * Used to convert credit card dining multipliers into comparable percentage returns.
- */
-export const POINT_TYPE_CENTS_PER_POINT: Record<CardProfile['pointType'], number> = {
-  'Amex MR': 2.0,
-  'Chase UR': 2.0,
-  'Bilt Points': 1.8,
-  'CapOne Miles': 1.8,
-  'Cash Back': 1.0,
-};
-
-/**
- * Legacy shorthand aliases retained for backwards compatibility with older callers/tests.
- */
-const LEGACY_POINT_TYPE_ALIASES: Record<string, number> = {
-  MR: POINT_TYPE_CENTS_PER_POINT['Amex MR'],
-  UR: POINT_TYPE_CENTS_PER_POINT['Chase UR'],
-  Bilt: POINT_TYPE_CENTS_PER_POINT['Bilt Points'],
-  CapOne: POINT_TYPE_CENTS_PER_POINT['CapOne Miles'],
-};
-
-/**
- * Valuation of Blackbird $FLY in cents per token (100 $FLY = $1.00 = 1.0 cent/token).
- */
-export const FLY_CENTS_PER_TOKEN = 1.0;
-
-/**
- * Reference dining check size in USD used to convert flat $FLY check-in rewards into a percentage.
- */
-export const REFERENCE_CHECK_DOLLARS = 100;
-
-function getPointValueCents(pointType: string): number {
-  if (pointType in POINT_TYPE_CENTS_PER_POINT) {
-    return POINT_TYPE_CENTS_PER_POINT[pointType as CardProfile['pointType']];
-  }
-  if (pointType in LEGACY_POINT_TYPE_ALIASES) {
-    return LEGACY_POINT_TYPE_ALIASES[pointType];
-  }
-  return 1.0;
-}
-
-function roundPercent(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
-function formatPercent(value: number): string {
-  const rounded = roundPercent(value);
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-}
-
-function getCardShortName(card: CardProfile): string {
-  if (card.id === 'bilt') return 'Bilt Card';
-  if (card.id === 'amex-gold') return 'Amex Gold';
-  if (card.id === 'csr') return 'Chase Sapphire';
-  if (card.id === 'robinhood') return 'Robinhood Gold';
-  return card.name;
-}
-
 export interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
@@ -259,57 +314,70 @@ export interface EvaluatedCard {
 
 export function pickBestDiningCard(
   cards: CardProfile[],
-  isRentDay: boolean
+  isRentDay: boolean,
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
 ): EvaluatedCard | null {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
-    const multiplier =
-      isRentDay && card.rentDayMultiplier ? card.rentDayMultiplier : card.diningMultiplier;
+    const multiplier = getEffectiveCardMultiplier(card, isRentDay);
     const isBiltRentDay = Boolean(
       card.id === 'bilt' &&
         isRentDay &&
         card.rentDayMultiplier &&
         card.rentDayMultiplier > card.diningMultiplier
     );
-    const pct = roundPercent(multiplier * getPointValueCents(card.pointType));
+    const pct = roundPercent(multiplier * getPointCpp(card.pointType, valuations));
     return { card, multiplier, pct, isBiltRentDay };
   });
   evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
   return evaluatedCards[0] ?? null;
 }
-
 export function calculateRankedStacks(
   venue: Venue,
   cards: CardProfile[],
   isRentDay: boolean,
-  options?: CalculateOptions
+  valuationsOrOptions?: PointValuations | CalculateOptions,
+  maybeOptions?: CalculateOptions
 ): Recommendation[] {
+  const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
   const freshness = venueFreshnessState(venue, asOf, now);
   const activeCards = cards.filter((c) => c.enabled !== false);
-  const activeBiltCard = activeCards.find((c) => c.id === 'bilt');
-  const activeAmexGold = activeCards.find((c) => c.id === 'amex-gold');
+  const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
+  const effectiveRentDay = isRentDay && hasRentDayCard;
 
-  const bestCardEntry = pickBestDiningCard(cards, isRentDay);
+  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations);
   const bestCard = bestCardEntry?.card;
-  const useBiltCard = bestCard?.id === 'bilt';
-  const isRentDayBoosted = Boolean(
-    isRentDay &&
+
+  let bestAmex: CardProfile | undefined;
+  let bestAmexMult = -1;
+  for (const card of activeCards) {
+    if (isAmexMrCard(card)) {
+      const mult = getEffectiveCardMultiplier(card, false);
+      if (mult > bestAmexMult) {
+        bestAmexMult = mult;
+        bestAmex = card;
+      }
+    }
+  }
+
+  const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
+  const isRentDayWinner = Boolean(
+    effectiveRentDay &&
       bestCard?.rentDayMultiplier &&
       bestCard.rentDayMultiplier > bestCard.diningMultiplier
   );
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
-  const bestCardMultiplier = bestCardEntry ? bestCardEntry.multiplier : 0;
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
   const defaultCardPoints = !bestCard
     ? ''
     : bestCard.pointType === 'Cash Back'
-      ? `${bestCardMultiplier}% Cash Back`
-      : useBiltCard && isRentDayBoosted
-        ? `${bestCardMultiplier}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
-        : `${bestCardMultiplier}x ${bestCard.pointType}`;
+      ? `${bestCardMult}% Cash Back`
+      : isRentDayWinner
+        ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
+        : `${bestCardMult}x ${bestCard.pointType}`;
 
   if (freshness === 'hidden') {
     const termsLine = venueRewardTermsLine(venue, asOf, now);
@@ -343,11 +411,13 @@ export function calculateRankedStacks(
     blackbird: blackbirdActive,
   } = getVisibleOffers(venue, asOf, now);
 
+  const biltCpp = getPointCpp('Bilt Points', valuations);
+  const amexCpp = getPointCpp('Amex MR', valuations);
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
-  const biltDiningBonusPct = Math.round(biltDiningBonusPts * POINT_TYPE_CENTS_PER_POINT['Bilt Points']);
+  const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
 
   const warnings: RecommendationWarning[] = [];
-  if (isRentDay && activeBiltCard) {
+  if (isRentDayWinner) {
     warnings.push(RENT_DAY_CAP_WARNING);
   }
   const activeOfferCaps: Array<{ program: string; capNote?: string }> = [
@@ -436,26 +506,27 @@ export function calculateRankedStacks(
     });
   }
 
-  // 3. Resy Rewards (+4x MR with enrolled Amex Gold = 8x total, stackable with Bilt Neighborhood Dining)
-  // Only score Resy Rewards as a winning play when the offer is fresh and the user has an eligible Amex card enabled;
+  // 3. Resy Rewards (+4x MR with enrolled Amex MR card, stackable with Bilt Neighborhood Dining)
+  // Only score Resy Rewards as a winning play when the offer is fresh and the user has an eligible Amex MR card enabled;
   // otherwise skip it so achievable Bilt/Blackbird/Direct Card plays win instead.
-  if (resyActive && venue.resyRewards && activeAmexGold) {
+  if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
-    const amexMult = activeAmexGold.diningMultiplier;
-    const amexShort = getCardShortName(activeAmexGold);
-    const totalMr = amexMult + resyBonus;
-    const rawVal = Math.round(totalMr * getPointValueCents(activeAmexGold.pointType)) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const totalMr = bestAmexMult + resyBonus;
+    const rawVal = roundPercent(
+      roundPercent(totalMr * amexCpp) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0)
+    );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
+    const amexShort = getCardShortName(bestAmex);
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
       directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}`,
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
-      recommendedCard: activeAmexGold.name,
+      recommendedCard: bestAmex.name,
       details: [
         `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
-        `Stacks with standard ${amexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
+        `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
       ],
       warnings,
       conflicts,
@@ -467,28 +538,25 @@ export function calculateRankedStacks(
   if (biltActive && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = venue.bilt.verified === false;
-    const isBiltPointsCard =
-      bestCard?.pointType === 'Bilt Points' ||
-      (bestCard?.pointType as string | undefined) === 'Bilt';
-    const biltCardRentDayActive = Boolean(useBiltCard && isRentDayBoosted && activeBiltCard);
-    const totalPts = isBiltPointsCard ? basePts + bestCardMultiplier : basePts;
+    const usingBilt = Boolean(bestCard && isBiltPointsCard(bestCard));
+    const totalPts = usingBilt ? basePts + bestCardMult : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
     const proxyPrefix = isProxy ? '~' : '';
     const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const unverifiedTag = isProxy ? ' (unverified)' : '';
     const directive = !bestCard
       ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}`
-      : useBiltCard
-        ? `Pay with Bilt Card (${biltCardRentDayActive ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}`
+      : usingBilt
+        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}`
         : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}`;
-    const headline = isBiltPointsCard
-      ? biltCardRentDayActive
+    const headline = usingBilt
+      ? isRentDayWinner
         ? `Rent Day Peak: ${proxyPrefix}${totalPts}x Bilt Points${unverifiedTag}`
         : `${proxyPrefix}${totalPts}x Bilt Points (${bestDiningCardShort} + Bilt Dining${isProxy ? ', unverified' : ''})`
       : bestCard
         ? `${proxyPrefix}${basePts}x Bilt + ${defaultCardPoints}${unverifiedTag}`
         : `${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${unverifiedTag}`;
-    const effectiveValue = isBiltPointsCard
+    const effectiveValue = usingBilt
       ? `${proxyPrefix}${totalPts}x (~${formatPercent(rawVal)}%)`
       : !bestCard
         ? `${proxyPrefix}+${basePts}x Bilt (~${formatPercent(rawVal)}%)`
@@ -498,9 +566,9 @@ export function calculateRankedStacks(
         ? `~+${basePts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
         : `+${basePts}x Bilt Neighborhood Dining bonus automatically via ${bestCard ? 'linked card' : 'a linked card in Bilt Wallet'}`,
     ];
-    if (useBiltCard) {
+    if (usingBilt) {
       details.push(
-        `Earns ${bestCardMultiplier}x from Bilt Card (${biltCardRentDayActive ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : `${activeBiltCard?.diningMultiplier ?? bestCardMultiplier}x standard dining`})`
+        `Earns ${bestCardMult}x from ${bestDiningCardShort} (${isRentDayWinner ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : `${bestCardMult}x standard dining`})`
       );
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
@@ -597,9 +665,10 @@ export function calculateBestStack(
   venue: Venue,
   cards: CardProfile[],
   isRentDay: boolean,
-  options?: CalculateOptions
+  valuationsOrOptions?: PointValuations | CalculateOptions,
+  maybeOptions?: CalculateOptions
 ): Recommendation {
-  const ranked = calculateRankedStacks(venue, cards, isRentDay, options);
+  const ranked = calculateRankedStacks(venue, cards, isRentDay, valuationsOrOptions, maybeOptions);
   const winner: Recommendation = { ...ranked[0], details: [...ranked[0].details] };
   if (ranked.length > 1) {
     const runnersUp = ranked.slice(1).map((c) => `${c.primaryPlatform} (${c.effectiveValue})`).join(', ');

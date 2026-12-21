@@ -12,7 +12,7 @@ import {
   Radio,
   Check
 } from 'lucide-react';
-import { Venue, CardProfile, Recommendation } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import {
   isOpenNow,
   formatHours,
@@ -22,18 +22,14 @@ import {
   formatSeatedRateRange,
   buildGoogleMapsSearchUrl,
 } from '../utils/calculator';
-import {
-  effectiveVerifiedAt,
-  getVisibleOffers,
-  venueFreshnessState,
-  venueRewardTermsLine,
-} from '../utils/freshness';
+import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 
 interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  valuations?: PointValuations;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -49,6 +45,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  valuations,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -62,20 +59,23 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
   const open = isOpen ?? isOpenNow(venue.hours);
-  const freshness = venueFreshnessState(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
+  const {
+    freshness,
+    effectiveVerifiedAt: verifiedDate,
+    termsLine,
+    visibleOffers: {
+      inKind: inKindVisible,
+      seated: seatedVisible,
+      bilt: biltVisible,
+      blackbird: blackbirdVisible,
+      resyRewards: resyVisible,
+    },
+  } = evaluateVenueFreshness(venue, asOf, now);
+  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
   const mapsUrl = buildGoogleMapsSearchUrl(venue);
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
-
-  const {
-    inKind: inKindVisible,
-    seated: seatedVisible,
-    bilt: biltVisible,
-    blackbird: blackbirdVisible,
-    resyRewards: resyVisible,
-  } = getVisibleOffers(venue, asOf, now);
 
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
@@ -133,14 +133,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
   // JER-788: reward numbers always carry their data age and source; too-stale terms
   // are withheld instead of shown as bare numbers.
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
-  const verifiedDate = effectiveVerifiedAt(venue, asOf, now);
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
   // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
   const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
-  const showBiltRentDay = Boolean(activeBiltCard) && isRentDay;
+  const showBiltRentDay = Boolean(
+    activeBiltCard &&
+      isRentDay &&
+      activeBiltCard.rentDayMultiplier &&
+      activeBiltCard.rentDayMultiplier > activeBiltCard.diningMultiplier
+  );
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
@@ -419,8 +422,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
-            const rawMultText = showBiltRentDay
-              ? `${venue.bilt.baseMultiplier + (activeBiltCard?.rentDayMultiplier ?? 6)}x Rent Day`
+            const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
+              ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard
                 ? `${venue.bilt.baseMultiplier + (activeBiltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;
