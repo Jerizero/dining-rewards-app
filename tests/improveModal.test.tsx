@@ -18,10 +18,13 @@ import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
+import { WalletModal } from '../src/components/WalletModal';
+import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
+import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
 
@@ -1179,6 +1182,104 @@ describe('Location notice dismiss control and retry guard', () => {
       });
     } finally {
       restoreGeo();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
+  it('allows typing intermediate decimal strings like 1.5 and commits/clamps on blur or Enter', async () => {
+    const updates: Array<Record<string, number>> = [];
+    const noop = () => {};
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      return (
+        <WalletModal isOpen onClose={noop} cards={USER_CARDS} valuations={valuations}
+          onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => { updates.push({ ...next }); setValuations(next); }} />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness />));
+    assert.ok(container.textContent?.includes('6x Rent Day'), 'shows Rent Day badge at default 3x dining');
+    await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+    const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+    assert.equal(amexInput.value, '2');
+    const setVal = (val: string) => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(amexInput, val);
+      amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    for (const draft of ['1', '1.', '1.5']) {
+      await act(async () => setVal(draft));
+      assert.equal(amexInput.value, draft);
+      assert.equal(updates.length, 0);
+    }
+    await act(async () => { amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0]['Amex MR'], 1.5);
+    assert.equal(amexInput.value, '1.5');
+    await act(async () => setVal('9.5'));
+    await act(async () => { amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); });
+    assert.equal(updates.length, 2);
+    assert.equal(updates[1]['Amex MR'], 5);
+    assert.equal(amexInput.value, '5');
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
+    const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
+    const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />));
+    assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 6}x Rent Day`), 'shows Rent Day badge at default 3x dining');
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />));
+    assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 8}x`), 'shows edited dining total');
+    assert.ok(!container.textContent?.includes('Rent Day'), 'omits Rent Day suffix when diningMultiplier > rentDayMultiplier');
+    const noop = () => {};
+    await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+    assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <Header
+            userLocation={null}
+            locationLoading={false}
+            onLocateMe={noop}
+            isRentDay={true}
+            onToggleRentDay={noop}
+            hiddenCount={0}
+            onOpenHiddenModal={noop}
+            onOpenWalletModal={noop}
+            onOpenImprove={noop}
+            activeCardCount={1}
+            hasBiltCard={false}
+          />
+        )
+      );
+      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
+      assert.ok(rentDayBtn, 'Rent Day button renders');
+      assert.equal(rentDayBtn.disabled, true, 'Rent Day button is disabled when hasBiltCard=false');
+      assert.equal(rentDayBtn.getAttribute('aria-pressed'), 'false', 'disabled Rent Day button does not report aria-pressed=true');
+      const desktopLabel = rentDayBtn.querySelector('span.hidden');
+      assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
+      const sparkleIcon = rentDayBtn.querySelector('svg');
+      assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+    } finally {
       await act(async () => root.unmount());
       container.remove();
     }
