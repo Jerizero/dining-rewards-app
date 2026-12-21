@@ -16,7 +16,8 @@ import './walletOnboardingBanner.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { withMounted, typeIntoInput, getClassTokens, withMockFetch } from './testDom';
+import { createFilterBarProps } from './testFixtures';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
 import { WalletModal } from '../src/components/WalletModal';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
@@ -27,12 +28,6 @@ import { VenueCard } from '../src/components/VenueCard';
 import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
-
-function typeInto(el: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
-  setter.call(el, value);
-  el.dispatchEvent(new window.Event('input', { bubbles: true }));
-}
 
 describe('ImproveModal', () => {
   it('keeps typed feedback when the parent re-renders with a new inline onClose', async () => {
@@ -45,14 +40,10 @@ describe('ImproveModal', () => {
       return <ImproveModal isOpen onClose={() => { closeCalls += tick + 1; }} surface="header" itemId="global" />;
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Parent />));
-
+    await withMounted(<Parent />, async () => {
     const textarea = document.querySelector('textarea')!;
     assert.ok(textarea, 'modal textarea renders');
-    await act(async () => typeInto(textarea, 'wrong price listed'));
+    await act(async () => typeIntoInput(textarea, 'wrong price listed'));
     assert.equal(document.querySelector('textarea')!.value, 'wrong price listed');
 
     await act(async () => rerenderParent());
@@ -61,21 +52,11 @@ describe('ImproveModal', () => {
 
     await act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })));
     assert.equal(closeCalls, 3, 'Escape calls the latest onClose exactly once');
-
-    await act(async () => root.unmount());
-    container.remove();
+    });
   });
 
-  it('groups quick-option toggle buttons inside a fieldset with a Quick options legend', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () =>
-      root.render(
-        <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-      )
-    );
-
+  it('groups quick-option toggle buttons inside a fieldset with a Quick options legend', () =>
+    withMounted(<ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />, () => {
     const dialog = document.querySelector('[role="dialog"]');
     assert.ok(dialog, 'feedback dialog renders');
 
@@ -93,39 +74,28 @@ describe('ImproveModal', () => {
       toggleButtons.length,
       'all quick-option toggle buttons live inside the fieldset'
     );
+    })
+  );
 
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
-  it('renders the fallback feedback report <pre> as a keyboard-focusable labeled region', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () => {
-      throw new Error('Network unavailable');
-    }) as typeof fetch;
-
+  it('renders the fallback feedback report <pre> as a keyboard-focusable labeled region', () => {
     let closeCalls = 0;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    try {
-      await act(async () =>
-        root.render(
-          <ImproveModal
-            isOpen
-            onClose={() => {
-              closeCalls += 1;
-            }}
-            surface="header"
-            itemId="global"
-          />
-        )
-      );
-
+    return withMockFetch(
+      (async () => {
+        throw new Error('Network unavailable');
+      }) as typeof fetch,
+      () => withMounted(
+        <ImproveModal
+          isOpen
+          onClose={() => {
+            closeCalls += 1;
+          }}
+          surface="header"
+          itemId="global"
+        />,
+        async () => {
       const textarea = document.querySelector('textarea')!;
       assert.ok(textarea, 'modal textarea renders');
-      await act(async () => typeInto(textarea, 'fallback report test note'));
+      await act(async () => typeIntoInput(textarea, 'fallback report test note'));
 
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
       assert.ok(submitBtn, 'submit button renders');
@@ -168,11 +138,7 @@ describe('ImproveModal', () => {
         window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
       );
       assert.equal(closeCalls, 1, 'Escape still closes the modal while fallback <pre> is focused');
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
   function createDeferred<T>() {
@@ -196,32 +162,22 @@ describe('ImproveModal', () => {
     } as unknown as Response;
   }
 
-  it('submits feedback normally and shows confirmation or non-abort network errors', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('submits feedback normally and shows confirmation or non-abort network errors', () => {
+    const firstCall = createDeferred<Response>();
+    const capturedSignals: (AbortSignal | undefined)[] = [];
+    let callCount = 0;
+    const mockFetch = ((_input: unknown, init?: RequestInit) => {
+      capturedSignals.push(init?.signal ?? undefined);
+      callCount += 1;
+      if (callCount === 1) return firstCall.promise;
+      return Promise.reject(new TypeError('Failed to fetch'));
+    }) as typeof fetch;
 
-    try {
-      const firstCall = createDeferred<Response>();
-      const capturedSignals: (AbortSignal | undefined)[] = [];
-      let callCount = 0;
-
-      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
-        capturedSignals.push(init?.signal ?? undefined);
-        callCount += 1;
-        if (callCount === 1) return firstCall.promise;
-        return Promise.reject(new TypeError('Failed to fetch'));
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
-        )
-      );
-
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />,
+      async ({ rerender }) => {
       const textarea = document.querySelector('textarea')!;
-      await act(async () => typeInto(textarea, 'Bilt rate changed to 3x'));
+      await act(async () => typeIntoInput(textarea, 'Bilt rate changed to 3x'));
 
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
       assert.equal(submitBtn.disabled, false);
@@ -249,13 +205,11 @@ describe('ImproveModal', () => {
       assert.ok(document.body.textContent?.includes('JER-401'), 'displays returned issue identifier');
 
       // Switch to another venue and verify a real network error shows the fallback alert.
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
-        )
+      await rerender(
+        <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
       );
 
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Hours are wrong'));
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Hours are wrong'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -266,35 +220,21 @@ describe('ImproveModal', () => {
       assert.ok(
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).textContent?.includes('Retry submit')
       );
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('aborts pending request on close and ignores late response after reopening for another venue', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('aborts pending request on close and ignores late response after reopening for another venue', () => {
+    const deferred = createDeferred<Response>();
+    let capturedSignal: AbortSignal | undefined;
+    const mockFetch = ((_input: unknown, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return deferred.promise;
+    }) as typeof fetch;
 
-    try {
-      const deferred = createDeferred<Response>();
-      let capturedSignal: AbortSignal | undefined;
-
-      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
-        capturedSignal = init?.signal ?? undefined;
-        return deferred.promise;
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
-        )
-      );
-
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue A is closed'));
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />,
+      async ({ rerender }) => {
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue A is closed'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -303,24 +243,20 @@ describe('ImproveModal', () => {
       assert.equal(capturedSignal.aborted, false);
 
       // Close modal while Venue A request is still pending.
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen={false} onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
-        )
+      await rerender(
+        <ImproveModal isOpen={false} onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
       );
       assert.equal(capturedSignal.aborted, true, 'closing the modal aborts the in-flight request');
 
       // Reopen for Venue B and start typing a draft.
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
-        )
+      await rerender(
+        <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
       );
 
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
       assert.ok(!submitBtn.textContent?.includes('Sending...'), 'submitting state was reset');
 
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue B draft note'));
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue B draft note'));
 
       // Simulate a non-standard/late-resolving fetch that resolves despite abort().
       await act(async () => {
@@ -340,35 +276,21 @@ describe('ImproveModal', () => {
       );
       assert.ok(!document.body.textContent?.includes('JER-999'), 'no stale confirmation banner appears');
       assert.equal(document.querySelector('[role="alert"]'), null, 'no error banner appears');
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('aborts pending request and ignores late response when switching targets while open', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('aborts pending request and ignores late response when switching targets while open', () => {
+    const deferred = createDeferred<Response>();
+    let capturedSignal: AbortSignal | undefined;
+    const mockFetch = ((_input: unknown, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return deferred.promise;
+    }) as typeof fetch;
 
-    try {
-      const deferred = createDeferred<Response>();
-      let capturedSignal: AbortSignal | undefined;
-
-      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
-        capturedSignal = init?.signal ?? undefined;
-        return deferred.promise;
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
-        )
-      );
-
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue A issue'));
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />,
+      async ({ rerender }) => {
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue A issue'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -376,16 +298,14 @@ describe('ImproveModal', () => {
       assert.ok(capturedSignal && !capturedSignal.aborted);
 
       // Switch directly to a different venue while keeping isOpen=true.
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
-        )
+      await rerender(
+        <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
       );
 
       assert.equal(capturedSignal.aborted, true, 'target switch aborts the previous request');
       assert.equal(document.querySelector('textarea')?.value, '', 'note resets for new target');
 
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue B draft'));
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue B draft'));
 
       // Late error response from Venue A must be ignored.
       await act(async () => {
@@ -395,42 +315,28 @@ describe('ImproveModal', () => {
 
       assert.equal(document.querySelector('textarea')?.value, 'Venue B draft', 'active draft is preserved');
       assert.equal(document.querySelector('[role="alert"]'), null, 'stale failure does not show alert');
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('aborts pending request on unmount and ignores late settlement', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('aborts pending request on unmount and ignores late settlement', () => {
+    const deferred = createDeferred<Response>();
+    let capturedSignal: AbortSignal | undefined;
+    const mockFetch = ((_input: unknown, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return deferred.promise;
+    }) as typeof fetch;
 
-    try {
-      const deferred = createDeferred<Response>();
-      let capturedSignal: AbortSignal | undefined;
-
-      globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
-        capturedSignal = init?.signal ?? undefined;
-        return deferred.promise;
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-        )
-      );
-
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Feedback before unmount'));
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />,
+      async ({ unmount }) => {
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Feedback before unmount'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
 
       assert.ok(capturedSignal && !capturedSignal.aborted);
 
-      await act(async () => root.unmount());
+      await unmount();
       assert.equal(capturedSignal.aborted, true, 'unmounting aborts the in-flight request');
 
       // Settling after unmount should not throw or leave DOM artifacts.
@@ -440,31 +346,19 @@ describe('ImproveModal', () => {
       });
 
       assert.equal(document.querySelector('[role="dialog"]'), null);
-    } finally {
-      globalThis.fetch = originalFetch;
-      container.remove();
-    }
+    }));
   });
 
-  it('ignores AbortError rejections without flashing an error alert', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('ignores AbortError rejections without flashing an error alert', () => {
+    const mockFetch = (() => {
+      const abortErr = Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+      return Promise.reject(abortErr);
+    }) as typeof fetch;
 
-    try {
-      globalThis.fetch = (() => {
-        const abortErr = Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
-        return Promise.reject(abortErr);
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
-        )
-      );
-
-      await act(async () => typeInto(document.querySelector('textarea')!, 'Check abort error handling'));
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />,
+      async () => {
+      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Check abort error handling'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -473,17 +367,12 @@ describe('ImproveModal', () => {
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
       assert.equal(submitBtn.disabled, false, 'submitting state resets to false after AbortError');
       assert.equal(submitBtn.textContent?.trim(), 'Submit');
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', async () => {
-    const originalFetch = globalThis.fetch;
+  it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', () => {
     let fetchCalls = 0;
-    globalThis.fetch = (async () => {
+    const mockFetch = (async () => {
       fetchCalls += 1;
       return new Response(JSON.stringify({ ok: true, issue: { identifier: 'JER-1' } }), {
         status: 200,
@@ -491,16 +380,9 @@ describe('ImproveModal', () => {
       });
     }) as typeof fetch;
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    try {
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-        )
-      );
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />,
+      async () => {
 
       const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
       const hint = document.querySelector<HTMLParagraphElement>('#improve-note-hint')!;
@@ -531,22 +413,22 @@ describe('ImproveModal', () => {
       assert.equal(document.activeElement, textarea, 'invalid submit focuses the note textarea');
 
       // Whitespace-only and padded 1-character notes keep the validation error
-      await act(async () => typeInto(textarea, '   '));
+      await act(async () => typeIntoInput(textarea, '   '));
       assert.equal(textarea.getAttribute('aria-invalid'), 'true');
       assert.ok(document.querySelector('#improve-note-error'));
 
-      await act(async () => typeInto(textarea, ' a '));
+      await act(async () => typeIntoInput(textarea, ' a '));
       assert.equal(textarea.getAttribute('aria-invalid'), 'true');
       assert.ok(document.querySelector('#improve-note-error'));
 
       // Typing a second character clears the error immediately
-      await act(async () => typeInto(textarea, 'ab'));
+      await act(async () => typeIntoInput(textarea, 'ab'));
       assert.equal(textarea.getAttribute('aria-invalid'), null);
       assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
       assert.equal(document.querySelector('#improve-note-error'), null);
 
       // Clearing back to 1 character and triggering Cmd/Ctrl+Enter shows validation error without fetch
-      await act(async () => typeInto(textarea, 'x'));
+      await act(async () => typeIntoInput(textarea, 'x'));
       await act(async () => {
         textarea.dispatchEvent(
           new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
@@ -565,25 +447,13 @@ describe('ImproveModal', () => {
       assert.equal(textarea.getAttribute('aria-required'), null);
       assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
       assert.equal(document.querySelector('#improve-note-error'), null);
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('clears validation error when reopened for a different target', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    try {
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-1" itemLabel="Spot One" />
-        )
-      );
-
+  it('clears validation error when reopened for a different target', () =>
+    withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-1" itemLabel="Spot One" />,
+      async ({ rerender }) => {
       const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       await act(async () => {
         submitBtn.click();
@@ -591,21 +461,16 @@ describe('ImproveModal', () => {
       assert.ok(document.querySelector('#improve-note-error'), 'validation error shows on invalid submit');
 
       // Switch to a different venue
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-2" itemLabel="Spot Two" />
-        )
+      await rerender(
+        <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-2" itemLabel="Spot Two" />
       );
 
       const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
       assert.equal(document.querySelector('#improve-note-error'), null, 'stale validation error clears for new target');
       assert.equal(textarea.getAttribute('aria-invalid'), null);
       assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
-    } finally {
-      await act(async () => root.unmount());
-      container.remove();
-    }
-  });
+    })
+  );
 
   it('returns appropriate validation messages for under-min, valid, and over-max lengths', () => {
     assert.match(
@@ -620,31 +485,21 @@ describe('ImproveModal', () => {
     );
   });
 
-  it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', () => {
+    const firstRequest = createDeferred<Response>();
+    const secondRequest = createDeferred<Response>();
+    let fetchCalls = 0;
+    const mockFetch = (() => {
+      fetchCalls += 1;
+      return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
+    }) as typeof fetch;
 
-    try {
-      const firstRequest = createDeferred<Response>();
-      const secondRequest = createDeferred<Response>();
-      let fetchCalls = 0;
-
-      globalThis.fetch = (() => {
-        fetchCalls += 1;
-        return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
-        )
-      );
-
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />,
+      async () => {
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
-      await act(async () => typeInto(textarea, 'Hours are outdated'));
+      await act(async () => typeIntoInput(textarea, 'Hours are outdated'));
 
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       submitBtn.focus();
@@ -698,39 +553,25 @@ describe('ImproveModal', () => {
       assert.equal(submitBtn.getAttribute('aria-disabled'), null, 'aria-disabled clears after retry failure');
       assert.notEqual(document.activeElement, document.body, 'focus does not drop to document.body after retry failure');
       assert.equal(document.activeElement, submitBtn, 'focus remains on submit button after failed Retry submit');
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('restores focus to Copy report if focus left the dialog when failedState appears, without stealing in-dialog focus', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('restores focus to Copy report if focus left the dialog when failedState appears, without stealing in-dialog focus', () => {
+    const firstRequest = createDeferred<Response>();
+    const secondRequest = createDeferred<Response>();
+    let fetchCalls = 0;
+    const mockFetch = (() => {
+      fetchCalls += 1;
+      return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
+    }) as typeof fetch;
 
-    try {
-      const firstRequest = createDeferred<Response>();
-      const secondRequest = createDeferred<Response>();
-      let fetchCalls = 0;
-
-      globalThis.fetch = (() => {
-        fetchCalls += 1;
-        return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
-      }) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-        )
-      );
-
+    return withMockFetch(mockFetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />,
+      async () => {
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-      await act(async () => typeInto(textarea, 'Feedback with external focus drop'));
+      await act(async () => typeIntoInput(textarea, 'Feedback with external focus drop'));
 
       // 1. Focus leaves the dialog (blurred to body) while request is pending
       submitBtn.focus();
@@ -775,34 +616,19 @@ describe('ImproveModal', () => {
         cancelBtn,
         'focus stays on Cancel and does not jump to Copy report when already inside dialog'
       );
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 
-  it('keeps focus on textarea when submitting via Cmd/Ctrl+Enter fails and applies muted styling while sending', async () => {
-    const originalFetch = globalThis.fetch;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    try {
-      const deferred = createDeferred<Response>();
-      globalThis.fetch = (() => deferred.promise) as typeof fetch;
-
-      await act(async () =>
-        root.render(
-          <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-        )
-      );
-
+  it('keeps focus on textarea when submitting via Cmd/Ctrl+Enter fails and applies muted styling while sending', () => {
+    const deferred = createDeferred<Response>();
+    return withMockFetch((() => deferred.promise) as typeof fetch, () => withMounted(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />,
+      async () => {
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
-      await act(async () => typeInto(textarea, 'Submitting via keyboard shortcut'));
+      await act(async () => typeIntoInput(textarea, 'Submitting via keyboard shortcut'));
       textarea.focus();
       assert.equal(document.activeElement, textarea);
       assert.ok(submitBtn.className.includes('bg-emerald-500'), 'enabled submit uses emerald background');
@@ -830,20 +656,13 @@ describe('ImproveModal', () => {
         textarea,
         'focus stays on textarea after Cmd/Ctrl+Enter failure instead of jumping'
       );
-    } finally {
-      globalThis.fetch = originalFetch;
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    }));
   });
 });
 
 describe('Landmarks, headings, and skip link', () => {
-  it('renders a skip link targeting #main-content and semantic landmarks in App', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<App />));
+  it('renders a skip link targeting #main-content and semantic landmarks in App', () =>
+    withMounted(<App />, ({ container }) => {
 
     const appRoot = container.firstElementChild;
     assert.ok(appRoot, 'App renders a root container');
@@ -879,60 +698,28 @@ describe('Landmarks, headings, and skip link', () => {
 
     const articleHeadings = container.querySelectorAll('main article h2');
     assert.equal(articleHeadings.length, 40, 'renders 40 h2 headings for the 40 default venue cards');
+    })
+  );
 
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
-  it('renders FilterBar inside a labeled native search landmark', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () =>
-      root.render(
-        <FilterBar
-          searchQuery=""
-          onSearchChange={() => {}}
-          selectedCuisine="All"
-          onCuisineChange={() => {}}
-          selectedNeighborhood="All"
-          onNeighborhoodChange={() => {}}
-          neighborhoods={['All']}
-          openNowOnly={false}
-          onToggleOpenNow={() => {}}
-          platformFilter="all"
-          onPlatformFilterChange={() => {}}
-          sortMode="top-reward"
-          onSortModeChange={() => {}}
-        />
-      )
-    );
-
+  it('renders FilterBar inside a labeled native search landmark', () =>
+    withMounted(<FilterBar {...createFilterBarProps()} />, ({ container }) => {
     const search = container.firstElementChild;
     assert.ok(search, 'FilterBar renders root element');
     assert.equal(search.tagName, 'SEARCH');
     assert.equal(search.getAttribute('aria-label'), 'Search and filter spots');
+    })
+  );
 
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
-  it('renders VenueCard with an h2 heading linked to the enclosing article via aria-labelledby', async () => {
+  it('renders VenueCard with an h2 heading linked to the enclosing article via aria-labelledby', () => {
     const sampleVenue = VENUES[0];
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () =>
-      root.render(
-        <VenueCard
-          venue={sampleVenue}
-          userCards={USER_CARDS}
-          isRentDay={false}
-          onHideVenue={() => {}}
-        />
-      )
-    );
-
+    return withMounted(
+      <VenueCard
+        venue={sampleVenue}
+        userCards={USER_CARDS}
+        isRentDay={false}
+        onHideVenue={() => {}}
+      />,
+      ({ container }) => {
     const article = container.querySelector('article');
     assert.ok(article, 'VenueCard renders an article');
 
@@ -946,9 +733,8 @@ describe('Landmarks, headings, and skip link', () => {
     const link = h2.querySelector('a');
     assert.ok(link, 'h2 wraps the venue name anchor');
     assert.equal(link.textContent?.trim(), sampleVenue.name);
-
-    await act(async () => root.unmount());
-    container.remove();
+      }
+    );
   });
 
   it('refreshes card open/closed status when returning to the tab after closing time', async () => {
@@ -967,14 +753,9 @@ describe('Landmarks, headings, and skip link', () => {
       }
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
     globalThis.Date = MockDate as DateConstructor;
-
     try {
-      await act(async () => root.render(<App />));
-
+      await withMounted(<App />, async ({ container }) => {
       const countOpen = () =>
         Array.from(container.querySelectorAll('main article')).filter((article) =>
           article.textContent?.includes('Open Now')
@@ -994,10 +775,9 @@ describe('Landmarks, headings, and skip link', () => {
         openAt4am < openAtDinner,
         `expected fewer open venues at 4:00 AM (${openAt4am}) than at 7:00 PM (${openAtDinner})`
       );
+      });
     } finally {
       globalThis.Date = RealDate;
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 });
@@ -1034,13 +814,8 @@ describe('Location notice dismiss control and retry guard', () => {
       },
     });
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
     try {
-      await act(async () => root.render(<App />));
-
+      await withMounted(<App />, async ({ container }) => {
       const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement | null;
       assert.ok(nearMeBtn, 'Near Me button renders');
 
@@ -1055,7 +830,7 @@ describe('Location notice dismiss control and retry guard', () => {
       const dismissBtn = notice.querySelector('button[aria-label="Dismiss location notice"]') as HTMLButtonElement | null;
       assert.ok(dismissBtn, 'dismiss button renders inside location notice');
       assert.equal(dismissBtn.getAttribute('type'), 'button');
-      const dismissClasses = dismissBtn.className.split(/\s+/);
+      const dismissClasses = getClassTokens(dismissBtn);
       for (const token of ['min-w-6', 'min-h-6', 'inline-flex', 'items-center', 'justify-center', 'focus-visible:ring-2']) {
         assert.ok(dismissClasses.includes(token), `dismiss button includes ${token}`);
       }
@@ -1082,10 +857,9 @@ describe('Location notice dismiss control and retry guard', () => {
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'granted lookup after dismiss switches to proximity sort'
       );
+      });
     } finally {
       restoreGeo();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 
@@ -1110,13 +884,8 @@ describe('Location notice dismiss control and retry guard', () => {
       },
     });
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
     try {
-      await act(async () => root.render(<App />));
-
+      await withMounted(<App />, async ({ container, unmount }) => {
       // 1. Trigger initial denied lookup so the banner renders
       const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
       await act(async () => {
@@ -1177,16 +946,15 @@ describe('Location notice dismiss control and retry guard', () => {
       assert.equal(callCount, 3);
       assert.equal(pending.length, 2);
 
-      await act(async () => root.unmount());
+      await unmount();
 
       // Settling after unmount must not throw or attempt state updates
       await act(async () => {
         pending[1].err({ code: 1, PERMISSION_DENIED: 1 });
       });
+      });
     } finally {
       restoreGeo();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 });
@@ -1203,20 +971,13 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
           onUpdateValuations={(next) => { updates.push({ ...next }); setValuations(next); }} />
       );
     }
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Harness />));
+    await withMounted(<Harness />, async ({ container }) => {
     assert.ok(container.textContent?.includes('6x Rent Day'), 'shows Rent Day badge at default 3x dining');
     await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
     const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
     assert.equal(amexInput.value, '2');
-    const setVal = (val: string) => {
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(amexInput, val);
-      amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-    };
     for (const draft of ['1', '1.', '1.5']) {
-      await act(async () => setVal(draft));
+      await act(async () => typeIntoInput(amexInput, draft));
       assert.equal(amexInput.value, draft);
       assert.equal(updates.length, 0);
     }
@@ -1224,56 +985,45 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     assert.equal(updates.length, 1);
     assert.equal(updates[0]['Amex MR'], 1.5);
     assert.equal(amexInput.value, '1.5');
-    await act(async () => setVal('9.5'));
+    await act(async () => typeIntoInput(amexInput, '9.5'));
     await act(async () => { amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); });
     assert.equal(updates.length, 2);
     assert.equal(updates[1]['Amex MR'], 5);
     assert.equal(amexInput.value, '5');
-    await act(async () => root.unmount());
-    container.remove();
+    });
   });
 
   it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
     const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
     const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />));
+    await withMounted(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />, async ({ container, rerender }) => {
     assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 6}x Rent Day`), 'shows Rent Day badge at default 3x dining');
-    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />));
+    await rerender(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />);
     assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 8}x`), 'shows edited dining total');
     assert.ok(!container.textContent?.includes('Rent Day'), 'omits Rent Day suffix when diningMultiplier > rentDayMultiplier');
     const noop = () => {};
-    await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+    await rerender(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />);
     assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
-    await act(async () => root.unmount());
-    container.remove();
+    });
   });
 
-  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
+  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', () => {
     const noop = () => {};
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(
-          <Header
-            userLocation={null}
-            locationLoading={false}
-            onLocateMe={noop}
-            isRentDay={true}
-            onToggleRentDay={noop}
-            hiddenCount={0}
-            onOpenHiddenModal={noop}
-            onOpenWalletModal={noop}
-            onOpenImprove={noop}
-            activeCardCount={1}
-            hasBiltCard={false}
-          />
-        )
-      );
+    return withMounted(
+      <Header
+        userLocation={null}
+        locationLoading={false}
+        onLocateMe={noop}
+        isRentDay={true}
+        onToggleRentDay={noop}
+        hiddenCount={0}
+        onOpenHiddenModal={noop}
+        onOpenWalletModal={noop}
+        onOpenImprove={noop}
+        activeCardCount={1}
+        hasBiltCard={false}
+      />,
+      ({ container }) => {
       const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
       assert.ok(rentDayBtn, 'Rent Day button renders');
       assert.equal(rentDayBtn.disabled, true, 'Rent Day button is disabled when hasBiltCard=false');
@@ -1282,10 +1032,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
       const sparkleIcon = rentDayBtn.querySelector('svg');
       assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
-    } finally {
-      await act(async () => root.unmount());
-      container.remove();
-    }
+      }
+    );
   });
 });
 
@@ -1299,13 +1047,8 @@ describe('Cross-tab hidden venues sync', () => {
     const venueB = VENUES[1];
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
     try {
-      await act(async () => root.render(<App />));
-
+      await withMounted(<App />, async ({ container }) => {
       // Verify initial hidden count reflects A and B
       const hiddenBtnBefore = Array.from(container.querySelectorAll('header button')).find((b) =>
         b.getAttribute('aria-label')?.includes('Hidden') || b.textContent?.includes('2')
@@ -1337,10 +1080,9 @@ describe('Cross-tab hidden venues sync', () => {
       });
 
       assert.deepEqual(getHiddenVenueIds(), []);
+      });
     } finally {
       localStorage.clear();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 });
@@ -1348,13 +1090,8 @@ describe('Cross-tab hidden venues sync', () => {
 describe('Cross-tab view state sync', () => {
   it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
     try {
-      await act(async () => root.render(<App />));
-
+      await withMounted(<App />, async ({ container }) => {
       // Tab 1 selects West Village and enables same-day Rent Day override
       const today = getLocalDateKey();
       saveViewState({
@@ -1400,20 +1137,16 @@ describe('Cross-tab view state sync', () => {
 
       assert.equal(neighborhoodSelect?.value, 'All');
       assert.equal(localStorage.getItem(VIEW_STATE_KEY), null);
+      });
     } finally {
       localStorage.clear();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 
   it('preserves another tab filters when a stale tab toggles Open Now before storage event fires', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
     try {
-      await act(async () => root.render(<App />));
+      await withMounted(<App />, async ({ container }) => {
       saveViewState({ selectedNeighborhood: 'West Village' });
       const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
       assert.ok(openNowBtn, 'FilterBar renders Open button');
@@ -1421,10 +1154,9 @@ describe('Cross-tab view state sync', () => {
       const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
       assert.equal(saved.openNowOnly, true);
       assert.equal(saved.selectedNeighborhood, 'West Village');
+      });
     } finally {
       localStorage.clear();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 
@@ -1432,11 +1164,8 @@ describe('Cross-tab view state sync', () => {
     localStorage.clear();
     const [venueA, venueB] = VENUES;
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
     try {
-      await act(async () => root.render(<App />));
+      await withMounted(<App />, async ({ container }) => {
       localStorage.removeItem(HIDDEN_KEY);
       const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label*="Hide"], main article button[title*="Hide"]');
       assert.ok(hideBtn, 'rendered venue card has a Hide button');
@@ -1445,20 +1174,16 @@ describe('Cross-tab view state sync', () => {
       assert.equal(storedAfterHide.length, 1);
       assert.equal(storedAfterHide.includes(venueA.id), false);
       assert.equal(storedAfterHide.includes(venueB.id), false);
+      });
     } finally {
       localStorage.clear();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 
   it('hydrates stale React filters from storage before persisting a local toggle so UI matches storage', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
     try {
-      await act(async () => root.render(<App />));
+      await withMounted(<App />, async ({ container }) => {
       saveViewState({ selectedNeighborhood: 'West Village' });
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
       assert.equal(neighborhoodSelect?.value, 'All');
@@ -1469,34 +1194,28 @@ describe('Cross-tab view state sync', () => {
       const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
       assert.equal(saved.selectedNeighborhood, 'West Village');
       assert.equal(saved.openNowOnly, true);
+      });
     } finally {
       localStorage.clear();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 
   it('syncs edited fields from another tab after successful persist, and preserves unsaved fields on write failure', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
     const origStorage = globalThis.localStorage;
     const origErr = console.error;
     const setLS = (value: unknown) =>
       Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
     try {
-      await act(async () => root.render(<App />));
+      await withMounted(<App />, async ({ container }) => {
       const searchInput = container.querySelector<HTMLInputElement>('search input')!;
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
-      const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
       const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
 
       await act(async () => {
         setSelect?.call(neighborhoodSelect, 'SoHo');
         neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
-        setInput?.call(searchInput, 'ramen');
-        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+        typeIntoInput(searchInput, 'ramen');
       });
       assert.equal(neighborhoodSelect.value, 'SoHo');
       assert.equal(searchInput.value, 'ramen');
@@ -1514,34 +1233,29 @@ describe('Cross-tab view state sync', () => {
         clear: () => origStorage.clear(),
       });
       await act(async () => {
-        setInput?.call(searchInput, 'sushi');
-        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+        typeIntoInput(searchInput, 'sushi');
       });
       setLS(origStorage);
       saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
       await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
       assert.equal(searchInput.value, 'sushi');
       assert.equal(neighborhoodSelect.value, 'SoHo');
+      });
     } finally {
       setLS(origStorage);
       console.error = origErr;
       localStorage.clear();
-      await act(async () => root.unmount());
-      container.remove();
     }
   });
 
   it('persists Open Now and Rent Day toggles once per click under React.StrictMode', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
     const orig = globalThis.localStorage;
     let writes = 0;
     const setLS = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
     setLS({ getItem: (k: string) => orig.getItem(k), setItem: (k: string, v: string) => { if (k === VIEW_STATE_KEY) writes += 1; orig.setItem(k, v); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
     try {
-      await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+      await withMounted(<React.StrictMode><App /></React.StrictMode>, async ({ container }) => {
       const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
       const rentBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
       const initialRent = rentBtn.getAttribute('aria-pressed') === 'true';
@@ -1549,6 +1263,7 @@ describe('Cross-tab view state sync', () => {
       assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
       await act(async () => { rentBtn.click(); });
       assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
-    } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+      });
+    } finally { setLS(orig); localStorage.clear(); }
   });
 });
