@@ -41,6 +41,7 @@ import {
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
@@ -93,7 +94,7 @@ export const App: React.FC = () => {
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
-  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds());
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
@@ -244,7 +245,7 @@ export const App: React.FC = () => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
-        setHiddenIds(getHiddenVenueIds());
+        setHiddenIds(getHiddenVenueIds(KNOWN_VENUE_IDS));
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -699,7 +700,7 @@ export const App: React.FC = () => {
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
-          hiddenCount={hiddenIds.length}
+          hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}

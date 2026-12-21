@@ -323,13 +323,32 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
   }
 }
 
-export function getHiddenVenueIds(): string[] {
+export function getHiddenVenueIds(validIds?: ReadonlySet<string>): string[] {
   try {
     const raw = localStorage.getItem(HIDDEN_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+
+    const seen = new Set<string>();
+    const reconciled: string[] = [];
+    for (const id of parsed) {
+      if (typeof id !== 'string' || id.trim().length === 0) continue;
+      if (validIds && !validIds.has(id)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      reconciled.push(id);
+    }
+
+    if (reconciled.length !== parsed.length) {
+      try {
+        localStorage.setItem(HIDDEN_KEY, JSON.stringify(reconciled));
+      } catch (writeErr) {
+        console.error('Failed to persist reconciled hidden venues to localStorage', writeErr);
+      }
+    }
+
+    return reconciled;
   } catch (e) {
     console.error('Failed to read hidden venues from localStorage', e);
     return [];
