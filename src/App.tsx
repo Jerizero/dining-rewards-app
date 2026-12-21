@@ -10,8 +10,8 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { VENUES, USER_CARDS } from './data/venues';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -20,6 +20,8 @@ import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
+  CARDS_V2_KEY,
+  VALUATIONS_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
@@ -31,8 +33,10 @@ import {
   loadViewState,
   saveViewState,
   getLocalDateKey,
-  getSavedCards,
-  saveCards,
+  loadWalletCards,
+  saveWalletCards,
+  loadPointValuations,
+  savePointValuations,
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
@@ -114,17 +118,34 @@ export const App: React.FC = () => {
   const visibleVenueIdsRef = useRef<string[]>([]);
 
   // Wallet Customizer Modal & First-Visit Banner
-  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
+  const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
+  const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
+
+  const activeCardCount = useMemo(
+    () => cards.filter((c) => c.enabled !== false).length,
+    [cards]
+  );
+  const hasBiltCard = useMemo(
+    () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
+    [cards]
+  );
+
+  useEffect(() => {
+    if (!hasBiltCard && isRentDay) {
+      setIsRentDay(false);
+    }
+  }, [hasBiltCard, isRentDay]);
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
-  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
+  const clearLocationEpochRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
@@ -236,10 +257,14 @@ export const App: React.FC = () => {
       if (
         e.key === null ||
         e.key === CARDS_STORAGE_KEY ||
+        e.key === CARDS_V2_KEY ||
         e.key === WALLET_CONFIRMED_KEY
       ) {
-        setCards(getSavedCards());
+        setCards(loadWalletCards(USER_CARDS));
         setWalletConfirmed(isWalletConfirmed());
+      }
+      if (e.key === null || e.key === VALUATIONS_KEY) {
+        setValuations(loadPointValuations());
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -291,11 +316,48 @@ export const App: React.FC = () => {
       const updated = prev.map((c) =>
         c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
       );
-      saveCards(updated);
+      saveWalletCards(updated);
       return updated;
     });
     markWalletConfirmed();
     setWalletConfirmed(true);
+  };
+
+  const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
+    setCards((prev) => {
+      const updated = prev.map((c) =>
+        c.id === cardId ? { ...c, diningMultiplier: multiplier } : c
+      );
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleAddCustomCard = (card: CardProfile) => {
+    setCards((prev) => {
+      const updated = [...prev, card];
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleDeleteCustomCard = (cardId: string) => {
+    setCards((prev) => {
+      const updated = prev.filter((c) => c.id !== cardId);
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleUpdateValuations = (next: PointValuations) => {
+    setValuations(next);
+    savePointValuations(next);
   };
 
   const handleConfirmWalletDefaults = useCallback(() => {
@@ -316,15 +378,20 @@ export const App: React.FC = () => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
     const requestId = ++locationRequestIdRef.current;
+    const clearEpoch = clearLocationEpochRef.current;
     setLocationLoading(true);
     try {
-      const outcome = locationOutcome(await requestLocation(navigator.geolocation));
+      const result = await requestLocation(navigator.geolocation);
+      const outcome = locationOutcome(result);
       if (!isMountedRef.current) {
         return;
       }
       const isCurrent = requestId === locationRequestIdRef.current;
+      const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
-        setUserLocation(outcome.userLocation);
+        if (!wasCleared) {
+          setUserLocation(outcome.userLocation);
+        }
         if (isCurrent) {
           syncStaleViewStateBeforeWrite(['sortMode']);
           setSortMode('closest');
@@ -332,7 +399,15 @@ export const App: React.FC = () => {
           setLocationNotice(null);
         }
       } else if (isCurrent) {
-        setLocationNotice(outcome.notice);
+        if (result.kind === 'denied' || result.kind === 'unavailable') {
+          setUserLocation(null);
+          syncStaleViewStateBeforeWrite(['sortMode']);
+          setSortMode('top-reward');
+          persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+        }
+        setLocationNotice(
+          outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
+        );
       }
     } finally {
       locationInFlightRef.current = false;
@@ -342,10 +417,38 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleClearLocation = () => {
+    locationRequestIdRef.current += 1;
+    clearLocationEpochRef.current += 1;
+    setUserLocation(null);
+    syncStaleViewStateBeforeWrite(['sortMode']);
+    setSortMode('top-reward');
+    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+    setLocationNotice(null);
+  };
+
+  const handleNearMeClick = () => {
+    if (effectiveSortMode === 'closest') {
+      handleClearLocation();
+      return;
+    }
+    if (userLocation !== null) {
+      syncStaleViewStateBeforeWrite(['sortMode']);
+      setSortMode('closest');
+      persistViewDelta(['sortMode'], { sortMode: 'closest' });
+      setLocationNotice(null);
+      return;
+    }
+    void handleLocateMe();
+  };
+
   const handleSortModeChange = (nextMode: SortMode) => {
     if (nextMode === 'closest' && userLocation === null) {
       void handleLocateMe();
       return;
+    }
+    if (nextMode === 'closest') {
+      setLocationNotice(null);
     }
     syncStaleViewStateBeforeWrite(['sortMode']);
     setSortMode(nextMode);
@@ -456,10 +559,10 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
     }
     return stacks;
-  }, [cards, isRentDay]);
+  }, [cards, isRentDay, valuations]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -630,14 +733,17 @@ export const App: React.FC = () => {
         {/* Top Header */}
         <Header
           userLocation={userLocation}
+          isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
-          onLocateMe={handleLocateMe}
+          onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenIds.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+          activeCardCount={activeCardCount}
+          hasBiltCard={hasBiltCard}
           improveButtonRef={improveButtonRef}
         />
 
@@ -684,23 +790,45 @@ export const App: React.FC = () => {
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
           </span>
+          {(userLocation || openNowOnly) && (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {userLocation && (
+                <button
+                  type="button"
+                  onClick={handleClearLocation}
+                  className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                  <span>Clear location</span>
+                </button>
+              )}
+              {openNowOnly && (
+                <span className="text-emerald-400 font-bold flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  Open Now
+                </span>
+              )}
+            </div>
+          )}
           {locationNotice && (
             <div
               role="status"
               aria-live="polite"
               className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
             >
-              <span className="min-w-0 text-pretty">{locationNotice}</span>
+              <span className="min-w-0 text-pretty">{locationNotice.message}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleLocateMe}
-                  disabled={locationLoading}
-                  aria-busy={locationLoading}
-                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  Try again
-                </button>
+                {locationNotice.canRetry && (
+                  <button
+                    type="button"
+                    onClick={handleLocateMe}
+                    disabled={locationLoading}
+                    aria-busy={locationLoading}
+                    className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    Try again
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setLocationNotice(null)}
@@ -711,12 +839,6 @@ export const App: React.FC = () => {
                 </button>
               </div>
             </div>
-          )}
-          {openNowOnly && (
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              Open Now
-            </span>
           )}
         </div>
 
@@ -739,6 +861,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                valuations={valuations}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -787,6 +910,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        valuations={valuations}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
@@ -805,7 +929,12 @@ export const App: React.FC = () => {
         isOpen={isWalletOpen}
         onClose={handleCloseWallet}
         cards={cards}
+        valuations={valuations}
         onToggleCard={handleToggleCard}
+        onUpdateCardMultiplier={handleUpdateCardMultiplier}
+        onAddCustomCard={handleAddCustomCard}
+        onDeleteCustomCard={handleDeleteCustomCard}
+        onUpdateValuations={handleUpdateValuations}
       />
 
       {/* Improve / Flag Feedback Modal */}

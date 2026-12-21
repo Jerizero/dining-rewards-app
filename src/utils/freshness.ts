@@ -8,8 +8,8 @@ import type { RewardTermMetadata, Venue } from '../types';
 
 export type Freshness = 'fresh' | 'muted' | 'hidden';
 
-export const FRESH_DAYS = 14;
-export const STALE_DAYS = 45;
+const FRESH_DAYS = 14;
+const STALE_DAYS = 45;
 const DAY_MS = 86_400_000;
 const AS_OF_CACHE_MAX = 64;
 
