@@ -14,7 +14,7 @@ import {
   formatReportForCopy,
 } from '../utils/feedback';
 
-export interface ImproveModalProps {
+interface ImproveModalProps {
   isOpen: boolean;
   onClose: () => void;
   app?: string;
@@ -82,6 +82,8 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const doneButtonRef = useRef<HTMLButtonElement>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
@@ -141,11 +143,25 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     }
   }, [isOpen, submittedIssue]);
 
+  useEffect(() => {
+    if (!isOpen || !failedState) return;
+    const container = dialogRef.current;
+    if (!container) return;
+    const active = document.activeElement;
+    if (active && container.contains(active)) return;
+    if (copyButtonRef.current?.isConnected) {
+      copyButtonRef.current.focus();
+    } else if (submitButtonRef.current?.isConnected) {
+      submitButtonRef.current.focus();
+    }
+  }, [isOpen, failedState]);
+
   if (!isOpen) return null;
 
   const combinedText = buildFeedbackText(selectedChips, note);
   const isTextTooShort = combinedText.length < MIN_TEXT_LENGTH;
   const isTextTooLong = combinedText.length > MAX_TEXT_LENGTH;
+  const isSubmitDisabled = submitting || isTextTooLong;
   const validationError = showValidation ? getImproveValidationError(combinedText.length) : null;
   const hasValidationError = validationError !== null;
 
@@ -172,7 +188,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (submitting) return;
+    if (submitting || abortControllerRef.current !== null) return;
     if (isTextTooShort || isTextTooLong) {
       setShowValidation(true);
       textareaRef.current?.focus();
@@ -514,6 +530,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
                   <div className="flex items-center justify-between gap-2">
                     <button
+                      ref={copyButtonRef}
                       type="button"
                       onClick={handleCopyReport}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
@@ -550,9 +567,14 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                   Cancel
                 </button>
                 <button
+                  ref={submitButtonRef}
                   type="submit"
-                  disabled={submitting || isTextTooLong}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  aria-disabled={isSubmitDisabled || undefined}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold text-xs transition-[color,background-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    isSubmitDisabled
+                      ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 motion-safe:active:scale-95'
+                  }`}
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}
                   <span>
