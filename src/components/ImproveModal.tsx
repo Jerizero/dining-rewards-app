@@ -14,7 +14,7 @@ import {
   formatReportForCopy,
 } from '../utils/feedback';
 
-export interface ImproveModalProps {
+interface ImproveModalProps {
   isOpen: boolean;
   onClose: () => void;
   app?: string;

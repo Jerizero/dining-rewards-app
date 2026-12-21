@@ -2,7 +2,7 @@ export const FEEDBACK_APP_ID = 'dining-rewards-app';
 
 export type FeedbackSurface = 'venue-card' | 'venue-detail' | 'header';
 
-export const ALLOWED_SURFACES: ReadonlySet<string> = new Set<FeedbackSurface>([
+const ALLOWED_SURFACES: ReadonlySet<string> = new Set<FeedbackSurface>([
   'venue-card',
   'venue-detail',
   'header',
@@ -14,12 +14,12 @@ export const QUICK_CHIPS_BY_SURFACE: Record<FeedbackSurface, readonly string[]> 
   header: ['Bug / broken UI', 'Missing venue', 'Filter issue', 'Feature idea'],
 };
 
-export const MAX_APP_LENGTH = 64;
-export const MAX_ITEM_ID_LENGTH = 160;
-export const MAX_ITEM_NAME_LENGTH = 160;
+const MAX_APP_LENGTH = 64;
+const MAX_ITEM_ID_LENGTH = 160;
+const MAX_ITEM_NAME_LENGTH = 160;
 export const MAX_TEXT_LENGTH = 2000;
-export const MAX_URL_LENGTH = 500;
-export const MAX_VIEWPORT_LENGTH = 32;
+const MAX_URL_LENGTH = 500;
+const MAX_VIEWPORT_LENGTH = 32;
 export const MAX_PAYLOAD_BYTES = 16 * 1024;
 export const MIN_TEXT_LENGTH = 2;
 
@@ -34,7 +34,7 @@ export interface FeedbackPayload {
   viewport?: string;
 }
 
-export type ValidationResult =
+type ValidationResult =
   | { ok: true; data: FeedbackPayload }
   | { ok: false; error: string };
 
@@ -44,12 +44,12 @@ const APP_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const VIEWPORT_RE = /^\d{2,5}x\d{2,5}$/;
 
-export function sanitizeSingleLine(value: string, maxLen?: number): string {
+function sanitizeSingleLine(value: string, maxLen?: number): string {
   const cleaned = value.replace(CONTROL_CHARS_SINGLE, ' ').replace(/\s+/g, ' ').trim();
   return typeof maxLen === 'number' ? cleaned.slice(0, maxLen).trim() : cleaned;
 }
 
-export function sanitizeMultiline(value: string, maxLen?: number): string {
+function sanitizeMultiline(value: string, maxLen?: number): string {
   const cleaned = value
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, ' ')
@@ -59,7 +59,7 @@ export function sanitizeMultiline(value: string, maxLen?: number): string {
   return typeof maxLen === 'number' ? cleaned.slice(0, maxLen).trim() : cleaned;
 }
 
-export function sanitizeHttpUrl(raw: unknown): string | undefined {
+function sanitizeHttpUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const cleaned = sanitizeSingleLine(raw, MAX_URL_LENGTH);
   if (!cleaned) return undefined;
