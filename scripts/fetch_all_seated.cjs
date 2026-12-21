@@ -1,26 +1,19 @@
 const fs = require('fs');
-const https = require('https');
 const path = require('path');
 
 const rawDir = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
 const outputPath = path.join(rawDir, 'seated/all_seated_nyc.json');
+const FETCH_TIMEOUT_MS = 15000;
 
-function fetchPage(page) {
-  return new Promise((resolve, reject) => {
-    const url = `https://api.seatedapp.io/v1/search/map?city=2&size=50&page=${page}`;
-    https.get(url, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try {
-          const json = JSON.parse(data);
-          resolve(json);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }).on('error', reject);
+async function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  const url = `https://api.seatedapp.io/v1/search/map?city=2&size=50&page=${page}`;
+  const res = await fetchImpl(url, {
+    signal: AbortSignal.timeout(timeoutMs),
   });
+  if (!res.ok) {
+    throw new Error(`Seated API request failed (HTTP ${res.status})`);
+  }
+  return res.json();
 }
 
 async function run() {
@@ -54,4 +47,8 @@ async function run() {
   console.log('Saved to:', outputPath);
 }
 
-run();
+if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+  run();
+}
+
+module.exports = { fetchPage, FETCH_TIMEOUT_MS, run };

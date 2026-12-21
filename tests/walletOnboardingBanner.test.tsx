@@ -1,0 +1,431 @@
+import './domSetup';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from '../src/App';
+import { WalletOnboardingBanner } from '../src/components/WalletOnboardingBanner';
+import { USER_CARDS } from '../src/data/venues';
+import { CARDS_STORAGE_KEY, WALLET_CONFIRMED_KEY, saveCards } from '../src/utils/storage';
+
+function mount(element: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  return {
+    container,
+    root,
+    render: async (el: React.ReactElement = element) => {
+      await act(async () => root.render(el));
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+function getBanner(container: HTMLElement): HTMLElement | null {
+  return container.querySelector<HTMLElement>('section[aria-labelledby="wallet-onboarding-heading"]');
+}
+
+function findButtonByText(root: ParentNode, text: string): HTMLButtonElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+    (btn) => btn.textContent?.trim() === text
+  );
+}
+
+function activateButtonWithKey(button: HTMLButtonElement, key: 'Enter' | ' ') {
+  button.focus();
+  const keydown = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  const notPrevented = button.dispatchEvent(keydown);
+  if (notPrevented) {
+    // Native <button type="button"> activates click on Enter/Space in real browsers.
+    button.click();
+  }
+}
+
+function createMemoryStorage(options?: { throwOnSet?: boolean }) {
+  const store = new Map<string, string>();
+  return {
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      if (options?.throwOnSet) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      store.set(key, value);
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
+
+describe('WalletOnboardingBanner', () => {
+  const originalConsoleError = console.error;
+  let originalLocalStorageDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    }
+  });
+
+  it('displays the first-visit banner inside <main> above the spot count with expected copy and wrapping native buttons', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      const main = view.container.querySelector('main#main-content');
+      assert.ok(main, 'main landmark renders');
+
+      const banner = getBanner(view.container);
+      assert.ok(banner, 'WalletOnboardingBanner renders on first visit');
+      assert.equal(banner.parentElement, main, 'banner is a direct child of <main>');
+      assert.equal(main.firstElementChild, banner, 'banner appears above the spot count line');
+
+      const heading = banner.querySelector('h2#wallet-onboarding-heading');
+      assert.ok(heading, 'banner renders an h2 heading');
+      assert.equal(heading.textContent?.trim(), 'Using 4 default cards');
+
+      const text = banner.textContent ?? '';
+      assert.ok(text.includes('Amex Gold'), 'copy lists Amex Gold');
+      assert.ok(text.includes('Bilt'), 'copy lists Bilt');
+      assert.ok(text.includes('Chase Sapphire Reserve'), 'copy lists Chase Sapphire Reserve');
+      assert.ok(text.includes('Robinhood Gold'), 'copy lists Robinhood Gold');
+
+      const customizeBtn = findButtonByText(banner, 'Customize wallet');
+      const looksRightBtn = findButtonByText(banner, 'Looks right');
+      assert.ok(customizeBtn, 'Customize wallet button renders');
+      assert.ok(looksRightBtn, 'Looks right button renders');
+      assert.equal(customizeBtn.tagName, 'BUTTON');
+      assert.equal(customizeBtn.getAttribute('type'), 'button');
+      assert.equal(looksRightBtn.tagName, 'BUTTON');
+      assert.equal(looksRightBtn.getAttribute('type'), 'button');
+
+      const buttonRow = customizeBtn.parentElement;
+      assert.ok(buttonRow?.className.includes('flex-wrap'), 'button container wraps cleanly on narrow viewports');
+      assert.ok(customizeBtn.className.includes('min-h-9'), 'Customize wallet uses touch-friendly min-height');
+      assert.ok(looksRightBtn.className.includes('min-h-9'), 'Looks right uses touch-friendly min-height');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('suppresses the banner for returning users with saved cards or prior confirmation', async () => {
+    // 1. Returning user with dining_arbitrage_cards_v1
+    saveCards(USER_CARDS);
+    const viewWithCards = mount(<App />);
+    await viewWithCards.render();
+    try {
+      assert.equal(getBanner(viewWithCards.container), null, 'banner is hidden when saved cards exist');
+    } finally {
+      await viewWithCards.unmount();
+    }
+
+    // 2. Returning user with dining_arbitrage_wallet_confirmed_v1
+    localStorage.clear();
+    localStorage.setItem(WALLET_CONFIRMED_KEY, 'true');
+    const viewConfirmed = mount(<App />);
+    await viewConfirmed.render();
+    try {
+      assert.equal(getBanner(viewConfirmed.container), null, 'banner is hidden when wallet is already confirmed');
+    } finally {
+      await viewConfirmed.unmount();
+    }
+  });
+
+  it('persists confirmation, dismisses the banner, and moves focus to main on "Looks right"', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      const banner = getBanner(view.container)!;
+      assert.ok(banner, 'banner renders initially');
+      const looksRightBtn = findButtonByText(banner, 'Looks right')!;
+      looksRightBtn.focus();
+
+      await act(async () => {
+        looksRightBtn.click();
+      });
+
+      assert.equal(getBanner(view.container), null, 'banner dismisses on Looks right');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation persists in localStorage');
+      assert.equal(document.activeElement?.id, 'main-content', 'focus moves cleanly to main landmark');
+    } finally {
+      await view.unmount();
+    }
+
+    // Verify suppression across reload/remount
+    const reloaded = mount(<App />);
+    await reloaded.render();
+    try {
+      assert.equal(getBanner(reloaded.container), null, 'banner stays hidden after reload');
+    } finally {
+      await reloaded.unmount();
+    }
+  });
+
+  it('opens WalletModal on "Customize wallet" and auto-dismisses on card toggle or modal close', async () => {
+    // Case A: Toggle a card inside WalletModal
+    const viewToggle = mount(<App />);
+    await viewToggle.render();
+    try {
+      const customizeBtn = findButtonByText(getBanner(viewToggle.container)!, 'Customize wallet')!;
+      customizeBtn.focus();
+      await act(async () => {
+        customizeBtn.click();
+      });
+
+      const dialog = viewToggle.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]');
+      assert.ok(dialog, 'WalletModal opens when clicking Customize wallet');
+
+      const firstCardToggle = dialog.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+      assert.ok(firstCardToggle, 'card toggle button renders inside WalletModal');
+      await act(async () => {
+        firstCardToggle.click();
+      });
+
+      assert.equal(getBanner(viewToggle.container), null, 'toggling a card auto-dismisses the banner');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation key is saved on toggle');
+      assert.notEqual(localStorage.getItem(CARDS_STORAGE_KEY), null, 'cards are saved on toggle');
+    } finally {
+      await viewToggle.unmount();
+    }
+
+    // Case B: Close WalletModal without toggling any card
+    localStorage.clear();
+    const viewClose = mount(<App />);
+    await viewClose.render();
+    try {
+      const customizeBtn = findButtonByText(getBanner(viewClose.container)!, 'Customize wallet')!;
+      customizeBtn.focus();
+      await act(async () => {
+        customizeBtn.click();
+      });
+
+      const dialog = viewClose.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      assert.ok(dialog, 'WalletModal opens');
+
+      const saveBtn = findButtonByText(dialog, 'Save Wallet Setup')!;
+      saveBtn.focus();
+      await act(async () => {
+        saveBtn.click();
+      });
+
+      assert.equal(
+        viewClose.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
+        null,
+        'WalletModal closes'
+      );
+      assert.equal(getBanner(viewClose.container), null, 'closing WalletModal auto-dismisses the banner');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation persists on modal close');
+      assert.equal(document.activeElement?.id, 'main-content', 'focus restores to main landmark when trigger unmounted');
+    } finally {
+      await viewClose.unmount();
+    }
+  });
+
+  it('syncs wallet confirmation and saved cards across tabs via window storage events', async () => {
+    // 1. Cross-tab confirmation dismisses the banner
+    const viewConfirmSync = mount(<App />);
+    await viewConfirmSync.render();
+    try {
+      assert.ok(getBanner(viewConfirmSync.container), 'banner renders initially');
+      localStorage.setItem(WALLET_CONFIRMED_KEY, 'true');
+
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: WALLET_CONFIRMED_KEY,
+            newValue: 'true',
+          })
+        );
+      });
+
+      assert.equal(
+        getBanner(viewConfirmSync.container),
+        null,
+        'storage event for wallet_confirmed dismisses banner in open tab'
+      );
+    } finally {
+      await viewConfirmSync.unmount();
+    }
+
+    // 2. Cross-tab card update reloads cards and dismisses the banner
+    localStorage.clear();
+    const viewCardsSync = mount(<App />);
+    await viewCardsSync.render();
+    try {
+      assert.ok(getBanner(viewCardsSync.container), 'banner renders initially');
+
+      const onlyRobinhood = USER_CARDS.map((card) => ({
+        ...card,
+        enabled: card.id === 'robinhood',
+      }));
+      localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(onlyRobinhood));
+
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: CARDS_STORAGE_KEY,
+            newValue: JSON.stringify(onlyRobinhood),
+          })
+        );
+      });
+
+      assert.equal(
+        getBanner(viewCardsSync.container),
+        null,
+        'storage event for cards dismisses banner in open tab'
+      );
+
+      // Open WalletModal via header button to verify cards state synced from localStorage
+      const headerWalletBtn = viewCardsSync.container.querySelector<HTMLButtonElement>(
+        'header button[aria-label*="Wallet"], header button[aria-label*="wallet"]'
+      )!;
+      assert.ok(headerWalletBtn, 'header Wallet button renders');
+      await act(async () => {
+        headerWalletBtn.click();
+      });
+
+      const toggles = Array.from(
+        viewCardsSync.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')
+      );
+      assert.equal(toggles.length, USER_CARDS.length);
+      const enabledCount = toggles.filter((btn) => btn.getAttribute('aria-pressed') === 'true').length;
+      assert.equal(enabledCount, 1, 'cards state synced to only 1 enabled card from other tab');
+    } finally {
+      await viewCardsSync.unmount();
+    }
+  });
+
+  it('dismisses the banner in React state without throwing when localStorage throws QuotaExceededError', async () => {
+    console.error = () => {};
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const throwingStorage = {
+      getItem: () => null,
+      setItem: () => {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      },
+      removeItem: () => {},
+      clear: () => {},
+    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: throwingStorage,
+      configurable: true,
+      writable: true,
+    });
+
+    const view = mount(<App />);
+    try {
+      await view.render();
+      const banner = getBanner(view.container)!;
+      assert.ok(banner, 'banner renders when storage reads null');
+
+      const looksRightBtn = findButtonByText(banner, 'Looks right')!;
+      await act(async () => {
+        looksRightBtn.click();
+      });
+
+      assert.equal(
+        getBanner(view.container),
+        null,
+        'banner still dismisses in React state despite QuotaExceededError'
+      );
+      assert.equal(document.activeElement?.id, 'main-content', 'focus still moves cleanly to main');
+    } finally {
+      await view.unmount();
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      }
+    }
+  });
+
+  it('supports keyboard Enter, Space, and Escape interactions cleanly', async () => {
+    // 1. Unit check: Enter and Space on banner buttons invoke callbacks
+    let customizeCalls = 0;
+    let confirmCalls = 0;
+    const unitView = mount(
+      <WalletOnboardingBanner
+        onCustomize={() => {
+          customizeCalls += 1;
+        }}
+        onConfirmDefaults={() => {
+          confirmCalls += 1;
+        }}
+      />
+    );
+    await unitView.render();
+    try {
+      const customizeBtn = findButtonByText(unitView.container, 'Customize wallet')!;
+      const looksRightBtn = findButtonByText(unitView.container, 'Looks right')!;
+
+      await act(async () => {
+        activateButtonWithKey(customizeBtn, 'Enter');
+      });
+      assert.equal(customizeCalls, 1, 'Enter activates Customize wallet');
+
+      await act(async () => {
+        activateButtonWithKey(looksRightBtn, ' ');
+      });
+      assert.equal(confirmCalls, 1, 'Space activates Looks right');
+    } finally {
+      await unitView.unmount();
+    }
+
+    // 2. Integration check: Enter opens WalletModal and Escape closes it, dismisses banner, and restores focus to main
+    const appView = mount(<App />);
+    await appView.render();
+    try {
+      const customizeBtn = findButtonByText(getBanner(appView.container)!, 'Customize wallet')!;
+      await act(async () => {
+        activateButtonWithKey(customizeBtn, 'Enter');
+      });
+
+      const dialog = appView.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]');
+      assert.ok(dialog, 'Enter on Customize wallet opens WalletModal');
+
+      const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close card wallet dialog"]')!;
+      closeBtn.focus();
+
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+
+      assert.equal(
+        appView.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
+        null,
+        'Escape closes WalletModal'
+      );
+      assert.equal(getBanner(appView.container), null, 'Escape-closing WalletModal dismisses the onboarding banner');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation is saved on Escape close');
+      assert.equal(
+        document.activeElement?.id,
+        'main-content',
+        'focus moves cleanly to main#main-content after Escape close'
+      );
+    } finally {
+      await appView.unmount();
+    }
+  });
+});

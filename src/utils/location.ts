@@ -20,7 +20,6 @@ export function resolveEffectiveSortMode(
 
 export interface LocationOutcome {
   userLocation: { lat: number; lng: number } | null;
-  setClosest: boolean;
   notice: string | null;
   canRetry: boolean;
 }
@@ -42,35 +41,30 @@ export function locationOutcome(result: LocationResult): LocationOutcome {
     case 'granted':
       return {
         userLocation: { lat: result.lat, lng: result.lng },
-        setClosest: true,
         notice: null,
         canRetry: false,
       };
     case 'denied':
       return {
         userLocation: null,
-        setClosest: false,
         notice: LOCATION_OFF_NOTICE,
         canRetry: true,
       };
     case 'unavailable':
       return {
         userLocation: null,
-        setClosest: false,
         notice: LOCATION_UNAVAILABLE_NOTICE,
         canRetry: false,
       };
     case 'timeout':
       return {
         userLocation: null,
-        setClosest: false,
         notice: LOCATION_TIMEOUT_NOTICE,
         canRetry: true,
       };
     case 'error':
       return {
         userLocation: null,
-        setClosest: false,
         notice: LOCATION_ERROR_NOTICE,
         canRetry: true,
       };
