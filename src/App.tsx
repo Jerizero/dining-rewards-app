@@ -13,56 +13,88 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildGroupedNeighborhoodOptions, getSelectableNeighborhoodValues, isOutsideNycSelection, matchesNeighborhoodFilter, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
+import { buildGroupedNeighborhoodOptions, getSelectableNeighborhoodValues, isOutsideNycSelection, matchesNeighborhoodFilter, normalizeNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedIncludeOutsideNyc, saveIncludeOutsideNyc, getSavedCards, saveCards } from './utils/storage';
+import {
+  HIDDEN_KEY,
+  VIEW_STATE_KEY,
+  INCLUDE_OUTSIDE_NYC_KEY,
+  type PersistedViewState,
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  loadViewState,
+  saveViewState,
+  getLocalDateKey,
+  getSavedIncludeOutsideNyc,
+  saveIncludeOutsideNyc,
+  getSavedCards,
+  saveCards,
+} from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_GROUPS = buildGroupedNeighborhoodOptions(VENUES);
 const SELECTABLE_NEIGHBORHOODS = getSelectableNeighborhoodValues(NEIGHBORHOOD_GROUPS);
-
-function getInitialGeoScope(): { selectedNeighborhood: Neighborhood; includeOutsideNyc: boolean } {
-  const resolved = resolveSavedNeighborhood(getSavedNeighborhood(), SELECTABLE_NEIGHBORHOODS);
-  const includeOutsideNyc = getSavedIncludeOutsideNyc() || isOutsideNycSelection(resolved);
-  return { selectedNeighborhood: !includeOutsideNyc && resolved === 'All NYC' ? 'All' : resolved, includeOutsideNyc };
-}
+const normalizeScopedNeighborhood = (area: Neighborhood, include: boolean): Neighborhood =>
+  !include && (area === 'All NYC' || isOutsideNycSelection(area)) ? 'All' : area;
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
 );
 
-export const App: React.FC = () => {
-  // State
-  const [searchQuery, setSearchQuery] = useState('');
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
-  const [{ selectedNeighborhood, includeOutsideNyc }, setGeoScope] = useState(getInitialGeoScope);
-  const setSelectedNeighborhood = (n: Neighborhood) => {
-    const nextInclude = isOutsideNycSelection(n) ? true : includeOutsideNyc;
-    setGeoScope({ selectedNeighborhood: n, includeOutsideNyc: nextInclude });
-    saveNeighborhood(n);
-    if (nextInclude !== includeOutsideNyc) saveIncludeOutsideNyc(nextInclude);
-  };
-  const handleToggleIncludeOutsideNyc = () => {
-    const nextInclude = !includeOutsideNyc;
-    const nextNeighborhood: Neighborhood =
-      !nextInclude && (selectedNeighborhood === 'All NYC' || isOutsideNycSelection(selectedNeighborhood))
-        ? 'All'
-        : selectedNeighborhood;
-    setGeoScope({ selectedNeighborhood: nextNeighborhood, includeOutsideNyc: nextInclude });
-    saveIncludeOutsideNyc(nextInclude);
-    if (nextNeighborhood !== selectedNeighborhood) saveNeighborhood(nextNeighborhood);
-  };
-  const [openNowOnly, setOpenNowOnly] = useState(false);
-  const [platformFilter, setPlatformFilter] = useState('all');
-  const [sortMode, setSortMode] = useState<SortMode>('top-reward');
-  
-  // Rent Day calculation (1st of current month in America/New_York)
-  const isActualRentDay = isNycRentDay();
-  const [isRentDay, setIsRentDay] = useState(isActualRentDay);
+type ViewStateField = keyof PersistedViewState;
 
-  // Hidden places & Toast
-  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
+  'searchQuery',
+  'selectedCuisine',
+  'selectedNeighborhood',
+  'openNowOnly',
+  'platformFilter',
+  'sortMode',
+];
+
+function readRawViewState(): string | null {
+  try {
+    return localStorage.getItem(VIEW_STATE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export const App: React.FC = () => {
+  // Rent Day default calculation (1st of current month in America/New_York)
+  const [initialDate] = useState(() => new Date());
+  const isActualRentDay = isNycRentDay(initialDate);
+
+  // Lazily hydrate unified view state once before first render
+  const [initialViewState] = useState(() =>
+    loadViewState(SELECTABLE_NEIGHBORHOODS, isActualRentDay, initialDate)
+  );
+  const [initialIncludeOutsideNyc] = useState(
+    () => getSavedIncludeOutsideNyc() || isOutsideNycSelection(initialViewState.selectedNeighborhood)
+  );
+  const [initialViewStateRaw] = useState(() => readRawViewState());
+  const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
+  const lastKnownViewStateRawRef = useRef<string | null>(initialViewStateRaw);
+
+  // State
+  const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
+    initialViewState.selectedCuisine
+  );
+  const [includeOutsideNyc, setIncludeOutsideNyc] = useState<boolean>(initialIncludeOutsideNyc);
+  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(() =>
+    normalizeScopedNeighborhood(initialViewState.selectedNeighborhood, initialIncludeOutsideNyc)
+  );
+  const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
+  const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
+  const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+
+  // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
@@ -145,10 +177,133 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load hidden IDs on mount
+  const applyViewStateFromStorage = useCallback(
+    (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      const syncDate = new Date();
+      const synced = loadViewState(SELECTABLE_NEIGHBORHOODS, isNycRentDay(syncDate), syncDate);
+      const exclude = new Set<ViewStateField>(options?.exclude ?? []);
+      const forceAll = options?.forceAll === true;
+      const shouldApply = (field: ViewStateField) =>
+        !exclude.has(field) && (forceAll || !dirtyViewFieldsRef.current.has(field));
+
+      if (shouldApply('searchQuery')) setSearchQuery(synced.searchQuery);
+      if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
+      if (shouldApply('selectedNeighborhood')) {
+        const syncedInclude = getSavedIncludeOutsideNyc() || isOutsideNycSelection(synced.selectedNeighborhood);
+        setSelectedNeighborhood(normalizeScopedNeighborhood(synced.selectedNeighborhood, syncedInclude));
+        if (isOutsideNycSelection(synced.selectedNeighborhood)) setIncludeOutsideNyc(true);
+      }
+      if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
+      if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
+      if (shouldApply('sortMode')) setSortMode(synced.sortMode);
+      if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
+
+      lastKnownViewStateRawRef.current = readRawViewState();
+    },
+    []
+  );
+
+  const syncStaleViewStateBeforeWrite = useCallback(
+    (exclude: readonly ViewStateField[]) => {
+      if (readRawViewState() !== lastKnownViewStateRawRef.current) {
+        applyViewStateFromStorage({ exclude });
+      }
+    },
+    [applyViewStateFromStorage]
+  );
+
+  const persistViewDelta = useCallback(
+    (fields: readonly ViewStateField[], delta: Parameters<typeof saveViewState>[0]) => {
+      for (const field of fields) {
+        dirtyViewFieldsRef.current.add(field);
+      }
+      if (saveViewState(delta)) {
+        for (const field of fields) {
+          dirtyViewFieldsRef.current.delete(field);
+        }
+      }
+      lastKnownViewStateRawRef.current = readRawViewState();
+    },
+    []
+  );
+
+  // Sync hidden venues and view state across tabs when another tab updates or clears storage
   useEffect(() => {
-    setHiddenIds(getHiddenVenueIds());
-  }, []);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e.key === HIDDEN_KEY || e.key === null) {
+        setHiddenIds(getHiddenVenueIds());
+      }
+      if (e.key === null) {
+        dirtyViewFieldsRef.current.clear();
+        applyViewStateFromStorage({ forceAll: true });
+        setIncludeOutsideNyc(getSavedIncludeOutsideNyc());
+      } else if (e.key === VIEW_STATE_KEY) {
+        applyViewStateFromStorage();
+      } else if (e.key === INCLUDE_OUTSIDE_NYC_KEY) {
+        const syncedInclude = getSavedIncludeOutsideNyc();
+        setIncludeOutsideNyc(syncedInclude);
+        if (!syncedInclude) setSelectedNeighborhood((prev) => normalizeScopedNeighborhood(prev, false));
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [applyViewStateFromStorage]);
+
+  const handleSearchChange = (value: string) => {
+    syncStaleViewStateBeforeWrite(['searchQuery']);
+    setSearchQuery(value);
+    persistViewDelta(['searchQuery'], { searchQuery: value });
+  };
+
+  const handleCuisineChange = (value: CuisineType) => {
+    syncStaleViewStateBeforeWrite(['selectedCuisine']);
+    setSelectedCuisine(value);
+    persistViewDelta(['selectedCuisine'], { selectedCuisine: value });
+  };
+
+  const handleNeighborhoodChange = (value: Neighborhood) => {
+    syncStaleViewStateBeforeWrite(['selectedNeighborhood']);
+    setSelectedNeighborhood(value);
+    persistViewDelta(['selectedNeighborhood'], { selectedNeighborhood: value });
+    if (isOutsideNycSelection(value) && !includeOutsideNyc) {
+      setIncludeOutsideNyc(true);
+      saveIncludeOutsideNyc(true);
+    }
+  };
+
+  const handleToggleIncludeOutsideNyc = () => {
+    const nextInclude = !includeOutsideNyc;
+    const nextNeighborhood = normalizeScopedNeighborhood(selectedNeighborhood, nextInclude);
+    if (nextNeighborhood !== selectedNeighborhood) {
+      syncStaleViewStateBeforeWrite(['selectedNeighborhood']);
+      setSelectedNeighborhood(nextNeighborhood);
+      persistViewDelta(['selectedNeighborhood'], { selectedNeighborhood: nextNeighborhood });
+    }
+    setIncludeOutsideNyc(nextInclude);
+    saveIncludeOutsideNyc(nextInclude);
+  };
+
+  const handleToggleOpenNow = () => {
+    syncStaleViewStateBeforeWrite(['openNowOnly']);
+    const next = !openNowOnly;
+    setOpenNowOnly(next);
+    persistViewDelta(['openNowOnly'], { openNowOnly: next });
+  };
+
+  const handlePlatformFilterChange = (value: string) => {
+    syncStaleViewStateBeforeWrite(['platformFilter']);
+    setPlatformFilter(value);
+    persistViewDelta(['platformFilter'], { platformFilter: value });
+  };
+
+  const handleToggleRentDay = () => {
+    const dateKey = getLocalDateKey();
+    syncStaleViewStateBeforeWrite(['isRentDay']);
+    const next = !isRentDay;
+    setIsRentDay(next);
+    persistViewDelta(['isRentDay'], { isRentDay: next, rentDayDate: dateKey });
+  };
 
   // Save cards to storage
   const handleToggleCard = (cardId: string) => {
@@ -177,7 +332,9 @@ export const App: React.FC = () => {
       if (outcome.userLocation) {
         setUserLocation(outcome.userLocation);
         if (isCurrent) {
+          syncStaleViewStateBeforeWrite(['sortMode']);
           setSortMode('closest');
+          persistViewDelta(['sortMode'], { sortMode: 'closest' });
           setLocationNotice(null);
         }
       } else if (isCurrent) {
@@ -196,20 +353,31 @@ export const App: React.FC = () => {
       void handleLocateMe();
       return;
     }
+    syncStaleViewStateBeforeWrite(['sortMode']);
     setSortMode(nextMode);
+    persistViewDelta(['sortMode'], { sortMode: nextMode });
   };
 
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
+    syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     setSearchQuery('');
     setSelectedCuisine('All');
-    setGeoScope({ selectedNeighborhood: 'All', includeOutsideNyc: false });
-    saveNeighborhood('All');
+    setSelectedNeighborhood('All');
+    setIncludeOutsideNyc(false);
     saveIncludeOutsideNyc(false);
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
     setLocationNotice(null);
+    persistViewDelta(RESETTABLE_VIEW_FIELDS, {
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
   };
 
   // Hide action with Undo toast
@@ -318,13 +486,7 @@ export const App: React.FC = () => {
 
       // 6. Neighborhood & regional scope filter
       if (!matchesNeighborhoodFilter(venue, selectedNeighborhood, includeOutsideNyc)) {
-        if (
-          !includeOutsideNyc &&
-          (selectedNeighborhood === 'All' || selectedNeighborhood === 'All NYC') &&
-          normalizeNeighborhood(venue.neighborhood) === 'Outside NYC'
-        ) {
-          outsideNycMatches += 1;
-        }
+        if (!includeOutsideNyc && (selectedNeighborhood === 'All' || selectedNeighborhood === 'All NYC') && normalizeNeighborhood(venue.neighborhood) === 'Outside NYC') outsideNycMatches += 1;
         continue;
       }
 
@@ -417,6 +579,11 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
 
+  const detailRankedStacks = useMemo(() => {
+    if (!detailVenue) return undefined;
+    return venueRankedStacks.get(detailVenue.id);
+  }, [detailVenue, venueRankedStacks]);
+
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   useStickyChromeOffset(stickyChromeRef);
@@ -437,7 +604,7 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onLocateMe={handleLocateMe}
           isRentDay={isRentDay}
-          onToggleRentDay={() => setIsRentDay(!isRentDay)}
+          onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenIds.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
@@ -448,18 +615,18 @@ export const App: React.FC = () => {
         {/* Smart Filters Sticky Bar */}
         <FilterBar
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={handleSearchChange}
           selectedCuisine={selectedCuisine}
-          onCuisineChange={setSelectedCuisine}
+          onCuisineChange={handleCuisineChange}
           selectedNeighborhood={selectedNeighborhood}
-          onNeighborhoodChange={setSelectedNeighborhood}
+          onNeighborhoodChange={handleNeighborhoodChange}
           neighborhoodGroups={NEIGHBORHOOD_GROUPS}
           includeOutsideNyc={includeOutsideNyc}
           onToggleIncludeOutsideNyc={handleToggleIncludeOutsideNyc}
           openNowOnly={openNowOnly}
-          onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
+          onToggleOpenNow={handleToggleOpenNow}
           platformFilter={platformFilter}
-          onPlatformFilterChange={setPlatformFilter}
+          onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -612,6 +779,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
