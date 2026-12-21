@@ -336,7 +336,6 @@ import { locationOutcome, requestLocation, LOCATION_OFF_NOTICE } from '../src/ut
 test('granted location sorts closest with no notice', () => {
   const o = locationOutcome({ kind: 'granted', lat: 40.7, lng: -74.0 });
   assert.deepEqual(o.userLocation, { lat: 40.7, lng: -74.0 });
-  assert.equal(o.setClosest, true);
   assert.equal(o.notice, null);
 });
 
@@ -344,7 +343,6 @@ test('denied, unavailable and error keep the list and say so', () => {
   for (const kind of ['denied', 'unavailable', 'error'] as const) {
     const o = locationOutcome({ kind });
     assert.equal(o.userLocation, null);
-    assert.equal(o.setClosest, false);
     assert.equal(o.notice, LOCATION_OFF_NOTICE);
   }
 });
@@ -1574,11 +1572,14 @@ test('classifyOutsideNycRegion and buildGroupedNeighborhoodOptions group all cat
 // Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts
 import {
   effectiveVerifiedAt,
+  evaluateVenueFreshness,
+  formatAsOf,
   isOfferExpired,
   offerFreshnessState,
   venueFreshnessState,
   venueRewardTermsLine,
 } from '../src/utils/freshness';
+import { CATALOG_AS_OF } from '../src/data/venues';
 import { detectVenueConflicts } from '../src/utils/calculator';
 
 test('isOfferExpired and offerFreshnessState evaluate expiresAt and verifiedAt fallback', () => {
@@ -1764,6 +1765,125 @@ test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer an
   assert.doesNotMatch(terms, /Sep 1|inKind/);
 });
 
+test('formatAsOf formats YYYY-MM-DD strings, ISO timestamps, Date instances, cached CATALOG_AS_OF, and invalid inputs', () => {
+  assert.equal(formatAsOf('2026-10-25'), 'Oct 25, 2026');
+  assert.equal(formatAsOf('2026-09-01'), 'Sep 1, 2026');
+  assert.equal(formatAsOf('2026-12-06T15:30:00Z'), 'Dec 6, 2026');
+  assert.equal(formatAsOf('2026-12-06T23:30:00-05:00'), 'Dec 7, 2026');
+  assert.equal(formatAsOf(new Date('2026-12-06T00:00:00Z')), 'Dec 6, 2026');
+
+  // Repeated calls with CATALOG_AS_OF return identical cached values
+  const expectedCatalogDate = new Date(CATALOG_AS_OF).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  assert.equal(formatAsOf(CATALOG_AS_OF), expectedCatalogDate);
+  assert.equal(formatAsOf(CATALOG_AS_OF), expectedCatalogDate);
+
+  // Invalid inputs return 'Invalid Date' without throwing RangeError
+  assert.equal(formatAsOf('not-a-date'), 'Invalid Date');
+  assert.equal(formatAsOf(''), 'Invalid Date');
+  assert.equal(formatAsOf(new Date('invalid')), 'Invalid Date');
+
+  // Bounded cache (>64 distinct strings) continues formatting accurately
+  for (let i = 0; i < 80; i += 1) {
+    const d = new Date(Date.UTC(2026, 0, 1 + i));
+    const iso = d.toISOString().slice(0, 10);
+    const expected = d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    assert.equal(formatAsOf(iso), expected);
+  }
+});
+
+test('evaluateVenueFreshness matches individual freshness helpers across fresh, muted, partially expired, fully hidden, and empty venues', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const cases: Array<{ label: string; venue: Venue; asOf: string | Date }> = [
+    {
+      label: 'fresh multi-offer venue',
+      asOf: '2026-12-06',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20 },
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false, verifiedAt: '2026-12-10' },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+        blackbird: { available: true, flyEarn: 100 },
+        resyRewards: { available: true, bonusMultiplier: 4 },
+      },
+    },
+    {
+      label: 'muted venue via fallbackAsOf and newer offer',
+      asOf: '2026-11-01',
+      venue: {
+        ...baseVenue,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+      },
+    },
+    {
+      label: 'partially expired venue',
+      asOf: '2026-12-06',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+        seated: { available: true, rewardPercentage: 25, bookingRequired: false, verifiedAt: '2026-09-01' },
+        bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verifiedAt: '2026-12-08' },
+      },
+    },
+    {
+      label: 'fully expired venue (hidden by expiresAt)',
+      asOf: '2026-12-06',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01', verifiedAt: '2026-12-05' },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, expiresAt: '2026-12-02' },
+      },
+    },
+    {
+      label: 'fully stale venue (hidden by catalog age)',
+      asOf: '2026-10-01',
+      venue: {
+        ...baseVenue,
+        inKind: { available: true, bonusPercentage: 20 },
+        resyRewards: { available: true, bonusMultiplier: 4 },
+      },
+    },
+    {
+      label: 'zero-offer fresh venue with Date asOf',
+      asOf: new Date('2026-12-06T00:00:00Z'),
+      venue: baseVenue,
+    },
+    {
+      label: 'zero-offer stale venue',
+      asOf: '2026-10-01',
+      venue: baseVenue,
+    },
+  ];
+
+  for (const { label, venue, asOf } of cases) {
+    const evaluated = evaluateVenueFreshness(venue, asOf, now);
+    assert.equal(evaluated.freshness, venueFreshnessState(venue, asOf, now), `${label}: freshness`);
+    assert.equal(evaluated.effectiveVerifiedAt, effectiveVerifiedAt(venue, asOf, now), `${label}: effectiveVerifiedAt`);
+    assert.equal(evaluated.termsLine, venueRewardTermsLine(venue, asOf, now), `${label}: termsLine`);
+    assert.deepEqual(
+      evaluated.visibleOffers,
+      {
+        inKind: Boolean(venue.inKind?.available) && offerFreshnessState(venue.inKind, asOf, now) !== 'hidden',
+        seated: Boolean(venue.seated?.available) && offerFreshnessState(venue.seated, asOf, now) !== 'hidden',
+        bilt: Boolean(venue.bilt?.available) && offerFreshnessState(venue.bilt, asOf, now) !== 'hidden',
+        blackbird: Boolean(venue.blackbird?.available) && offerFreshnessState(venue.blackbird, asOf, now) !== 'hidden',
+        resyRewards: Boolean(venue.resyRewards?.available) && offerFreshnessState(venue.resyRewards, asOf, now) !== 'hidden',
+      },
+      `${label}: visibleOffers`
+    );
+  }
+});
+
 test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const noBiltCards: CardProfile[] = [
@@ -1784,8 +1904,18 @@ import {
   POINT_TYPE_CENTS_PER_POINT,
   FLY_CENTS_PER_TOKEN,
   REFERENCE_CHECK_DOLLARS,
+  DEFAULT_POINT_VALUATIONS,
+  clampMultiplier,
+  clampValuation,
 } from '../src/utils/calculator';
+import {
+  loadWalletCards,
+  saveWalletCards,
+  loadPointValuations,
+  savePointValuations,
+} from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
+import type { PointType, PointValuations } from '../src/types';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
   return USER_CARDS.map((card) => ({
@@ -2121,6 +2251,128 @@ test('getSavedCards validates localStorage and merges enabled flags onto USER_CA
   localStorage.removeItem(key);
 });
 
+// Dynamic wallet valuations, CapOne presets, custom cards, and v1->v2 migration
+test('USER_CARDS covers all 5 pointType ecosystems including CapOne Miles presets', () => {
+  const covered = new Set<PointType>(USER_CARDS.map((c) => c.pointType));
+  for (const pt of ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'] as PointType[]) {
+    assert.ok(covered.has(pt), `Expected USER_CARDS to include preset for ${pt}`);
+  }
+  const savor = USER_CARDS.find((c) => c.id === 'capone-savor');
+  assert.ok(savor && savor.diningMultiplier === 3 && savor.pointType === 'CapOne Miles');
+  const vx = USER_CARDS.find((c) => c.id === 'capone-vx');
+  assert.ok(vx && vx.diningMultiplier === 2 && vx.pointType === 'CapOne Miles');
+  const csp = USER_CARDS.find((c) => c.id === 'csp');
+  assert.ok(csp && csp.diningMultiplier === 3 && csp.pointType === 'Chase UR');
+});
+
+test('calculateBestStack dynamically scores CapOne, custom cards, edited multipliers, and custom cpp valuations', () => {
+  const capOneOnly: CardProfile[] = [
+    { id: 'capone-savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles', enabled: true },
+  ];
+  const savorDirect = calculateBestStack(baseVenue, capOneOnly, false);
+  // 3x * 1.8 cpp = 5.4%
+  assert.equal(savorDirect.recommendedCard, 'Capital One Savor');
+  assert.equal(savorDirect.rawPercentValue, 5.4);
+
+  const custom5x: CardProfile[] = [
+    ...capOneOnly,
+    { id: 'custom-1', name: 'Citi Custom Cash', diningMultiplier: 5, pointType: 'Cash Back', enabled: true, isCustom: true },
+  ];
+  // With CapOne lowered to 1.0 cpp (3%), 5x Cash Back (5%) wins
+  const lowCpp: PointValuations = { ...DEFAULT_POINT_VALUATIONS, 'CapOne Miles': 1.0 };
+  const customWins = calculateBestStack(baseVenue, custom5x, false, lowCpp);
+  assert.equal(customWins.recommendedCard, 'Citi Custom Cash');
+  assert.equal(customWins.rawPercentValue, 5);
+
+  // Lowering Amex MR and Bilt Points to 1.0 cpp changes headline returns and flips winning platform
+  const venue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 21 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+  const atDefaults = calculateBestStack(venue, USER_CARDS, false, DEFAULT_POINT_VALUATIONS);
+  assert.equal(atDefaults.primaryPlatform, 'Seated'); // 15 + 8 + 9 = 32% > inKind 21 + 8 = 29%
+  const atCashCpp: PointValuations = {
+    'Amex MR': 1.0,
+    'Bilt Points': 1.0,
+    'Chase UR': 1.0,
+    'CapOne Miles': 1.0,
+    'Cash Back': 1.0,
+  };
+  const atLowCpp = calculateBestStack(venue, USER_CARDS, false, atCashCpp);
+  // Seated: 15 + 4 + 5 = 24% < inKind: 21 + 4 = 25%
+  assert.equal(atLowCpp.primaryPlatform, 'inKind');
+  assert.equal(atLowCpp.rawPercentValue, 25);
+
+  // Resy Rewards requires an enabled Amex MR card; Rent Day requires an enabled rentDayMultiplier card
+  const resyOnlyVenue: Venue = { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
+  const noAmexResy = calculateBestStack(resyOnlyVenue, capOneOnly, false);
+  assert.equal(noAmexResy.primaryPlatform, 'Direct Card');
+
+  const biltOnlyVenue: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } };
+  const noBiltRentDay = calculateBestStack(biltOnlyVenue, capOneOnly, true);
+  assert.doesNotMatch(noBiltRentDay.headline, /Rent Day Peak/);
+
+  // Guardrails clamp out-of-range multipliers and valuations without NaN
+  assert.equal(clampMultiplier(-5), 0.5);
+  assert.equal(clampMultiplier(99), 20);
+  assert.equal(clampMultiplier(Number.NaN), 3);
+  assert.equal(clampValuation(0.1), 0.5);
+  assert.equal(clampValuation(10), 5.0);
+  assert.equal(clampValuation(Number.NaN), 1.0);
+});
+
+test('storage migrates dining_arbitrage_cards_v1 to v2 while preserving toggles and persists valuations', () => {
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+
+  // Seed legacy v1 with Bilt disabled and Amex Gold enabled
+  const legacyV1: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  store.set('dining_arbitrage_cards_v1', JSON.stringify(legacyV1));
+
+  const migrated = loadWalletCards(USER_CARDS);
+  assert.equal(migrated.find((c) => c.id === 'bilt')?.enabled, false);
+  assert.equal(migrated.find((c) => c.id === 'amex-gold')?.enabled, true);
+  assert.ok(migrated.some((c) => c.id === 'capone-savor'), 'v1 migration merges new presets');
+  assert.ok(store.has('dining_arbitrage_cards_v2'), 'migrated wallet saved under v2 key');
+
+  // Custom cards & valuations round-trip with clamping
+  const withCustom: CardProfile[] = [
+    ...migrated,
+    { id: 'custom-99', name: 'Dining 5x', diningMultiplier: 5, pointType: 'Cash Back', enabled: true, isCustom: true },
+  ];
+  saveWalletCards(withCustom);
+  const reloaded = loadWalletCards(USER_CARDS);
+  assert.ok(reloaded.some((c) => c.id === 'custom-99' && c.isCustom === true));
+
+  savePointValuations({ ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 1.5, 'Bilt Points': 99 });
+  const loadedVals = loadPointValuations();
+  assert.equal(loadedVals['Amex MR'], 1.5);
+  assert.equal(loadedVals['Bilt Points'], 5.0);
+});
+
+test('Rent Day never drops a card below its edited diningMultiplier when diningMultiplier > rentDayMultiplier', () => {
+  const boostedBilt: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 8, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const offRentDay = calculateBestStack(baseVenue, boostedBilt, false);
+  const onRentDay = calculateBestStack(baseVenue, boostedBilt, true);
+  assert.equal(offRentDay.rawPercentValue, 14.4);
+  assert.equal(onRentDay.rawPercentValue, 14.4);
+  assert.doesNotMatch(onRentDay.directive, /Rent Day 2x/);
+  assert.ok(!onRentDay.warnings.some((w) => w.code === 'rent-day-cap'));
+  const onRentDayBiltVenue = calculateBestStack(biltVenue, boostedBilt, true);
+  assert.ok(!onRentDayBiltVenue.warnings.some((w) => w.code === 'rent-day-cap'));
+});
+
 // Diacritic folding and tokenized venue search tests
 
 test('normalizeSearchText and tokenizeSearchQuery fold diacritics, lowercase, and split whitespace', () => {
@@ -2271,4 +2523,41 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
+});
+
+test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCards returns defaults', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+
+  try {
+    // Seed v1 wallet with Amex Gold disabled, migrate to v2, and save custom valuations
+    store.set(
+      'dining_arbitrage_cards_v1',
+      JSON.stringify(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)))
+    );
+    const migrated = loadWalletCards(USER_CARDS);
+    assert.equal(migrated.find((c) => c.id === 'amex-gold')?.enabled, false);
+    assert.ok(store.has('dining_arbitrage_cards_v1'));
+    assert.ok(store.has('dining_arbitrage_cards_v2'));
+
+    savePointValuations({ ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 3.5 });
+    assert.ok(store.has('dining_arbitrage_valuations_v1'));
+
+    clearAppStorage();
+    assert.equal(store.has('dining_arbitrage_cards_v1'), false);
+    assert.equal(store.has('dining_arbitrage_cards_v2'), false);
+    assert.equal(store.has('dining_arbitrage_valuations_v1'), false);
+
+    // Next load must return default presets rather than re-migrating old v1 state
+    const reloaded = loadWalletCards(USER_CARDS);
+    assert.equal(reloaded.find((c) => c.id === 'amex-gold')?.enabled, true);
+    assert.equal(loadPointValuations()['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
 });

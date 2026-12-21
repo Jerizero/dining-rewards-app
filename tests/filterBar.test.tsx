@@ -81,7 +81,7 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    await renderFilterBar(root, 'price-asc');
+    await renderFilterBar(root, 'closest');
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders for fallback sortMode');
