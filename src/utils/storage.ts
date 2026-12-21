@@ -1,4 +1,4 @@
-import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
+import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
 import { USER_CARDS } from '../data/venues';
 import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
@@ -6,6 +6,7 @@ import { normalizeNeighborhood } from './neighborhoods';
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
+export const VIEW_MODE_KEY = 'dining_arbitrage_view_mode_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
@@ -150,10 +151,12 @@ export const VALID_PLATFORMS = [
 ] as const;
 
 export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
+export const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
 const VALID_SORT_MODE_SET = new Set<string>(VALID_SORT_MODES);
+const VALID_VIEW_MODE_SET = new Set<string>(VALID_VIEW_MODES);
 
 export interface PersistedViewState {
   searchQuery: string;
@@ -323,6 +326,31 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
   }
 }
 
+export function loadViewMode(): ViewMode {
+  try {
+    const raw = localStorage.getItem(VIEW_MODE_KEY);
+    if (raw && VALID_VIEW_MODE_SET.has(raw)) {
+      return raw as ViewMode;
+    }
+  } catch (e) {
+    console.error('Failed to read view mode from localStorage', e);
+  }
+  return 'cards';
+}
+
+export function saveViewMode(mode: ViewMode): boolean {
+  if (!VALID_VIEW_MODE_SET.has(mode)) {
+    return false;
+  }
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, mode);
+    return true;
+  } catch (e) {
+    console.error('Failed to save view mode to localStorage', e);
+    return false;
+  }
+}
+
 export function getHiddenVenueIds(): string[] {
   try {
     const raw = localStorage.getItem(HIDDEN_KEY);
@@ -462,6 +490,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(VALUATIONS_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
+    localStorage.removeItem(VIEW_MODE_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

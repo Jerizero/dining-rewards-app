@@ -161,10 +161,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
         : null;
 
+  const stackComponents = stack.stackComponents ?? [];
+
   return (
     <article
       aria-labelledby={headingId}
-      className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80"
+      tabIndex={-1}
+      data-venue-item={venue.id}
+      className="flex flex-col bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80 focus:outline-none focus:ring-2 focus:ring-emerald-400"
     >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
@@ -195,6 +199,38 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <p className="text-xs font-semibold text-slate-50 leading-snug">
                   {stack.directive}
                 </p>
+                {stackComponents.length > 0 && (
+                  <div
+                    data-stack-pills="true"
+                    className="flex flex-wrap items-center gap-1 pt-0.5"
+                    aria-label="Stack breakdown"
+                  >
+                    {stackComponents.map((comp, idx) => (
+                      <React.Fragment key={`${comp.kind}-${comp.label}-${idx}`}>
+                        {idx > 0 && (
+                          <span className="text-[10px] font-mono text-slate-500" aria-hidden="true">
+                            +
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-mono font-medium leading-none ${
+                            comp.rentDay
+                              ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                              : comp.unverified
+                                ? 'bg-amber-950/40 border-amber-700/50 text-amber-300'
+                                : comp.kind === 'platform'
+                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                                  : comp.kind === 'bonus'
+                                    ? 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+                                    : 'bg-slate-800/90 border-slate-700/80 text-slate-200'
+                          }`}
+                        >
+                          {comp.label}
+                        </span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                )}
                 {(capWarnings.length > 0 || conflictPills.length > 0) && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[
@@ -311,7 +347,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       </div>
 
       {/* Card Body: Venue & Meta */}
-      <div className="p-3.5 sm:p-4">
+      <div className="flex-1 flex flex-col p-3.5 sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
@@ -395,7 +431,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         )}
 
         {/* Platform Offer Badges & Freshness Terms */}
-        <div className="flex items-center gap-1.5 flex-wrap mt-3 pt-2.5 border-t border-slate-800/80">
+        <div className="flex items-center gap-1.5 flex-wrap mt-auto pt-2.5 border-t border-slate-800/80">
           {freshness === 'hidden' ? (
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
           ) : (

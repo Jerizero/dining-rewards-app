@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
@@ -371,6 +371,18 @@ export function calculateRankedStacks(
       : isRentDayWinner
         ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
+  const bestCardComponent: StackComponent | null = !bestCard
+    ? null
+    : {
+        kind: 'card',
+        label:
+          bestCard.pointType === 'Cash Back'
+            ? `${bestDiningCardShort} ${bestCardMult}%`
+            : isRentDayWinner
+              ? `${bestDiningCardShort} ${bestCardMult}x Rent Day`
+              : `${bestDiningCardShort} ${bestCardMult}x`,
+        ...(isRentDayWinner ? { rentDay: true } : {}),
+      };
 
   if (freshness === 'hidden') {
     const termsLine = venueRewardTermsLine(venue, asOf, now);
@@ -392,6 +404,7 @@ export function calculateRankedStacks(
         ],
         conflicts: [],
         freshness: 'hidden',
+        stackComponents: [],
       },
     ];
   }
@@ -445,6 +458,8 @@ export function calculateRankedStacks(
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
     const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `inKind ${bonus}%` }];
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
@@ -459,6 +474,7 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -495,6 +511,15 @@ export function calculateRankedStacks(
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Seated ${rateDisplay}` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     candidates.push({
       primaryPlatform: 'Seated',
       headline: `Get ${rateDisplay} back via Seated`,
@@ -506,6 +531,7 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -520,6 +546,16 @@ export function calculateRankedStacks(
     );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     const amexShort = getCardShortName(bestAmex);
+    const biltIsProxy = venue.bilt?.verified === false;
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Resy +${resyBonus}x MR` }];
+    if (biltDiningBonusPts > 0) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    stackComponents.push({ kind: 'card', label: `${amexShort} ${bestAmexMult}x` });
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
@@ -534,6 +570,7 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -576,6 +613,14 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    const stackComponents: StackComponent[] = [
+      {
+        kind: 'platform',
+        label: isProxy ? `~Bilt ${basePts}x` : `Bilt ${basePts}x`,
+        ...(isProxy ? { unverified: true } : {}),
+      },
+    ];
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     candidates.push({
       primaryPlatform: 'Bilt',
       headline,
@@ -587,6 +632,7 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -608,6 +654,16 @@ export function calculateRankedStacks(
     if (stackBilt) {
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
     }
+    const biltIsProxy = venue.bilt?.verified === false;
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${fly} $FLY` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     candidates.push({
       primaryPlatform: 'Blackbird',
       headline: `Earn ${fly} $FLY + In-app perk`,
@@ -621,6 +677,7 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -641,6 +698,7 @@ export function calculateRankedStacks(
         warnings,
         conflicts,
         freshness,
+        stackComponents: bestCardComponent ? [bestCardComponent] : [],
       },
     ];
   }

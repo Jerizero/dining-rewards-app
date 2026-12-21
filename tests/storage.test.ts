@@ -2,14 +2,17 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CARDS_STORAGE_KEY,
+  VIEW_MODE_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
   getHiddenVenueIds,
   hideVenue,
   isWalletConfirmed,
+  loadViewMode,
   markWalletConfirmed,
   resetHiddenVenues,
   saveCards,
+  saveViewMode,
   unhideVenue,
 } from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
@@ -178,5 +181,64 @@ describe('storage wallet confirmation helpers', () => {
     assert.equal(isWalletConfirmed(), false);
     assert.doesNotThrow(() => markWalletConfirmed());
     assert.doesNotThrow(() => clearAppStorage());
+  });
+});
+
+describe('storage viewMode helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('persists valid viewMode values, falls back to cards on invalid values, and resets in clearAppStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadViewMode(), 'cards');
+    assert.equal(saveViewMode('table'), true);
+    assert.equal(storage.getItem(VIEW_MODE_KEY), 'table');
+    assert.equal(loadViewMode(), 'table');
+
+    assert.equal(saveViewMode('cards'), true);
+    assert.equal(loadViewMode(), 'cards');
+
+    storage.setItem(VIEW_MODE_KEY, 'invalid-mode');
+    assert.equal(loadViewMode(), 'cards');
+    assert.equal(saveViewMode('invalid-mode' as 'cards'), false);
+
+    saveViewMode('table');
+    clearAppStorage();
+    assert.equal(storage.getItem(VIEW_MODE_KEY), null);
+    assert.equal(loadViewMode(), 'cards');
+  });
+
+  it('handles blocked storage and QuotaExceededError gracefully in loadViewMode and saveViewMode', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadViewMode(), 'cards');
+    assert.equal(saveViewMode('table'), false);
   });
 });
