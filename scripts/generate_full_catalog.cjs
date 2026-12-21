@@ -1,30 +1,101 @@
 const fs = require('fs');
 const path = require('path');
+const ts = require('typescript');
 const { normalizeVenueName: normalizeName, validateHttpUrl } = require('../src/utils/sharedHelpers.cjs');
 const { getRawDir, createUniqueSlug, preserveFallbackVenues, buildGoogleMapsSearchUrl } = require('./catalogUtils.cjs');
 
-const rawDir = getRawDir();
-const inkindPath = path.join(rawDir, 'inkind/all_locations.json');
-const seatedPath = path.join(rawDir, 'seated/all_seated_nyc.json');
-const biltPath = path.join(rawDir, 'bilt/all_bilt_nyc.json');
-const blackbirdPath = path.join(rawDir, 'blackbird/harvested_blackbird.json');
-const curatedPath = path.resolve(__dirname, 'curated_72_full.ts');
-
-const defaultOutputPath = path.resolve(__dirname, '../src/data/venues.json');
-const jsonOutputPath = process.env.DINING_OUTPUT_PATH || defaultOutputPath;
-const previousVenues = fs.existsSync(defaultOutputPath) ? JSON.parse(fs.readFileSync(defaultOutputPath, 'utf8')) : [];
-const hasInkindRaw = fs.existsSync(inkindPath);
-const hasBlackbirdRaw = fs.existsSync(blackbirdPath);
-
-const inkindRaw = hasInkindRaw ? JSON.parse(fs.readFileSync(inkindPath, 'utf8')) : { locations: [], brands: [], tags: [] };
-const seatedRaw = fs.existsSync(seatedPath) ? JSON.parse(fs.readFileSync(seatedPath, 'utf8')) : [];
-const biltRaw = fs.existsSync(biltPath) ? JSON.parse(fs.readFileSync(biltPath, 'utf8')) : [];
-const blackbirdRaw = hasBlackbirdRaw ? JSON.parse(fs.readFileSync(blackbirdPath, 'utf8')) : [];
-
-const brandsMap = new Map((inkindRaw.brands || []).map(b => [b.slug, b]));
-const tagsMap = new Map((inkindRaw.tags || []).map(t => [t.id, t.name]));
-
 const { getNeighborhood, getBorough, getCuisine, zipOf, UNKNOWN, OUTSIDE } = require('./classifier.cjs');
+
+const defaultCuratedPath = path.resolve(__dirname, 'curated_72_full.ts');
+
+function evaluateLiteralNode(node) {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text;
+  }
+  if (ts.isNumericLiteral(node)) {
+    return Number(node.text);
+  }
+  if (node.kind === ts.SyntaxKind.TrueKeyword) {
+    return true;
+  }
+  if (node.kind === ts.SyntaxKind.FalseKeyword) {
+    return false;
+  }
+  if (node.kind === ts.SyntaxKind.NullKeyword) {
+    return null;
+  }
+  if (
+    ts.isPrefixUnaryExpression(node) &&
+    (node.operator === ts.SyntaxKind.MinusToken || node.operator === ts.SyntaxKind.PlusToken) &&
+    ts.isNumericLiteral(node.operand)
+  ) {
+    const value = Number(node.operand.text);
+    return node.operator === ts.SyntaxKind.MinusToken ? -value : value;
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    return node.elements.map((el) => {
+      if (ts.isOmittedExpression(el)) {
+        throw new Error('Disallowed sparse array element in curated venues literal');
+      }
+      return evaluateLiteralNode(el);
+    });
+  }
+  if (ts.isObjectLiteralExpression(node)) {
+    const obj = {};
+    for (const prop of node.properties) {
+      if (!ts.isPropertyAssignment(prop)) {
+        throw new Error(`Disallowed object member (${ts.SyntaxKind[prop.kind]}) in curated venues literal`);
+      }
+      let key;
+      if (
+        ts.isIdentifier(prop.name) ||
+        ts.isStringLiteral(prop.name) ||
+        ts.isNumericLiteral(prop.name) ||
+        ts.isNoSubstitutionTemplateLiteral(prop.name)
+      ) {
+        key = prop.name.text;
+      } else {
+        throw new Error(`Disallowed property key (${ts.SyntaxKind[prop.name.kind]}) in curated venues literal`);
+      }
+      obj[key] = evaluateLiteralNode(prop.initializer);
+    }
+    return obj;
+  }
+  throw new Error(`Disallowed non-literal expression (${ts.SyntaxKind[node.kind]}) in curated venues data`);
+}
+
+function parseCuratedVenuesSource(sourceText, fileName = 'curated_72_full.ts') {
+  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
+  if (Array.isArray(sourceFile.parseDiagnostics) && sourceFile.parseDiagnostics.length > 0) {
+    const firstMsg = ts.flattenDiagnosticMessageText(sourceFile.parseDiagnostics[0].messageText, '\n');
+    throw new Error(`Failed to parse ${fileName}: ${firstMsg}`);
+  }
+
+  for (const stmt of sourceFile.statements) {
+    const isExported =
+      ts.isVariableStatement(stmt) &&
+      Array.isArray(stmt.modifiers) &&
+      stmt.modifiers.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+    if (!isExported) continue;
+
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.name.text === 'VENUES' && decl.initializer) {
+        const value = evaluateLiteralNode(decl.initializer);
+        if (!Array.isArray(value)) {
+          throw new Error(`Exported VENUES in ${fileName} must be an array literal`);
+        }
+        return value;
+      }
+    }
+  }
+
+  throw new Error(`Could not find exported VENUES array in ${fileName}`);
+}
+
+function loadCuratedVenues(filePath = defaultCuratedPath) {
+  const sourceText = fs.readFileSync(filePath, 'utf8');
+  return parseCuratedVenuesSource(sourceText, path.basename(filePath));
+}
 
 function getPriceRange(ratingOrStr) {
   if (typeof ratingOrStr === 'number') {
@@ -41,17 +112,30 @@ function getPriceRange(ratingOrStr) {
   return '$$';
 }
 
-// 1. Initial curated venues
-const currentFileContent = fs.readFileSync(curatedPath, 'utf8');
-const existingVenuesMatch = currentFileContent.match(/export const VENUES: Venue\[\] = (\[[\s\S]*\]);?\s*$/);
-let existingVenues = [];
-if (existingVenuesMatch) {
-  try {
-    existingVenues = eval(existingVenuesMatch[1]);
-  } catch (err) {
-    console.warn('Could not eval existing:', err.message);
-  }
-}
+function generateCatalog() {
+  const rawDir = getRawDir();
+  const inkindPath = path.join(rawDir, 'inkind/all_locations.json');
+  const seatedPath = path.join(rawDir, 'seated/all_seated_nyc.json');
+  const biltPath = path.join(rawDir, 'bilt/all_bilt_nyc.json');
+  const blackbirdPath = path.join(rawDir, 'blackbird/harvested_blackbird.json');
+  const curatedPath = defaultCuratedPath;
+
+  const defaultOutputPath = path.resolve(__dirname, '../src/data/venues.json');
+  const jsonOutputPath = process.env.DINING_OUTPUT_PATH || defaultOutputPath;
+  const previousVenues = fs.existsSync(defaultOutputPath) ? JSON.parse(fs.readFileSync(defaultOutputPath, 'utf8')) : [];
+  const hasInkindRaw = fs.existsSync(inkindPath);
+  const hasBlackbirdRaw = fs.existsSync(blackbirdPath);
+
+  const inkindRaw = hasInkindRaw ? JSON.parse(fs.readFileSync(inkindPath, 'utf8')) : { locations: [], brands: [], tags: [] };
+  const seatedRaw = fs.existsSync(seatedPath) ? JSON.parse(fs.readFileSync(seatedPath, 'utf8')) : [];
+  const biltRaw = fs.existsSync(biltPath) ? JSON.parse(fs.readFileSync(biltPath, 'utf8')) : [];
+  const blackbirdRaw = hasBlackbirdRaw ? JSON.parse(fs.readFileSync(blackbirdPath, 'utf8')) : [];
+
+  const brandsMap = new Map((inkindRaw.brands || []).map(b => [b.slug, b]));
+  const tagsMap = new Map((inkindRaw.tags || []).map(t => [t.id, t.name]));
+
+  // 1. Initial curated venues
+  const existingVenues = loadCuratedVenues(curatedPath);
 
 const seenIds = new Set();
 const finalVenues = [];
@@ -461,3 +545,10 @@ console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 // Write final combined venues.json
 fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
+}
+
+if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+  generateCatalog();
+}
+
+module.exports = { loadCuratedVenues, parseCuratedVenuesSource, generateCatalog };

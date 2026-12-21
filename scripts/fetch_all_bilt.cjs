@@ -1,14 +1,19 @@
 const fs = require('fs');
 const path = require('path');
-const { getRawDir, fetchJson } = require('./catalogUtils.cjs');
+const { getRawDir, fetchJson, FETCH_TIMEOUT_MS } = require('./catalogUtils.cjs');
 
 const RAW_DIR = getRawDir();
 const OUTPUT_FILE = path.join(RAW_DIR, 'bilt/all_bilt_nyc.json');
 const PAGE_SIZE = 50;
 
-function fetchPage(page) {
+function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
   const url = `https://aadvantagedining.com/api/v2/Merchants/Search?location=New%20York%2C%20NY&pageNo=${page}&pageSize=${PAGE_SIZE}`;
-  return fetchJson(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  return fetchJson(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    fetchImpl,
+    timeoutMs,
+    label: 'Bilt API',
+  });
 }
 
 async function main() {
@@ -38,4 +43,8 @@ async function main() {
   console.log('Saved to:', OUTPUT_FILE);
 }
 
-main().catch(console.error);
+if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+  main().catch(console.error);
+}
+
+module.exports = { fetchPage, FETCH_TIMEOUT_MS, main };

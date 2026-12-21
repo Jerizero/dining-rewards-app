@@ -1,13 +1,13 @@
 const fs = require('fs');
 const path = require('path');
-const { getRawDir, fetchJson } = require('./catalogUtils.cjs');
+const { getRawDir, fetchJson, FETCH_TIMEOUT_MS } = require('./catalogUtils.cjs');
 
 const rawDir = getRawDir();
 const outputPath = path.join(rawDir, 'seated/all_seated_nyc.json');
 
-function fetchPage(page) {
+function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
   const url = `https://api.seatedapp.io/v1/search/map?city=2&size=50&page=${page}`;
-  return fetchJson(url);
+  return fetchJson(url, { fetchImpl, timeoutMs, label: 'Seated API' });
 }
 
 async function run() {
@@ -41,4 +41,8 @@ async function run() {
   console.log('Saved to:', outputPath);
 }
 
-run();
+if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+  run();
+}
+
+module.exports = { fetchPage, FETCH_TIMEOUT_MS, run };

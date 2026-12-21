@@ -8,6 +8,11 @@ import { NEIGHBORHOOD_ALIASES, normalizeVenueName, validateHttpUrl, normalizeNei
 const { getRawDir, createUniqueSlug, preserveFallbackVenues, buildGoogleMapsSearchUrl } =
   createRequire(import.meta.url)(path.resolve(process.cwd(), 'scripts/catalogUtils.cjs'));
 
+const requireFromRepo = createRequire(path.resolve(process.cwd(), 'package.json'));
+const { loadCuratedVenues, parseCuratedVenuesSource } = requireFromRepo('./scripts/generate_full_catalog.cjs');
+const { fetchPage: fetchBiltPage } = requireFromRepo('./scripts/fetch_all_bilt.cjs');
+const { fetchPage: fetchSeatedPage } = requireFromRepo('./scripts/fetch_all_seated.cjs');
+
 // Neighborhoods come from NYC's 2020 Neighborhood Tabulation Area polygons
 // (data/geo/nta2020.json). Cases 3, 4 and 5 failed on the old lat/lng boxes.
 
@@ -85,7 +90,95 @@ test('9b. Source tags decide before the name, and dessert is never Italian', () 
   assert.equal(getCuisine('', ''), 'American');
 });
 
-test('10. sharedHelpers normalizes venue names, URLs, and neighborhoods consistently', () => {
+test('10. AST loader reads all curated venues from curated_72_full.ts with intact structure', () => {
+  const venues = loadCuratedVenues();
+  assert.equal(Array.isArray(venues), true);
+  assert.ok(venues.length >= 60, `Expected at least 60 curated venues, got ${venues.length}`);
+
+  const lArtusi = venues.find((v: { id: string }) => v.id === 'l-artusi');
+  assert.ok(lArtusi, 'Expected L\'Artusi in curated venues');
+  assert.equal(lArtusi.name, "L'Artusi");
+  assert.equal(lArtusi.lat, 40.7339);
+  assert.equal(lArtusi.lng, -74.0055);
+  assert.equal(lArtusi.bilt?.available, true);
+  assert.equal(lArtusi.bilt?.baseMultiplier, 5);
+  assert.equal(lArtusi.blackbird?.hasResyHook, true);
+  assert.deepEqual(lArtusi.hours[0], { days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 });
+  assert.deepEqual(lArtusi.tags, ['Pasta', 'Wine Bar', 'Date Night', 'Trendy']);
+
+  const llamaSan = venues.find((v: { id: string }) => v.id === 'llama-san');
+  assert.ok(llamaSan, 'Expected Llama San in curated venues');
+  assert.equal(llamaSan.seated?.bookingRequired, false);
+});
+
+test('10b. AST loader supports static literals and rejects executable expressions', () => {
+  const validSource = `export const VENUES = [{ id: 'demo-spot', name: \`Demo Spot\`, lat: +40.7128, lng: -74.006, active: true, closed: false, note: null, 'quoted-key': [1, -2, 'three'] }];`;
+  assert.deepEqual(parseCuratedVenuesSource(validSource, 'valid.ts'), [
+    { id: 'demo-spot', name: 'Demo Spot', lat: 40.7128, lng: -74.006, active: true, closed: false, note: null, 'quoted-key': [1, -2, 'three'] },
+  ]);
+
+  assert.throws(() => parseCuratedVenuesSource('export const VENUES = [{ id: process.exit(1) }];', 'exec.ts'), /Disallowed non-literal expression/);
+  assert.throws(() => parseCuratedVenuesSource('export const VENUES = [{ id: (() => "x")() }];', 'iife.ts'), /Disallowed non-literal expression/);
+  assert.throws(() => parseCuratedVenuesSource('export const VENUES = [{ id: `bad-${1 + 1}` }];', 'tpl.ts'), /Disallowed non-literal expression/);
+  assert.throws(() => parseCuratedVenuesSource('export const VENUES = [{ [key]: "val" }];', 'computed.ts'), /Disallowed property key/);
+  assert.throws(() => parseCuratedVenuesSource('export const OTHER = [];', 'missing.ts'), /Could not find exported VENUES array/);
+  assert.throws(() => parseCuratedVenuesSource('export const VENUES = [{ id: "unclosed" ', 'malformed.ts'), /Failed to parse/);
+});
+
+const abortablePendingFetch = (_url: string, init?: RequestInit) =>
+  new Promise((_resolve, reject) => {
+    const pending = setTimeout(() => {}, 5000);
+    init?.signal?.addEventListener('abort', () => {
+      clearTimeout(pending);
+      reject(init.signal?.reason);
+    });
+  });
+
+const isAbortOrTimeout = (err: unknown) =>
+  err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+
+test('11. fetch_all_bilt fetchPage sends User-Agent and timeout signal, and rejects non-2xx and aborts', async () => {
+  let capturedUrl = '';
+  let capturedInit: RequestInit | undefined;
+  const okPayload = { totalPages: 1, totalResultSize: 1, merchants: [{ name: 'Test' }] };
+
+  const result = await fetchBiltPage(2, {
+    fetchImpl: async (url: string, init?: RequestInit) => {
+      capturedUrl = url;
+      capturedInit = init;
+      return new Response(JSON.stringify(okPayload), { status: 200 });
+    },
+  });
+  assert.deepEqual(result, okPayload);
+  assert.match(capturedUrl, /pageNo=2&pageSize=50/);
+  assert.equal((capturedInit?.headers as Record<string, string>)?.['User-Agent'], 'Mozilla/5.0');
+  assert.ok(capturedInit?.signal instanceof AbortSignal);
+
+  await assert.rejects(() => fetchBiltPage(1, { fetchImpl: async () => new Response('Unavailable', { status: 503 }) }), /503/);
+  await assert.rejects(() => fetchBiltPage(1, { timeoutMs: 20, fetchImpl: abortablePendingFetch }), isAbortOrTimeout);
+});
+
+test('11b. fetch_all_seated fetchPage sends timeout signal and rejects non-2xx and aborts', async () => {
+  let capturedUrl = '';
+  let capturedInit: RequestInit | undefined;
+  const okPayload = { restaurants: [{ name: 'Seated Spot' }], metaData: { hasMoreItems: false } };
+
+  const result = await fetchSeatedPage(3, {
+    fetchImpl: async (url: string, init?: RequestInit) => {
+      capturedUrl = url;
+      capturedInit = init;
+      return new Response(JSON.stringify(okPayload), { status: 200 });
+    },
+  });
+  assert.deepEqual(result, okPayload);
+  assert.match(capturedUrl, /page=3$/);
+  assert.ok(capturedInit?.signal instanceof AbortSignal);
+
+  await assert.rejects(() => fetchSeatedPage(1, { fetchImpl: async () => new Response('Error', { status: 500 }) }), /500/);
+  await assert.rejects(() => fetchSeatedPage(1, { timeoutMs: 20, fetchImpl: abortablePendingFetch }), isAbortOrTimeout);
+});
+
+test('12. sharedHelpers normalizes venue names, URLs, and neighborhoods consistently', () => {
   assert.equal(normalizeVenueName("L'Artusi NYC"), 'l artusi');
   assert.equal(normalizeVenueName('  Arthur & Sons  '), 'arthur sons');
   assert.equal(normalizeVenueName(''), '');
@@ -100,7 +193,7 @@ test('10. sharedHelpers normalizes venue names, URLs, and neighborhoods consiste
   assert.equal(normalizeNeighborhood('   '), '');
 });
 
-test('11. catalogUtils handles RAW_DIR, slug collisions, fallback preservation, and Maps URLs', () => {
+test('13. catalogUtils handles RAW_DIR, slug collisions, fallback preservation, and Maps URLs', () => {
   assert.equal(getRawDir({ DINING_RAW_DIR: '/tmp/custom-raw' }), '/tmp/custom-raw');
   assert.ok(getRawDir({}).endsWith(path.join('dining-rewards-re')));
   const seenIds = new Set<string>();
