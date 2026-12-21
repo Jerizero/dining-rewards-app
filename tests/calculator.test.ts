@@ -1901,6 +1901,7 @@ import {
   loadPointValuations,
   savePointValuations,
 } from '../src/utils/storage';
+import { USER_CARDS } from '../src/data/venues';
 import type { PointType, PointValuations } from '../src/types';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
