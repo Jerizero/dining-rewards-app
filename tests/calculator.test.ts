@@ -22,6 +22,7 @@ import {
   normalizeSearchText,
   tokenizeSearchQuery,
   buildVenueSearchText,
+  createVenueSearchIndex,
   matchesSearchTokens,
   matchesVenueSearch,
 } from '../src/utils/search';
@@ -2547,4 +2548,35 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('shipped VENUES catalog is pre-deduplicated offline with zero runtime drops', () => {
+  const recheck = dedupeVenues(VENUES);
+  assert.equal(recheck.dropped.length, 0);
+  assert.equal(recheck.venues.length, VENUES.length);
+  assert.equal(VENUE_DEDUPE_DROPS.length, 10);
+  assert.ok(VENUE_DEDUPE_DROPS.some((d) => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
+});
+
+test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
+  const index = createVenueSearchIndex();
+  assert.equal(index.size(), 0);
+
+  const searchWithLazyIndex = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    if (tokens.length === 0) return VENUES;
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v), tokens));
+  };
+
+  // Browse-only empty query does not populate the search index
+  assert.equal(searchWithLazyIndex('').length, VENUES.length);
+  assert.equal(searchWithLazyIndex('   ').length, VENUES.length);
+  assert.equal(index.size(), 0);
+
+  // First non-empty query populates index and preserves diacritic, aliased, and boundary semantics
+  const rezdoraMatches = searchWithLazyIndex('rezdora');
+  assert.equal(index.size(), VENUES.length);
+  assert.ok(rezdoraMatches.some((v) => v.name === 'Rezdôra'));
+  assert.ok(searchWithLazyIndex('olio e piu').some((v) => v.name === 'OLIO E PIÙ'));
+  assert.ok(searchWithLazyIndex('spygold hudson yards').some((v) => v.id === 'spygold'));
 });

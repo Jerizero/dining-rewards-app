@@ -15,7 +15,7 @@ import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, sele
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
-import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
+import { createVenueSearchIndex, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
@@ -42,9 +42,7 @@ import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 
-const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
-);
+const venueSearchIndex = createVenueSearchIndex();
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -575,7 +573,7 @@ export const App: React.FC = () => {
       // 5. Search query
       if (
         searchTokens.length > 0 &&
-        !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
+        !matchesSearchTokens(venueSearchIndex.get(venue), searchTokens)
       ) {
         continue;
       }

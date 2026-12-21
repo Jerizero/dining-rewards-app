@@ -1,0 +1,52 @@
+[
+  {
+    "keptId": "swagat",
+    "droppedId": "swagat-nyc",
+    "name": "Swagat"
+  },
+  {
+    "keptId": "el-bar-nyc",
+    "droppedId": "el-bar",
+    "name": "El Bar NYC"
+  },
+  {
+    "keptId": "forno-d-oro",
+    "droppedId": "forno-d-oro-nyc",
+    "name": "Forno D' Oro"
+  },
+  {
+    "keptId": "sip-co",
+    "droppedId": "sip-co-1",
+    "name": "Sip + Co"
+  },
+  {
+    "keptId": "hen-house",
+    "droppedId": "hen-house-nyc",
+    "name": "Hen House"
+  },
+  {
+    "keptId": "deux-luxe-nyc",
+    "droppedId": "deux-luxe",
+    "name": "Deux Luxe NYC"
+  },
+  {
+    "keptId": "salvaje-social-club",
+    "droppedId": "salvaje-social-club-nyc",
+    "name": "Salvaje Social Club"
+  },
+  {
+    "keptId": "la-piovra-nyc",
+    "droppedId": "la-piovra",
+    "name": "La Piovra NYC"
+  },
+  {
+    "keptId": "amali",
+    "droppedId": "amali-nyc",
+    "name": "Amali"
+  },
+  {
+    "keptId": "pesce-lulu-seafood-kitchen",
+    "droppedId": "pesce-lulu-seafood-kitchen-nyc",
+    "name": "Pesce Lulu Seafood Kitchen"
+  }
+]
