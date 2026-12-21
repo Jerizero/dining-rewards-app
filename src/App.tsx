@@ -142,10 +142,11 @@ export const App: React.FC = () => {
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
-  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
+  const clearLocationEpochRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
@@ -380,15 +381,20 @@ export const App: React.FC = () => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
     const requestId = ++locationRequestIdRef.current;
+    const clearEpoch = clearLocationEpochRef.current;
     setLocationLoading(true);
     try {
-      const outcome = locationOutcome(await requestLocation(navigator.geolocation));
+      const result = await requestLocation(navigator.geolocation);
+      const outcome = locationOutcome(result);
       if (!isMountedRef.current) {
         return;
       }
       const isCurrent = requestId === locationRequestIdRef.current;
+      const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
-        setUserLocation(outcome.userLocation);
+        if (!wasCleared) {
+          setUserLocation(outcome.userLocation);
+        }
         if (isCurrent) {
           syncStaleViewStateBeforeWrite(['sortMode']);
           setSortMode('closest');
@@ -396,7 +402,17 @@ export const App: React.FC = () => {
           setLocationNotice(null);
         }
       } else if (isCurrent) {
-        setLocationNotice(outcome.notice);
+        if (result.kind === 'denied' || result.kind === 'unavailable') {
+          setUserLocation(null);
+          if (sortMode === 'closest') {
+            syncStaleViewStateBeforeWrite(['sortMode']);
+            setSortMode('top-reward');
+            persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+          }
+        }
+        setLocationNotice(
+          outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
+        );
       }
     } finally {
       locationInFlightRef.current = false;
@@ -412,10 +428,38 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleClearLocation = () => {
+    locationRequestIdRef.current += 1;
+    clearLocationEpochRef.current += 1;
+    setUserLocation(null);
+    syncStaleViewStateBeforeWrite(['sortMode']);
+    setSortMode('top-reward');
+    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+    setLocationNotice(null);
+  };
+
+  const handleNearMeClick = () => {
+    if (effectiveSortMode === 'closest') {
+      handleClearLocation();
+      return;
+    }
+    if (userLocation !== null) {
+      syncStaleViewStateBeforeWrite(['sortMode']);
+      setSortMode('closest');
+      persistViewDelta(['sortMode'], { sortMode: 'closest' });
+      setLocationNotice(null);
+      return;
+    }
+    void handleLocateMe();
+  };
+
   const handleSortModeChange = (nextMode: SortMode) => {
     if (nextMode === 'closest' && userLocation === null) {
       void handleLocateMe();
       return;
+    }
+    if (nextMode === 'closest') {
+      setLocationNotice(null);
     }
     syncStaleViewStateBeforeWrite(['sortMode']);
     setSortMode(nextMode);
@@ -666,8 +710,9 @@ export const App: React.FC = () => {
         {/* Top Header */}
         <Header
           userLocation={userLocation}
+          isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
-          onLocateMe={handleLocateMe}
+          onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenIds.length}
@@ -722,23 +767,45 @@ export const App: React.FC = () => {
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {getSortBannerLabel(effectiveSortMode, platformFilter)}
           </span>
+          {(userLocation || openNowOnly) && (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {userLocation && (
+                <button
+                  type="button"
+                  onClick={handleClearLocation}
+                  className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                  <span>Clear location</span>
+                </button>
+              )}
+              {openNowOnly && (
+                <span className="text-emerald-400 font-bold flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  Open Now
+                </span>
+              )}
+            </div>
+          )}
           {locationNotice && (
             <div
               role="status"
               aria-live="polite"
               className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
             >
-              <span className="min-w-0 text-pretty">{locationNotice}</span>
+              <span className="min-w-0 text-pretty">{locationNotice.message}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleLocateMe}
-                  disabled={locationLoading}
-                  aria-busy={locationLoading}
-                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  Try again
-                </button>
+                {locationNotice.canRetry && (
+                  <button
+                    type="button"
+                    onClick={handleLocateMe}
+                    disabled={locationLoading}
+                    aria-busy={locationLoading}
+                    className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    Try again
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setLocationNotice(null)}
@@ -749,12 +816,6 @@ export const App: React.FC = () => {
                 </button>
               </div>
             </div>
-          )}
-          {openNowOnly && (
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              Open Now
-            </span>
           )}
         </div>
 

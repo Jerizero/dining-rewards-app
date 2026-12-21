@@ -1,4 +1,5 @@
-import { describe, it, beforeEach } from 'node:test';
+import './domSetup';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -37,6 +38,10 @@ function mount(element: React.ReactElement) {
 
 describe('Fallback focus restoration and persistent live regions', () => {
   beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
     localStorage.clear();
   });
 
