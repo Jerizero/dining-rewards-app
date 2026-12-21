@@ -1,21 +1,32 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getHiddenVenueIds,
-  hideVenue,
-  unhideVenue,
-  resetHiddenVenues,
-  getSavedVenueIds,
-  toggleSavedVenue,
-  clearSavedVenues,
-  clearAppStorage,
+  CARDS_STORAGE_KEY,
   SAVED_VENUES_STORAGE_KEY,
+  WALLET_CONFIRMED_KEY,
+  clearAppStorage,
+  clearSavedVenues,
+  getHiddenVenueIds,
+  getSavedVenueIds,
+  hideVenue,
+  isWalletConfirmed,
+  markWalletConfirmed,
+  resetHiddenVenues,
+  saveCards,
+  toggleSavedVenue,
+  unhideVenue,
 } from '../src/utils/storage';
+import { USER_CARDS } from '../src/data/venues';
 
-function createMemoryStorage(options?: { throwOnSet?: boolean }) {
+function createMemoryStorage(options?: { throwOnSet?: boolean; throwOnGet?: boolean; throwOnRemove?: boolean }) {
   const store = new Map<string, string>();
   return {
     getItem(key: string) {
+      if (options?.throwOnGet) {
+        const err = new Error('Storage access blocked');
+        err.name = 'SecurityError';
+        throw err;
+      }
       return store.has(key) ? store.get(key)! : null;
     },
     setItem(key: string, value: string) {
@@ -27,6 +38,11 @@ function createMemoryStorage(options?: { throwOnSet?: boolean }) {
       store.set(key, value);
     },
     removeItem(key: string) {
+      if (options?.throwOnRemove) {
+        const err = new Error('Storage access blocked');
+        err.name = 'SecurityError';
+        throw err;
+      }
       store.delete(key);
     },
     clear() {
@@ -142,5 +158,68 @@ describe('storage hidden venue helpers', () => {
     assert.deepEqual(afterSave, ['v1']);
     assert.deepEqual(toggleSavedVenue('v1', afterSave), []);
     assert.deepEqual(clearSavedVenues(), []);
+  });
+});
+
+describe('storage wallet confirmation helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('returns false on first visit and true after markWalletConfirmed or when saved cards exist', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(isWalletConfirmed(), false);
+
+    markWalletConfirmed();
+    assert.equal(storage.getItem(WALLET_CONFIRMED_KEY), 'true');
+    assert.equal(isWalletConfirmed(), true);
+
+    clearAppStorage();
+    assert.equal(storage.getItem(WALLET_CONFIRMED_KEY), null);
+    assert.equal(isWalletConfirmed(), false);
+
+    // Existing user with saved cards is treated as confirmed even without the confirmation key
+    saveCards(USER_CARDS);
+    assert.notEqual(storage.getItem(CARDS_STORAGE_KEY), null);
+    assert.equal(storage.getItem(WALLET_CONFIRMED_KEY), null);
+    assert.equal(isWalletConfirmed(), true);
+
+    clearAppStorage();
+    assert.equal(storage.getItem(CARDS_STORAGE_KEY), null);
+    assert.equal(isWalletConfirmed(), false);
+  });
+
+  it('catches localStorage errors in isWalletConfirmed, markWalletConfirmed, and clearAppStorage', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true, throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(isWalletConfirmed(), false);
+    assert.doesNotThrow(() => markWalletConfirmed());
+    assert.doesNotThrow(() => clearAppStorage());
   });
 });
