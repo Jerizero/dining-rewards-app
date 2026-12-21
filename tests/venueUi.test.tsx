@@ -165,4 +165,38 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('links partner actions to official portals and omits ChevronRight on non-link rows in VenueDetailModal', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
+        const hrefs = links.map((a) => a.getAttribute('href'));
+        assert.ok(hrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
+        assert.ok(hrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
+        assert.ok(hrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
+        assert.ok(hrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
+      }
+    );
+
+    const malformedResyVenue: Venue = {
+      ...swagatVenue,
+      inKind: undefined,
+      seated: undefined,
+      bilt: undefined,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={malformedResyVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const resyRow = Array.from(container.querySelectorAll('li')).find((li) =>
+          li.textContent?.includes('Resy Rewards')
+        );
+        assert.ok(resyRow, 'Resy Rewards action row renders');
+        assert.equal(resyRow.querySelector('a'), null, 'disallowed bookingUrl renders Resy Rewards row as non-link');
+        assert.equal(resyRow.querySelector('svg'), null, 'non-link action row omits misleading ChevronRight or ExternalLink icon');
+      }
+    );
+  });
 });

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
@@ -75,10 +75,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         <div className="flex items-center gap-2">
           <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
           <span className="flex-1">{a.action}</span>
-          {a.url ? (
+          {a.url && (
             <ExternalLink className="w-3 h-3 text-zinc-500 shrink-0" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" aria-hidden="true" />
           )}
         </div>
         {a.conflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}

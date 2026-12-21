@@ -318,4 +318,92 @@ describe('VenueCard', () => {
     assert.doesNotMatch(text, /Amex Gold|Bilt Card|Chase Sapphire|Robinhood/);
     await rendered.unmount();
   });
+
+  it('routes venue title click to onShowDetails and shows compact Maps link when onShowDetails is provided', async () => {
+    const shown: Venue[] = [];
+    const expectedMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      `${swagatVenue.name} ${swagatVenue.address}`
+    )}`;
+    const { container, unmount } = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+      onShowDetails: (v) => shown.push(v),
+    });
+
+    try {
+      const titleBtn = container.querySelector<HTMLButtonElement>('h2 button[type="button"]');
+      assert.ok(titleBtn, 'venue heading renders a button when onShowDetails is provided');
+      assert.equal(titleBtn.textContent?.trim(), swagatVenue.name);
+      assert.equal(container.querySelector('h2 a'), null, 'heading does not render an anchor when onShowDetails is provided');
+
+      await act(async () => {
+        titleBtn.click();
+      });
+      assert.deepEqual(shown.map((v) => v.id), [swagatVenue.id], 'clicking venue title invokes onShowDetails');
+
+      const mapsLink = container.querySelector<HTMLAnchorElement>(`a[aria-label="Open ${swagatVenue.name} in Google Maps"]`);
+      assert.ok(mapsLink, 'compact Maps anchor renders when onShowDetails is provided');
+      assert.equal(mapsLink.getAttribute('href'), expectedMapsUrl);
+      assert.equal(mapsLink.getAttribute('target'), '_blank');
+      assert.equal(mapsLink.getAttribute('rel'), 'noopener noreferrer');
+      assert.equal(mapsLink.textContent?.trim(), 'Maps');
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('renders direct Book link for valid bookingUrl, preserves Seated booking conflict, and omits Book for disallowed URLs', async () => {
+    const bookableSeatedConflictVenue: Venue = {
+      ...swagatVenue,
+      bookingUrl: 'https://resy.com/cities/ny/swagat',
+      seated: { available: true, rewardPercentage: 30, bookingRequired: true },
+    };
+    const validView = await renderVenueCard({
+      venue: bookableSeatedConflictVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+      onShowDetails: () => {},
+    });
+
+    try {
+      const bookLink = validView.container.querySelector<HTMLAnchorElement>(
+        `a[aria-label="Book a table at ${bookableSeatedConflictVenue.name}"]`
+      );
+      assert.ok(bookLink, 'Book anchor renders for valid bookingUrl');
+      assert.equal(bookLink.getAttribute('href'), 'https://resy.com/cities/ny/swagat');
+      assert.equal(bookLink.getAttribute('target'), '_blank');
+      assert.equal(bookLink.getAttribute('rel'), 'noopener noreferrer');
+      assert.equal(bookLink.textContent?.trim(), 'Book');
+      assert.match(
+        validView.container.textContent || '',
+        /Seated requires in-app booking/i,
+        'Seated booking conflict warning remains visible alongside Book link'
+      );
+    } finally {
+      await validView.unmount();
+    }
+
+    for (const badBookingUrl of [undefined, '', '   ', 'javascript:alert(1)', 'data:text/html,hi']) {
+      const badVenue: Venue = {
+        ...swagatVenue,
+        bookingUrl: badBookingUrl,
+      };
+      const badView = await renderVenueCard({
+        venue: badVenue,
+        userCards: defaultWallet,
+        isRentDay: false,
+        onHideVenue: () => {},
+        onShowDetails: () => {},
+      });
+      try {
+        const bookLink = badView.container.querySelector(`a[aria-label="Book a table at ${badVenue.name}"]`);
+        assert.equal(bookLink, null, `Book anchor omitted for bookingUrl=${JSON.stringify(badBookingUrl)}`);
+      } finally {
+        await badView.unmount();
+      }
+    }
+  });
 });
