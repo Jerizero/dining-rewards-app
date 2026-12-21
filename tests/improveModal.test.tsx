@@ -1,4 +1,18 @@
 import './domSetup';
+import './venueUi.test';
+import './filterFocusSuite.test';
+import './semanticStructureSuite.test';
+import './stickyChromeOffset.test';
+import './filterHeaderReflow.test';
+import './contrastTokens.test';
+import './storage.test';
+import './targetSizes.test';
+import './dialogFocusAndLiveRegions.test';
+import './filterBar.test';
+import './undoStack.test';
+import './undoToast.test';
+import './venueCard.test';
+import './walletOnboardingBanner.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -1170,6 +1184,9 @@ describe('Location notice dismiss control and retry guard', () => {
     }
   });
 });
+
+import './appErrorBoundary.test';
+import './closestSortReset.test';
 
 describe('Cross-tab hidden venues sync', () => {
   it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
