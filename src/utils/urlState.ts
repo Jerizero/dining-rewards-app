@@ -63,7 +63,12 @@ export interface SerializableUrlState {
 }
 
 export interface ParsedUrlState extends SerializableUrlState {
+  hasValidUrlQuery: boolean;
   hasValidUrlArea: boolean;
+  hasValidUrlCuisine: boolean;
+  hasValidUrlProgram: boolean;
+  hasValidUrlOpen: boolean;
+  hasValidUrlSort: boolean;
 }
 
 export function parseUrlState(
@@ -77,18 +82,24 @@ export function parseUrlState(
   } catch {
     return {
       searchQuery: '',
+      hasValidUrlQuery: false,
       selectedNeighborhood: 'All',
       hasValidUrlArea: false,
       selectedCuisine: 'All',
+      hasValidUrlCuisine: false,
       platformFilter: 'all',
+      hasValidUrlProgram: false,
       openNowOnly: false,
+      hasValidUrlOpen: false,
       sortMode: 'top-reward',
+      hasValidUrlSort: false,
       venueId: null,
     };
   }
 
   const rawQ = params.get('q');
   const searchQuery = rawQ ? rawQ.trim() : '';
+  const hasValidUrlQuery = searchQuery.length > 0;
 
   const rawArea = params.get('area');
   let selectedNeighborhood: Neighborhood = 'All';
@@ -102,18 +113,23 @@ export function parseUrlState(
   }
 
   const rawCuisine = params.get('cuisine')?.trim().toLowerCase() ?? '';
-  const selectedCuisine: CuisineType = CUISINE_BY_LOWER.get(rawCuisine) ?? 'All';
+  const matchedCuisine = CUISINE_BY_LOWER.get(rawCuisine);
+  const selectedCuisine: CuisineType = matchedCuisine ?? 'All';
+  const hasValidUrlCuisine = matchedCuisine !== undefined;
 
   const rawProgram = params.get('program')?.trim().toLowerCase() ?? '';
-  const platformFilter = PROGRAM_BY_LOWER.get(rawProgram) ?? 'all';
+  const matchedProgram = PROGRAM_BY_LOWER.get(rawProgram);
+  const platformFilter = matchedProgram ?? 'all';
+  const hasValidUrlProgram = matchedProgram !== undefined;
 
   const rawOpen = params.get('open')?.trim().toLowerCase() ?? '';
+  const hasValidUrlOpen =
+    rawOpen === '1' || rawOpen === 'true' || rawOpen === '0' || rawOpen === 'false';
   const openNowOnly = rawOpen === '1' || rawOpen === 'true';
 
   const rawSort = params.get('sort')?.trim() ?? '';
-  const sortMode: SortMode = VALID_SORT_MODES.has(rawSort as SortMode)
-    ? (rawSort as SortMode)
-    : 'top-reward';
+  const hasValidUrlSort = VALID_SORT_MODES.has(rawSort as SortMode);
+  const sortMode: SortMode = hasValidUrlSort ? (rawSort as SortMode) : 'top-reward';
 
   const rawVenue = params.get('venue')?.trim() ?? '';
   const venueId =
@@ -121,12 +137,17 @@ export function parseUrlState(
 
   return {
     searchQuery,
+    hasValidUrlQuery,
     selectedNeighborhood,
     hasValidUrlArea,
     selectedCuisine,
+    hasValidUrlCuisine,
     platformFilter,
+    hasValidUrlProgram,
     openNowOnly,
+    hasValidUrlOpen,
     sortMode,
+    hasValidUrlSort,
     venueId,
   };
 }

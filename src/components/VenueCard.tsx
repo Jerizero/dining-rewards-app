@@ -8,7 +8,7 @@ import {
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
-  Navigation,
+  CalendarCheck,
   Smartphone,
   Radio,
   Check
@@ -60,6 +60,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const freshness = venueFreshnessState(venue, asOf, now);
   const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
+  const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
 
   const inKindVisible =
@@ -113,9 +115,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         };
       case 'Resy Rewards':
         return {
-          icon: <CreditCard className="w-3 h-3 text-rose-400" aria-hidden="true" />,
+          icon: <CalendarCheck className="w-3 h-3 text-rose-400" aria-hidden="true" />,
           label: 'Book in Resy Rewards Tab',
-          desc: 'Reserve via the Rewards tab in the Resy iOS app and pay with your enrolled Amex card',
+          desc: hasActiveAmexGold
+            ? 'Book through the Resy iOS Rewards tab and pay with your enrolled Amex Gold card'
+            : 'Book through the Resy iOS Rewards tab and pay with an enrolled Amex card',
           bg: 'bg-rose-950/60 border-rose-800/40 text-rose-300',
         };
       default:
@@ -139,8 +143,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     : verifiedDate.toISOString().slice(0, 10);
   // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
   const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
-  const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
-  const showBiltRentDay = Boolean(biltCard) && isRentDay;
+  const showBiltRentDay = Boolean(activeBiltCard) && isRentDay;
   const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
   const compactTerms = freshness === 'hidden'
     ? termsLine
@@ -171,8 +174,152 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       aria-labelledby={headingId}
       className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80"
     >
-      {/* Top Banner: Venue & Meta */}
-      <div className="p-4 pb-3">
+      {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
+      <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+            {freshness === 'hidden' ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium text-slate-400 italic">
+                  Reward terms withheld — re-verify before paying
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
+                      freshness === 'muted'
+                        ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                        : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                    }`}
+                  >
+                    {stack.effectiveValue}
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-medium">
+                    {mechanic.label}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-slate-50 leading-snug">
+                  {stack.directive}
+                </p>
+                {(capWarnings.length > 0 || conflictPills.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
+                      ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
+                    ].map(({ key, label }) => (
+                      <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {freshness !== 'hidden' && (
+            <button
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+              aria-expanded={expanded}
+              className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
+            >
+              {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+            </button>
+          )}
+        </div>
+
+        {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
+        {higherOverallStack && freshness !== 'hidden' && (
+          <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap text-[11px]">
+            <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
+              Higher offer:{' '}
+              <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
+                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+              </strong>
+            </span>
+            {onShowDetails && (
+              <button
+                type="button"
+                onClick={() => onShowDetails(venue)}
+                aria-label={`All programs for ${venue.name}`}
+                className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                All programs
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Expandable Step-by-Step Breakdown */}
+        {expanded && freshness !== 'hidden' && (
+          <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded border ${mechanic.bg}`}>
+                {mechanic.icon}
+                <span>{mechanic.label}</span>
+              </span>
+            </div>
+
+            {capWarnings.map((w, idx) => (
+              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
+                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
+                {w.detail}
+              </p>
+            ))}
+            {conflictWarningSummary && (
+              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
+                <span className="font-semibold text-amber-400">Conflict Warning: </span>
+                {conflictWarningSummary}
+              </p>
+            )}
+            {seatedBookingConflict && (
+              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
+                <span className="font-semibold text-amber-400">Booking Warning: </span>
+                {seatedBookingConflict.detail}
+              </p>
+            )}
+
+            <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
+              {mechanic.desc}
+            </p>
+
+            <div className="space-y-1">
+              {stack.details
+                .map((detail, idx) => (
+                  <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px] text-pretty">
+                    <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{detail}</span>
+                  </p>
+                ))}
+            </div>
+
+            <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
+              <span className="flex items-center gap-1">
+                <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
+                {formatHours(venue.hours)}
+              </span>
+
+              {onShowDetails && (
+                <button
+                  type="button"
+                  onClick={() => onShowDetails(venue)}
+                  aria-label={`All programs for ${venue.name}`}
+                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  All programs
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Card Body: Venue & Meta */}
+      <div className="p-3.5 sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
@@ -267,7 +414,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           </p>
         )}
 
-        {/* Platform Offer Badges (calm slate tags; hero return highlighted below) */}
+        {/* Platform Offer Badges & Freshness Terms */}
         <div className="flex items-center gap-1.5 flex-wrap mt-3 pt-2.5 border-t border-slate-800/80">
           {freshness === 'hidden' ? (
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
@@ -293,9 +440,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;
             const rawMultText = showBiltRentDay
-              ? `${venue.bilt.baseMultiplier + (biltCard?.rentDayMultiplier ?? 6)}x Rent Day`
-              : biltCard
-                ? `${venue.bilt.baseMultiplier + (biltCard.diningMultiplier ?? 3)}x`
+              ? `${venue.bilt.baseMultiplier + (activeBiltCard?.rentDayMultiplier ?? 6)}x Rent Day`
+              : activeBiltCard
+                ? `${venue.bilt.baseMultiplier + (activeBiltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;
             const multText = `${isProxy ? '~' : ''}${rawMultText}`;
             return (
@@ -321,7 +468,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           )}
           {resyVisible && venue.resyRewards && (
             <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Resy Rewards +{venue.resyRewards.bonusMultiplier}x MR
+              Resy Rewards +{venue.resyRewards.bonusMultiplier || 4}x MR
             </span>
           )}
           <span
@@ -334,133 +481,6 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           )}
         </div>
       </div>
-
-      {/* Directive Action Forefront: gated when effective freshness is hidden */}
-      {freshness === 'hidden' ? (
-        <div className="bg-[#10141D] border-t border-slate-800/90 px-4 py-3">
-          <p className="text-xs text-slate-400 italic text-pretty">{termsLine}</p>
-        </div>
-      ) : (
-      <div className="bg-[#10141D] border-t border-slate-800/90 p-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
-                  freshness === 'muted'
-                    ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
-                    : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
-                }`}
-              >
-                {stack.effectiveValue}
-              </span>
-              <span className="text-xs font-semibold text-slate-50 leading-snug">
-                {stack.directive}
-              </span>
-            </div>
-            {(capWarnings.length > 0 || conflictPills.length > 0) && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {[
-                  ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
-                  ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
-                ].map(({ key, label }) => (
-                  <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                    {label}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
-            className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
-          >
-            {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-          </button>
-        </div>
-
-        {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
-        {higherOverallStack && (
-          <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap text-[11px]">
-            <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
-              Higher offer:{' '}
-              <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
-                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
-              </strong>
-            </span>
-            {onShowDetails && (
-              <button
-                type="button"
-                onClick={() => onShowDetails(venue)}
-                aria-label={`All programs for ${venue.name}`}
-                className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-              >
-                All programs
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Expandable Step-by-Step Breakdown (streamlined, zero redundant echo) */}
-        {expanded && (
-          <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2 text-xs text-zinc-300">
-            {capWarnings.map((w, idx) => (
-              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
-                {w.detail}
-              </p>
-            ))}
-            {conflictWarningSummary && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Conflict Warning: </span>
-                {conflictWarningSummary}
-              </p>
-            )}
-            {seatedBookingConflict && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Booking Warning: </span>
-                {seatedBookingConflict.detail}
-              </p>
-            )}
-            <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
-              {mechanic.desc}
-            </p>
-
-            <div className="space-y-1">
-              {stack.details
-                .map((detail, idx) => (
-                  <p key={idx} className="flex items-start gap-1.5 text-zinc-400 text-[11px] text-pretty">
-                    <Check className="w-3.5 h-3.5 text-amber-400/90 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{detail}</span>
-                  </p>
-                ))}
-            </div>
-
-            <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
-              <span className="flex items-center gap-1">
-                <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
-                {formatHours(venue.hours)}
-              </span>
-
-              {onShowDetails && (
-                <button
-                  type="button"
-                  onClick={() => onShowDetails(venue)}
-                  aria-label={`All programs for ${venue.name}`}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  All programs
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-      )}
     </article>
   );
 });

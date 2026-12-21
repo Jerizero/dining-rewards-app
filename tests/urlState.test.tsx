@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { VENUES } from '../src/data/venues';
 import { buildNeighborhoodOptions } from '../src/utils/neighborhoods';
-import { getSavedNeighborhood, saveNeighborhood } from '../src/utils/storage';
+import { getSavedNeighborhood, saveNeighborhood, saveViewState, VIEW_STATE_KEY } from '../src/utils/storage';
 import {
   buildShareUrl,
   parseUrlState,
@@ -253,6 +253,42 @@ describe('App URL sync and share controls', () => {
     }
   });
 
+  it('merges valid URL params over unified persisted view state without overwriting unspecified localStorage fields', async () => {
+    const savedArea = NEIGHBORHOOD_OPTIONS.find((n) => n !== 'All')!;
+    const urlArea = NEIGHBORHOOD_OPTIONS.find((n) => n !== 'All' && n !== savedArea)!;
+    saveViewState({
+      searchQuery: 'ramen',
+      selectedNeighborhood: savedArea,
+      selectedCuisine: 'Japanese',
+      openNowOnly: true,
+      platformFilter: 'Seated',
+      sortMode: 'top-reward',
+    });
+    window.history.replaceState(null, '', `/?area=${encodeURIComponent(urlArea)}&cuisine=Italian`);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const searchInput = container.querySelector<HTMLInputElement>('search input[type="text"]')!;
+      const areaSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      assert.equal(areaSelect.value, urlArea, 'URL area overrides persisted neighborhood');
+      assert.equal(cuisineSelect.value, 'Italian', 'URL cuisine overrides persisted cuisine');
+      assert.equal(searchInput.value, 'ramen', 'unspecified search query hydrates from unified view state');
+
+      const stored = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(stored.selectedNeighborhood, savedArea, 'URL hydration does not overwrite persisted neighborhood');
+      assert.equal(stored.selectedCuisine, 'Japanese', 'URL hydration does not overwrite persisted cuisine');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('hydrates VenueDetailModal from ?venue=<id> and syncs state changes via history.replaceState', async () => {
     const sampleVenue = VENUES[0];
     window.history.replaceState(null, '', `/?utm_source=test&venue=${encodeURIComponent(sampleVenue.id)}`);
@@ -349,6 +385,10 @@ describe('App URL sync and share controls', () => {
         container.textContent?.includes(`Link copied for ${sampleVenue.name}`),
         'shows venue copied confirmation toast'
       );
+      const modalToast = Array.from(container.querySelectorAll('[role="status"]')).find((el) =>
+        el.textContent?.includes(`Link copied for ${sampleVenue.name}`)
+      );
+      assert.ok(modalToast?.className.includes('z-[60]'), 'share toast stacks above z-50 venue modal backdrop');
 
       // Close modal so we can click FilterBar Share and VenueCard Share
       const closeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Close details"]')!;
