@@ -96,7 +96,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            aria-label="Close wallet dialog"
+            aria-label="Close card wallet dialog"
             className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
