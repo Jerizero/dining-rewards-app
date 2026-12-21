@@ -263,11 +263,6 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
               </>
             )}
           </div>
-          <span className="text-[11px] font-mono text-slate-500">
-            <kbd className="px-1 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300">/</kbd> search ·{' '}
-            <kbd className="px-1 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300">↑↓</kbd> browse ·{' '}
-            <kbd className="px-1 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300">Esc</kbd> clear
-          </span>
         </div>
       </div>
 

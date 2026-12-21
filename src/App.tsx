@@ -10,7 +10,6 @@ import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { useDesktopWorkbenchKeys } from './hooks/useDesktopWorkbenchKeys';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
@@ -113,7 +112,6 @@ export const App: React.FC = () => {
   >(null);
 
   const mainRef = useRef<HTMLElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
@@ -533,19 +531,6 @@ export const App: React.FC = () => {
     setSelectedVenueId(venue.id);
   }, []);
 
-  const scrollToVenueCard = useCallback((venueId: string) => {
-    const cards = mainRef.current?.querySelectorAll<HTMLElement>('article[data-venue-card]');
-    if (!cards) return;
-    for (const card of cards) {
-      if (card.getAttribute('data-venue-card') === venueId) {
-        if (typeof card.scrollIntoView === 'function') {
-          card.scrollIntoView({ block: 'nearest' });
-        }
-        return;
-      }
-    }
-  }, []);
-
   // Undo hide action (LIFO)
   const handleUndoHide = () => {
     const top = undoStack[undoStack.length - 1];
@@ -666,11 +651,7 @@ export const App: React.FC = () => {
     () => filteredVenues.slice(0, visibleCount),
     [filteredVenues, visibleCount]
   );
-  const visibleVenueIds = useMemo(
-    () => visibleVenues.map(({ venue }) => venue.id),
-    [visibleVenues]
-  );
-  visibleVenueIdsRef.current = visibleVenueIds;
+  visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
 
   const selectedVenueEntry = useMemo(() => {
     if (visibleVenues.length === 0) return null;
@@ -686,18 +667,6 @@ export const App: React.FC = () => {
     if (!selectedVenueEntry) return undefined;
     return venueRankedStacks.get(selectedVenueEntry.venue.id);
   }, [selectedVenueEntry, venueRankedStacks]);
-
-  useDesktopWorkbenchKeys({
-    enabled: isDesktop,
-    isModalOpen: detailVenue !== null || isModalOpen || isWalletOpen || feedbackTarget !== null,
-    venueIds: visibleVenueIds,
-    selectedVenueId: effectiveSelectedVenueId,
-    onSelectVenue: setSelectedVenueId,
-    searchInputRef,
-    searchQuery,
-    onClearSearch: () => handleSearchChange(''),
-    onScrollToVenue: scrollToVenueCard,
-  });
 
   useEffect(() => {
     if (!pendingFeedFocus) return;
@@ -802,7 +771,6 @@ export const App: React.FC = () => {
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
-          searchInputRef={searchInputRef}
         />
       </div>
 
@@ -881,7 +849,7 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <div className="lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:items-start lg:gap-5">
+        <div className="lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-5">
           <div className="min-w-0">
             {filteredVenues.length === 0 ? (
               <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">

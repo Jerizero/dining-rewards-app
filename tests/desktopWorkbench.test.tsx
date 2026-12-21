@@ -1,12 +1,10 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useRef, useState } from 'react';
+import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { DesktopStackWorkbench } from '../src/components/DesktopStackWorkbench';
-import { FilterBar } from '../src/components/FilterBar';
-import { useDesktopWorkbenchKeys } from '../src/hooks/useDesktopWorkbenchKeys';
 import { groupPrepaymentChecklist } from '../src/utils/prepaymentChecklist';
 import { venueNextActions, visibleActions } from '../src/utils/nextActions';
 import type { CardProfile, Venue } from '../src/types';
@@ -274,115 +272,6 @@ describe('DesktopStackWorkbench', () => {
   });
 });
 
-describe('useDesktopWorkbenchKeys and FilterBar searchInputRef', () => {
-  it('handles /, ArrowDown, ArrowUp, Esc and ignores editable targets and open modals', async () => {
-    const scrolled: string[] = [];
-
-    function Harness({ modalOpen = false }: { modalOpen?: boolean }) {
-      const searchRef = useRef<HTMLInputElement>(null);
-      const [query, setQuery] = useState('');
-      const [selected, setSelected] = useState<string>('v1');
-      useDesktopWorkbenchKeys({
-        enabled: true,
-        isModalOpen: modalOpen,
-        venueIds: ['v1', 'v2', 'v3'],
-        selectedVenueId: selected,
-        onSelectVenue: setSelected,
-        searchInputRef: searchRef,
-        searchQuery: query,
-        onClearSearch: () => setQuery(''),
-        onScrollToVenue: (id) => scrolled.push(id),
-      });
-      return (
-        <div>
-          <FilterBar
-            searchQuery={query}
-            onSearchChange={setQuery}
-            selectedCuisine="All"
-            onCuisineChange={() => {}}
-            selectedNeighborhood="All"
-            onNeighborhoodChange={() => {}}
-            openNowOnly={false}
-            onToggleOpenNow={() => {}}
-            platformFilter="all"
-            onPlatformFilterChange={() => {}}
-            sortMode="top-reward"
-            onSortModeChange={() => {}}
-            searchInputRef={searchRef}
-          />
-          <div data-selected={selected} data-query={query} />
-          <textarea aria-label="Notes" />
-        </div>
-      );
-    }
-
-    await withMounted(<Harness />, async (container) => {
-      const searchInput = container.querySelector('input[type="text"]') as HTMLInputElement;
-      const stateEl = container.querySelector('[data-selected]')!;
-      const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
-
-      // ArrowDown steps v1 -> v2 and scrolls
-      await act(async () => {
-        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      });
-      assert.equal(stateEl.getAttribute('data-selected'), 'v2');
-      assert.deepEqual(scrolled, ['v2']);
-
-      // ArrowUp steps v2 -> v1
-      await act(async () => {
-        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
-      });
-      assert.equal(stateEl.getAttribute('data-selected'), 'v1');
-
-      // '/' focuses search input
-      await act(async () => {
-        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
-      });
-      assert.equal(document.activeElement, searchInput);
-
-      // Typing into search then pressing Escape clears search text
-      await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-        setter.call(searchInput, 'ramen');
-        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-      });
-      assert.equal(stateEl.getAttribute('data-query'), 'ramen');
-
-      await act(async () => {
-        searchInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      });
-      assert.equal(stateEl.getAttribute('data-query'), '');
-
-      // Second Escape blurs empty search box
-      await act(async () => {
-        searchInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      });
-      assert.notEqual(document.activeElement, searchInput);
-
-      // Focus inside textarea ignores '/' and ArrowDown
-      textarea.focus();
-      await act(async () => {
-        textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
-        textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      });
-      assert.equal(document.activeElement, textarea);
-      assert.equal(stateEl.getAttribute('data-selected'), 'v1');
-    });
-
-    // Open modal ignores all shortcuts
-    await withMounted(<Harness modalOpen />, async (container) => {
-      const searchInput = container.querySelector('input[type="text"]') as HTMLInputElement;
-      const stateEl = container.querySelector('[data-selected]')!;
-      await act(async () => {
-        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
-        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      });
-      assert.notEqual(document.activeElement, searchInput);
-      assert.equal(stateEl.getAttribute('data-selected'), 'v1');
-    });
-  });
-});
-
 describe('App desktop split-pane vs mobile modal behavior', () => {
   it('renders split-pane workbench on desktop (>=1024px) and updates inspector without opening modal', async () => {
     window.localStorage.clear();
@@ -399,6 +288,8 @@ describe('App desktop split-pane vs mobile modal behavior', () => {
 
         const inspector = container.querySelector('aside[aria-label="Pre-payment stack inspector"]')!;
         assert.ok(inspector, 'renders desktop stack inspector');
+        const splitGrid = inspector.parentElement?.parentElement;
+        assert.ok(splitGrid && !splitGrid.className.includes('lg:items-start'), 'split-pane grid stretches inspector column so sticky positioning works during scroll');
         const firstCardName = cards[0].querySelector('h2')?.textContent?.trim() ?? '';
         assert.equal(inspector.querySelector('h2')?.textContent?.trim(), firstCardName);
 

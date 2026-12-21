@@ -18,7 +18,6 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
-  searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 const CUISINES: CuisineType[] = [
@@ -68,10 +67,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   locationLoading = false,
   onResetFilters,
-  searchInputRef: externalSearchInputRef,
 }) => {
-  const internalSearchInputRef = useRef<HTMLInputElement>(null);
-  const searchInputRef = externalSearchInputRef ?? internalSearchInputRef;
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const handleReset = () => {
     searchInputRef.current?.focus();
