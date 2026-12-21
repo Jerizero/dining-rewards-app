@@ -54,7 +54,7 @@ export type Neighborhood =
   | 'Area unknown'
   | (string & {});
 
-export type SortMode = 'top-reward' | 'closest' | 'price-asc' | 'name';
+export type SortMode = 'top-reward' | 'closest';
 
 export interface OperatingHours {
   days: number[];
