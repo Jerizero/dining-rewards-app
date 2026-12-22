@@ -1084,6 +1084,8 @@ describe('Location notice dismiss control and retry guard', () => {
       );
     } finally {
       restoreGeo();
+      localStorage.clear();
+      window.sessionStorage.clear();
       await act(async () => root.unmount());
       container.remove();
     }

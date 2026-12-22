@@ -79,6 +79,25 @@ interface GeoLike {
   ): void;
 }
 
+export type GeolocationPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+
+interface PermissionsLike {
+  query(descriptor: { name: 'geolocation' }): Promise<{ state: string }>;
+}
+
+export async function queryGeolocationPermission(
+  permissions?: PermissionsLike
+): Promise<GeolocationPermissionState> {
+  try {
+    const perms = permissions ?? (typeof navigator !== 'undefined' ? (navigator.permissions as PermissionsLike | undefined) : undefined);
+    if (!perms || typeof perms.query !== 'function') return 'unsupported';
+    const { state } = await perms.query({ name: 'geolocation' });
+    return state === 'granted' || state === 'prompt' || state === 'denied' ? state : 'unsupported';
+  } catch {
+    return 'unsupported';
+  }
+}
+
 export function requestLocation(geo: GeoLike | undefined, timeoutMs = 8000): Promise<LocationResult> {
   if (!geo) return Promise.resolve({ kind: 'unavailable' });
   return new Promise((resolve) => {

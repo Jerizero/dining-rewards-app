@@ -10,6 +10,75 @@ export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
+export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
+export const SESSION_LOCATION_TTL_MS = 15 * 60 * 1000;
+
+export interface SessionLocation {
+  lat: number;
+  lng: number;
+}
+
+function getSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined'
+      ? sessionStorage
+      : typeof window !== 'undefined' ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidCoordinate(lat: unknown, lng: unknown): lat is number {
+  return (
+    typeof lat === 'number' && typeof lng === 'number' &&
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+  );
+}
+
+export function loadSessionLocation(now: number = Date.now()): SessionLocation | null {
+  const storage = getSessionStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(SESSION_LOCATION_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    if (!isValidCoordinate(obj.lat, obj.lng) || typeof obj.savedAt !== 'number' || !Number.isFinite(obj.savedAt)) {
+      return null;
+    }
+    const ageMs = now - obj.savedAt;
+    if (ageMs < 0 || ageMs > SESSION_LOCATION_TTL_MS) {
+      clearSessionLocation();
+      return null;
+    }
+    return { lat: obj.lat, lng: obj.lng as number };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSessionLocation(coords: SessionLocation, now: number = Date.now()): boolean {
+  if (!isValidCoordinate(coords.lat, coords.lng) || !Number.isFinite(now)) return false;
+  const storage = getSessionStorage();
+  if (!storage) return false;
+  try {
+    storage.setItem(SESSION_LOCATION_KEY, JSON.stringify({ lat: coords.lat, lng: coords.lng, savedAt: now }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSessionLocation(): void {
+  const storage = getSessionStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(SESSION_LOCATION_KEY);
+  } catch {
+    // Ignore blocked sessionStorage errors
+  }
+}
 
 const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
 
@@ -465,4 +534,5 @@ export function clearAppStorage(): void {
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }
+  clearSessionLocation();
 }
