@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { WalletOnboardingBanner } from '../src/components/WalletOnboardingBanner';
 import { USER_CARDS } from '../src/data/venues';
+import { CARD_CATALOG, ISSUER_FILTERS } from '../src/data/cardCatalog';
 import { CARDS_STORAGE_KEY, CARDS_V2_KEY, WALLET_CONFIRMED_KEY, saveCards } from '../src/utils/storage';
 
 function mount(element: React.ReactElement) {
@@ -426,6 +427,151 @@ describe('WalletOnboardingBanner', () => {
       );
     } finally {
       await appView.unmount();
+    }
+  });
+});
+
+function typeInput(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+  setter.call(input, value);
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+describe('WalletModal inline searchable card catalog', () => {
+  const originalConsoleError = console.error;
+  let originalLocalStorageDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    }
+  });
+
+  it('ships 24 unique curated US dining cards while keeping USER_CARDS unchanged at 7 defaults', () => {
+    assert.equal(USER_CARDS.length, 7);
+    assert.equal(CARD_CATALOG.length, 24);
+    assert.equal(new Set(CARD_CATALOG.map((c) => c.id)).size, 24);
+    const issuers = new Set(CARD_CATALOG.map((c) => c.issuer));
+    for (const issuer of ['Chase', 'American Express', 'Citi', 'Capital One', 'Bilt', 'Wells Fargo', 'US Bank']) {
+      assert.ok(issuers.has(issuer as never), `catalog covers ${issuer}`);
+    }
+    assert.deepEqual([...ISSUER_FILTERS], ['All', 'Chase', 'Amex', 'Citi', 'Capital One', 'Bilt', 'Other']);
+  });
+
+  it('searches, filters by issuer, adds a catalog card once without duplicates, persists to CARDS_V2_KEY, and allows deletion', async () => {
+    const view = mount(<App />);
+    await view.render();
+    try {
+      const customizeBtn = findButtonByText(getBanner(view.container)!, 'Customize wallet')!;
+      await act(async () => customizeBtn.click());
+
+      const dialog = view.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      const searchInput = dialog.querySelector<HTMLInputElement>('#wallet-card-search')!;
+      assert.ok(searchInput, 'inline card search input renders');
+
+      // Filter by issuer chip "Citi"
+      const citiChip = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find(
+        (b) => b.textContent?.trim() === 'Citi'
+      )!;
+      assert.ok(citiChip, 'Citi issuer chip renders');
+      await act(async () => citiChip.click());
+      assert.equal(citiChip.getAttribute('aria-checked'), 'true');
+      assert.ok(dialog.textContent?.includes('Citi Custom Cash'), 'Citi Custom Cash surfaces under Citi chip');
+      assert.ok(dialog.textContent?.includes('5x Citi TYP'), 'shows prefilled 5x Citi TYP rate');
+      assert.ok(!dialog.textContent?.includes('Chase Freedom Unlimited'), 'non-Citi cards hidden under Citi chip');
+
+      // Add Citi Custom Cash in one click
+      const addCitiBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Add Citi Custom Cash to wallet"]')!;
+      assert.ok(addCitiBtn, '+ Add button renders for Citi Custom Cash');
+      await act(async () => addCitiBtn.click());
+
+      // Now in wallet (enabled) and no longer in unadded catalog
+      assert.equal(dialog.querySelector('button[aria-label="Add Citi Custom Cash to wallet"]'), null);
+      const citiToggle = dialog.querySelector<HTMLButtonElement>('button[aria-label="Disable Citi Custom Cash"]')!;
+      assert.ok(citiToggle, 'added catalog card appears enabled in configured wallet');
+
+      const saved = JSON.parse(localStorage.getItem(CARDS_V2_KEY) || '[]') as Array<{ id: string }>;
+      assert.equal(saved.filter((c) => c.id === 'citi-custom-cash').length, 1, 'no duplicate card IDs saved');
+
+      // Switch back to All and search "Freedom"
+      const allChip = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find(
+        (b) => b.textContent?.trim() === 'All'
+      )!;
+      await act(async () => allChip.click());
+      await act(async () => typeInput(searchInput, 'Freedom'));
+      assert.ok(dialog.textContent?.includes('Chase Freedom Unlimited'), 'Freedom search finds Chase Freedom Unlimited');
+      assert.ok(dialog.textContent?.includes('Chase Freedom Flex'), 'Freedom search finds Chase Freedom Flex');
+
+      // Escape clears non-empty search without closing modal
+      await act(async () => {
+        searchInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      assert.equal(searchInput.value, '', 'first Escape clears search query');
+      assert.ok(view.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'), 'modal stays open');
+
+      // Delete the added catalog card using existing delete button
+      const deleteBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Delete Citi Custom Cash"]')!;
+      assert.ok(deleteBtn, 'added catalog card can be deleted');
+      await act(async () => deleteBtn.click());
+      assert.ok(
+        dialog.querySelector('button[aria-label="Add Citi Custom Cash to wallet"]'),
+        'deleted catalog card returns to catalog'
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('prefills custom card form from zero-match search state and tolerates QuotaExceededError when adding', async () => {
+    console.error = () => {};
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    const view = mount(<App />);
+    await view.render();
+    try {
+      const customizeBtn = findButtonByText(getBanner(view.container)!, 'Customize wallet')!;
+      await act(async () => customizeBtn.click());
+
+      const dialog = view.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      const searchInput = dialog.querySelector<HTMLInputElement>('#wallet-card-search')!;
+
+      // Adding a catalog card under QuotaExceededError still succeeds in memory
+      await act(async () => typeInput(searchInput, 'Altitude Go'));
+      const addUsBank = dialog.querySelector<HTMLButtonElement>('button[aria-label="Add US Bank Altitude Go to wallet"]')!;
+      assert.ok(addUsBank, 'US Bank Altitude Go matches search');
+      await act(async () => addUsBank.click());
+      assert.ok(
+        dialog.querySelector('button[aria-label="Disable US Bank Altitude Go"]'),
+        'catalog card added in-memory despite storage write error'
+      );
+
+      // Zero-match search prefills custom card form
+      await act(async () => typeInput(searchInput, 'Regional Credit Union'));
+      const zeroMatchBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Regional Credit Union')
+      )!;
+      assert.ok(zeroMatchBtn, 'zero-match custom card prompt renders');
+      await act(async () => zeroMatchBtn.click());
+
+      const customNameInput = dialog.querySelector<HTMLInputElement>('#custom-card-name')!;
+      assert.ok(customNameInput, 'custom card form opens');
+      assert.equal(customNameInput.value, 'Regional Credit Union', 'search query is prefilled into custom card name');
+    } finally {
+      await view.unmount();
     }
   });
 });

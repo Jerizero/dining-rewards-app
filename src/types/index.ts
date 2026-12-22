@@ -129,7 +129,7 @@ export interface Venue {
   bookingUrl?: string;
 }
 
-export type PointType = 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles';
+export type PointType = 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles' | 'Citi TYP';
 
 export type PointValuations = Record<PointType, number>;
 

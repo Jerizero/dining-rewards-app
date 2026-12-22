@@ -65,6 +65,7 @@ export const POINT_TYPE_CENTS_PER_POINT: PointValuations = {
   'Bilt Points': 1.8,
   'Chase UR': 2.0,
   'CapOne Miles': 1.8,
+  'Citi TYP': 1.8,
   'Cash Back': 1.0,
 };
 
@@ -106,6 +107,7 @@ export function getPointCpp(
   if (pointType === 'Bilt') return clampValuation(valuations['Bilt Points'], DEFAULT_POINT_VALUATIONS['Bilt Points']);
   if (pointType === 'UR') return clampValuation(valuations['Chase UR'], DEFAULT_POINT_VALUATIONS['Chase UR']);
   if (pointType === 'CapOne') return clampValuation(valuations['CapOne Miles'], DEFAULT_POINT_VALUATIONS['CapOne Miles']);
+  if (pointType === 'TYP') return clampValuation(valuations['Citi TYP'], DEFAULT_POINT_VALUATIONS['Citi TYP']);
   return 1.0;
 }
 

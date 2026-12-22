@@ -335,7 +335,9 @@ export const App: React.FC = () => {
 
   const handleAddCustomCard = (card: CardProfile) => {
     setCards((prev) => {
-      const updated = [...prev, card];
+      const updated = prev.some((c) => c.id === card.id)
+        ? prev.map((c) => (c.id === card.id ? { ...c, enabled: true } : c))
+        : [...prev, card];
       saveWalletCards(updated);
       return updated;
     });
