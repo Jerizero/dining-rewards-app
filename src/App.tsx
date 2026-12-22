@@ -121,10 +121,11 @@ export const App: React.FC = () => {
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
-  const activeCardCount = useMemo(
-    () => cards.filter((c) => c.enabled !== false).length,
+  const activeCards = useMemo(
+    () => cards.filter((c) => c.enabled !== false),
     [cards]
   );
+  const activeCardCount = activeCards.length;
   const hasBiltCard = useMemo(
     () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
     [cards]
@@ -737,6 +738,7 @@ export const App: React.FC = () => {
       >
         {!walletConfirmed && (
           <WalletOnboardingBanner
+            cards={activeCards}
             onCustomize={() => setIsWalletOpen(true)}
             onConfirmDefaults={handleConfirmWalletDefaults}
           />
