@@ -6,9 +6,9 @@
 // Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
-import { CardProfile, RewardTermMetadata, Venue } from '../types';
+import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/catalogMeta';
-import { pickBestDiningCard } from './calculator';
+import { isBiltPointsCard, isRentDayBoosted, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 
 export interface ProgramAction {
@@ -30,6 +30,7 @@ interface NextActionsOptions {
   now?: Date;
   userCards?: CardProfile[];
   isRentDay?: boolean;
+  valuations?: PointValuations;
 }
 
 export function validateHttpUrl(raw: unknown): string | undefined {
@@ -78,9 +79,8 @@ export function venueNextActions(
   const out: ProgramAction[] = [];
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const hasWallet = userCards !== undefined;
-  const activeCards = hasWallet ? userCards.filter((c) => c.enabled !== false) : [];
-  const activeAmexGold = hasWallet ? activeCards.find((c) => c.id === 'amex-gold') : undefined;
-  const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay) : null;
+  const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
+  const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
   const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
@@ -142,13 +142,16 @@ export function venueNextActions(
     const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
     const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
     let biltAction: string;
-    if (!hasWallet || bestCardEntry?.card.id === 'bilt') {
+    if (!hasWallet || (bestCardEntry && isBiltPointsCard(bestCardEntry.card))) {
       const biltCardMult = bestCardEntry
         ? bestCardEntry.multiplier
         : (isRentDay ? 6 : 3);
       const total = venue.bilt.baseMultiplier + biltCardMult;
-      const rentDayLabel = isRentDay ? ' Rent Day' : '';
-      biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on Bilt Card${rentDayLabel} = ${tilde}${total}x total).`;
+      const rentDayLabel = (bestCardEntry ? isRentDayBoosted(bestCardEntry.card, isRentDay) : isRentDay)
+        ? ' Rent Day'
+        : '';
+      const biltCardName = !bestCardEntry || bestCardEntry.card.id === 'bilt' ? 'Bilt Card' : bestCardEntry.card.name;
+      biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on ${biltCardName}${rentDayLabel} = ${tilde}${total}x total).`;
     } else if (bestCardEntry) {
       biltAction = `${leadIn} with ${bestCardEntry.card.name} linked in Bilt${partnerLabel} to earn ${tilde}+${venue.bilt.baseMultiplier}x Bilt Dining bonus on top of ${bestCardEntry.multiplier}x ${bestCardEntry.card.pointType}.`;
     } else {
@@ -169,8 +172,9 @@ export function venueNextActions(
   }
   if (hasResy && venue.resyRewards) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
-    const resyAction = !hasWallet || activeAmexGold
-      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(activeAmexGold?.diningMultiplier ?? 4) + resyBonus}x total on the Gold Card).`
+    const amexLabel = !bestAmexEntry || bestAmexEntry.card.id === 'amex-gold' ? 'the Gold Card' : bestAmexEntry.card.name;
+    const resyAction = !hasWallet || bestAmexEntry
+      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(bestAmexEntry?.multiplier ?? 4) + resyBonus}x total on ${amexLabel}).`
       : `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for +${resyBonus}x bonus Membership Rewards on food & beverage.`;
     out.push({
       program: 'Resy Rewards',
