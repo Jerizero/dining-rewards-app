@@ -2532,6 +2532,147 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
   );
 });
 
+test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
+  const byId = new Map(VENUES.map((v) => [v.id, v]));
+
+  // Amali: Seated 20% + Amex Gold 8% + Blackbird 2% (200 $FLY) = 30% beats inKind 28%
+  const amali = byId.get('amali');
+  assert.ok(amali, 'Expected Amali in catalog');
+  const amaliRanked = calculateRankedStacks(amali, USER_CARDS, false);
+  const amaliBest = calculateBestStack(amali, USER_CARDS, false);
+  assert.equal(amaliBest.primaryPlatform, 'Seated');
+  assert.equal(amaliBest.rawPercentValue, 30);
+  assert.equal(amaliBest.effectiveValue, '~30% back');
+  assert.match(amaliBest.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(amaliBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
+  const amaliInKind = amaliRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(amaliInKind);
+  assert.equal(amaliInKind.rawPercentValue, 28);
+  assert.doesNotMatch(amaliInKind.directive, /Blackbird/i);
+
+  const amaliBlackbirdScoped = selectScopedStack(amaliRanked, 'Blackbird');
+  assert.equal(amaliBlackbirdScoped.stack.primaryPlatform, 'Blackbird');
+  assert.equal(amaliBlackbirdScoped.stack.rawPercentValue, 10);
+  assert.equal(amaliBlackbirdScoped.higherOverallStack?.primaryPlatform, 'Seated');
+  assert.equal(amaliBlackbirdScoped.higherOverallStack?.rawPercentValue, 30);
+
+  // David Burke Tavern: Seated 13% + Amex Gold 8% + Bilt 3x (5%) + Blackbird 2% (200 $FLY) = 28%
+  const davidBurke = byId.get('david-burke-tavern');
+  assert.ok(davidBurke, 'Expected David Burke Tavern in catalog');
+  const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
+  const dbtSeated = dbtRanked.find((r) => r.primaryPlatform === 'Seated');
+  assert.ok(dbtSeated);
+  assert.equal(dbtSeated.rawPercentValue, 28);
+  assert.equal(dbtSeated.effectiveValue, '~28% back');
+  assert.match(dbtSeated.directive, /linked in Bilt for \+3x/i);
+  assert.match(dbtSeated.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(dbtSeated.details.some((d) => d.includes('+3x Bilt Neighborhood Dining')));
+  assert.ok(dbtSeated.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
+  // Le Pavillon: Resy Rewards 8x MR (16%) + Blackbird 2% (200 $FLY) = 18%
+  const lePavillon = byId.get('le-pavillon');
+  assert.ok(lePavillon, 'Expected Le Pavillon in catalog');
+  const lePavillonBest = calculateBestStack(lePavillon, USER_CARDS, false);
+  assert.equal(lePavillonBest.primaryPlatform, 'Resy Rewards');
+  assert.equal(lePavillonBest.rawPercentValue, 18);
+  assert.equal(lePavillonBest.effectiveValue, '8x MR (~18%)');
+  assert.match(lePavillonBest.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(lePavillonBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
+  const lePavillonBlackbird = selectScopedStack(
+    calculateRankedStacks(lePavillon, USER_CARDS, false),
+    'Blackbird'
+  );
+  assert.equal(lePavillonBlackbird.stack.primaryPlatform, 'Blackbird');
+  assert.equal(lePavillonBlackbird.stack.rawPercentValue, 10);
+});
+
+test('Blackbird stacking controls: omits Blackbird when absent, unavailable, stale, or zero, handles fractional flyPct, and leaks no cards on empty wallet', () => {
+  // Controls: Seated-only and Resy-only without Blackbird
+  const seatedOnly = calculateBestStack(seatedVenue, USER_CARDS, false);
+  assert.equal(seatedOnly.primaryPlatform, 'Seated');
+  assert.equal(seatedOnly.rawPercentValue, 23); // 15% + 8%
+  assert.doesNotMatch(seatedOnly.directive, /Blackbird/i);
+  assert.equal(seatedOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  const resyOnly = calculateBestStack(resyVenue, USER_CARDS, false);
+  assert.equal(resyOnly.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyOnly.rawPercentValue, 16); // 8x MR
+  assert.doesNotMatch(resyOnly.directive, /Blackbird/i);
+  assert.equal(resyOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  // Unavailable or zero-earn Blackbird terms do not stack
+  const unavailableBbSeated: Venue = {
+    ...seatedVenue,
+    blackbird: { available: false, flyEarn: 200 },
+  };
+  const unavailableRes = calculateBestStack(unavailableBbSeated, USER_CARDS, false);
+  assert.equal(unavailableRes.rawPercentValue, 23);
+  assert.doesNotMatch(unavailableRes.directive, /Blackbird/i);
+
+  const zeroFlyResy: Venue = {
+    ...resyVenue,
+    blackbird: { available: true, flyEarn: 0 },
+  };
+  const zeroFlyRes = calculateBestStack(zeroFlyResy, USER_CARDS, false);
+  assert.equal(zeroFlyRes.primaryPlatform, 'Resy Rewards');
+  assert.equal(zeroFlyRes.rawPercentValue, 16);
+  assert.doesNotMatch(zeroFlyRes.directive, /Blackbird/i);
+
+  // Stale (hidden by freshness) Blackbird offer does not stack while fresh Seated/Resy still work
+  const now = new Date('2026-12-06T12:00:00Z');
+  const staleBbVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, verifiedAt: '2026-12-01' },
+    resyRewards: { available: true, bonusMultiplier: 4, verifiedAt: '2026-12-01' },
+    blackbird: { available: true, flyEarn: 200, verifiedAt: '2026-10-01' }, // >45 days -> hidden
+  };
+  const staleRanked = calculateRankedStacks(staleBbVenue, USER_CARDS, false, { asOf: '2026-12-06', now });
+  const staleSeated = staleRanked.find((r) => r.primaryPlatform === 'Seated');
+  const staleResy = staleRanked.find((r) => r.primaryPlatform === 'Resy Rewards');
+  assert.ok(staleSeated && staleResy);
+  assert.equal(staleSeated.rawPercentValue, 23);
+  assert.doesNotMatch(staleSeated.directive, /Blackbird/i);
+  assert.equal(staleResy.rawPercentValue, 16);
+  assert.doesNotMatch(staleResy.directive, /Blackbird/i);
+  assert.equal(staleRanked.some((r) => r.primaryPlatform === 'Blackbird'), false);
+
+  // Fractional flyPct (1.5% and 2.5%) rounds cleanly without floating-point drift
+  const fractionalResy: Venue = {
+    ...resyVenue,
+    blackbird: { available: true, flyEarn: 150 }, // 1.5%
+  };
+  const fractionalResyStack = calculateBestStack(fractionalResy, USER_CARDS, false);
+  assert.equal(fractionalResyStack.rawPercentValue, 17.5);
+  assert.equal(fractionalResyStack.effectiveValue, '8x MR (~17.5%)');
+  assert.ok(fractionalResyStack.details.some((d) => d.includes('+150 $FLY') && d.includes('1.5%')));
+
+  const fractionalSeated: Venue = {
+    ...seatedVenue,
+    blackbird: { available: true, flyEarn: 250 }, // 2.5%
+  };
+  const fractionalSeatedStack = calculateBestStack(fractionalSeated, USER_CARDS, false);
+  assert.equal(fractionalSeatedStack.rawPercentValue, 25.5);
+  assert.equal(fractionalSeatedStack.effectiveValue, '~25.5% back');
+
+  // Empty wallet: Seated + Blackbird (+ Bilt) stacks without leaking any card names
+  const emptyWallet: CardProfile[] = [];
+  const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+  const seatedBbBiltVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+  };
+  const emptyRes = calculateBestStack(seatedBbBiltVenue, emptyWallet, false);
+  assert.equal(emptyRes.primaryPlatform, 'Seated');
+  assert.equal(emptyRes.rawPercentValue, 22); // 15% Seated + 5% Bilt + 2% Blackbird
+  assert.match(emptyRes.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(emptyRes.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+  assert.doesNotMatch([emptyRes.recommendedCard, emptyRes.directive, ...emptyRes.details].join(' '), leakedCard);
+});
+
 test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCards returns defaults', () => {
   const prevStorage = (globalThis as Record<string, unknown>).localStorage;
   const store = new Map<string, string>();
