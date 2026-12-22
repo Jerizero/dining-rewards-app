@@ -68,7 +68,7 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
           <button
             type="button"
             onClick={onResetFilters}
-            className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset Filters</span>
@@ -92,7 +92,7 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
 
   const actions = visibleActions(
-    venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }),
+    venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }),
     freshness
   );
   const checklistStages = groupPrepaymentChecklist(actions);
@@ -205,7 +205,7 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
             href={a.url}
             target="_blank"
             rel="noopener noreferrer"
-            className={`${baseCls} ${toneCls} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400`}
+            className={`${baseCls} ${toneCls} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400`}
           >
             {content}
           </a>
