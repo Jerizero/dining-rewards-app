@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
 import { CardProfile, Venue } from '../src/types';
+import type { PointValuations } from '../src/types';
 
 const base = {
   id: 'v1',
@@ -421,3 +422,23 @@ test('venueNextActions aligns Bilt Rent Day action text with edited and max mult
   assert.doesNotMatch(maxAction, /Rent Day/);
 });
 
+test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
+  const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3 }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
+  const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
+  const cashWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'custom-cash', name: 'Custom 5% Cash', diningMultiplier: 5, pointType: 'Cash Back', enabled: true },
+  ];
+  assert.match(venueNextActions(comboVenue, 'https://maps.example.com', cashWallet, false, { valuations: cash1c }).find((a) => a.program === 'Bilt')!.action, /Custom 5% Cash linked in Bilt.*5x Cash Back/);
+
+  const customAmex: CardProfile[] = [{ id: 'custom-amex', name: 'Amex Green Custom', diningMultiplier: 3, pointType: 'Amex MR', enabled: true }];
+  assert.match(venueNextActions(comboVenue, 'https://maps.example.com', customAmex, false).find((a) => a.program === 'Resy Rewards')!.action, /up to 7x total on Amex Green Custom/);
+
+  const flatBilt: CardProfile[] = [{ id: 'custom-bilt-flat', name: 'Custom Bilt Flat', diningMultiplier: 4, pointType: 'Bilt Points', enabled: true }];
+  const flatBiltAction = venueNextActions(comboVenue, 'https://maps.example.com', flatBilt, true).find((a) => a.program === 'Bilt')!.action;
+  assert.match(flatBiltAction, /\+4x on Custom Bilt Flat = 7x total/);
+  assert.doesNotMatch(flatBiltAction, /Rent Day/);
+
+  const boostBilt: CardProfile[] = [{ id: 'custom-bilt-boost', name: 'Custom Bilt Plus', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true }];
+  assert.match(venueNextActions(comboVenue, 'https://maps.example.com', boostBilt, true).find((a) => a.program === 'Bilt')!.action, /\+6x on Custom Bilt Plus Rent Day = 9x total/);
+});
