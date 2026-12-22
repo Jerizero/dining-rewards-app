@@ -33,7 +33,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  useDialogA11y({
+  const { backdropProps } = useDialogA11y({
     isOpen: venue !== null,
     onClose,
     containerRef: dialogRef,
@@ -87,7 +87,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     return (
       <li key={a.program}>
         {a.url ? (
-          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
             {inner}
           </a>
         ) : (
@@ -104,9 +104,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="venue-detail-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <div
@@ -130,7 +128,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
