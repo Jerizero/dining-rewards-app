@@ -78,6 +78,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   const resolvedVenues = venues ?? EMPTY_VENUES;
   const isCatalogLoading = venues === null && catalogError === null;
   const neighborhoodOptions = useMemo(() => buildNeighborhoodOptions(resolvedVenues), [resolvedVenues]);
+  const knownVenueIds = useMemo(() => (venues ? new Set<string>(venues.map((v) => v.id)) : undefined), [venues]);
   const venueSearchText = useMemo(
     () => new Map<string, string>(resolvedVenues.map((v) => [v.id, buildVenueSearchText(v)])),
     [resolvedVenues]
@@ -108,7 +109,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
-  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds());
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(knownVenueIds));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
@@ -225,10 +226,11 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   useEffect(() => {
     if (venues === null || hasRestoredNeighborhoodRef.current) return;
     hasRestoredNeighborhoodRef.current = true;
+    if (knownVenueIds) setHiddenIds(getHiddenVenueIds(knownVenueIds));
     if (userChangedNeighborhoodRef.current) return;
     const restored = loadViewState(neighborhoodOptions, isActualRentDay, initialDate);
     if (restored.selectedNeighborhood !== 'All') setSelectedNeighborhood(restored.selectedNeighborhood);
-  }, [venues, neighborhoodOptions, isActualRentDay, initialDate]);
+  }, [venues, knownVenueIds, neighborhoodOptions, isActualRentDay, initialDate]);
 
   const handleRetryCatalog = useCallback(() => {
     setCatalogError(null);
@@ -286,7 +288,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
-        setHiddenIds(getHiddenVenueIds());
+        setHiddenIds(getHiddenVenueIds(knownVenueIds));
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -309,7 +311,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage]);
+  }, [applyViewStateFromStorage, knownVenueIds]);
 
   const handleSearchChange = (value: string) => {
     syncStaleViewStateBeforeWrite(['searchQuery']);
@@ -745,7 +747,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
-          hiddenCount={hiddenIds.length}
+          hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
