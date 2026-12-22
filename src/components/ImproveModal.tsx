@@ -92,7 +92,17 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const copyAttemptIdRef = useRef(0);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
+
+  const cancelPendingCopy = () => {
+    copyAttemptIdRef.current += 1;
+    if (copyTimeoutRef.current !== null) {
+      clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = null;
+    }
+  };
 
   const cancelPendingRequest = () => {
     requestIdRef.current += 1;
@@ -100,6 +110,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    cancelPendingCopy();
   };
 
   const { backdropProps } = useDialogA11y({
@@ -277,17 +288,37 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
   const handleCopyReport = async () => {
     if (!failedState) return;
+    cancelPendingCopy();
+    const copyAttemptId = copyAttemptIdRef.current;
     setCopyFailed(false);
     clearStatus();
 
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(failedState.report);
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+        try {
+          await Promise.race([
+            navigator.clipboard.writeText(failedState.report),
+            new Promise<never>((_, reject) => {
+              timerId = setTimeout(() => reject(new Error('Clipboard write timed out')), 500);
+              copyTimeoutRef.current = timerId;
+            }),
+          ]);
+        } finally {
+          if (timerId !== null) {
+            clearTimeout(timerId);
+            if (copyTimeoutRef.current === timerId) {
+              copyTimeoutRef.current = null;
+            }
+          }
+        }
+        if (copyAttemptIdRef.current !== copyAttemptId) return;
         setCopied(true);
         announceStatus('Copied report');
         return;
       }
     } catch {
+      if (copyAttemptIdRef.current !== copyAttemptId) return;
       // Fall through to execCommand fallback below.
     }
 

@@ -655,6 +655,29 @@ describe('ImproveModal', () => {
       assert.ok(issueLink && issueLink.getAttribute('target') === '_blank');
       assert.match(issueLink.textContent ?? '', /Open GitHub issue/);
 
+      // Hanging clipboard.writeText should time out and fall back to execCommand('copy')
+      const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      const origExecCommand = document.execCommand;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: () => new Promise<void>(() => {}) },
+      });
+      document.execCommand = (() => true) as typeof document.execCommand;
+      try {
+        const copyBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alert"] button')).find((b) =>
+          /Copy report/i.test(b.textContent ?? '')
+        )!;
+        await act(async () => {
+          copyBtn.click();
+          await new Promise((r) => setTimeout(r, 550));
+        });
+        assert.match(copyBtn.textContent ?? '', /Copied report/i);
+      } finally {
+        if (origClipboard) Object.defineProperty(navigator, 'clipboard', origClipboard);
+        else delete (navigator as unknown as Record<string, unknown>).clipboard;
+        document.execCommand = origExecCommand;
+      }
+
       globalThis.fetch = (async () => makeJsonResponse({ ok: true, issue: { identifier: 'JER-555' } })) as typeof fetch;
       await act(async () => (document.querySelector('button[type="submit"]') as HTMLButtonElement).click());
 

@@ -15,6 +15,7 @@ import {
   formatFeedbackTarget,
   formatFlyPoints,
   formatWarningPrefix,
+  normalizeDinerCopy,
 } from '../src/utils/copy';
 import type { CardProfile, Venue } from '../src/types';
 
@@ -163,6 +164,8 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
 describe('Plain diner copy, mobile Rent 2x label, and text selection', () => {
   it('formats copy helpers and removes global user-select: none from src/index.css', () => {
     assert.equal(formatFlyPoints(200), '200 FLY points');
+    assert.equal(normalizeDinerCopy('200 $FLY per visit'), '200 FLY points per visit');
+    assert.equal(normalizeDinerCopy('Earn 200 $FLY points'), 'Earn 200 FLY points');
     assert.equal(formatAmexPointsMultiplier(4, '+'), '+4x Amex points');
     assert.equal(formatCheckedDate('2026-12-06'), 'Checked 12/06');
     assert.equal(formatCheckedDate('2026-12-06', true), 'Checked 12/06 · re-verify');
@@ -180,9 +183,10 @@ describe('Plain diner copy, mobile Rent 2x label, and text selection', () => {
     const jargonVenue: Venue = {
       ...baseVenue,
       id: 'v-jargon-check',
+      description: 'Pay via Blackbird for 200 $FLY points and perks.',
       seated: undefined,
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, source: 'rewards-network-proxy', verified: false },
-      blackbird: { available: true, flyEarn: 200 },
+      blackbird: { available: true, flyEarn: 200, perkTitle: 'Priority Bar Access & 200 $FLY' },
       resyRewards: { available: true, bonusMultiplier: 4 },
     };
     const container = document.createElement('div');

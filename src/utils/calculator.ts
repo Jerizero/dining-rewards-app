@@ -2,7 +2,7 @@ import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarni
 import { CATALOG_AS_OF } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
-import { COPY, formatAmexPointsMultiplier, formatFlyPoints } from './copy';
+import { COPY, formatAmexPointsMultiplier, formatFlyPoints, normalizeDinerCopy } from './copy';
 
 interface CalculateOptions {
   asOf?: string | Date;
@@ -653,7 +653,11 @@ export function calculateRankedStacks(
       `Check in via Blackbird at table/counter to earn ${formatFlyPoints(fly)} (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
-    details.push(venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks');
+    details.push(
+      venue.blackbird.perkTitle
+        ? `Perk: ${normalizeDinerCopy(venue.blackbird.perkTitle)}`
+        : 'Counts toward Blackbird status perks'
+    );
     if (stackBilt) {
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
     }

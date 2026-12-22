@@ -6,7 +6,7 @@ import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { formatWarningPrefix } from '../utils/copy';
+import { formatWarningPrefix, normalizeDinerCopy } from '../utils/copy';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
@@ -150,7 +150,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
 
-          {venue.description && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{venue.description}</p>}
+          {venue.description && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{normalizeDinerCopy(venue.description)}</p>}
 
           {/* Best stack (gated when freshness is hidden) */}
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">

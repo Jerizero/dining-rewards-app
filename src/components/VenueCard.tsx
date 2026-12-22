@@ -22,6 +22,7 @@ import {
   formatCheckedDate,
   formatFlyPoints,
   formatWarningPrefix,
+  normalizeDinerCopy,
 } from '../utils/copy';
 
 interface VenueCardProps {
@@ -143,7 +144,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       activeBiltCard.rentDayMultiplier &&
       activeBiltCard.rentDayMultiplier > activeBiltCard.diningMultiplier
   );
-  const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
+  const editorialDesc = isTemplateEcho ? '' : normalizeDinerCopy((venue.description || '').trim());
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : formatCheckedDate(verifiedDateStr, freshness === 'muted');

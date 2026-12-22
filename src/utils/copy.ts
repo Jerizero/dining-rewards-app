@@ -17,6 +17,10 @@ export function formatFlyPoints(amount: number): string {
   return `${amount} FLY points`;
 }
 
+export function normalizeDinerCopy(text: string): string {
+  return text.replace(/\$FLY(?:\s+points)?\b/gi, 'FLY points');
+}
+
 export function formatAmexPointsMultiplier(multiplier: number, prefix = ''): string {
   return `${prefix}${multiplier}x Amex points`;
 }
