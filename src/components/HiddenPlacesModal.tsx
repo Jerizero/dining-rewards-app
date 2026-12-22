@@ -29,7 +29,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   });
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
-  useDialogA11y({
+  const { backdropProps } = useDialogA11y({
     isOpen,
     onClose,
     containerRef: dialogRef,
@@ -81,9 +81,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="hidden-places-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
     >
       <div
@@ -110,7 +108,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close hidden places dialog"
-            className="p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -150,7 +148,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
                     type="button"
                     onClick={() => handleUnhideClick(venue, index)}
                     aria-label={`Unhide ${venue.name}`}
-                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-100 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-100 font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Unhide</span>
@@ -167,7 +165,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
             <button
               type="button"
               onClick={onRestoreAll}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-100 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-100 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Unhide All Places</span>

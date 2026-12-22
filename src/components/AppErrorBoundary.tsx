@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { clearAppStorage } from '../utils/storage';
 
 interface AppErrorBoundaryProps {
@@ -53,7 +53,7 @@ export class AppErrorBoundary extends React.Component<
       >
         <div className="w-full max-w-md bg-[#141923] border border-slate-700/80 rounded-2xl p-6 text-center shadow-2xl">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto mb-4">
-            <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />
+            <TriangleAlert className="w-6 h-6 text-amber-400" aria-hidden="true" />
           </div>
           <h1 className="font-display text-2xl tracking-wide text-slate-50 text-balance">
             Something went wrong
@@ -66,7 +66,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleReload}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-semibold text-slate-950 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-semibold text-slate-950 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               Reload App
@@ -74,7 +74,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleResetAndReload}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-sm font-semibold text-slate-100 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-sm font-semibold text-slate-100 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
               Reset Storage &amp; Reload
