@@ -2,7 +2,8 @@ import React from 'react';
 import { Sparkles, EyeOff, Navigation, CreditCard, MessageSquarePlus } from 'lucide-react';
 
 interface HeaderProps {
-  userLocation: { lat: number; lng: number } | null;
+  userLocation?: { lat: number; lng: number } | null;
+  isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;
   isRentDay: boolean;
@@ -17,7 +18,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  userLocation,
+  isNearMeActive = false,
   locationLoading,
   onLocateMe,
   isRentDay,
@@ -56,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Bilt Rent Day 2x enabled'
                 : 'Enable Bilt Rent Day 2x'
           }
-          className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+          className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             !hasBiltCard
               ? 'bg-slate-800/40 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed'
               : rentDayActive
@@ -83,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={onOpenWalletModal}
           aria-label={`Open card wallet (${activeCardCount} active ${activeCardCount === 1 ? 'card' : 'cards'})`}
-          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Configure cards and point valuations"
         >
           <CreditCard className="w-3.5 h-3.5 text-slate-300 shrink-0" aria-hidden="true" />
@@ -97,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
           ref={improveButtonRef}
           type="button"
           onClick={onOpenImprove}
-          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 sm:text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 sm:text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Improve app / report an issue"
           aria-label="Improve"
         >
@@ -110,7 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenHiddenModal}
             aria-label={`Manage ${hiddenCount} hidden ${hiddenCount === 1 ? 'place' : 'places'}`}
-            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 text-xs font-medium px-3 sm:px-2 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 sm:text-slate-300 hover:text-white transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 text-xs font-medium px-3 sm:px-2 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 sm:text-slate-300 hover:text-white transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
             title="Manage hidden venues"
           >
             <EyeOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -123,10 +124,11 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onLocateMe}
           disabled={locationLoading}
           aria-busy={locationLoading}
+          aria-pressed={isNearMeActive}
           aria-label={locationLoading ? 'Locating nearby venues' : 'Near Me'}
           title="Near Me"
-          className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-            userLocation
+          className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+            isNearMeActive
               ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
               : 'bg-[#151B26] sm:bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
           }`}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { RefObject, useCallback, useEffect, useRef } from 'react';
 import { EyeOff, RotateCcw, X } from 'lucide-react';
 
 interface UndoToastProps {
@@ -8,10 +8,35 @@ interface UndoToastProps {
   autoDismissMs?: number | null;
   resetKey?: string | number;
   announce?: boolean;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 function isPositiveTimeout(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function isFocusableElement(el: HTMLElement | null | undefined): el is HTMLElement {
+  return Boolean(
+    el &&
+      el.isConnected &&
+      el !== document.body &&
+      el !== document.documentElement &&
+      !el.hasAttribute('disabled') &&
+      !el.hidden &&
+      el.getAttribute('aria-hidden') !== 'true' &&
+      !el.closest('[hidden], [aria-hidden="true"], [inert]') &&
+      typeof el.focus === 'function'
+  );
+}
+
+function tryFocusElement(
+  el: HTMLElement | null | undefined,
+  excludedContainer: HTMLElement | null
+): boolean {
+  if (!isFocusableElement(el)) return false;
+  if (excludedContainer && excludedContainer.contains(el)) return false;
+  el.focus();
+  return document.activeElement === el;
 }
 
 export const UndoToast: React.FC<UndoToastProps> = ({
@@ -21,10 +46,15 @@ export const UndoToast: React.FC<UndoToastProps> = ({
   autoDismissMs = null,
   resetKey,
   announce = true,
+  fallbackFocusRef,
 }) => {
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const fallbackFocusRefLatest = useRef(fallbackFocusRef);
+  fallbackFocusRefLatest.current = fallbackFocusRef;
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remainingMsRef = useRef<number>(0);
   const startedAtRef = useRef<number | null>(null);
@@ -39,14 +69,38 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     }
   }, []);
 
+  const restoreFocusBeforeDismiss = useCallback(() => {
+    const container = containerRef.current;
+    const active = document.activeElement;
+    if (!container || !active || !container.contains(active)) {
+      return;
+    }
+
+    const previousFocus = previousFocusRef.current;
+    previousFocusRef.current = null;
+
+    if (tryFocusElement(previousFocus, container)) {
+      return;
+    }
+
+    const fallback = fallbackFocusRefLatest.current?.current;
+    if (tryFocusElement(fallback, container)) {
+      return;
+    }
+
+    const main = document.querySelector<HTMLElement>('main[tabindex], main#main-content');
+    tryFocusElement(main, container);
+  }, []);
+
   const triggerDismiss = useCallback(() => {
     if (hasDismissedRef.current) return;
     hasDismissedRef.current = true;
     clearTimer();
     startedAtRef.current = null;
     remainingMsRef.current = 0;
+    restoreFocusBeforeDismiss();
     onDismissRef.current();
-  }, [clearTimer]);
+  }, [clearTimer, restoreFocusBeforeDismiss]);
 
   const startTimer = useCallback(() => {
     if (
@@ -120,7 +174,13 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     }
   };
 
-  const handleFocus = () => {
+  const handleFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    const prevTarget = e.relatedTarget;
+    if (prevTarget instanceof HTMLElement && !e.currentTarget.contains(prevTarget)) {
+      previousFocusRef.current = prevTarget;
+    } else if (!isFocusedRef.current) {
+      previousFocusRef.current = null;
+    }
     isFocusedRef.current = true;
     pauseTimer();
   };
@@ -130,6 +190,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     if (nextTarget && e.currentTarget.contains(nextTarget)) {
       return;
     }
+    previousFocusRef.current = null;
     isFocusedRef.current = false;
     if (!isHoveredRef.current) {
       startTimer();
@@ -138,6 +199,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
 
   return (
     <div
+      ref={containerRef}
       role={announce ? 'status' : undefined}
       aria-live={announce ? 'polite' : undefined}
       onMouseEnter={handleMouseEnter}
@@ -155,7 +217,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
           <button
             type="button"
             onClick={onUndo}
-            className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-950/80 hover:bg-amber-900/80 px-2.5 py-1 rounded-lg border border-amber-500/40 shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-950/80 hover:bg-amber-900/80 px-2.5 py-1 rounded-lg border border-amber-500/40 shrink-0 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Undo</span>
@@ -165,7 +227,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
             type="button"
             onClick={triggerDismiss}
             aria-label="Dismiss notification"
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
