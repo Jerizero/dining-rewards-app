@@ -512,6 +512,14 @@ export function calculateRankedStacks(
 
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const blackbirdFly =
+    blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
+      ? venue.blackbird.flyEarn
+      : 0;
+  const blackbirdFlyPct =
+    blackbirdFly > 0
+      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS)
+      : 0;
 
   const warnings: RecommendationWarning[] = [];
   if (isRentDayWinner) {
@@ -558,15 +566,21 @@ export function calculateRankedStacks(
     });
   }
 
-  // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining when linked!)
+  // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining + Blackbird check-in!)
   if (seatedActive && venue.seated) {
     const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
     const maxReward = venue.seated.maxRewardPercentage;
     const hasRange = maxReward !== undefined && maxReward > baseReward;
     const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
     const stackBilt = biltDiningBonusPts > 0;
+    const stackBlackbird = blackbirdFlyPct > 0;
     const biltIsProxy = venue.bilt?.verified === false;
-    const rawVal = roundPercent(baseReward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0));
+    const rawVal = roundPercent(
+      baseReward +
+        bestDiningCardPct +
+        (stackBilt ? biltDiningBonusPct : 0) +
+        (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const cardClause = stackBilt
       ? biltIsProxy
         ? `${bestDiningCardShort} (confirm Bilt in app)`
@@ -577,9 +591,10 @@ export function calculateRankedStacks(
         ? ' (confirm Bilt in app)'
         : ` (+${biltDiningBonusPts}x Bilt if linked)`
       : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const directive = bestCard
-      ? `Activate in Seated monthly, pay with ${cardClause}`
-      : `Activate in Seated monthly and pay with a linked card${biltSuffix}`;
+      ? `Activate in Seated monthly, pay with ${cardClause}${blackbirdSuffix}`
+      : `Activate in Seated monthly and pay with a linked card${biltSuffix}${blackbirdSuffix}`;
     const details = [
       `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
     ];
@@ -589,6 +604,11 @@ export function calculateRankedStacks(
         biltIsProxy
           ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
+      );
+    }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
     candidates.push({
@@ -605,28 +625,38 @@ export function calculateRankedStacks(
     });
   }
 
-  // 3. Resy Rewards (+4x MR with enrolled Amex MR card, stackable with Bilt Neighborhood Dining)
+  // 3. Resy Rewards (+4x MR with enrolled Amex MR card, stackable with Bilt Neighborhood Dining + Blackbird check-in)
   // Only score Resy Rewards as a winning play when the offer is fresh and the user has an eligible Amex MR card enabled;
   // otherwise skip it so achievable Bilt/Blackbird/Direct Card plays win instead.
   if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const totalMr = bestAmexMult + resyBonus;
+    const stackBlackbird = blackbirdFlyPct > 0;
     const rawVal = roundPercent(
-      roundPercent(totalMr * amexCpp) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0)
+      roundPercent(totalMr * amexCpp) +
+        (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
+        (stackBlackbird ? blackbirdFlyPct : 0)
     );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const amexShort = bestAmexShort;
+    const details = [
+      `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
+      `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
+    ];
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+      );
+    }
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
-      directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}`,
+      directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}${blackbirdSuffix}`,
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
-      details: [
-        `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
-        `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
-      ],
+      details,
       warnings,
       conflicts,
       freshness,
@@ -688,8 +718,8 @@ export function calculateRankedStacks(
 
   // 5. Blackbird
   if (blackbirdActive && venue.blackbird) {
-    const fly = venue.blackbird.flyEarn;
-    const flyPct = roundPercent((fly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS);
+    const fly = blackbirdFly;
+    const flyPct = blackbirdFlyPct;
     const stackBilt = biltDiningBonusPts > 0;
     const rawVal = roundPercent(bestDiningCardPct + flyPct + (stackBilt ? biltDiningBonusPct : 0));
     const cardClause = stackBilt
