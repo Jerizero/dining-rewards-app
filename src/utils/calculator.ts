@@ -142,14 +142,32 @@ function resolveCalculateArgs(
   };
 }
 
-function isAmexMrCard(card: CardProfile): boolean {
+export function isAmexMrCard(card: CardProfile): boolean {
   const pt = card.pointType as string;
   return pt === 'Amex MR' || pt === 'MR';
 }
 
-function isBiltPointsCard(card: CardProfile): boolean {
+export function isBiltPointsCard(card: CardProfile): boolean {
   const pt = card.pointType as string;
   return pt === 'Bilt Points' || pt === 'Bilt';
+}
+
+export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean): boolean {
+  return Boolean(isRentDay && card?.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier);
+}
+
+export function pickBestAmexMrCard(
+  cards: CardProfile[]
+): { card: CardProfile; multiplier: number } | null {
+  let best: { card: CardProfile; multiplier: number } | null = null;
+  for (const card of cards) {
+    if (card.enabled === false || !isAmexMrCard(card)) continue;
+    const multiplier = getEffectiveCardMultiplier(card, false);
+    if (!best || multiplier > best.multiplier) {
+      best = { card, multiplier };
+    }
+  }
+  return best;
 }
 
 function roundPercent(value: number): number {
@@ -313,12 +331,7 @@ export function pickBestDiningCard(
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
     const multiplier = getEffectiveCardMultiplier(card, isRentDay);
-    const isBiltRentDay = Boolean(
-      card.id === 'bilt' &&
-        isRentDay &&
-        card.rentDayMultiplier &&
-        card.rentDayMultiplier > card.diningMultiplier
-    );
+    const isBiltRentDay = isBiltPointsCard(card) && isRentDayBoosted(card, isRentDay);
     const pct = roundPercent(multiplier * getPointCpp(card.pointType, valuations));
     return { card, multiplier, pct, isBiltRentDay };
   });
@@ -343,24 +356,12 @@ export function calculateRankedStacks(
   const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations);
   const bestCard = bestCardEntry?.card;
 
-  let bestAmex: CardProfile | undefined;
-  let bestAmexMult = -1;
-  for (const card of activeCards) {
-    if (isAmexMrCard(card)) {
-      const mult = getEffectiveCardMultiplier(card, false);
-      if (mult > bestAmexMult) {
-        bestAmexMult = mult;
-        bestAmex = card;
-      }
-    }
-  }
+  const bestAmexEntry = pickBestAmexMrCard(activeCards);
+  const bestAmex = bestAmexEntry?.card;
+  const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
-  const isRentDayWinner = Boolean(
-    effectiveRentDay &&
-      bestCard?.rentDayMultiplier &&
-      bestCard.rentDayMultiplier > bestCard.diningMultiplier
-  );
+  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay);
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
