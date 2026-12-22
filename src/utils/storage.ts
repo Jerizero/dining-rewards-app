@@ -50,30 +50,27 @@ function mergePresets(saved: CardProfile[], presets: CardProfile[]): CardProfile
   return merged;
 }
 
+function readStoredCards(key: string): CardProfile[] | null {
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return null;
+  const sanitized = parsed.map(sanitizeCard).filter((c): c is CardProfile => c !== null);
+  return sanitized.length > 0 ? sanitized : null;
+}
+
 export function loadWalletCards(presets: CardProfile[]): CardProfile[] {
   try {
-    const rawV2 = localStorage.getItem(CARDS_V2_KEY);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2);
-      if (Array.isArray(parsed)) {
-        const sanitized = parsed.map(sanitizeCard).filter((c): c is CardProfile => c !== null);
-        if (sanitized.length > 0) {
-          return mergePresets(sanitized, presets);
-        }
-      }
+    const savedV2 = readStoredCards(CARDS_V2_KEY);
+    if (savedV2) {
+      return mergePresets(savedV2, presets);
     }
 
-    const rawV1 = localStorage.getItem(CARDS_STORAGE_KEY);
-    if (rawV1) {
-      const parsed = JSON.parse(rawV1);
-      if (Array.isArray(parsed)) {
-        const sanitized = parsed.map(sanitizeCard).filter((c): c is CardProfile => c !== null);
-        if (sanitized.length > 0) {
-          const migrated = mergePresets(sanitized, presets);
-          saveWalletCards(migrated);
-          return migrated;
-        }
-      }
+    const savedV1 = readStoredCards(CARDS_STORAGE_KEY);
+    if (savedV1) {
+      const migrated = mergePresets(savedV1, presets);
+      saveWalletCards(migrated);
+      return migrated;
     }
   } catch (e) {
     console.error('Failed to load wallet cards from localStorage', e);
@@ -336,24 +333,37 @@ export function getHiddenVenueIds(): string[] {
   }
 }
 
+function updateHiddenVenues(
+  first: string | string[],
+  second: string | string[] | undefined,
+  mutate: (ids: string[], venueId: string) => string[],
+  errorMessage: string
+): string[] {
+  const venueId = Array.isArray(first) ? (second as string) : first;
+  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
+  const stored = getHiddenVenueIds();
+  const updated = mutate(stored, venueId);
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error(errorMessage, e);
+    return mutate(currentIds ?? stored, venueId);
+  }
+}
+
 export function hideVenue(venueId: string, currentIds?: string[]): string[];
 export function hideVenue(currentIds: string[], venueId: string): string[];
 export function hideVenue(
   first: string | string[],
   second?: string | string[]
 ): string[] {
-  const venueId = Array.isArray(first) ? (second as string) : first;
-  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
-  const stored = getHiddenVenueIds();
-  const updated = stored.includes(venueId) ? stored : [...stored, venueId];
-  try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
-    return updated;
-  } catch (e) {
-    console.error('Failed to save hidden venue', e);
-    const fallback = currentIds ?? stored;
-    return fallback.includes(venueId) ? fallback : [...fallback, venueId];
-  }
+  return updateHiddenVenues(
+    first,
+    second,
+    (ids, venueId) => (ids.includes(venueId) ? ids : [...ids, venueId]),
+    'Failed to save hidden venue'
+  );
 }
 
 export function unhideVenue(venueId: string, currentIds?: string[]): string[];
@@ -362,18 +372,12 @@ export function unhideVenue(
   first: string | string[],
   second?: string | string[]
 ): string[] {
-  const venueId = Array.isArray(first) ? (second as string) : first;
-  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
-  const stored = getHiddenVenueIds();
-  const updated = stored.filter((id) => id !== venueId);
-  try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
-    return updated;
-  } catch (e) {
-    console.error('Failed to unhide venue', e);
-    const fallback = currentIds ?? stored;
-    return fallback.filter((id) => id !== venueId);
-  }
+  return updateHiddenVenues(
+    first,
+    second,
+    (ids, venueId) => ids.filter((id) => id !== venueId),
+    'Failed to unhide venue'
+  );
 }
 
 export function resetHiddenVenues(): string[] {
