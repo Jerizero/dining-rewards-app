@@ -401,3 +401,23 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('venueNextActions aligns Bilt Rent Day action text with edited and max multipliers', () => {
+  const biltVenue = {
+    ...base,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+  const editedWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 6, rentDayMultiplier: 12, pointType: 'Bilt Points', enabled: true },
+  ];
+  const editedAction = venueNextActions(biltVenue, 'https://maps.example.com', editedWallet, true).find((a) => a.program === 'Bilt')!.action;
+  assert.match(editedAction, /\+12x on Bilt Card Rent Day = 15x total/);
+
+  const maxWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 20, rentDayMultiplier: 20, pointType: 'Bilt Points', enabled: true },
+  ];
+  const maxAction = venueNextActions(biltVenue, 'https://maps.example.com', maxWallet, true).find((a) => a.program === 'Bilt')!.action;
+  assert.match(maxAction, /\+20x on Bilt Card = 23x total/);
+  assert.doesNotMatch(maxAction, /Rent Day/);
+});
+

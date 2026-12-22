@@ -147,7 +147,8 @@ export function venueNextActions(
         ? bestCardEntry.multiplier
         : (isRentDay ? 6 : 3);
       const total = venue.bilt.baseMultiplier + biltCardMult;
-      const rentDayLabel = isRentDay ? ' Rent Day' : '';
+      const isBiltRentDayActive = bestCardEntry ? bestCardEntry.isBiltRentDay : isRentDay;
+      const rentDayLabel = isBiltRentDayActive ? ' Rent Day' : '';
       biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on Bilt Card${rentDayLabel} = ${tilde}${total}x total).`;
     } else if (bestCardEntry) {
       biltAction = `${leadIn} with ${bestCardEntry.card.name} linked in Bilt${partnerLabel} to earn ${tilde}+${venue.bilt.baseMultiplier}x Bilt Dining bonus on top of ${bestCardEntry.multiplier}x ${bestCardEntry.card.pointType}.`;

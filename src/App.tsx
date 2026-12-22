@@ -11,7 +11,7 @@ import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName, clampMultiplier } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
@@ -126,15 +126,15 @@ export const App: React.FC = () => {
     [cards]
   );
   const hasBiltCard = useMemo(
-    () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
+    () =>
+      cards.some(
+        (c) =>
+          c.enabled !== false &&
+          Boolean(c.rentDayMultiplier) &&
+          (c.rentDayMultiplier as number) > c.diningMultiplier
+      ),
     [cards]
   );
-
-  useEffect(() => {
-    if (!hasBiltCard && isRentDay) {
-      setIsRentDay(false);
-    }
-  }, [hasBiltCard, isRentDay]);
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -239,6 +239,13 @@ export const App: React.FC = () => {
     []
   );
 
+  useEffect(() => {
+    if (!hasBiltCard && isRentDay) {
+      setIsRentDay(false);
+      persistViewDelta(['isRentDay'], { isRentDay: false, rentDayDate: getLocalDateKey() });
+    }
+  }, [hasBiltCard, isRentDay, persistViewDelta]);
+
   // Sync hidden venues, view state, and wallet state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -322,10 +329,16 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
+    const clamped = clampMultiplier(multiplier);
     setCards((prev) => {
-      const updated = prev.map((c) =>
-        c.id === cardId ? { ...c, diningMultiplier: multiplier } : c
-      );
+      const updated = prev.map((c) => {
+        if (c.id !== cardId) return c;
+        const next: CardProfile = { ...c, diningMultiplier: clamped };
+        if (typeof c.rentDayMultiplier === 'number') {
+          next.rentDayMultiplier = clampMultiplier(clamped * 2);
+        }
+        return next;
+      });
       saveWalletCards(updated);
       return updated;
     });
@@ -900,6 +913,7 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        isRentDay={isRentDay && hasBiltCard}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
