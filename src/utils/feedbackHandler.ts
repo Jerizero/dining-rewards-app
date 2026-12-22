@@ -10,7 +10,7 @@ const LINEAR_GRAPHQL_URL = 'https://api.linear.app/graphql';
 const LINEAR_TEAM_KEY = 'JER';
 const LINEAR_TIMEOUT_MS = 8000;
 
-export interface RateLimiter {
+interface RateLimiter {
   check(
     key: string,
     now?: number
@@ -225,14 +225,15 @@ async function callLinearGraphQL(
   return parsed.data;
 }
 
-export async function createLinearFeedbackIssue(
+async function createLinearFeedbackIssue(
   payload: FeedbackPayload,
   deps: { apiKey: string; fetchFn?: typeof fetch; teamId?: string }
 ): Promise<{ identifier: string; url: string; title: string }> {
   const fetchFn = deps.fetchFn ?? fetch;
   const allowModuleCache = !deps.fetchFn;
 
-  let teamId = deps.teamId ?? (allowModuleCache ? cachedTeamId : null);
+  const configuredTeamId = deps.teamId?.trim() || null;
+  let teamId = configuredTeamId ?? (allowModuleCache ? cachedTeamId : null);
   if (!teamId) {
     const teamData = await callLinearGraphQL(
       deps.apiKey,
@@ -321,7 +322,7 @@ function isAllowedOrigin(request: Request, allowedOrigins?: readonly string[]): 
   return true;
 }
 
-export interface FeedbackHandlerDeps {
+interface FeedbackHandlerDeps {
   apiKey?: string;
   fetchFn?: typeof fetch;
   rateLimiter?: RateLimiter;
@@ -484,11 +485,13 @@ export async function handleFeedbackRequest(
     });
   }
 
+  const resolvedTeamId = (deps.teamId !== undefined ? deps.teamId : process.env.LINEAR_TEAM_ID ?? '').trim();
+
   try {
     const issue = await createLinearFeedbackIssue(validated.data, {
       apiKey,
       fetchFn: deps.fetchFn,
-      teamId: deps.teamId,
+      teamId: resolvedTeamId || undefined,
     });
     return jsonResponse(201, {
       ok: true,

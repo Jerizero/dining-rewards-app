@@ -5,49 +5,96 @@ import { VenueCard } from './components/VenueCard';
 import { VenueDetailModal } from './components/VenueDetailModal';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
+import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { VENUES } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation } from './types';
+import { VENUES, USER_CARDS } from './data/venues';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions, normalizeNeighborhood, resolveSavedNeighborhood } from './utils/neighborhoods';
+import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
-import { getHiddenVenueIds, hideVenue, unhideVenue, resetHiddenVenues, getSavedNeighborhood, saveNeighborhood, getSavedCards, saveCards } from './utils/storage';
+import {
+  CARDS_STORAGE_KEY,
+  CARDS_V2_KEY,
+  VALUATIONS_KEY,
+  WALLET_CONFIRMED_KEY,
+  HIDDEN_KEY,
+  VIEW_STATE_KEY,
+  type PersistedViewState,
+  getHiddenVenueIds,
+  hideVenue,
+  unhideVenue,
+  resetHiddenVenues,
+  loadViewState,
+  saveViewState,
+  getLocalDateKey,
+  loadWalletCards,
+  saveWalletCards,
+  loadPointValuations,
+  savePointValuations,
+  isWalletConfirmed,
+  markWalletConfirmed,
+} from './utils/storage';
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
 );
 
-export const App: React.FC = () => {
-  // State
-  const [searchQuery, setSearchQuery] = useState('');
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>('All');
-  // JER-788 piece 5: restore the neighborhood filter from the last visit, but only
-  // when it resolves to an option actually rendered in the neighborhood dropdown.
-  const [selectedNeighborhood, setSelectedNeighborhoodState] = useState<Neighborhood>(() =>
-    resolveSavedNeighborhood(getSavedNeighborhood(), NEIGHBORHOOD_OPTIONS)
-  );
-  const setSelectedNeighborhood = (n: Neighborhood) => {
-    setSelectedNeighborhoodState(n);
-    saveNeighborhood(n);
-  };
-  const [openNowOnly, setOpenNowOnly] = useState(false);
-  const [platformFilter, setPlatformFilter] = useState('all');
-  const [sortMode, setSortMode] = useState<SortMode>('top-reward');
-  
-  // Rent Day calculation (1st of current month in America/New_York)
-  const isActualRentDay = isNycRentDay();
-  const [isRentDay, setIsRentDay] = useState(isActualRentDay);
+type ViewStateField = keyof PersistedViewState;
 
-  // Hidden places & Toast
-  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
+  'searchQuery',
+  'selectedCuisine',
+  'selectedNeighborhood',
+  'openNowOnly',
+  'platformFilter',
+  'sortMode',
+];
+
+function readRawViewState(): string | null {
+  try {
+    return localStorage.getItem(VIEW_STATE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export const App: React.FC = () => {
+  // Rent Day default calculation (1st of current month in America/New_York)
+  const [initialDate] = useState(() => new Date());
+  const isActualRentDay = isNycRentDay(initialDate);
+
+  // Lazily hydrate unified view state once before first render
+  const [initialViewState] = useState(() =>
+    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
+  );
+  const [initialViewStateRaw] = useState(() => readRawViewState());
+  const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
+  const lastKnownViewStateRawRef = useRef<string | null>(initialViewStateRaw);
+
+  // State
+  const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
+    initialViewState.selectedCuisine
+  );
+  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(
+    initialViewState.selectedNeighborhood
+  );
+  const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
+  const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
+  const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+
+  // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
@@ -69,17 +116,36 @@ export const App: React.FC = () => {
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
 
-  // Wallet Customizer Modal
-  const [cards, setCards] = useState<CardProfile[]>(() => getSavedCards());
+  // Wallet Customizer Modal & First-Visit Banner
+  const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
+  const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
+
+  const activeCards = useMemo(
+    () => cards.filter((c) => c.enabled !== false),
+    [cards]
+  );
+  const activeCardCount = activeCards.length;
+  const hasBiltCard = useMemo(
+    () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
+    [cards]
+  );
+
+  useEffect(() => {
+    if (!hasBiltCard && isRentDay) {
+      setIsRentDay(false);
+    }
+  }, [hasBiltCard, isRentDay]);
 
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
-  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
+  const clearLocationEpochRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
@@ -129,21 +195,171 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load hidden IDs on mount
-  useEffect(() => {
-    setHiddenIds(getHiddenVenueIds());
-  }, []);
+  const applyViewStateFromStorage = useCallback(
+    (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      const syncDate = new Date();
+      const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
+      const exclude = new Set<ViewStateField>(options?.exclude ?? []);
+      const forceAll = options?.forceAll === true;
+      const shouldApply = (field: ViewStateField) =>
+        !exclude.has(field) && (forceAll || !dirtyViewFieldsRef.current.has(field));
 
-  // Save cards to storage
-  const handleToggleCard = (cardId: string) => {
-    setCards((prev) => {
-      const updated = prev.map((c) =>
-        c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
-      );
-      saveCards(updated);
-      return updated;
+      if (shouldApply('searchQuery')) setSearchQuery(synced.searchQuery);
+      if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
+      if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
+      if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
+      if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
+      if (shouldApply('sortMode')) setSortMode(synced.sortMode);
+      if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
+
+      lastKnownViewStateRawRef.current = readRawViewState();
+    },
+    []
+  );
+
+  const syncStaleViewStateBeforeWrite = useCallback(
+    (exclude: readonly ViewStateField[]) => {
+      if (readRawViewState() !== lastKnownViewStateRawRef.current) {
+        applyViewStateFromStorage({ exclude });
+      }
+    },
+    [applyViewStateFromStorage]
+  );
+
+  const persistViewDelta = useCallback(
+    (fields: readonly ViewStateField[], delta: Parameters<typeof saveViewState>[0]) => {
+      for (const field of fields) {
+        dirtyViewFieldsRef.current.add(field);
+      }
+      if (saveViewState(delta)) {
+        for (const field of fields) {
+          dirtyViewFieldsRef.current.delete(field);
+        }
+      }
+      lastKnownViewStateRawRef.current = readRawViewState();
+    },
+    []
+  );
+
+  // Sync hidden venues, view state, and wallet state across tabs when another tab updates or clears storage
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e.key === HIDDEN_KEY || e.key === null) {
+        setHiddenIds(getHiddenVenueIds(KNOWN_VENUE_IDS));
+      }
+      if (e.key === null) {
+        dirtyViewFieldsRef.current.clear();
+        applyViewStateFromStorage({ forceAll: true });
+      } else if (e.key === VIEW_STATE_KEY) {
+        applyViewStateFromStorage();
+      }
+      if (
+        e.key === null ||
+        e.key === CARDS_STORAGE_KEY ||
+        e.key === CARDS_V2_KEY ||
+        e.key === WALLET_CONFIRMED_KEY
+      ) {
+        setCards(loadWalletCards(USER_CARDS));
+        setWalletConfirmed(isWalletConfirmed());
+      }
+      if (e.key === null || e.key === VALUATIONS_KEY) {
+        setValuations(loadPointValuations());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [applyViewStateFromStorage]);
+
+  const updateViewField = <K extends ViewStateField>(
+    field: K,
+    setter: (value: PersistedViewState[K]) => void,
+    value: PersistedViewState[K],
+    extraDelta?: Parameters<typeof saveViewState>[0]
+  ) => {
+    syncStaleViewStateBeforeWrite([field]);
+    setter(value);
+    persistViewDelta([field], {
+      ...extraDelta,
+      [field]: value,
+    } as Parameters<typeof saveViewState>[0]);
+  };
+
+  const handleSearchChange = (value: string) => {
+    updateViewField('searchQuery', setSearchQuery, value);
+  };
+
+  const handleCuisineChange = (value: CuisineType) => {
+    updateViewField('selectedCuisine', setSelectedCuisine, value);
+  };
+
+  const handleNeighborhoodChange = (value: Neighborhood) => {
+    updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
+  };
+
+  const handleToggleOpenNow = () => {
+    updateViewField('openNowOnly', setOpenNowOnly, !openNowOnly);
+  };
+
+  const handlePlatformFilterChange = (value: string) => {
+    updateViewField('platformFilter', setPlatformFilter, value);
+  };
+
+  const handleToggleRentDay = () => {
+    updateViewField('isRentDay', setIsRentDay, !isRentDay, {
+      rentDayDate: getLocalDateKey(),
     });
   };
+
+  // Save cards to storage
+  const updateWalletCards = (transform: (prev: CardProfile[]) => CardProfile[]) => {
+    setCards((prev) => {
+      const updated = transform(prev);
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  const handleToggleCard = (cardId: string) => {
+    updateWalletCards((prev) =>
+      prev.map((c) =>
+        c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
+      )
+    );
+  };
+
+  const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
+    updateWalletCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, diningMultiplier: multiplier } : c))
+    );
+  };
+
+  const handleAddCustomCard = (card: CardProfile) => {
+    updateWalletCards((prev) => [...prev, card]);
+  };
+
+  const handleDeleteCustomCard = (cardId: string) => {
+    updateWalletCards((prev) => prev.filter((c) => c.id !== cardId));
+  };
+
+  const handleUpdateValuations = (next: PointValuations) => {
+    setValuations(next);
+    savePointValuations(next);
+  };
+
+  const handleConfirmWalletDefaults = useCallback(() => {
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+    mainRef.current?.focus();
+  }, []);
+
+  const handleCloseWallet = useCallback(() => {
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+    setIsWalletOpen(false);
+  }, []);
 
   // Handle GPS location (JER-788): a denied or failed lookup keeps the full list and the
   // current sort and says so inline. Never invent a position.
@@ -151,21 +367,32 @@ export const App: React.FC = () => {
     if (locationInFlightRef.current) return;
     locationInFlightRef.current = true;
     const requestId = ++locationRequestIdRef.current;
+    const clearEpoch = clearLocationEpochRef.current;
     setLocationLoading(true);
     try {
-      const outcome = locationOutcome(await requestLocation(navigator.geolocation));
+      const result = await requestLocation(navigator.geolocation);
+      const outcome = locationOutcome(result);
       if (!isMountedRef.current) {
         return;
       }
       const isCurrent = requestId === locationRequestIdRef.current;
+      const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
-        setUserLocation(outcome.userLocation);
+        if (!wasCleared) {
+          setUserLocation(outcome.userLocation);
+        }
         if (isCurrent) {
-          setSortMode('closest');
+          updateViewField('sortMode', setSortMode, 'closest');
           setLocationNotice(null);
         }
       } else if (isCurrent) {
-        setLocationNotice(outcome.notice);
+        if (result.kind === 'denied' || result.kind === 'unavailable') {
+          setUserLocation(null);
+          updateViewField('sortMode', setSortMode, 'top-reward');
+        }
+        setLocationNotice(
+          outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
+        );
       }
     } finally {
       locationInFlightRef.current = false;
@@ -175,16 +402,41 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleClearLocation = () => {
+    locationRequestIdRef.current += 1;
+    clearLocationEpochRef.current += 1;
+    setUserLocation(null);
+    updateViewField('sortMode', setSortMode, 'top-reward');
+    setLocationNotice(null);
+  };
+
+  const handleNearMeClick = () => {
+    if (effectiveSortMode === 'closest') {
+      handleClearLocation();
+      return;
+    }
+    if (userLocation !== null) {
+      updateViewField('sortMode', setSortMode, 'closest');
+      setLocationNotice(null);
+      return;
+    }
+    void handleLocateMe();
+  };
+
   const handleSortModeChange = (nextMode: SortMode) => {
     if (nextMode === 'closest' && userLocation === null) {
       void handleLocateMe();
       return;
     }
-    setSortMode(nextMode);
+    if (nextMode === 'closest') {
+      setLocationNotice(null);
+    }
+    updateViewField('sortMode', setSortMode, nextMode);
   };
 
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
+    syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -192,6 +444,14 @@ export const App: React.FC = () => {
     setPlatformFilter('all');
     setSortMode('top-reward');
     setLocationNotice(null);
+    persistViewDelta(RESETTABLE_VIEW_FIELDS, {
+      searchQuery: '',
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      openNowOnly: false,
+      platformFilter: 'all',
+      sortMode: 'top-reward',
+    });
   };
 
   // Hide action with Undo toast
@@ -255,10 +515,10 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
     }
     return stacks;
-  }, [cards, isRentDay]);
+  }, [cards, isRentDay, valuations]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -393,6 +653,11 @@ export const App: React.FC = () => {
     return VENUES.filter((v) => hiddenIdSet.has(v.id));
   }, [hiddenIdSet]);
 
+  const detailRankedStacks = useMemo(() => {
+    if (!detailVenue) return undefined;
+    return venueRankedStacks.get(detailVenue.id);
+  }, [detailVenue, venueRankedStacks]);
+
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   useStickyChromeOffset(stickyChromeRef);
@@ -401,7 +666,7 @@ export const App: React.FC = () => {
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3.5 focus:py-2 rounded-lg bg-emerald-400 text-slate-950 font-semibold text-xs shadow-lg focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#0B0E14]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3.5 focus:py-2 rounded-lg bg-emerald-400 text-slate-950 font-semibold text-xs shadow-lg focus:outline-hidden focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#0B0E14]"
       >
         Skip to main content
       </a>
@@ -410,30 +675,33 @@ export const App: React.FC = () => {
         {/* Top Header */}
         <Header
           userLocation={userLocation}
+          isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
-          onLocateMe={handleLocateMe}
+          onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
-          onToggleRentDay={() => setIsRentDay(!isRentDay)}
-          hiddenCount={hiddenIds.length}
+          onToggleRentDay={handleToggleRentDay}
+          hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
+          activeCardCount={activeCardCount}
+          hasBiltCard={hasBiltCard}
           improveButtonRef={improveButtonRef}
         />
 
         {/* Smart Filters Sticky Bar */}
         <FilterBar
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={handleSearchChange}
           selectedCuisine={selectedCuisine}
-          onCuisineChange={setSelectedCuisine}
+          onCuisineChange={handleCuisineChange}
           selectedNeighborhood={selectedNeighborhood}
-          onNeighborhoodChange={setSelectedNeighborhood}
+          onNeighborhoodChange={handleNeighborhoodChange}
           neighborhoods={NEIGHBORHOOD_OPTIONS}
           openNowOnly={openNowOnly}
-          onToggleOpenNow={() => setOpenNowOnly(!openNowOnly)}
+          onToggleOpenNow={handleToggleOpenNow}
           platformFilter={platformFilter}
-          onPlatformFilterChange={setPlatformFilter}
+          onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -448,8 +716,15 @@ export const App: React.FC = () => {
         tabIndex={-1}
         className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
       >
+        {!walletConfirmed && (
+          <WalletOnboardingBanner
+            cards={activeCards}
+            onCustomize={() => setIsWalletOpen(true)}
+            onConfirmDefaults={handleConfirmWalletDefaults}
+          />
+        )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
-          <span aria-live="polite" className="tabular-nums">
+          <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
@@ -458,39 +733,55 @@ export const App: React.FC = () => {
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
           </span>
+          {(userLocation || openNowOnly) && (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {userLocation && (
+                <button
+                  type="button"
+                  onClick={handleClearLocation}
+                  className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                  <span>Clear location</span>
+                </button>
+              )}
+              {openNowOnly && (
+                <span className="text-emerald-400 font-bold flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  Open Now
+                </span>
+              )}
+            </div>
+          )}
           {locationNotice && (
             <div
               role="status"
               aria-live="polite"
               className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
             >
-              <span className="min-w-0 text-pretty">{locationNotice}</span>
+              <span className="min-w-0 text-pretty">{locationNotice.message}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleLocateMe}
-                  disabled={locationLoading}
-                  aria-busy={locationLoading}
-                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  Try again
-                </button>
+                {locationNotice.canRetry && (
+                  <button
+                    type="button"
+                    onClick={handleLocateMe}
+                    disabled={locationLoading}
+                    aria-busy={locationLoading}
+                    className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    Try again
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setLocationNotice(null)}
                   aria-label="Dismiss location notice"
-                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-200 hover:bg-amber-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-200 hover:bg-amber-900/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>
-          )}
-          {openNowOnly && (
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              Open Now
-            </span>
           )}
         </div>
 
@@ -508,7 +799,7 @@ export const App: React.FC = () => {
                 mainRef.current?.focus();
                 handleResetFilters();
               }}
-              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               Reset All Filters
@@ -522,6 +813,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                valuations={valuations}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -537,7 +829,7 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>
                     Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
@@ -562,6 +854,7 @@ export const App: React.FC = () => {
           onDismiss={handleDismissUndo}
           resetKey={activeUndo.actionId}
           announce={false}
+          fallbackFocusRef={mainRef}
         />
       )}
 
@@ -570,6 +863,8 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        valuations={valuations}
+        rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
@@ -585,9 +880,14 @@ export const App: React.FC = () => {
       {/* Wallet Settings Modal */}
       <WalletModal
         isOpen={isWalletOpen}
-        onClose={() => setIsWalletOpen(false)}
+        onClose={handleCloseWallet}
         cards={cards}
+        valuations={valuations}
         onToggleCard={handleToggleCard}
+        onUpdateCardMultiplier={handleUpdateCardMultiplier}
+        onAddCustomCard={handleAddCustomCard}
+        onDeleteCustomCard={handleDeleteCustomCard}
+        onUpdateValuations={handleUpdateValuations}
       />
 
       {/* Improve / Flag Feedback Modal */}

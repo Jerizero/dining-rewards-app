@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
-import { Venue, CardProfile } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -11,6 +11,8 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  valuations?: PointValuations;
+  rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
   asOf?: string | Date;
@@ -21,6 +23,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  valuations,
+  rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
   asOf = CATALOG_AS_OF,
@@ -29,7 +33,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  useDialogA11y({
+  const { backdropProps } = useDialogA11y({
     isOpen: venue !== null,
     onClose,
     containerRef: dialogRef,
@@ -40,16 +44,19 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   const open = isOpenNow(venue.hours);
   const freshness = venueFreshnessState(venue, asOf, now);
-  const rankedStacks = calculateRankedStacks(venue, userCards, isRentDay, { asOf, now });
+  const rankedStacks =
+    providedRankedStacks && providedRankedStacks.length > 0
+      ? providedRankedStacks
+      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, { asOf, now }), freshness);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
-  const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
+  const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
+  const inKindConflicts = (stack?.conflicts ?? []).filter((c) => c.code === 'inkind-vs-card-linked');
   const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = stack.conflicts.find(
+  const seatedBookingConflict = (stack?.conflicts ?? []).find(
     (c) => c.code === 'seated-booking-vs-third-party'
   );
 
@@ -80,7 +87,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     return (
       <li key={a.program}>
         {a.url ? (
-          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
             {inner}
           </a>
         ) : (
@@ -97,9 +104,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="venue-detail-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <div
@@ -123,7 +128,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -150,7 +155,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
-              {freshness !== 'hidden' && (
+              {freshness !== 'hidden' && stack && (
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
                   {stack.effectiveValue}
                 </span>
@@ -158,6 +163,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             </div>
             {freshness === 'hidden' ? (
               <p className="text-xs text-text-muted-neutral italic text-pretty">{termsLine}</p>
+            ) : !stack ? (
+              <p className="text-xs text-text-muted-neutral italic text-pretty">No reward stack available for the current wallet settings.</p>
             ) : (
               <>
                 <p className="text-sm font-bold text-white">{stack.headline}</p>

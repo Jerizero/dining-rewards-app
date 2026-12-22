@@ -1,7 +1,7 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useState } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import type { SortMode } from '../src/types';
@@ -78,7 +78,7 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    await renderFilterBar(root, 'price-asc');
+    await renderFilterBar(root, 'closest');
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders for fallback sortMode');

@@ -1,12 +1,16 @@
-import { describe, it, beforeEach } from 'node:test';
+import './domSetup';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import { ImproveModal } from '../src/components/ImproveModal';
+import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { WalletModal } from '../src/components/WalletModal';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
-import { VENUES } from '../src/data/venues';
+import { USER_CARDS, VENUES } from '../src/data/venues';
+import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 
 function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto =
@@ -40,6 +44,10 @@ describe('Fallback focus restoration and persistent live regions', () => {
     localStorage.clear();
   });
 
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   it('moves focus to next card, previous card, Reset All Filters on VenueCard Hide and restores focus on Undo', async () => {
     const view = mount(<App />);
     await view.render();
@@ -53,7 +61,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       const firstName = cards()[0].querySelector('h2 a')!.textContent!.trim();
 
       // Persistent status region is mounted before any hide action
-      const statusRegion = view.container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+      const statusRegion = view.container.querySelector('.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]');
       assert.ok(statusRegion, 'persistent polite status region is mounted in App');
 
       // Hide first card -> focus moves to second card's primary link
@@ -75,8 +83,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
       );
       assert.equal(
         view.container.querySelectorAll('[role="status"]').length,
-        1,
-        'only App persistent live region has role="status" while UndoToast is mounted'
+        2,
+        'only feed results summary and App persistent live region have role="status" while UndoToast is mounted'
       );
 
       // Click Undo in UndoToast -> restores venue and returns focus to its primary link
@@ -447,7 +455,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
     try {
       const appStatusRegion = view.container.querySelector(
-        '[role="status"][aria-live="polite"][aria-atomic="true"]'
+        '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
       )!;
       assert.ok(appStatusRegion, 'App persistent live region is mounted');
 
@@ -630,6 +638,385 @@ describe('Fallback focus restoration and persistent live regions', () => {
       globalThis.fetch = originalFetch;
       await view.unmount();
       trigger.remove();
+    }
+  });
+
+  it('restores focus to prior venue link or main#main-content when dismissing UndoToast from inside, and keeps focus on venue card on outside Escape', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      const getCards = () => Array.from(view.container.querySelectorAll<HTMLElement>('main article'));
+      const hideFirstVenue = async () => {
+        const hideBtn = getCards()[0].querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
+        hideBtn.focus();
+        await act(async () => {
+          hideBtn.click();
+        });
+      };
+      const getUndoBtn = () =>
+        Array.from(view.container.querySelectorAll<HTMLButtonElement>('button')).find(
+          (b) => b.textContent?.trim() === 'Undo'
+        );
+      const getDismissBtn = () =>
+        view.container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss notification"]');
+
+      // 1. Dismiss notification button click restores focus to previously focused venue link
+      await hideFirstVenue();
+      const cardLink1 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink1.hasAttribute('data-venue-primary-link'), 'focus starts on next venue primary link');
+      const dismissBtn1 = getDismissBtn()!;
+      await act(async () => {
+        dismissBtn1.focus();
+        dismissBtn1.click();
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Dismiss click');
+      assert.equal(document.activeElement, cardLink1, 'Dismiss click restores focus to prior venue link');
+
+      // 2. Escape on Undo button restores focus to previously focused venue link
+      await hideFirstVenue();
+      const cardLink2 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink2.hasAttribute('data-venue-primary-link'));
+      const undoBtn2 = getUndoBtn()!;
+      await act(async () => {
+        undoBtn2.focus();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Escape from Undo');
+      assert.equal(document.activeElement, cardLink2, 'Escape on Undo restores focus to prior venue link');
+
+      // 3. Escape on Dismiss notification after moving from Undo preserves prior venue link
+      await hideFirstVenue();
+      const cardLink3 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink3.hasAttribute('data-venue-primary-link'));
+      const undoBtn3 = getUndoBtn()!;
+      const dismissBtn3 = getDismissBtn()!;
+      await act(async () => {
+        undoBtn3.focus();
+        dismissBtn3.focus();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Escape from Dismiss');
+      assert.equal(
+        document.activeElement,
+        cardLink3,
+        'Escape on Dismiss after tabbing from Undo restores focus to prior venue link'
+      );
+
+      // 4. Direct focus/dismiss without outside relatedTarget falls back to main#main-content
+      await hideFirstVenue();
+      const dismissBtn4 = getDismissBtn()!;
+      await act(async () => {
+        (document.activeElement as HTMLElement)?.blur();
+        dismissBtn4.focus();
+        dismissBtn4.click();
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on direct Dismiss click');
+      assert.equal(
+        document.activeElement?.id,
+        'main-content',
+        'falls back to main#main-content when no outside prior focus exists'
+      );
+
+      // 5. Escape while focused on a venue card dismisses UndoToast without moving focus
+      await hideFirstVenue();
+      const cardLink5 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink5.hasAttribute('data-venue-primary-link'));
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Escape from venue card');
+      assert.equal(
+        document.activeElement,
+        cardLink5,
+        'Escape from venue card dismisses UndoToast without moving focus'
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('exposes role="status" and aria-atomic="true" on feed results summary and updates full text across filtering, pagination, and zero-result states', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    const setSelectValue = (el: HTMLSelectElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+
+    try {
+      const summary = view.container.querySelector<HTMLSpanElement>('main span[role="status"]');
+      assert.ok(summary, 'feed results summary renders with role="status"');
+      assert.equal(summary.getAttribute('aria-live'), 'polite', 'feed results summary uses aria-live="polite"');
+      assert.equal(summary.getAttribute('aria-atomic'), 'true', 'feed results summary uses aria-atomic="true"');
+
+      const totalCount = VENUES.length;
+      const initialVisible = Math.min(40, totalCount);
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${initialVisible} of ${totalCount} spots sorted by highest reward`,
+        'initial summary shows default visible and total venue counts'
+      );
+
+      // Pagination: Load 40 More Spots updates the summary counts
+      if (totalCount > 40) {
+        const loadMoreBtn = Array.from(view.container.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
+          b.textContent?.includes('Load 40 More Spots')
+        );
+        assert.ok(loadMoreBtn, 'Load 40 More Spots button renders when feed exceeds 40 venues');
+        await act(async () => {
+          loadMoreBtn.click();
+        });
+        assert.equal(
+          summary.textContent?.trim(),
+          `Showing ${Math.min(80, totalCount)} of ${totalCount} spots sorted by highest reward`,
+          'pagination updates visible count in feed results summary'
+        );
+      }
+
+      // Rewards platform filtering: updates counts and platform sort description
+      const programSelect = view.container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      assert.ok(programSelect, 'Rewards Program select renders');
+      await act(async () => {
+        setSelectValue(programSelect, 'inKind');
+      });
+      const inKindTotal = VENUES.filter((v) => v.inKind?.available).length;
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${Math.min(40, inKindTotal)} of ${inKindTotal} spots sorted by highest inKind reward`,
+        'rewards platform filter updates summary counts and sort label'
+      );
+
+      // Reset platform back to All before search filtering
+      await act(async () => {
+        setSelectValue(programSelect, 'all');
+      });
+
+      // Search filtering: narrows to matching venue(s)
+      const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
+      const searchInput = view.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      )!;
+      assert.ok(searchInput, 'search input renders');
+      await act(async () => {
+        setInputValue(searchInput, uniqueVenue.name);
+      });
+      const matchedCount = view.container.querySelectorAll('main article').length;
+      assert.ok(matchedCount >= 1 && matchedCount < totalCount, 'search narrows visible venue cards');
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${matchedCount} of ${matchedCount} spots sorted by highest reward`,
+        'search filter updates full summary text'
+      );
+
+      // Zero-result state: announces 0 of 0 spots cleanly
+      await act(async () => {
+        setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
+      });
+      assert.equal(
+        summary.textContent?.trim(),
+        'Showing 0 of 0 spots sorted by highest reward',
+        'zero-result search updates full summary text to 0 of 0 spots'
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('keeps all four modals open on inside-to-backdrop drag while preserving direct backdrop click, close button, Escape, and focus restoration', async () => {
+    const dragInsideToBackdrop = (inside: HTMLElement, backdrop: HTMLElement) => {
+      inside.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      backdrop.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      backdrop.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+    };
+
+    const clickBackdrop = (backdrop: HTMLElement, button = 0) => {
+      backdrop.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button }));
+      backdrop.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button }));
+      backdrop.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button }));
+    };
+
+    type ModalCase = {
+      name: string;
+      closeButtonSelector: string;
+      insideSelector: string;
+      renderModal: (isOpen: boolean, onClose: () => void) => React.ReactElement;
+    };
+
+    const sampleVenue = VENUES[0];
+    const cases: ModalCase[] = [
+      {
+        name: 'ImproveModal',
+        closeButtonSelector: 'button[aria-label="Close feedback modal"]',
+        insideSelector: '#improve-note-input',
+        renderModal: (isOpen, onClose) => (
+          <ImproveModal isOpen={isOpen} onClose={onClose} surface="header" itemId="global" />
+        ),
+      },
+      {
+        name: 'VenueDetailModal',
+        closeButtonSelector: 'button[aria-label="Close details"]',
+        insideSelector: '#venue-detail-title',
+        renderModal: (isOpen, onClose) => (
+          <VenueDetailModal
+            venue={isOpen ? sampleVenue : null}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            onClose={onClose}
+          />
+        ),
+      },
+      {
+        name: 'WalletModal',
+        closeButtonSelector: 'button[aria-label="Close card wallet dialog"]',
+        insideSelector: '#wallet-modal-title',
+        renderModal: (isOpen, onClose) => (
+          <WalletModal
+            isOpen={isOpen}
+            onClose={onClose}
+            cards={USER_CARDS}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={() => {}}
+            onUpdateCardMultiplier={() => {}}
+            onAddCustomCard={() => {}}
+            onDeleteCustomCard={() => {}}
+            onUpdateValuations={() => {}}
+          />
+        ),
+      },
+      {
+        name: 'HiddenPlacesModal',
+        closeButtonSelector: 'button[aria-label="Close hidden places dialog"]',
+        insideSelector: '#hidden-places-title',
+        renderModal: (isOpen, onClose) => (
+          <HiddenPlacesModal
+            isOpen={isOpen}
+            onClose={onClose}
+            hiddenVenues={[sampleVenue]}
+            onUnhide={() => {}}
+            onRestoreAll={() => {}}
+          />
+        ),
+      },
+    ];
+
+    for (const modalCase of cases) {
+      function Harness() {
+        const [isOpen, setIsOpen] = useState(false);
+        return (
+          <div>
+            <button type="button" data-open-trigger onClick={() => setIsOpen(true)}>
+              Open {modalCase.name}
+            </button>
+            {modalCase.renderModal(isOpen, () => setIsOpen(false))}
+          </div>
+        );
+      }
+
+      const view = mount(<Harness />);
+      await view.render();
+
+      try {
+        const trigger = view.container.querySelector<HTMLButtonElement>('button[data-open-trigger]')!;
+        const openModal = async () => {
+          trigger.focus();
+          await act(async () => {
+            trigger.click();
+          });
+          const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+          assert.ok(dialog, `${modalCase.name} opens`);
+          return dialog;
+        };
+
+        // 1. Inside-to-backdrop drag must NOT close the modal
+        let dialog = await openModal();
+        const insideEl = dialog.querySelector<HTMLElement>(modalCase.insideSelector)!;
+        assert.ok(insideEl, `${modalCase.name} renders inner element`);
+        await act(async () => {
+          dragInsideToBackdrop(insideEl, dialog);
+        });
+        assert.ok(
+          document.querySelector('[role="dialog"]'),
+          `${modalCase.name} stays open after dragging from inside onto the backdrop`
+        );
+
+        // 2. Non-primary (right-click) on backdrop must NOT close or arm a later click
+        await act(async () => {
+          clickBackdrop(dialog, 2);
+        });
+        assert.ok(
+          document.querySelector('[role="dialog"]'),
+          `${modalCase.name} stays open after right-click on backdrop`
+        );
+
+        // 3. Direct primary click on backdrop closes modal and restores focus to trigger
+        const closeBtnBeforeBackdrop = dialog.querySelector<HTMLButtonElement>(modalCase.closeButtonSelector)!;
+        closeBtnBeforeBackdrop.focus();
+        await act(async () => {
+          clickBackdrop(dialog, 0);
+        });
+        assert.equal(
+          document.querySelector('[role="dialog"]'),
+          null,
+          `${modalCase.name} closes on direct primary backdrop click`
+        );
+        assert.equal(
+          document.activeElement,
+          trigger,
+          `${modalCase.name} restores focus to trigger after direct backdrop click`
+        );
+
+        // 4. Close button still closes modal and restores focus
+        dialog = await openModal();
+        const closeBtn = dialog.querySelector<HTMLButtonElement>(modalCase.closeButtonSelector)!;
+        closeBtn.focus();
+        await act(async () => {
+          closeBtn.click();
+        });
+        assert.equal(
+          document.querySelector('[role="dialog"]'),
+          null,
+          `${modalCase.name} closes on close button click`
+        );
+        assert.equal(
+          document.activeElement,
+          trigger,
+          `${modalCase.name} restores focus to trigger after close button click`
+        );
+
+        // 5. Escape closes modal, restores focus, and resets any armed backdrop pointer state
+        dialog = await openModal();
+        const closeBtnBeforeEsc = dialog.querySelector<HTMLButtonElement>(modalCase.closeButtonSelector)!;
+        closeBtnBeforeEsc.focus();
+        await act(async () => {
+          dialog.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        });
+        assert.equal(
+          document.querySelector('[role="dialog"]'),
+          null,
+          `${modalCase.name} closes on Escape`
+        );
+        assert.equal(
+          document.activeElement,
+          trigger,
+          `${modalCase.name} restores focus to trigger after Escape`
+        );
+
+        // Reopen and dispatch a bare click on backdrop (no fresh mousedown): must stay open
+        dialog = await openModal();
+        await act(async () => {
+          dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+        });
+        assert.ok(
+          document.querySelector('[role="dialog"]'),
+          `${modalCase.name} resets armed backdrop state across close/reopen`
+        );
+      } finally {
+        await view.unmount();
+      }
     }
   });
 });
