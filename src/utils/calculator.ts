@@ -117,14 +117,6 @@ export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean
   return clampMultiplier(raw);
 }
 
-export function getCardEffectivePercent(
-  card: CardProfile,
-  isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
-): number {
-  return getEffectiveCardMultiplier(card, isRentDay) * getPointCpp(card.pointType, valuations);
-}
-
 function isPointValuations(value: PointValuations | CalculateOptions | undefined): value is PointValuations {
   return Boolean(value && typeof value === 'object' && 'Amex MR' in value);
 }

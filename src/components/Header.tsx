@@ -2,7 +2,6 @@ import React from 'react';
 import { Sparkles, EyeOff, Navigation, CreditCard, MessageSquarePlus } from 'lucide-react';
 
 interface HeaderProps {
-  userLocation?: { lat: number; lng: number } | null;
   isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;

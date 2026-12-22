@@ -1260,7 +1260,6 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       await act(async () =>
         root.render(
           <Header
-            userLocation={null}
             locationLoading={false}
             onLocateMe={noop}
             isRentDay={true}

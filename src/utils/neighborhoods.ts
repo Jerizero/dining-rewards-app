@@ -39,19 +39,3 @@ export function buildNeighborhoodOptions(
   const sorted = Array.from(unique).sort((a, b) => a.localeCompare(b));
   return ['All', ...sorted] as Neighborhood[];
 }
-
-/**
- * Validate a persisted neighborhood string against the exact selectable options
- * list (after normalizing legacy aliases). Falls back to 'All' if unrecognized.
- */
-export function resolveSavedNeighborhood(
-  saved: string | null | undefined,
-  options: readonly Neighborhood[]
-): Neighborhood {
-  if (!saved) return 'All';
-  const normalized = normalizeNeighborhood(saved);
-  if (!normalized) return 'All';
-  return options.includes(normalized as Neighborhood)
-    ? (normalized as Neighborhood)
-    : 'All';
-}

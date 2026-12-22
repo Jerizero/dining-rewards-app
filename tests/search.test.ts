@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildVenueSearchText,
-  matchesVenueSearch,
+  matchesSearchTokens,
   normalizeSearchQuery,
+  tokenizeSearchQuery,
   type SearchableVenue,
 } from '../src/utils/search';
 import { VENUES } from '../src/data/venues';
@@ -28,7 +29,7 @@ test('normalizeSearchQuery trims outer spaces, collapses repeated whitespace, an
   assert.equal(normalizeSearchQuery(' \t\n '), '');
 });
 
-test('matchesVenueSearch matches across all five venue fields with whitespace and case normalization', () => {
+test('matchesSearchTokens matches across all five venue fields with whitespace and case normalization', () => {
   const precomputed = buildVenueSearchText(sampleVenue);
 
   for (const query of [
@@ -39,19 +40,25 @@ test('matchesVenueSearch matches across all five venue fields with whitespace an
     '  handmade   pasta ',
     '  TUSCAN  TRATTORIA ',
   ]) {
-    assert.equal(matchesVenueSearch(sampleVenue, query), true, `Expected match for ${JSON.stringify(query)}`);
+    const tokens = tokenizeSearchQuery(query);
     assert.equal(
-      matchesVenueSearch(sampleVenue, query, precomputed),
+      matchesSearchTokens(buildVenueSearchText(sampleVenue), tokens),
+      true,
+      `Expected match for ${JSON.stringify(query)}`
+    );
+    assert.equal(
+      matchesSearchTokens(precomputed, tokens),
       true,
       `Expected precomputed match for ${JSON.stringify(query)}`
     );
   }
 
-  assert.equal(matchesVenueSearch(sampleVenue, 'ramen'), false);
-  assert.equal(matchesVenueSearch(sampleVenue, 'ramen', precomputed), false);
+  const ramenTokens = tokenizeSearchQuery('ramen');
+  assert.equal(matchesSearchTokens(buildVenueSearchText(sampleVenue), ramenTokens), false);
+  assert.equal(matchesSearchTokens(precomputed, ramenTokens), false);
 });
 
-test('matchesVenueSearch handles whitespace-only queries, undefined tags, empty descriptions, and field boundaries', () => {
+test('buildVenueSearchText and matchesSearchTokens handle whitespace-only queries, undefined tags, empty descriptions, and field boundaries', () => {
   const sparseVenue: SearchableVenue = {
     name: 'Balthazar',
     cuisine: 'French',
@@ -59,23 +66,24 @@ test('matchesVenueSearch handles whitespace-only queries, undefined tags, empty 
     tags: undefined,
     description: '',
   };
+  const sparseText = buildVenueSearchText(sparseVenue);
 
-  assert.equal(matchesVenueSearch(sparseVenue, ''), true);
-  assert.equal(matchesVenueSearch(sparseVenue, '   \t\n  '), true);
-  assert.equal(matchesVenueSearch(sparseVenue, '  balthazar  '), true);
-  assert.equal(matchesVenueSearch(sparseVenue, ' soho '), true);
-  assert.equal(matchesVenueSearch(sparseVenue, 'french '), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('   \t\n  ')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('  balthazar  ')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery(' soho ')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('french ')), true);
 
-  // NUL field delimiter prevents false matches spanning adjacent fields
-  assert.equal(matchesVenueSearch(sparseVenue, 'balthazar french'), false);
+  // NUL field delimiter prevents false substring matches spanning adjacent fields
+  assert.equal(sparseText.includes('balthazar french'), false);
 });
 
-test('matchesVenueSearch preserves real catalog match counts under leading, trailing, and repeated spaces', () => {
+test('tokenizeSearchQuery and matchesSearchTokens preserve real catalog match counts under leading, trailing, and repeated spaces', () => {
   const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
   const countMatches = (q: string) => {
-    const normalized = normalizeSearchQuery(q);
-    if (!normalized) return VENUES.length;
-    return VENUES.filter((v) => matchesVenueSearch(v, normalized, index.get(v.id))).length;
+    const tokens = tokenizeSearchQuery(q);
+    if (tokens.length === 0) return VENUES.length;
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens)).length;
   };
 
   // Whitespace-only returns all venues

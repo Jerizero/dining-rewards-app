@@ -20,7 +20,6 @@ describe('Header mobile reflow', () => {
     await act(async () =>
       root.render(
         <Header
-          userLocation={null}
           locationLoading={false}
           onLocateMe={() => {}}
           isRentDay={false}
@@ -60,7 +59,6 @@ describe('Header mobile reflow', () => {
     await act(async () =>
       root.render(
         <Header
-          userLocation={null}
           locationLoading={false}
           onLocateMe={() => {}}
           isRentDay={false}

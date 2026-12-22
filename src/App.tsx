@@ -693,7 +693,6 @@ export const App: React.FC = () => {
       <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
-          userLocation={userLocation}
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
