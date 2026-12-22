@@ -163,6 +163,7 @@ export interface Recommendation {
   effectiveValue: string;
   rawPercentValue: number; // For sorting by highest yield
   recommendedCard: string;
+  recommendedCardId?: string;
   details: string[];
   warnings: RecommendationWarning[];
   conflicts: ProgramConflict[];
