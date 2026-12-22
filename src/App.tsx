@@ -872,6 +872,7 @@ export const App: React.FC = () => {
           onDismiss={handleDismissUndo}
           resetKey={activeUndo.actionId}
           announce={false}
+          fallbackFocusRef={mainRef}
         />
       )}
 

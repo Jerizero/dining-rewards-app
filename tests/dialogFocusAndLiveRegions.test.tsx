@@ -638,6 +638,101 @@ describe('Fallback focus restoration and persistent live regions', () => {
     }
   });
 
+  it('restores focus to prior venue link or main#main-content when dismissing UndoToast from inside, and keeps focus on venue card on outside Escape', async () => {
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      const getCards = () => Array.from(view.container.querySelectorAll<HTMLElement>('main article'));
+      const hideFirstVenue = async () => {
+        const hideBtn = getCards()[0].querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
+        hideBtn.focus();
+        await act(async () => {
+          hideBtn.click();
+        });
+      };
+      const getUndoBtn = () =>
+        Array.from(view.container.querySelectorAll<HTMLButtonElement>('button')).find(
+          (b) => b.textContent?.trim() === 'Undo'
+        );
+      const getDismissBtn = () =>
+        view.container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss notification"]');
+
+      // 1. Dismiss notification button click restores focus to previously focused venue link
+      await hideFirstVenue();
+      const cardLink1 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink1.hasAttribute('data-venue-primary-link'), 'focus starts on next venue primary link');
+      const dismissBtn1 = getDismissBtn()!;
+      await act(async () => {
+        dismissBtn1.focus();
+        dismissBtn1.click();
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Dismiss click');
+      assert.equal(document.activeElement, cardLink1, 'Dismiss click restores focus to prior venue link');
+
+      // 2. Escape on Undo button restores focus to previously focused venue link
+      await hideFirstVenue();
+      const cardLink2 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink2.hasAttribute('data-venue-primary-link'));
+      const undoBtn2 = getUndoBtn()!;
+      await act(async () => {
+        undoBtn2.focus();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Escape from Undo');
+      assert.equal(document.activeElement, cardLink2, 'Escape on Undo restores focus to prior venue link');
+
+      // 3. Escape on Dismiss notification after moving from Undo preserves prior venue link
+      await hideFirstVenue();
+      const cardLink3 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink3.hasAttribute('data-venue-primary-link'));
+      const undoBtn3 = getUndoBtn()!;
+      const dismissBtn3 = getDismissBtn()!;
+      await act(async () => {
+        undoBtn3.focus();
+        dismissBtn3.focus();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Escape from Dismiss');
+      assert.equal(
+        document.activeElement,
+        cardLink3,
+        'Escape on Dismiss after tabbing from Undo restores focus to prior venue link'
+      );
+
+      // 4. Direct focus/dismiss without outside relatedTarget falls back to main#main-content
+      await hideFirstVenue();
+      const dismissBtn4 = getDismissBtn()!;
+      await act(async () => {
+        (document.activeElement as HTMLElement)?.blur();
+        dismissBtn4.focus();
+        dismissBtn4.click();
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on direct Dismiss click');
+      assert.equal(
+        document.activeElement?.id,
+        'main-content',
+        'falls back to main#main-content when no outside prior focus exists'
+      );
+
+      // 5. Escape while focused on a venue card dismisses UndoToast without moving focus
+      await hideFirstVenue();
+      const cardLink5 = document.activeElement as HTMLAnchorElement;
+      assert.ok(cardLink5.hasAttribute('data-venue-primary-link'));
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(getDismissBtn(), null, 'UndoToast unmounts on Escape from venue card');
+      assert.equal(
+        document.activeElement,
+        cardLink5,
+        'Escape from venue card dismisses UndoToast without moving focus'
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it('exposes role="status" and aria-atomic="true" on feed results summary and updates full text across filtering, pagination, and zero-result states', async () => {
     const view = mount(<App />);
     await view.render();
