@@ -10,8 +10,11 @@ const NEIGHBORHOOD_ALIASES = {
   Gramercy: 'Gramercy & Murray Hill',
   'Murray Hill': 'Gramercy & Murray Hill',
 };
+function foldDiacritics(value) {
+  return (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
 function normalizeVenueName(name) {
-  return (name || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().replace(/ nyc$/, '');
+  return foldDiacritics(name).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().replace(/ nyc$/, '');
 }
 function validateHttpUrl(raw) {
   if (typeof raw !== 'string') return undefined;
@@ -29,4 +32,4 @@ function normalizeNeighborhood(raw) {
   if (!trimmed) return '';
   return Object.prototype.hasOwnProperty.call(NEIGHBORHOOD_ALIASES, trimmed) ? NEIGHBORHOOD_ALIASES[trimmed] : trimmed;
 }
-module.exports = { NEIGHBORHOOD_ALIASES, normalizeVenueName, validateHttpUrl, normalizeNeighborhood };
+module.exports = { NEIGHBORHOOD_ALIASES, foldDiacritics, normalizeVenueName, validateHttpUrl, normalizeNeighborhood };

@@ -1,4 +1,4 @@
-import { Venue } from '../types';
+import { Venue } from '../src/types';
 
 export const VENUES: Venue[] = [
   // ==========================================

@@ -9,15 +9,154 @@
 
 import { Venue } from '../types';
 import { calculateDistance } from './calculator';
-import { normalizeVenueName } from './sharedHelpers.cjs';
+import { foldDiacritics, normalizeVenueName } from './sharedHelpers.cjs';
 
 const DUPLICATE_RADIUS_MILES = 300 / 1609.34;
+const ADDRESS_DUPLICATE_RADIUS_MILES = 0.15;
 const CENTROID_RADIUS_MILES = 2;
 
 export { normalizeVenueName };
 
+const TRAILING_BRAND_DESCRIPTORS = new Set([
+  'nyc',
+  'ny',
+  'new',
+  'york',
+  'brooklyn',
+  'bk',
+  'manhattan',
+  'queens',
+  'bronx',
+  'lic',
+  'midtown',
+  'downtown',
+  'uptown',
+  'soho',
+  'noho',
+  'nolita',
+  'tribeca',
+  'chelsea',
+  'flatiron',
+  'nomad',
+  'uws',
+  'ues',
+  'les',
+  'east',
+  'west',
+  'village',
+  'williamsburg',
+  'greenpoint',
+  'harlem',
+  'inwood',
+  'astoria',
+  'restaurant',
+  'bar',
+  'lounge',
+  'bistro',
+  'wine',
+  'cafe',
+  'rooftop',
+  'grill',
+  'and',
+]);
+
+const GENERIC_BRAND_TOKENS = new Set([
+  ...TRAILING_BRAND_DESCRIPTORS,
+  'the',
+  'of',
+  'at',
+  'in',
+  'on',
+  'by',
+  'kitchen',
+  'cocktail',
+  'room',
+  'club',
+  'house',
+  'pizza',
+  'pizzeria',
+  'sushi',
+  'ramen',
+  'tacos',
+  'burger',
+  'coffee',
+  'bakery',
+  'market',
+  'deli',
+  'tapas',
+  'taverna',
+  'ristorante',
+  'trattoria',
+  'steakhouse',
+]);
+
 function hasStreetAddress(v: Venue): boolean {
   return /^\d+\s/.test(v.address.trim());
+}
+
+export function normalizeStreetAddress(address: string): string {
+  const street = foldDiacritics(address.split(',')[0] || '').trim().toLowerCase();
+  if (!/^\d+(?:-\d+)?[a-z]?\s/i.test(street)) return '';
+  return street
+    .replace(/^(\d+)\s*-\s*(\d+)\b/, '$1$2')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\b(\d+)(?:st|nd|rd|th)\b/g, '$1')
+    .replace(/\bwest\b/g, 'w')
+    .replace(/\beast\b/g, 'e')
+    .replace(/\bnorth\b/g, 'n')
+    .replace(/\bsouth\b/g, 's')
+    .replace(/\bstreet\b/g, 'st')
+    .replace(/\bavenue\b/g, 'ave')
+    .replace(/\bboulevard\b/g, 'blvd')
+    .replace(/\broad\b/g, 'rd')
+    .replace(/\bplace\b/g, 'pl')
+    .replace(/\bplaza\b/g, 'plz')
+    .replace(/\blane\b/g, 'ln')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractCanonicalBrandTokens(name: string): string[] {
+  const primary = name.split(/\s+[-–—@]\s+|\s*[-–—]\s+/)[0];
+  const cleaned = foldDiacritics(primary)
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[&+]/g, ' and ')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^the\s+/, '')
+    .replace(/\s+the$/, '');
+
+  const tokens = cleaned ? cleaned.split(' ') : [];
+  while (tokens.length > 1 && TRAILING_BRAND_DESCRIPTORS.has(tokens[tokens.length - 1])) {
+    const remaining = tokens.slice(0, -1);
+    if (!remaining.some((t) => /[a-z]/.test(t))) break;
+    tokens.pop();
+  }
+  return tokens;
+}
+
+function brandsMatch(nameA: string, nameB: string): boolean {
+  const tokensA = extractCanonicalBrandTokens(nameA);
+  const tokensB = extractCanonicalBrandTokens(nameB);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+  if (tokensA.join(' ') === tokensB.join(' ')) return true;
+
+  const [shorter, longer] = tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
+  const longerSet = new Set(longer);
+  if (!shorter.every((t) => longerSet.has(t))) return false;
+  return shorter.some((t) => /[a-z]/.test(t) && !GENERIC_BRAND_TOKENS.has(t));
+}
+
+function addToIndex(index: Map<string, number[]>, key: string, idx: number): void {
+  if (!key) return;
+  const bucket = index.get(key);
+  if (bucket) {
+    if (!bucket.includes(idx)) bucket.push(idx);
+  } else {
+    index.set(key, [idx]);
+  }
 }
 
 function programCount(v: Venue): number {
@@ -82,9 +221,11 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
   const kept: Venue[] = [];
   const dropped: DedupeDrop[] = [];
   const byNormalizedName = new Map<string, number[]>();
+  const byStreetAddress = new Map<string, number[]>();
 
   for (const v of venues) {
     const norm = normalizeVenueName(v.name);
+    const streetKey = normalizeStreetAddress(v.address);
     const bucket = byNormalizedName.get(norm);
     const vHasStreet = hasStreetAddress(v);
 
@@ -103,20 +244,33 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
       }
     }
 
+    if (twinIndex === -1 && streetKey) {
+      const addressBucket = byStreetAddress.get(streetKey);
+      if (addressBucket) {
+        for (const idx of addressBucket) {
+          const k = kept[idx];
+          const miles = calculateDistance(k.lat, k.lng, v.lat, v.lng);
+          if (miles <= ADDRESS_DUPLICATE_RADIUS_MILES && brandsMatch(k.name, v.name)) {
+            twinIndex = idx;
+            break;
+          }
+        }
+      }
+    }
+
     if (twinIndex === -1) {
       const nextIndex = kept.length;
       kept.push(v);
-      if (bucket) {
-        bucket.push(nextIndex);
-      } else {
-        byNormalizedName.set(norm, [nextIndex]);
-      }
+      addToIndex(byNormalizedName, norm, nextIndex);
+      addToIndex(byStreetAddress, streetKey, nextIndex);
       continue;
     }
 
     const winner = richerVenue(kept[twinIndex], v);
     const loser = winner === kept[twinIndex] ? v : kept[twinIndex];
     kept[twinIndex] = mergeVenues(winner, loser);
+    addToIndex(byNormalizedName, norm, twinIndex);
+    addToIndex(byStreetAddress, streetKey, twinIndex);
     dropped.push({ keptId: winner.id, droppedId: loser.id, name: winner.name });
   }
   return { venues: kept, dropped };
