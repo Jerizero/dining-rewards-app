@@ -223,7 +223,10 @@ test('wallet consistency audit: all deduplicated catalog venues have zero contra
   ];
   const emptyWallet = noBiltNoAmex.map((c) => ({ ...c, enabled: false }));
 
-  assert.ok(VENUES.length >= 3400, `expected >= 3400 deduplicated venues, got ${VENUES.length}`);
+  assert.ok(
+    VENUES.length + VENUE_DEDUPE_DROPS.length >= 3400 && VENUES.length >= 3200,
+    `expected >= 3400 catalog venues (>= 3200 after dedupe), got ${VENUES.length} kept + ${VENUE_DEDUPE_DROPS.length} dropped`
+  );
 
   const contradictions: string[] = [];
   for (const venue of VENUES) {
@@ -331,19 +334,34 @@ test('terms line: muted flags staleness, hidden withholds numbers and names the 
 
 
 // JER-788 piece 2: Near Me never invents a position
-import { locationOutcome, requestLocation, LOCATION_OFF_NOTICE } from '../src/utils/location';
+import {
+  locationOutcome,
+  requestLocation,
+  LOCATION_OFF_NOTICE,
+  LOCATION_UNAVAILABLE_NOTICE,
+  LOCATION_TIMEOUT_NOTICE,
+  LOCATION_ERROR_NOTICE,
+} from '../src/utils/location';
 
 test('granted location sorts closest with no notice', () => {
   const o = locationOutcome({ kind: 'granted', lat: 40.7, lng: -74.0 });
   assert.deepEqual(o.userLocation, { lat: 40.7, lng: -74.0 });
   assert.equal(o.notice, null);
+  assert.equal(o.canRetry, false);
 });
 
-test('denied, unavailable and error keep the list and say so', () => {
-  for (const kind of ['denied', 'unavailable', 'error'] as const) {
+test('denied, unavailable, timeout and error keep the list and return distinct notices', () => {
+  const cases = [
+    { kind: 'denied' as const, notice: LOCATION_OFF_NOTICE, canRetry: true },
+    { kind: 'unavailable' as const, notice: LOCATION_UNAVAILABLE_NOTICE, canRetry: false },
+    { kind: 'timeout' as const, notice: LOCATION_TIMEOUT_NOTICE, canRetry: true },
+    { kind: 'error' as const, notice: LOCATION_ERROR_NOTICE, canRetry: true },
+  ];
+  for (const { kind, notice, canRetry } of cases) {
     const o = locationOutcome({ kind });
     assert.equal(o.userLocation, null);
-    assert.equal(o.notice, LOCATION_OFF_NOTICE);
+    assert.equal(o.notice, notice);
+    assert.equal(o.canRetry, canRetry);
   }
 });
 
@@ -356,6 +374,10 @@ test('requestLocation maps browser outcomes, never fabricates coordinates', asyn
     getCurrentPosition: (_ok, err) => err({ code: 1, PERMISSION_DENIED: 1 }),
   });
   assert.deepEqual(denied, { kind: 'denied' });
+  const timedOut = await requestLocation({
+    getCurrentPosition: (_ok, err) => err({ code: 3, PERMISSION_DENIED: 1, TIMEOUT: 3 }),
+  });
+  assert.deepEqual(timedOut, { kind: 'timeout' });
   const failed = await requestLocation({
     getCurrentPosition: (_ok, err) => err({ code: 2, PERMISSION_DENIED: 1 }),
   });
@@ -660,6 +682,184 @@ test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, ce
   assert.equal(largeRes.dropped[0].keptId, 'perf-1234-dup');
   assert.equal(largeRes.dropped[0].droppedId, 'perf-1234');
   assert.ok(elapsed < 250, `Expected linear-time dedupe under 250ms, got ${elapsed.toFixed(1)}ms`);
+});
+
+test('normalizeVenueName folds Unicode diacritics with NFD while preserving existing ASCII outputs', () => {
+  assert.equal(normalizeVenueName('Ánimo!'), 'animo');
+  assert.equal(normalizeVenueName('Animo!'), 'animo');
+  assert.equal(normalizeVenueName('Festivál'), 'festival');
+  assert.equal(normalizeVenueName('Festival'), 'festival');
+  assert.equal(normalizeVenueName('MáLà Project - East Village'), 'mala project east village');
+  assert.equal(normalizeVenueName('MaLa Project - East Village'), 'mala project east village');
+  assert.equal(normalizeVenueName("L'Artusi"), 'l artusi');
+  assert.equal(normalizeVenueName('Pesce lulu Seafood Kitchen NYC'), 'pesce lulu seafood kitchen');
+});
+
+test('dedupeVenues merges diacritic, apostrophe/ampersand, suffix, and three-way chained same-address variants', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'desc',
+    hours: [],
+  };
+
+  // Diacritic pair
+  const animoRes = dedupeVenues([
+    { ...base, id: 'nimo', name: 'Ánimo!', address: '1004 2nd Avenue, New York, NY 10022', lat: 40.7568, lng: -73.9668, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'animo', name: 'Animo!', address: '1004 2nd Ave, New York, NY 10022', lat: 40.7569, lng: -73.9671, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(animoRes.venues.length, 1);
+  assert.equal(animoRes.venues[0].inKind?.available, true);
+  assert.equal(animoRes.venues[0].bilt?.available, true);
+
+  // Apostrophe and ampersand variants
+  const vacationRes = dedupeVenues([
+    { ...base, id: 'vacation-s', name: "Vacation's", address: '48 Cypress Avenue, Brooklyn, NY 11237', lat: 40.7083, lng: -73.9203, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'vacations-bar-rooftop', name: 'Vacations Bar & Rooftop', address: '48 Cypress Ave, New York City, NY 11237', lat: 40.7084, lng: -73.9204, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(vacationRes.venues.length, 1);
+  assert.equal(vacationRes.venues[0].inKind?.available, true);
+  assert.equal(vacationRes.venues[0].seated?.available, true);
+  assert.equal(vacationRes.venues[0].bilt?.available, true);
+
+  const butcherRes = dedupeVenues([
+    { ...base, id: 'tbd-1', name: "The Butcher's Daughter", address: '271 Metropolitan Ave., New York, NY 11211', lat: 40.7149, lng: -73.9585, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'tbd-2', name: 'The Butchers Daughter - Williamsburg', address: '271 Metropolitan Ave, Brooklyn, NY 11211', lat: 40.7147, lng: -73.9585, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(butcherRes.venues.length, 1);
+  assert.equal(butcherRes.venues[0].inKind?.available, true);
+  assert.equal(butcherRes.venues[0].bilt?.available, true);
+
+  // Suffix variants: Hutong, Ivan Ramen, Starchild Rooftop
+  const suffixRes = dedupeVenues([
+    { ...base, id: 'hutong-1', name: 'Hutong', address: '731 Lexington Ave, New York, NY 10022', lat: 40.7618, lng: -73.9688, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+    { ...base, id: 'hutong-2', name: 'Hutong New York', address: '731 Lexington Ave, New York, NY 10022', lat: 40.7617, lng: -73.9675, seated: { available: true, rewardPercentage: 20, bookingRequired: false } },
+    { ...base, id: 'ivan-1', name: 'Ivan Ramen', address: '25 Clinton Street, New York, NY 10002', lat: 40.7206, lng: -73.9845, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'ivan-2', name: 'Ivan Ramen - Clinton St.', address: '25 Clinton St, New York, NY 10002', lat: 40.7205, lng: -73.9846, seated: { available: true, rewardPercentage: 18, bookingRequired: false } },
+    { ...base, id: 'starchild-1', name: 'Starchild Rooftop', address: '305 West 48th Street, New York, NY 10036', lat: 40.7614, lng: -73.9876, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 100 } },
+    { ...base, id: 'starchild-2', name: 'Starchild Rooftop Bar & Lounge', address: '305 W 48th St, New York, NY 10036', lat: 40.7614, lng: -73.9874, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(suffixRes.venues.length, 3);
+  assert.equal(suffixRes.dropped.length, 3);
+  const mergedStarchild = suffixRes.venues.find((v) => /starchild/i.test(v.name));
+  assert.ok(mergedStarchild);
+  assert.equal(mergedStarchild.inKind?.available, true);
+  assert.equal(mergedStarchild.seated?.available, true);
+  assert.equal(mergedStarchild.bilt?.available, true);
+  assert.equal(mergedStarchild.blackbird?.available, true);
+
+  // Three-way chained merge: Amelie at 566 Amsterdam Ave
+  const amelieRes = dedupeVenues([
+    { ...base, id: 'amelie-1', name: 'Amelie Bistro & Wine Bar - Upper West Side', address: '566 Amsterdam Ave, New York, NY 10024', lat: 40.7888, lng: -73.9746, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'amelie-2', name: 'Amelie Wine Bar - Upper West Side', address: '566 Amsterdam Ave, New York City, NY 10024', lat: 40.7887, lng: -73.9745, seated: { available: true, rewardPercentage: 18, bookingRequired: false } },
+    { ...base, id: 'amelie-3', name: 'Amelie Wine Bar', address: '566 Amsterdam Ave, New York, NY 10024', lat: 40.7886, lng: -73.9743, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(amelieRes.venues.length, 1);
+  assert.equal(amelieRes.dropped.length, 2);
+  assert.equal(amelieRes.venues[0].inKind?.available, true);
+  assert.equal(amelieRes.venues[0].seated?.available, true);
+  assert.equal(amelieRes.venues[0].bilt?.available, true);
+});
+
+test('dedupeVenues keeps food hall vendors, shared-address neighbors, sibling hotel concepts, and chain branches separate', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'desc',
+    hours: [],
+  };
+
+  // Food hall vendors at 601 Lexington Ave
+  const hughRes = dedupeVenues([
+    { ...base, id: 'maman-hugh', name: 'Maman - The Hugh', address: '601 Lexington Ave, New York, NY 10022', lat: 40.7584, lng: -73.9698, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'alidoro-hugh', name: 'Alidoro - The Hugh', address: '601 Lexington Ave, New York, NY 10022', lat: 40.7586, lng: -73.9704, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(hughRes.venues.length, 2);
+  assert.equal(hughRes.dropped.length, 0);
+
+  // Shared-address neighbors at 19 Kenmare St
+  const kenmareRes = dedupeVenues([
+    { ...base, id: 'otwo-nolita', name: 'Only the Wild Ones - Nolita', address: '19 Kenmare Street, New York, NY 10012', lat: 40.7207, lng: -73.9947, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'tbd-nolita', name: "The Butcher's Daughter - Nolita", address: '19 Kenmare St., New York, NY 10012', lat: 40.7207, lng: -73.9946, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+  ]);
+  assert.equal(kenmareRes.venues.length, 2);
+  assert.equal(kenmareRes.dropped.length, 0);
+
+  // Sibling hotel concepts at 305 W 48th St and 22 E 29th St
+  const hotelRes = dedupeVenues([
+    { ...base, id: 'rosevale-cocktail', name: 'Rosevale Cocktail Room', address: '305 W 48th St, New York, NY 10036', lat: 40.7614, lng: -73.9876, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'rosevale-kitchen', name: 'Rosevale Kitchen', address: '305 West 48th Street, New York, NY 10036', lat: 40.7614, lng: -73.9876, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...base, id: 'the-seville', name: 'The Seville', address: '22 East 29th Street, New York, NY 10016', lat: 40.7445, lng: -73.9852, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'lobby-seville', name: 'Lobby Bar @ Hotel Seville', address: '22 East 29th Street, New York, NY 10016', lat: 40.7445, lng: -73.9852, inKind: { available: true, bonusPercentage: 20 } },
+  ]);
+  assert.equal(hotelRes.venues.length, 4);
+  assert.equal(hotelRes.dropped.length, 0);
+
+  // Pure street-number collision guard and multi-branch chain at different addresses
+  const branchAndNumberRes = dedupeVenues([
+    { ...base, id: '138-bk-bar', name: '138 BK Bar', address: '138 Havemeyer Street, Brooklyn, NY 11211', lat: 40.713, lng: -73.957, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'cantina-138', name: 'CANTINA 138', address: '138 Havemeyer St, New York City, NY 11211', lat: 40.713, lng: -73.957, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...base, id: 'mala-ev', name: 'MáLà Project - East Village', address: '122 1st Ave., New York, NY 10009', lat: 40.7271, lng: -73.9854, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...base, id: 'mala-gp', name: 'MáLà Project - Greenpoint', address: '603 Manhattan Ave, New York City, NY 11222', lat: 40.7232, lng: -73.9506, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+  ]);
+  assert.equal(branchAndNumberRes.venues.length, 4);
+  assert.equal(branchAndNumberRes.dropped.length, 0);
+});
+
+test('shipped catalog collapses diacritic and same-address duplicates and surfaces merged programs and inKind conflicts', () => {
+  // Diacritic pairs collapse to one venue each with combined programs
+  const animos = VENUES.filter((v) => /animo/i.test(normalizeVenueName(v.name)));
+  assert.equal(animos.length, 1);
+  assert.equal(animos[0].inKind?.available, true);
+  assert.equal(animos[0].seated?.available, true);
+  assert.equal(animos[0].bilt?.available, true);
+  assert.equal(animos[0].blackbird?.available, true);
+  assert.ok(detectVenueConflicts(animos[0]).some((c) => c.programs.includes('inKind')));
+
+  const festivals = VENUES.filter((v) => normalizeVenueName(v.name) === 'festival');
+  assert.equal(festivals.length, 1);
+  assert.equal(festivals[0].inKind?.available, true);
+  assert.equal(festivals[0].bilt?.available, true);
+
+  // Same-address cross-platform duplicates merge cleanly
+  const starchilds = VENUES.filter((v) => /starchild/i.test(v.name));
+  assert.equal(starchilds.length, 1);
+  assert.equal(starchilds[0].inKind?.available, true);
+  assert.equal(starchilds[0].seated?.available, true);
+  assert.equal(starchilds[0].bilt?.available, true);
+  assert.equal(starchilds[0].blackbird?.available, true);
+  assert.ok(detectVenueConflicts(starchilds[0]).some((c) => c.programs.includes('inKind')));
+
+  const hutongs = VENUES.filter((v) => /^hutong\b/i.test(v.name));
+  assert.equal(hutongs.length, 1);
+  assert.equal(hutongs[0].seated?.available, true);
+  assert.equal(hutongs[0].bilt?.available, true);
+  assert.equal(hutongs[0].blackbird?.available, true);
+
+  const ivans = VENUES.filter((v) => /^ivan ramen\b/i.test(v.name));
+  assert.equal(ivans.length, 1);
+  assert.equal(ivans[0].inKind?.available, true);
+  assert.equal(ivans[0].seated?.available, true);
+  assert.equal(ivans[0].bilt?.available, true);
+
+  // Amelie: 2 distinct NYC branches (566 Amsterdam Ave + 22 W 8th St), each merged across platforms
+  const amelies = VENUES.filter((v) => /^amelie\b/i.test(v.name));
+  assert.equal(amelies.length, 2);
+  const amelieUws = amelies.find((v) => /566 amsterdam/i.test(v.address));
+  assert.ok(amelieUws);
+  assert.equal(amelieUws.inKind?.available, true);
+  assert.equal(amelieUws.seated?.available, true);
+  assert.equal(amelieUws.bilt?.available, true);
+
+  // Distinct concepts in multi-tenant buildings remain separate
+  assert.ok(VENUES.some((v) => v.name === 'Maman - The Hugh'));
+  assert.ok(VENUES.some((v) => v.name === 'Alidoro - The Hugh'));
+  assert.ok(VENUES.some((v) => v.name === 'Rosevale Cocktail Room'));
+  assert.ok(VENUES.some((v) => v.name === 'Rosevale Kitchen'));
+  assert.ok(VENUES.some((v) => v.name === 'Only the Wild Ones - Nolita'));
+  assert.ok(VENUES.some((v) => v.name === "The Butcher's Daughter - Nolita"));
 });
 
 test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
@@ -2493,6 +2693,147 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
   );
 });
 
+test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
+  const byId = new Map(VENUES.map((v) => [v.id, v]));
+
+  // Amali: Seated 20% + Amex Gold 8% + Blackbird 2% (200 $FLY) = 30% beats inKind 28%
+  const amali = byId.get('amali');
+  assert.ok(amali, 'Expected Amali in catalog');
+  const amaliRanked = calculateRankedStacks(amali, USER_CARDS, false);
+  const amaliBest = calculateBestStack(amali, USER_CARDS, false);
+  assert.equal(amaliBest.primaryPlatform, 'Seated');
+  assert.equal(amaliBest.rawPercentValue, 30);
+  assert.equal(amaliBest.effectiveValue, '~30% back');
+  assert.match(amaliBest.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(amaliBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
+  const amaliInKind = amaliRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(amaliInKind);
+  assert.equal(amaliInKind.rawPercentValue, 28);
+  assert.doesNotMatch(amaliInKind.directive, /Blackbird/i);
+
+  const amaliBlackbirdScoped = selectScopedStack(amaliRanked, 'Blackbird');
+  assert.equal(amaliBlackbirdScoped.stack.primaryPlatform, 'Blackbird');
+  assert.equal(amaliBlackbirdScoped.stack.rawPercentValue, 10);
+  assert.equal(amaliBlackbirdScoped.higherOverallStack?.primaryPlatform, 'Seated');
+  assert.equal(amaliBlackbirdScoped.higherOverallStack?.rawPercentValue, 30);
+
+  // David Burke Tavern: Seated 13% + Amex Gold 8% + Bilt 3x (5%) + Blackbird 2% (200 $FLY) = 28%
+  const davidBurke = byId.get('david-burke-tavern');
+  assert.ok(davidBurke, 'Expected David Burke Tavern in catalog');
+  const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
+  const dbtSeated = dbtRanked.find((r) => r.primaryPlatform === 'Seated');
+  assert.ok(dbtSeated);
+  assert.equal(dbtSeated.rawPercentValue, 28);
+  assert.equal(dbtSeated.effectiveValue, '~28% back');
+  assert.match(dbtSeated.directive, /linked in Bilt for \+3x/i);
+  assert.match(dbtSeated.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(dbtSeated.details.some((d) => d.includes('+3x Bilt Neighborhood Dining')));
+  assert.ok(dbtSeated.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
+  // Le Pavillon: Resy Rewards 8x MR (16%) + Blackbird 2% (200 $FLY) = 18%
+  const lePavillon = byId.get('le-pavillon');
+  assert.ok(lePavillon, 'Expected Le Pavillon in catalog');
+  const lePavillonBest = calculateBestStack(lePavillon, USER_CARDS, false);
+  assert.equal(lePavillonBest.primaryPlatform, 'Resy Rewards');
+  assert.equal(lePavillonBest.rawPercentValue, 18);
+  assert.equal(lePavillonBest.effectiveValue, '8x MR (~18%)');
+  assert.match(lePavillonBest.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(lePavillonBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
+  const lePavillonBlackbird = selectScopedStack(
+    calculateRankedStacks(lePavillon, USER_CARDS, false),
+    'Blackbird'
+  );
+  assert.equal(lePavillonBlackbird.stack.primaryPlatform, 'Blackbird');
+  assert.equal(lePavillonBlackbird.stack.rawPercentValue, 10);
+});
+
+test('Blackbird stacking controls: omits Blackbird when absent, unavailable, stale, or zero, handles fractional flyPct, and leaks no cards on empty wallet', () => {
+  // Controls: Seated-only and Resy-only without Blackbird
+  const seatedOnly = calculateBestStack(seatedVenue, USER_CARDS, false);
+  assert.equal(seatedOnly.primaryPlatform, 'Seated');
+  assert.equal(seatedOnly.rawPercentValue, 23); // 15% + 8%
+  assert.doesNotMatch(seatedOnly.directive, /Blackbird/i);
+  assert.equal(seatedOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  const resyOnly = calculateBestStack(resyVenue, USER_CARDS, false);
+  assert.equal(resyOnly.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyOnly.rawPercentValue, 16); // 8x MR
+  assert.doesNotMatch(resyOnly.directive, /Blackbird/i);
+  assert.equal(resyOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  // Unavailable or zero-earn Blackbird terms do not stack
+  const unavailableBbSeated: Venue = {
+    ...seatedVenue,
+    blackbird: { available: false, flyEarn: 200 },
+  };
+  const unavailableRes = calculateBestStack(unavailableBbSeated, USER_CARDS, false);
+  assert.equal(unavailableRes.rawPercentValue, 23);
+  assert.doesNotMatch(unavailableRes.directive, /Blackbird/i);
+
+  const zeroFlyResy: Venue = {
+    ...resyVenue,
+    blackbird: { available: true, flyEarn: 0 },
+  };
+  const zeroFlyRes = calculateBestStack(zeroFlyResy, USER_CARDS, false);
+  assert.equal(zeroFlyRes.primaryPlatform, 'Resy Rewards');
+  assert.equal(zeroFlyRes.rawPercentValue, 16);
+  assert.doesNotMatch(zeroFlyRes.directive, /Blackbird/i);
+
+  // Stale (hidden by freshness) Blackbird offer does not stack while fresh Seated/Resy still work
+  const now = new Date('2026-12-06T12:00:00Z');
+  const staleBbVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, verifiedAt: '2026-12-01' },
+    resyRewards: { available: true, bonusMultiplier: 4, verifiedAt: '2026-12-01' },
+    blackbird: { available: true, flyEarn: 200, verifiedAt: '2026-10-01' }, // >45 days -> hidden
+  };
+  const staleRanked = calculateRankedStacks(staleBbVenue, USER_CARDS, false, { asOf: '2026-12-06', now });
+  const staleSeated = staleRanked.find((r) => r.primaryPlatform === 'Seated');
+  const staleResy = staleRanked.find((r) => r.primaryPlatform === 'Resy Rewards');
+  assert.ok(staleSeated && staleResy);
+  assert.equal(staleSeated.rawPercentValue, 23);
+  assert.doesNotMatch(staleSeated.directive, /Blackbird/i);
+  assert.equal(staleResy.rawPercentValue, 16);
+  assert.doesNotMatch(staleResy.directive, /Blackbird/i);
+  assert.equal(staleRanked.some((r) => r.primaryPlatform === 'Blackbird'), false);
+
+  // Fractional flyPct (1.5% and 2.5%) rounds cleanly without floating-point drift
+  const fractionalResy: Venue = {
+    ...resyVenue,
+    blackbird: { available: true, flyEarn: 150 }, // 1.5%
+  };
+  const fractionalResyStack = calculateBestStack(fractionalResy, USER_CARDS, false);
+  assert.equal(fractionalResyStack.rawPercentValue, 17.5);
+  assert.equal(fractionalResyStack.effectiveValue, '8x MR (~17.5%)');
+  assert.ok(fractionalResyStack.details.some((d) => d.includes('+150 $FLY') && d.includes('1.5%')));
+
+  const fractionalSeated: Venue = {
+    ...seatedVenue,
+    blackbird: { available: true, flyEarn: 250 }, // 2.5%
+  };
+  const fractionalSeatedStack = calculateBestStack(fractionalSeated, USER_CARDS, false);
+  assert.equal(fractionalSeatedStack.rawPercentValue, 25.5);
+  assert.equal(fractionalSeatedStack.effectiveValue, '~25.5% back');
+
+  // Empty wallet: Seated + Blackbird (+ Bilt) stacks without leaking any card names
+  const emptyWallet: CardProfile[] = [];
+  const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+  const seatedBbBiltVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+  };
+  const emptyRes = calculateBestStack(seatedBbBiltVenue, emptyWallet, false);
+  assert.equal(emptyRes.primaryPlatform, 'Seated');
+  assert.equal(emptyRes.rawPercentValue, 22); // 15% Seated + 5% Bilt + 2% Blackbird
+  assert.match(emptyRes.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(emptyRes.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+  assert.doesNotMatch([emptyRes.recommendedCard, emptyRes.directive, ...emptyRes.details].join(' '), leakedCard);
+});
+
 test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCards returns defaults', () => {
   const prevStorage = (globalThis as Record<string, unknown>).localStorage;
   const store = new Map<string, string>();
@@ -2527,5 +2868,93 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
     assert.equal(loadPointValuations()['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {
+  const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+  let formatCalls = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function (...args) {
+    formatCalls += 1;
+    return originalFormatToParts.apply(this, args);
+  };
+
+  try {
+    const lunch = [{ days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 15 }];
+    const dinner = [{ days: [5], openHour: 17, closeHour: 26 }];
+
+    // Fresh unique timestamp (with non-zero ms) to guarantee an initial cache miss:
+    // Friday, Aug 14 2026 12:30:00.123 PM EDT = 2026-08-14T16:30:00.123Z
+    const sharedDate = new Date('2026-08-14T16:30:00.123Z');
+    const sameTimestampCopy = new Date(sharedDate.getTime());
+
+    for (let i = 0; i < 20; i++) {
+      assert.equal(isOpenNow(lunch, sharedDate), true);
+      assert.equal(isOpenNow(dinner, sharedDate), false);
+    }
+    assert.equal(isOpenNow(lunch, sameTimestampCopy), true);
+    assert.equal(isNycRentDay(sharedDate), false);
+    assert.equal(formatCalls, 1, 'Expected formatToParts to run once for repeated calls with the same timestamp');
+
+    // Different timestamp triggers a new formatToParts call (Sat Aug 15 2026 1:30 AM EDT -> Fri overnight carryover)
+    const overnightDate = new Date('2026-08-15T05:30:00.123Z');
+    assert.equal(isOpenNow(dinner, overnightDate), true);
+    assert.equal(isOpenNow(lunch, overnightDate), false);
+    assert.equal(formatCalls, 2, 'Expected formatToParts to run again when timestamp changes');
+
+    // Repeated calls with the new timestamp hit the cache
+    assert.equal(isOpenNow(dinner, overnightDate), true);
+    assert.equal(formatCalls, 2);
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
+
+test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transitions, overnight carryover, and invalid Date', () => {
+  const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+  let formatCalls = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function (...args) {
+    formatCalls += 1;
+    return originalFormatToParts.apply(this, args);
+  };
+
+  try {
+    const sundayEarly = [{ days: [0], openHour: 2.5, closeHour: 5 }]; // Sun 2:30 AM -> 5:00 AM ET
+    const satOvernight = [{ days: [6], openHour: 20, closeHour: 26 }]; // Sat 8:00 PM -> Sun 2:00 AM ET
+
+    // Mutating the same Date instance via setTime must bust the cache:
+    // Spring-forward 2026-03-08: 06:59:00.321Z = Sun 1:59 AM EST (inside Sat overnight, before Sun 2:30 AM)
+    const mutableDate = new Date('2026-03-08T06:59:00.321Z');
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(isOpenNow(sundayEarly, mutableDate), false);
+    assert.equal(formatCalls, 1);
+
+    // 2 minutes later across spring-forward: 07:01:00.321Z = Sun 3:01 AM EDT (past Sat overnight, inside Sun 2:30-5 AM)
+    mutableDate.setTime(Date.parse('2026-03-08T07:01:00.321Z'));
+    assert.equal(isOpenNow(satOvernight, mutableDate), false);
+    assert.equal(isOpenNow(sundayEarly, mutableDate), true);
+    assert.equal(formatCalls, 2);
+
+    // Fall-back 2026-11-01 (Rent Day!): 04:30:00.321Z = Sun Nov 1 12:30 AM EDT (inside Sat overnight & Rent Day)
+    mutableDate.setTime(Date.parse('2026-11-01T04:30:00.321Z'));
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(isNycRentDay(mutableDate), true);
+    assert.equal(formatCalls, 3);
+
+    // Fall-back 2026-11-01: 06:30:00.321Z = Sun Nov 1 1:30 AM EST (repeated 1:30 AM hour, still inside Sat overnight)
+    mutableDate.setTime(Date.parse('2026-11-01T06:30:00.321Z'));
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(isOpenNow(sundayEarly, mutableDate), false);
+    assert.equal(formatCalls, 4);
+
+    // Invalid Date still throws RangeError and does not corrupt the cached valid timestamp
+    const invalidDate = new Date('invalid');
+    assert.throws(() => isOpenNow(satOvernight, invalidDate), RangeError);
+    assert.throws(() => isNycRentDay(invalidDate), RangeError);
+    const callsAfterInvalid = formatCalls;
+    assert.equal(isOpenNow(satOvernight, mutableDate), true);
+    assert.equal(formatCalls, callsAfterInvalid, 'Expected valid cached entry to remain intact after invalid Date');
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
 });
