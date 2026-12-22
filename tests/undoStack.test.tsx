@@ -31,6 +31,7 @@ function createMemoryStorage(options?: { throwOnSet?: boolean }) {
 
 describe('App LIFO undo stack and storage fallback', () => {
   const originalConsoleError = console.error;
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   let container: HTMLDivElement;
 
   beforeEach(() => {
@@ -46,6 +47,11 @@ describe('App LIFO undo stack and storage fallback', () => {
 
   afterEach(() => {
     console.error = originalConsoleError;
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
     container.remove();
   });
 
@@ -281,6 +287,95 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit with malformed JSON');
     assert.equal(getHiddenTrigger(), null, 'malformed JSON falls back to 0 hidden venues');
     assert.ok(getHideButtons().length > 0, 'venue cards render normally with malformed JSON');
+
+    await act(async () => root.unmount());
+  });
+
+  it('hides the header badge and prunes localStorage when stored hidden IDs are all orphaned', async () => {
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify(['removed-venue-1', 'removed-venue-2'])
+    );
+
+    const phases: string[] = [];
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
+        <React.Profiler id="App" onRender={(_id, phase) => { phases.push(phase); }}>
+          <App />
+        </React.Profiler>
+      )
+    );
+
+    assert.deepEqual(phases, ['mount'], 'App should mount in a single commit when pruning orphaned IDs');
+    assert.equal(getHiddenTrigger(), null, 'header badge should be hidden when all stored IDs are orphaned');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([]),
+      'orphaned IDs should be pruned from localStorage'
+    );
+
+    await act(async () => root.unmount());
+  });
+
+  it('reconciles duplicate and orphaned stored hidden IDs and clears cleanly after unhiding', async () => {
+    const validVenue = VENUES[0];
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify([validVenue.id, 'removed-venue-1', validVenue.id])
+    );
+
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    // Header badge reflects only the single unique valid hidden venue.
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([validVenue.id])
+    );
+
+    // Open HiddenPlacesModal and verify modal count matches header badge.
+    await act(async () => getHiddenTrigger()!.click());
+    const unhideButtons = Array.from(container.querySelectorAll('[role="dialog"] button')).filter(
+      (b) => b.textContent?.trim() === 'Unhide'
+    ) as HTMLButtonElement[];
+    assert.equal(unhideButtons.length, 1, 'modal lists the single valid hidden venue');
+
+    // Unhide the valid venue -> header badge disappears cleanly.
+    await act(async () => unhideButtons[0].click());
+    assert.equal(getHiddenTrigger(), null, 'header badge disappears after unhiding the only valid venue');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([])
+    );
+
+    await act(async () => root.unmount());
+  });
+
+  it('keeps header badge aligned with modal list on cross-tab storage event with orphaned and duplicate IDs', async () => {
+    const validVenue = VENUES[0];
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    assert.equal(getHiddenTrigger(), null);
+
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify(['stale-tab-orphan', validVenue.id, validVenue.id])
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+      );
+    });
+
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([validVenue.id])
+    );
 
     await act(async () => root.unmount());
   });

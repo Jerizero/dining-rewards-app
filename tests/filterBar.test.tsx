@@ -1,12 +1,12 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useState } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
-import { normalizeNeighborhood } from '../src/utils/neighborhoods';
+import { classifyOutsideNycRegion, normalizeNeighborhood } from '../src/utils/neighborhoods';
 import type { SortMode } from '../src/types';
 
 function renderFilterBar(
@@ -193,7 +193,8 @@ describe('NYC-only default scope, grouped areas, and regional recovery', () => {
       assert.equal(toggle.getAttribute('aria-pressed'), 'false');
       await act(async () => fire(area, 'New Jersey', 'change'));
       assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-      assert.match(container.querySelector('main')!.textContent!, /of 518 spots/);
+      const njCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) === 'Outside NYC' && classifyOutsideNycRegion(v.address) === 'New Jersey').length;
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${njCount} spots`));
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -212,7 +213,8 @@ describe('NYC-only default scope, grouped areas, and regional recovery', () => {
       assert.equal(container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'Outside NYC');
       const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
       assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-      assert.match(container.querySelector('main')!.textContent!, /of 758 spots/);
+      const outsideCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) === 'Outside NYC').length;
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${outsideCount} spots`));
     } finally {
       await act(async () => root.unmount());
       container.remove();
