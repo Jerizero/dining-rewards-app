@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CARDS_STORAGE_KEY,
+  CARDS_V2_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
   getHiddenVenueIds,
@@ -9,6 +10,7 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
   resetHiddenVenues,
+  saveWalletCards,
   unhideVenue,
 } from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
@@ -165,6 +167,11 @@ describe('storage wallet confirmation helpers', () => {
     clearAppStorage();
     assert.equal(storage.getItem(CARDS_STORAGE_KEY), null);
     assert.equal(isWalletConfirmed(), false);
+    saveWalletCards(USER_CARDS);
+    assert.notEqual(storage.getItem(CARDS_V2_KEY), null);
+    assert.equal(isWalletConfirmed(), true);
+    clearAppStorage();
+    assert.equal(storage.getItem(CARDS_V2_KEY), null);
   });
 
   it('catches localStorage errors in isWalletConfirmed, markWalletConfirmed, and clearAppStorage', () => {
