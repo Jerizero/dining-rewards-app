@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, Copy, ExternalLink, Flag, Loader2, MessageSquarePlus, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Flag, LoaderCircle, MessageSquarePlus, TriangleAlert, X } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   FEEDBACK_APP_ID,
@@ -186,7 +186,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
         typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : undefined,
     });
 
-  const handleSubmit = async (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.SyntheticEvent<HTMLFormElement>) => {
     if (e) e.preventDefault();
     if (submitting || abortControllerRef.current !== null) return;
     if (isTextTooShort || isTextTooLong) {
@@ -510,7 +510,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                   className="rounded-xl bg-amber-950/50 border border-amber-500/50 p-3 space-y-2.5"
                 >
                   <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                    <TriangleAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-amber-200">
                         Could not submit directly - copy report below
@@ -576,7 +576,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                       : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 motion-safe:active:scale-95'
                   }`}
                 >
-                  {submitting && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}
+                  {submitting && <LoaderCircle className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}
                   <span>
                     {submitting ? 'Sending...' : failedState ? 'Retry submit' : 'Submit'}
                   </span>

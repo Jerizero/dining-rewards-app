@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { clearAppStorage } from '../utils/storage';
 
 interface AppErrorBoundaryProps {
@@ -53,7 +53,7 @@ export class AppErrorBoundary extends React.Component<
       >
         <div className="w-full max-w-md bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 text-center shadow-2xl">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto mb-4">
-            <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />
+            <TriangleAlert className="w-6 h-6 text-amber-400" aria-hidden="true" />
           </div>
           <h1 className="text-lg font-bold text-white text-balance">
             Something went wrong

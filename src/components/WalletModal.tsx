@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X, CreditCard, Check, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
+import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
@@ -64,7 +64,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     setEditingCardId(null);
   };
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) return;
@@ -182,7 +182,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 role="status"
                 className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200"
               >
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>All cards are off. Rankings fall back to all configured cards until you enable at least one.</span>
               </div>
             )}
@@ -260,7 +260,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         title="Remove custom card"
                         className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Trash className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                     <button

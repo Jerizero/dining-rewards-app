@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2 } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 
 interface FilterBarProps {
@@ -160,7 +160,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             title={locationLoading ? 'Locating...' : 'Toggle sort order'}
           >
             {locationLoading ? (
-              <Loader2 className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
+              <LoaderCircle className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
             ) : (
               <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
             )}
