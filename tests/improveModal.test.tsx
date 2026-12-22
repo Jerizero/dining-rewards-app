@@ -840,6 +840,86 @@ describe('ImproveModal', () => {
       container.remove();
     }
   });
+
+  it('preserves typed note and selected chips on inside-to-backdrop drag while direct backdrop click closes and resets on reopen', async () => {
+    function Harness() {
+      const [isOpen, setIsOpen] = useState(true);
+      return (
+        <div>
+          <button type="button" data-reopen onClick={() => setIsOpen(true)}>
+            Reopen
+          </button>
+          <ImproveModal isOpen={isOpen} onClose={() => setIsOpen(false)} surface="header" itemId="global" />
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      assert.ok(dialog, 'ImproveModal renders open');
+
+      const chipBtn = dialog.querySelector<HTMLButtonElement>('fieldset button[aria-pressed]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      await act(async () => {
+        chipBtn.click();
+        typeInto(textarea, 'Keep this unsaved draft note');
+      });
+      assert.equal(chipBtn.getAttribute('aria-pressed'), 'true', 'quick chip is selected');
+      assert.equal(textarea.value, 'Keep this unsaved draft note', 'note text is entered');
+
+      // Drag from inside textarea onto the backdrop overlay
+      await act(async () => {
+        textarea.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
+
+      assert.ok(document.querySelector('[role="dialog"]'), 'ImproveModal remains open after backdrop drag');
+      assert.equal(
+        document.querySelector<HTMLTextAreaElement>('#improve-note-input')?.value,
+        'Keep this unsaved draft note',
+        'typed note is preserved after inside-to-backdrop drag'
+      );
+      assert.equal(
+        document.querySelectorAll('[role="dialog"] fieldset button[aria-pressed="true"]').length,
+        1,
+        'selected quick chip is preserved after inside-to-backdrop drag'
+      );
+
+      // Direct primary click on the backdrop overlay closes the modal
+      await act(async () => {
+        dialog.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
+      assert.equal(document.querySelector('[role="dialog"]'), null, 'direct backdrop click closes ImproveModal');
+
+      // Intentional reopen starts with a clean form
+      const reopenBtn = container.querySelector<HTMLButtonElement>('button[data-reopen]')!;
+      await act(async () => {
+        reopenBtn.click();
+      });
+      assert.equal(
+        document.querySelector<HTMLTextAreaElement>('#improve-note-input')?.value,
+        '',
+        'reopening after intentional close resets the note'
+      );
+      assert.equal(
+        document.querySelectorAll('[role="dialog"] fieldset button[aria-pressed="true"]').length,
+        0,
+        'reopening after intentional close clears selected chips'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {

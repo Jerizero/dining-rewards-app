@@ -6,8 +6,11 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import { ImproveModal } from '../src/components/ImproveModal';
+import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { WalletModal } from '../src/components/WalletModal';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
-import { VENUES } from '../src/data/venues';
+import { USER_CARDS, VENUES } from '../src/data/venues';
+import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 
 function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto =
@@ -819,6 +822,201 @@ describe('Fallback focus restoration and persistent live regions', () => {
       );
     } finally {
       await view.unmount();
+    }
+  });
+
+  it('keeps all four modals open on inside-to-backdrop drag while preserving direct backdrop click, close button, Escape, and focus restoration', async () => {
+    const dragInsideToBackdrop = (inside: HTMLElement, backdrop: HTMLElement) => {
+      inside.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      backdrop.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      backdrop.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+    };
+
+    const clickBackdrop = (backdrop: HTMLElement, button = 0) => {
+      backdrop.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button }));
+      backdrop.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button }));
+      backdrop.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button }));
+    };
+
+    type ModalCase = {
+      name: string;
+      closeButtonSelector: string;
+      insideSelector: string;
+      renderModal: (isOpen: boolean, onClose: () => void) => React.ReactElement;
+    };
+
+    const sampleVenue = VENUES[0];
+    const cases: ModalCase[] = [
+      {
+        name: 'ImproveModal',
+        closeButtonSelector: 'button[aria-label="Close feedback modal"]',
+        insideSelector: '#improve-note-input',
+        renderModal: (isOpen, onClose) => (
+          <ImproveModal isOpen={isOpen} onClose={onClose} surface="header" itemId="global" />
+        ),
+      },
+      {
+        name: 'VenueDetailModal',
+        closeButtonSelector: 'button[aria-label="Close details"]',
+        insideSelector: '#venue-detail-title',
+        renderModal: (isOpen, onClose) => (
+          <VenueDetailModal
+            venue={isOpen ? sampleVenue : null}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            onClose={onClose}
+          />
+        ),
+      },
+      {
+        name: 'WalletModal',
+        closeButtonSelector: 'button[aria-label="Close card wallet dialog"]',
+        insideSelector: '#wallet-modal-title',
+        renderModal: (isOpen, onClose) => (
+          <WalletModal
+            isOpen={isOpen}
+            onClose={onClose}
+            cards={USER_CARDS}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={() => {}}
+            onUpdateCardMultiplier={() => {}}
+            onAddCustomCard={() => {}}
+            onDeleteCustomCard={() => {}}
+            onUpdateValuations={() => {}}
+          />
+        ),
+      },
+      {
+        name: 'HiddenPlacesModal',
+        closeButtonSelector: 'button[aria-label="Close hidden places dialog"]',
+        insideSelector: '#hidden-places-title',
+        renderModal: (isOpen, onClose) => (
+          <HiddenPlacesModal
+            isOpen={isOpen}
+            onClose={onClose}
+            hiddenVenues={[sampleVenue]}
+            onUnhide={() => {}}
+            onRestoreAll={() => {}}
+          />
+        ),
+      },
+    ];
+
+    for (const modalCase of cases) {
+      function Harness() {
+        const [isOpen, setIsOpen] = useState(false);
+        return (
+          <div>
+            <button type="button" data-open-trigger onClick={() => setIsOpen(true)}>
+              Open {modalCase.name}
+            </button>
+            {modalCase.renderModal(isOpen, () => setIsOpen(false))}
+          </div>
+        );
+      }
+
+      const view = mount(<Harness />);
+      await view.render();
+
+      try {
+        const trigger = view.container.querySelector<HTMLButtonElement>('button[data-open-trigger]')!;
+        const openModal = async () => {
+          trigger.focus();
+          await act(async () => {
+            trigger.click();
+          });
+          const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+          assert.ok(dialog, `${modalCase.name} opens`);
+          return dialog;
+        };
+
+        // 1. Inside-to-backdrop drag must NOT close the modal
+        let dialog = await openModal();
+        const insideEl = dialog.querySelector<HTMLElement>(modalCase.insideSelector)!;
+        assert.ok(insideEl, `${modalCase.name} renders inner element`);
+        await act(async () => {
+          dragInsideToBackdrop(insideEl, dialog);
+        });
+        assert.ok(
+          document.querySelector('[role="dialog"]'),
+          `${modalCase.name} stays open after dragging from inside onto the backdrop`
+        );
+
+        // 2. Non-primary (right-click) on backdrop must NOT close or arm a later click
+        await act(async () => {
+          clickBackdrop(dialog, 2);
+        });
+        assert.ok(
+          document.querySelector('[role="dialog"]'),
+          `${modalCase.name} stays open after right-click on backdrop`
+        );
+
+        // 3. Direct primary click on backdrop closes modal and restores focus to trigger
+        const closeBtnBeforeBackdrop = dialog.querySelector<HTMLButtonElement>(modalCase.closeButtonSelector)!;
+        closeBtnBeforeBackdrop.focus();
+        await act(async () => {
+          clickBackdrop(dialog, 0);
+        });
+        assert.equal(
+          document.querySelector('[role="dialog"]'),
+          null,
+          `${modalCase.name} closes on direct primary backdrop click`
+        );
+        assert.equal(
+          document.activeElement,
+          trigger,
+          `${modalCase.name} restores focus to trigger after direct backdrop click`
+        );
+
+        // 4. Close button still closes modal and restores focus
+        dialog = await openModal();
+        const closeBtn = dialog.querySelector<HTMLButtonElement>(modalCase.closeButtonSelector)!;
+        closeBtn.focus();
+        await act(async () => {
+          closeBtn.click();
+        });
+        assert.equal(
+          document.querySelector('[role="dialog"]'),
+          null,
+          `${modalCase.name} closes on close button click`
+        );
+        assert.equal(
+          document.activeElement,
+          trigger,
+          `${modalCase.name} restores focus to trigger after close button click`
+        );
+
+        // 5. Escape closes modal, restores focus, and resets any armed backdrop pointer state
+        dialog = await openModal();
+        const closeBtnBeforeEsc = dialog.querySelector<HTMLButtonElement>(modalCase.closeButtonSelector)!;
+        closeBtnBeforeEsc.focus();
+        await act(async () => {
+          dialog.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        });
+        assert.equal(
+          document.querySelector('[role="dialog"]'),
+          null,
+          `${modalCase.name} closes on Escape`
+        );
+        assert.equal(
+          document.activeElement,
+          trigger,
+          `${modalCase.name} restores focus to trigger after Escape`
+        );
+
+        // Reopen and dispatch a bare click on backdrop (no fresh mousedown): must stay open
+        dialog = await openModal();
+        await act(async () => {
+          dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+        });
+        assert.ok(
+          document.querySelector('[role="dialog"]'),
+          `${modalCase.name} resets armed backdrop state across close/reopen`
+        );
+      } finally {
+        await view.unmount();
+      }
     }
   });
 });
