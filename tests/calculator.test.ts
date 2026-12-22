@@ -1871,6 +1871,75 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
   }
 });
 
+test('freshness helpers preserve parity for future dates, invalid dates, Date inputs, and oldest verifiedAt tie-breaking', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+
+  // Future dates clamp age to 0 and classify as fresh
+  const futureString = '2026-12-20';
+  const futureDate = new Date('2026-12-20T00:00:00Z');
+  assert.equal(catalogAgeDays(futureString, now), 0);
+  assert.equal(catalogAgeDays(futureDate, now), 0);
+  assert.equal(freshnessState(futureString, now), 'fresh');
+  assert.equal(freshnessState(futureDate, now), 'fresh');
+  assert.equal(venueFreshnessState(baseVenue, futureString, now), 'fresh');
+  assert.equal(venueFreshnessState(baseVenue, futureDate, now), 'fresh');
+  assert.equal(effectiveVerifiedAt(baseVenue, futureDate, now), futureDate);
+
+  // Invalid / NaN dates yield NaN age and classify as hidden
+  const invalidString = 'not-a-date';
+  const invalidDate = new Date('invalid');
+  assert.ok(Number.isNaN(catalogAgeDays(invalidString, now)));
+  assert.ok(Number.isNaN(catalogAgeDays(invalidDate, now)));
+  assert.equal(freshnessState(invalidString, now), 'hidden');
+  assert.equal(freshnessState(invalidDate, now), 'hidden');
+  assert.equal(venueFreshnessState(baseVenue, invalidString, now), 'hidden');
+  assert.equal(venueFreshnessState(baseVenue, invalidDate, now), 'hidden');
+  assert.equal(effectiveVerifiedAt(baseVenue, invalidString, now), invalidString);
+  assert.equal(effectiveVerifiedAt(baseVenue, invalidDate, now), invalidDate);
+
+  const invalidOfferVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: invalidString },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
+  };
+  const invalidOfferEval = evaluateVenueFreshness(invalidOfferVenue, '2026-12-06', now);
+  assert.equal(invalidOfferEval.freshness, 'fresh');
+  assert.equal(venueFreshnessState(invalidOfferVenue, '2026-12-06', now), 'fresh');
+  assert.equal(invalidOfferEval.effectiveVerifiedAt, '2026-12-10');
+  assert.equal(effectiveVerifiedAt(invalidOfferVenue, '2026-12-06', now), '2026-12-10');
+  assert.equal(invalidOfferEval.visibleOffers.inKind, false);
+  assert.equal(invalidOfferEval.visibleOffers.bilt, true);
+
+  // Date inputs across threshold boundaries (14d fresh, 15d muted, 45d muted, 46d hidden)
+  assert.equal(freshnessState(new Date('2026-11-28T12:00:00Z'), now), 'fresh');  // 14d
+  assert.equal(freshnessState(new Date('2026-11-27T12:00:00Z'), now), 'muted');  // 15d
+  assert.equal(freshnessState(new Date('2026-10-28T12:00:00Z'), now), 'muted');  // 45d
+  assert.equal(freshnessState(new Date('2026-10-27T12:00:00Z'), now), 'hidden'); // 46d
+  const dateBoundaryVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const mutedDate = new Date('2026-10-28T12:00:00Z');
+  assert.equal(venueFreshnessState(dateBoundaryVenue, mutedDate, now), 'muted');
+  assert.equal(effectiveVerifiedAt(dateBoundaryVenue, mutedDate, now), mutedDate);
+  assert.equal(
+    venueRewardTermsLine(dateBoundaryVenue, mutedDate, now),
+    evaluateVenueFreshness(dateBoundaryVenue, mutedDate, now).termsLine
+  );
+
+  // Strict < tie-breaking preserves the first offer's verifiedAt when timestamps are equal
+  const tiedVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-05T00:00:00Z' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-05' },
+  };
+  assert.equal(effectiveVerifiedAt(tiedVenue, '2026-12-06', now), '2026-12-05T00:00:00Z');
+  assert.equal(
+    evaluateVenueFreshness(tiedVenue, '2026-12-06', now).effectiveVerifiedAt,
+    '2026-12-05T00:00:00Z'
+  );
+});
+
 test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const noBiltCards: CardProfile[] = [

@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
-import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
+import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -43,7 +43,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   if (!venue) return null;
 
   const open = isOpenNow(venue.hours);
-  const freshness = venueFreshnessState(venue, asOf, now);
+  const { freshness, termsLine } = evaluateVenueFreshness(venue, asOf, now);
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
@@ -51,7 +51,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
 
   const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
   const inKindConflicts = (stack?.conflicts ?? []).filter((c) => c.code === 'inkind-vs-card-linked');
