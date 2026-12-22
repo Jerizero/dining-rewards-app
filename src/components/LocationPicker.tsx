@@ -77,7 +77,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
     return catalog.neighborhoodNames.filter((n) => n.toLowerCase().includes(lower));
   }, [trimmed, catalog.neighborhoodNames]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     const result = validateLocationQuery(query, catalog);
     if (result.anchor) {
@@ -105,7 +105,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
           type="button"
           onClick={closeAndReturnFocus}
           aria-label="Close location picker"
-          className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-slate-400 transition hover:bg-slate-800 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-slate-400 transition hover:bg-slate-800 hover:text-slate-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -116,7 +116,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
         onClick={onUseMyLocation}
         disabled={locationLoading}
         aria-busy={locationLoading}
-        className="flex w-full items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-left text-xs font-medium text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        className="flex w-full items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-left text-xs font-medium text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
       >
         <Navigation className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
         <span>{locationLoading ? 'Locating...' : 'Use my location'}</span>
@@ -142,7 +142,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
               if (error) setError(null);
             }}
             placeholder="Neighborhood or NYC ZIP (e.g. 10014)"
-            className="w-full rounded-lg border border-slate-700/80 bg-[#0b0f19] py-1.5 pl-8 pr-2.5 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-500/60 focus:outline-none focus:ring-1 focus:ring-sky-500/40"
+            className="w-full rounded-lg border border-slate-700/80 bg-[#0b0f19] py-1.5 pl-8 pr-2.5 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-500/60 focus:outline-hidden focus:ring-1 focus:ring-sky-500/40"
           />
         </div>
         {error && (
@@ -156,7 +156,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
         <button
           type="button"
           onClick={() => onSelectManualAnchor(matchedZip)}
-          className="mb-2 flex w-full items-center gap-2 rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-left text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="mb-2 flex w-full items-center gap-2 rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-left text-xs font-medium text-sky-200 transition hover:bg-sky-500/25 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
           <span>Use ZIP {matchedZip.kind === 'manual' ? matchedZip.label : trimmed}</span>
@@ -175,7 +175,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
                   const anchor = resolveManualAnchor({ anchorType: 'neighborhood', value: name }, catalog);
                   if (anchor) onSelectManualAnchor(anchor);
                 }}
-                className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   isActive
                     ? 'bg-slate-800/90 font-medium text-slate-100'
                     : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
@@ -200,7 +200,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
           <button
             type="button"
             onClick={onClearLocation}
-            className="w-full rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-400 transition hover:bg-slate-800/70 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="w-full rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-400 transition hover:bg-slate-800/70 hover:text-slate-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Clear location
           </button>

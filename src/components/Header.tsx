@@ -4,7 +4,8 @@ import { LocationAnchor, LocationCatalog } from '../utils/location';
 import { LocationPicker } from './LocationPicker';
 
 interface HeaderProps {
-  userLocation: LocationAnchor | { lat: number; lng: number } | null;
+  userLocation?: LocationAnchor | { lat: number; lng: number } | null;
+  isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;
   isRentDay: boolean;
@@ -26,7 +27,8 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  userLocation,
+  userLocation = null,
+  isNearMeActive = false,
   locationLoading,
   onLocateMe,
   isRentDay,
@@ -47,17 +49,16 @@ export const Header: React.FC<HeaderProps> = ({
   locationTriggerRef,
 }) => {
   const rentDayActive = isRentDay && hasBiltCard;
-  const manualLabel =
-    userLocation && 'kind' in userLocation && userLocation.kind === 'manual'
-      ? userLocation.label
+  const isAnchor = (
+    loc: LocationAnchor | { lat: number; lng: number } | null | undefined
+  ): loc is LocationAnchor => Boolean(loc && 'kind' in loc);
+  const anchorForPicker: LocationAnchor | null = isAnchor(userLocation)
+    ? userLocation
+    : userLocation
+      ? { kind: 'gps', ...userLocation }
       : null;
+  const manualLabel = anchorForPicker?.kind === 'manual' ? anchorForPicker.label : null;
   const nearLabel = manualLabel ? `Near ${manualLabel}` : 'Near Me';
-  const anchorForPicker: LocationAnchor | null =
-    userLocation && 'kind' in userLocation
-      ? userLocation
-      : userLocation
-        ? { kind: 'gps', ...userLocation }
-        : null;
 
   return (
     <header className="relative z-20 min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
@@ -83,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Bilt Rent Day 2x enabled'
                 : 'Enable Bilt Rent Day 2x'
           }
-          className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+          className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             !hasBiltCard
               ? 'bg-slate-800/40 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed'
               : rentDayActive
@@ -105,7 +106,7 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={onOpenWalletModal}
           aria-label={`Open card wallet (${activeCardCount} active ${activeCardCount === 1 ? 'card' : 'cards'})`}
-          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Configure cards and point valuations"
         >
           <CreditCard className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
@@ -119,7 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
           ref={improveButtonRef}
           type="button"
           onClick={onOpenImprove}
-          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Improve app / report an issue"
           aria-label="Improve"
         >
@@ -132,7 +133,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenHiddenModal}
             aria-label={`Manage ${hiddenCount} hidden ${hiddenCount === 1 ? 'place' : 'places'}`}
-            className="flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+            className="flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-300 hover:text-white transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
             title="Manage hidden venues"
           >
             <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -149,10 +150,11 @@ export const Header: React.FC<HeaderProps> = ({
             aria-busy={locationLoading}
             aria-haspopup={onToggleLocationPicker ? 'dialog' : undefined}
             aria-expanded={onToggleLocationPicker ? isLocationPickerOpen : undefined}
+            aria-pressed={onToggleLocationPicker ? undefined : isNearMeActive}
             aria-label={locationLoading ? 'Locating nearby venues' : nearLabel}
             title={nearLabel}
-            className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              userLocation || isLocationPickerOpen
+            className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              isNearMeActive || isLocationPickerOpen
                 ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
                 : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
             }`}
