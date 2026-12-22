@@ -1,13 +1,21 @@
 import './domSetup';
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act } from 'react';
+import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { App } from '../src/App';
-import { LOCATION_OFF_NOTICE, resolveEffectiveSortMode } from '../src/utils/location';
+import {
+  LOCATION_ERROR_NOTICE,
+  LOCATION_OFF_NOTICE,
+  LOCATION_TIMEOUT_NOTICE,
+  LOCATION_UNAVAILABLE_NOTICE,
+  locationOutcome,
+  requestLocation,
+  resolveEffectiveSortMode,
+} from '../src/utils/location';
 
 type GeoSuccess = (pos: { coords: { latitude: number; longitude: number } }) => void;
-type GeoError = (e: { code: number; PERMISSION_DENIED: number }) => void;
+type GeoError = (e: { code: number; PERMISSION_DENIED: number; TIMEOUT?: number }) => void;
 
 function installLocalStorage() {
   const store = new Map<string, string>();
@@ -84,6 +92,20 @@ function getFilterBarResetButton(container: HTMLElement): HTMLButtonElement | nu
   return container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
 }
 
+function getClearLocationButton(container: HTMLElement): HTMLButtonElement | null {
+  return (
+    Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
+      b.textContent?.includes('Clear location')
+    ) ?? null
+  );
+}
+
+function hasAnyDistanceBadge(container: HTMLElement): boolean {
+  return Array.from(container.querySelectorAll('article span.font-mono')).some((el) =>
+    /Steps away|\d+\.\d+\s*mi/.test(el.textContent ?? '')
+  );
+}
+
 async function mountApp(): Promise<{ container: HTMLDivElement; root: Root; unmount: () => Promise<void> }> {
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -111,8 +133,24 @@ describe('resolveEffectiveSortMode', () => {
 });
 
 describe('Closest toggle geolocation & unified reset', () => {
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const originalGeolocationDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+
   beforeEach(() => {
     installLocalStorage();
+  });
+
+  afterEach(() => {
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
+    if (originalGeolocationDescriptor) {
+      Object.defineProperty(navigator, 'geolocation', originalGeolocationDescriptor);
+    } else {
+      delete (navigator as unknown as Record<string, unknown>).geolocation;
+    }
   });
 
   it('requests geolocation on Closest toggle, locks duplicate clicks while pending, and keeps top-reward order until resolved', async () => {
@@ -431,6 +469,254 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
       assert.equal(container.querySelector('main div[role="status"]'), null, 'suppressed stale locationNotice after Reset');
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('maps all four geolocation failure branches in requestLocation and locationOutcome', async () => {
+    assert.deepEqual(
+      await requestLocation({
+        getCurrentPosition: (_ok, err) => err({ code: 1, PERMISSION_DENIED: 1 }),
+      }),
+      { kind: 'denied' }
+    );
+    assert.deepEqual(await requestLocation(undefined), { kind: 'unavailable' });
+    assert.deepEqual(
+      await requestLocation({
+        getCurrentPosition: (_ok, err) => err({ code: 3, PERMISSION_DENIED: 1, TIMEOUT: 3 }),
+      }),
+      { kind: 'timeout' }
+    );
+    assert.deepEqual(
+      await requestLocation({
+        getCurrentPosition: (_ok, err) => err({ code: 3, PERMISSION_DENIED: 1 }),
+      }),
+      { kind: 'timeout' }
+    );
+    assert.deepEqual(
+      await requestLocation({
+        getCurrentPosition: (_ok, err) => err({ code: 2, PERMISSION_DENIED: 1 }),
+      }),
+      { kind: 'error' }
+    );
+
+    assert.deepEqual(locationOutcome({ kind: 'denied' }), {
+      userLocation: null,
+      notice: LOCATION_OFF_NOTICE,
+      canRetry: true,
+    });
+    assert.deepEqual(locationOutcome({ kind: 'unavailable' }), {
+      userLocation: null,
+      notice: LOCATION_UNAVAILABLE_NOTICE,
+      canRetry: false,
+    });
+    assert.deepEqual(locationOutcome({ kind: 'timeout' }), {
+      userLocation: null,
+      notice: LOCATION_TIMEOUT_NOTICE,
+      canRetry: true,
+    });
+    assert.deepEqual(locationOutcome({ kind: 'error' }), {
+      userLocation: null,
+      notice: LOCATION_ERROR_NOTICE,
+      canRetry: true,
+    });
+    assert.equal(
+      new Set([
+        LOCATION_OFF_NOTICE,
+        LOCATION_UNAVAILABLE_NOTICE,
+        LOCATION_TIMEOUT_NOTICE,
+        LOCATION_ERROR_NOTICE,
+      ]).size,
+      4,
+      'all four geolocation error notices are distinct'
+    );
+  });
+
+  it('syncs Near Me highlight with Closest, reuses cached coordinates, and clears location via active Near Me or Clear location', async () => {
+    const getCalls = installGeolocation((ok) => {
+      ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      const nearMeBtn = getNearMeButton(container);
+      assert.equal(nearMeBtn.getAttribute('aria-pressed'), 'false');
+      assert.ok(!nearMeBtn.className.includes('bg-sky-500/20'));
+      assert.equal(getClearLocationButton(container), null);
+
+      // 1. Click Near Me -> grants location, activates both Near Me and Closest
+      await act(async () => {
+        nearMeBtn.click();
+      });
+      assert.equal(getCalls(), 1);
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
+      assert.ok(getNearMeButton(container).className.includes('bg-sky-500/20'));
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.ok(getClearLocationButton(container), 'Clear location button renders when userLocation is set');
+      assert.ok(hasAnyDistanceBadge(container), 'venue distance badges render');
+
+      // 2. Switch to Top % -> Near Me loses active highlight, cached coordinates stay available
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
+      assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
+      assert.ok(getClearLocationButton(container), 'Clear location stays available while coordinates are cached');
+
+      // 3. Click Near Me while coordinates are cached -> switches back to Closest without a second GPS call
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      assert.equal(getCalls(), 1, 'cached Near Me click does not re-query geolocation');
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
+      assert.ok(getNearMeButton(container).className.includes('bg-sky-500/20'));
+
+      // 4. FilterBar Reset drops Near Me active highlight while keeping coordinates cached
+      const resetBtn = getFilterBarResetButton(container);
+      assert.ok(resetBtn);
+      await act(async () => {
+        resetBtn.click();
+      });
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
+      assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
+
+      // Switch back via Near Me (still cached)
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      assert.equal(getCalls(), 1);
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
+
+      // 5. Clicking active Near Me clears location, removes distances and Clear location button
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
+      assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
+      assert.equal(getClearLocationButton(container), null, 'Clear location hidden after active Near Me click');
+      assert.equal(hasAnyDistanceBadge(container), false, 'venue distances removed after clearing location');
+
+      // 6. Re-acquire location and clear via the inline Clear location button
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      assert.equal(getCalls(), 2, 're-queries geolocation after location was cleared');
+      assert.ok(hasAnyDistanceBadge(container));
+      const clearBtn = getClearLocationButton(container);
+      assert.ok(clearBtn);
+
+      await act(async () => {
+        clearBtn.click();
+      });
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
+      assert.equal(getClearLocationButton(container), null);
+      assert.equal(hasAnyDistanceBadge(container), false);
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('shows distinct timeout and error notices with Try again, and hides Try again when geolocation is unavailable', async () => {
+    let mode: 'timeout' | 'error' = 'timeout';
+    installGeolocation((_ok, err) => {
+      if (mode === 'timeout') {
+        err({ code: 3, PERMISSION_DENIED: 1, TIMEOUT: 3 });
+      } else {
+        err({ code: 2, PERMISSION_DENIED: 1 });
+      }
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      let notice = container.querySelector('main div[role="status"]');
+      assert.ok(notice?.textContent?.includes(LOCATION_TIMEOUT_NOTICE));
+      let tryAgainBtn = Array.from(notice!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Try again')
+      );
+      assert.ok(tryAgainBtn, 'Try again renders on timeout');
+
+      mode = 'error';
+      await act(async () => {
+        tryAgainBtn!.click();
+      });
+      notice = container.querySelector('main div[role="status"]');
+      assert.ok(notice?.textContent?.includes(LOCATION_ERROR_NOTICE));
+      tryAgainBtn = Array.from(notice!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Try again')
+      );
+      assert.ok(tryAgainBtn, 'Try again renders on generic error');
+
+      // Simulate browser without geolocation support
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: undefined,
+      });
+      await act(async () => {
+        tryAgainBtn!.click();
+      });
+      notice = container.querySelector('main div[role="status"]');
+      assert.ok(notice?.textContent?.includes(LOCATION_UNAVAILABLE_NOTICE));
+      const unavailableRetry = Array.from(notice!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Try again')
+      );
+      assert.equal(unavailableRetry, undefined, 'Try again is hidden when geolocation is unavailable');
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('never renders distances or Clear location beside Location is off after clearing and retrying into denied', async () => {
+    let mode: 'grant' | 'timeout' | 'denied' = 'grant';
+    installGeolocation((ok, err) => {
+      if (mode === 'grant') {
+        ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+      } else if (mode === 'timeout') {
+        err({ code: 3, PERMISSION_DENIED: 1, TIMEOUT: 3 });
+      } else {
+        err({ code: 1, PERMISSION_DENIED: 1 });
+      }
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.ok(hasAnyDistanceBadge(container));
+      assert.ok(getClearLocationButton(container));
+
+      await act(async () => {
+        getClearLocationButton(container)!.click();
+      });
+      assert.equal(hasAnyDistanceBadge(container), false);
+
+      mode = 'timeout';
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      const tryAgainBtn = Array.from(container.querySelectorAll('main div[role="status"] button')).find((b) =>
+        b.textContent?.includes('Try again')
+      ) as HTMLButtonElement;
+      assert.ok(tryAgainBtn);
+
+      mode = 'denied';
+      await act(async () => {
+        tryAgainBtn.click();
+      });
+      const notice = container.querySelector('main div[role="status"]');
+      assert.ok(notice?.textContent?.includes(LOCATION_OFF_NOTICE));
+      assert.equal(hasAnyDistanceBadge(container), false, 'no venue distances rendered beside Location is off');
+      assert.equal(getClearLocationButton(container), null, 'Clear location not shown when location is off');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
     } finally {
       await unmount();
     }
