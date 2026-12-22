@@ -111,7 +111,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
                     type="button"
                     onClick={() => handleUnhideClick(venue, index)}
                     aria-label={`Unhide ${venue.name}`}
-                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Unhide</span>
@@ -128,7 +128,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
             <button
               type="button"
               onClick={onRestoreAll}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Unhide All Places</span>

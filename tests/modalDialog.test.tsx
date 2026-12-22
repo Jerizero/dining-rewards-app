@@ -25,7 +25,15 @@ describe('ModalDialog shared shell', () => {
       assert.equal(dialog.getAttribute('aria-labelledby'), 'test-modal-title');
       await act(async () => { (dialog.firstElementChild as HTMLElement).click(); });
       assert.equal(closeCalls, 0, 'panel click does not dismiss');
-      await act(async () => { dialog.click(); });
+      await act(async () => {
+        (dialog.firstElementChild as HTMLElement).dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
+      assert.equal(closeCalls, 0, 'drag from panel to backdrop does not dismiss');
+      await act(async () => {
+        dialog.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
       assert.equal(closeCalls, 1, 'backdrop click dismisses');
       const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close test dialog"]')!;
       const lastBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).at(-1)!;

@@ -42,7 +42,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
   const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
@@ -79,7 +79,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     return (
       <li key={a.program}>
         {a.url ? (
-          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
             {inner}
           </a>
         ) : (
