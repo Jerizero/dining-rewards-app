@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, CreditCard, Check, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
+import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, MIN_VALUATION_CPP, MAX_VALUATION_CPP, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
@@ -62,7 +62,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [feedbackNotice, setFeedbackNotice] = useState<{ text: string; seq: number }>({ text: '', seq: 0 });
   const [pendingFocus, setPendingFocus] = useState<PendingFocusTarget | null>(null);
 
-  useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
+  const { backdropProps } = useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -135,7 +135,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     if (restoreFocus) setPendingFocus({ type: 'addCard' });
   };
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) return;
@@ -180,9 +180,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="wallet-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <div
@@ -205,7 +203,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close card wallet dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
+            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -227,7 +225,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 setActiveTab('cards');
                 clearFeedback();
               }}
-              className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 activeTab === 'cards'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -245,7 +243,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 setActiveTab('valuations');
                 clearFeedback();
               }}
-              className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 activeTab === 'valuations'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -281,7 +279,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 role="status"
                 className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200"
               >
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>All cards are off. Rankings fall back to all configured cards until you enable at least one.</span>
               </div>
             )}
@@ -335,7 +333,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                             if (e.key === 'Enter') { e.preventDefault(); skipMultiplierBlurRef.current = true; commitMultiplierEdit(card.id, true); }
                             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelMultiplierEdit(card.id); }
                           }}
-                          className="w-16 px-1.5 py-0.5 rounded-md text-xs font-medium bg-zinc-800 text-white border border-blue-500 tabular-nums focus:outline-none"
+                          className="w-16 px-1.5 py-0.5 rounded-md text-xs font-medium bg-zinc-800 text-white border border-blue-500 tabular-nums focus:outline-hidden"
                         />
                         <span className="text-[11px] text-zinc-400 tabular-nums">{MIN_MULTIPLIER}x-{MAX_MULTIPLIER}x</span>
                         </>
@@ -349,7 +347,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
                           }}
-                          className="inline-flex items-center min-h-6 px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10 tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                          className="inline-flex items-center min-h-6 px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10 tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                           title="Edit dining multiplier"
                         >
                           {card.diningMultiplier}x
@@ -365,9 +363,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         onClick={() => onDeleteCustomCard(card.id)}
                         aria-label={`Delete ${card.name}`}
                         title="Remove custom card"
-                        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Trash className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                     <button
@@ -375,7 +373,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       aria-pressed={isEnabled}
                       aria-label={`${isEnabled ? 'Disable' : 'Enable'} ${card.name}`}
                       onClick={() => onToggleCard(card.id)}
-                      className={`w-6 h-6 rounded-md flex items-center justify-center control-checkbox focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      className={`w-6 h-6 rounded-md flex items-center justify-center control-checkbox focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                         isEnabled
                           ? 'bg-blue-600 border-blue-500 text-white'
                           : 'bg-zinc-800 text-transparent'
@@ -411,7 +409,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. Citi Custom Cash"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -428,7 +426,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       required
                       value={newMultiplier}
                       onChange={(e) => setNewMultiplier(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
                   <div>
@@ -439,7 +437,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       id="custom-card-type"
                       value={newPointType}
                       onChange={(e) => setNewPointType(e.target.value as PointType)}
-                      className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     >
                       {POINT_TYPES.map((pt) => (
                         <option key={pt} value={pt}>
@@ -470,7 +468,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 ref={addCardButtonRef}
                 type="button"
                 onClick={() => setShowAddForm(true)}
-                className="w-full py-2.5 px-4 rounded-xl border border-dashed border-white/15 hover:border-white/30 bg-transparent hover:bg-white/[0.03] text-xs font-medium text-zinc-300 hover:text-white transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="w-full py-2.5 px-4 rounded-xl border border-dashed border-white/15 hover:border-white/30 bg-transparent hover:bg-white/[0.03] text-xs font-medium text-zinc-300 hover:text-white transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 + Add Custom Card
               </button>
@@ -494,7 +492,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     clearFeedback();
                     onUpdateValuations({ ...preset.values });
                   }}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     activePreset?.label === preset.label
                       ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
                       : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
@@ -510,7 +508,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   clearFeedback();
                   onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
                 }}
-                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 Reset defaults
@@ -563,7 +561,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                             clearCppDraft(pt);
                           }
                         }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                       />
                       <span className="text-xs text-zinc-400 w-8">¢/pt</span>
                     </div>
@@ -579,7 +577,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white text-xs shadow-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white text-xs shadow-sm transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Done
           </button>

@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useRef } from 'react';
+import { MouseEvent, PointerEvent, RefObject, useEffect, useMemo, useRef } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -54,6 +54,7 @@ export function useDialogA11y({
   onCloseRef.current = onClose;
   const fallbackFocusRefLatest = useRef(fallbackFocusRef);
   fallbackFocusRefLatest.current = fallbackFocusRef;
+  const pointerDownOnBackdropRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -121,6 +122,7 @@ export function useDialogA11y({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      pointerDownOnBackdropRef.current = false;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
@@ -158,4 +160,25 @@ export function useDialogA11y({
       }
     };
   }, [isOpen, containerRef, initialFocusRef]);
+
+  const backdropProps = useMemo(
+    () => ({
+      onPointerDown: (e: PointerEvent<HTMLElement>) => {
+        pointerDownOnBackdropRef.current = e.button === 0 && e.target === e.currentTarget;
+      },
+      onMouseDown: (e: MouseEvent<HTMLElement>) => {
+        pointerDownOnBackdropRef.current = e.button === 0 && e.target === e.currentTarget;
+      },
+      onClick: (e: MouseEvent<HTMLElement>) => {
+        const startedOnBackdrop = pointerDownOnBackdropRef.current;
+        pointerDownOnBackdropRef.current = false;
+        if (startedOnBackdrop && e.target === e.currentTarget) {
+          onCloseRef.current();
+        }
+      },
+    }),
+    []
+  );
+
+  return { backdropProps };
 }
