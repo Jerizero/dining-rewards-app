@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -41,6 +41,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const editMultButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingFocusCardIdRef = useRef<string | null>(null);
+  const skipMultiplierBlurRef = useRef(false);
   const [activeTab, setActiveTab] = useState<'cards' | 'valuations'>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
@@ -51,6 +54,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
 
   useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      pendingFocusCardIdRef.current = null;
+      return;
+    }
+    if (editingCardId !== null) return;
+    const cardId = pendingFocusCardIdRef.current;
+    if (!cardId) return;
+    pendingFocusCardIdRef.current = null;
+    editMultButtonRefs.current[cardId]?.focus();
+  }, [editingCardId, isOpen]);
 
   if (!isOpen) return null;
 
@@ -227,18 +242,45 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           value={editingMultValue}
                           autoFocus
                           onChange={(e) => setEditingMultValue(e.target.value)}
-                          onBlur={() => commitMultiplierEdit(card.id)}
+                          onBlur={() => {
+                            if (skipMultiplierBlurRef.current) {
+                              skipMultiplierBlurRef.current = false;
+                              return;
+                            }
+                            commitMultiplierEdit(card.id);
+                          }}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitMultiplierEdit(card.id);
-                            if (e.key === 'Escape') setEditingCardId(null);
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              skipMultiplierBlurRef.current = true;
+                              pendingFocusCardIdRef.current = card.id;
+                              commitMultiplierEdit(card.id);
+                            }
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              e.nativeEvent.stopPropagation();
+                              skipMultiplierBlurRef.current = true;
+                              pendingFocusCardIdRef.current = card.id;
+                              setEditingCardId(null);
+                            }
                           }}
                           className="w-16 px-1.5 py-0.5 rounded-md text-xs font-medium bg-zinc-800 text-white border border-blue-500 tabular-nums focus:outline-none"
                         />
                       ) : (
                         <button
+                          ref={(el) => {
+                            if (el) {
+                              editMultButtonRefs.current[card.id] = el;
+                            } else {
+                              delete editMultButtonRefs.current[card.id];
+                            }
+                          }}
                           type="button"
                           aria-label={`Edit ${card.name} dining multiplier (${card.diningMultiplier}x)`}
                           onClick={() => {
+                            skipMultiplierBlurRef.current = false;
+                            pendingFocusCardIdRef.current = null;
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
                           }}
@@ -423,7 +465,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         onBlur={() => commitCppEdit(pt)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') commitCppEdit(pt);
-                          if (e.key === 'Escape') clearCppDraft(pt);
+                          if (e.key === 'Escape' && cppDrafts[pt] !== undefined) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.nativeEvent.stopPropagation();
+                            clearCppDraft(pt);
+                          }
                         }}
                         className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
