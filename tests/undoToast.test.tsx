@@ -1,7 +1,7 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useState } from 'react';
+import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { UndoToast } from '../src/components/UndoToast';
 
@@ -376,5 +376,213 @@ describe('UndoToast', () => {
     assert.equal(dismissCalls, 1, 'still dismisses on button click');
 
     await view.unmount();
+  });
+
+  it('restores focus to the previous outside element on Dismiss click, Escape on Undo, and Escape on Dismiss', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+      return (
+        <div>
+          <button type="button" id="outside-trigger">
+            Outside
+          </button>
+          <button type="button" ref={fallbackRef} id="fallback-target">
+            Fallback
+          </button>
+          <button type="button" id="reopen-toast" onClick={() => setOpen(true)}>
+            Reopen
+          </button>
+          {open && (
+            <UndoToast
+              message='Hidden "Swagat"'
+              onUndo={() => {}}
+              onDismiss={() => setOpen(false)}
+              fallbackFocusRef={fallbackRef}
+            />
+          )}
+        </div>
+      );
+    }
+
+    const view = await renderIntoBody(<Harness />);
+    try {
+      const outside = view.container.querySelector<HTMLButtonElement>('#outside-trigger')!;
+      const reopen = view.container.querySelector<HTMLButtonElement>('#reopen-toast')!;
+      const getUndo = () =>
+        Array.from(view.container.querySelectorAll<HTMLButtonElement>('button')).find(
+          (b) => b.textContent?.trim() === 'Undo'
+        )!;
+      const getDismiss = () =>
+        view.container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss notification"]')!;
+
+      // Dismiss button click
+      outside.focus();
+      await act(async () => {
+        getDismiss().focus();
+        getDismiss().click();
+      });
+      assert.equal(document.activeElement, outside, 'Dismiss click restores prior outside element');
+
+      // Escape while focused on Undo
+      await act(async () => reopen.click());
+      outside.focus();
+      await act(async () => {
+        getUndo().focus();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(document.activeElement, outside, 'Escape on Undo restores prior outside element');
+
+      // Escape while focused on Dismiss after tabbing from Undo
+      await act(async () => reopen.click());
+      outside.focus();
+      await act(async () => {
+        getUndo().focus();
+        getDismiss().focus();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(document.activeElement, outside, 'Escape on Dismiss restores prior outside element');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('falls back to fallbackFocusRef or main#main-content when prior element is missing or unfocusable, and leaves outside focus unchanged on Escape', async () => {
+    function Harness({
+      withFallback = true,
+      withMain = true,
+    }: {
+      withFallback?: boolean;
+      withMain?: boolean;
+    }) {
+      const [open, setOpen] = useState(true);
+      const [showPrior, setShowPrior] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+      return (
+        <div>
+          {withMain && (
+            <main id="main-content" tabIndex={-1}>
+              Main
+            </main>
+          )}
+          {showPrior && (
+            <button type="button" id="prior-btn">
+              Prior
+            </button>
+          )}
+          {withFallback && (
+            <button type="button" ref={fallbackRef} id="fallback-btn">
+              Fallback
+            </button>
+          )}
+          <button type="button" id="drop-prior" onClick={() => setShowPrior(false)}>
+            Drop prior
+          </button>
+          <button type="button" id="reopen-btn" onClick={() => setOpen(true)}>
+            Reopen
+          </button>
+          {open && (
+            <UndoToast
+              message='Hidden "Swagat"'
+              onUndo={() => {}}
+              onDismiss={() => setOpen(false)}
+              fallbackFocusRef={withFallback ? fallbackRef : undefined}
+            />
+          )}
+        </div>
+      );
+    }
+
+    // 1. Missing relatedTarget, disabled, hidden, aria-hidden, and disconnected prior -> fallbackFocusRef
+    const view1 = await renderIntoBody(<Harness withFallback withMain />);
+    try {
+      const fallback = view1.container.querySelector<HTMLButtonElement>('#fallback-btn')!;
+      const reopen = view1.container.querySelector<HTMLButtonElement>('#reopen-btn')!;
+      const getDismiss = () =>
+        view1.container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss notification"]')!;
+
+      // Direct focus with no outside relatedTarget
+      (document.activeElement as HTMLElement)?.blur();
+      await act(async () => {
+        getDismiss().focus();
+        getDismiss().click();
+      });
+      assert.equal(document.activeElement, fallback, 'falls back to fallbackFocusRef when no prior focus');
+
+      // Prior element becomes disabled before dismiss
+      await act(async () => reopen.click());
+      const prior = view1.container.querySelector<HTMLButtonElement>('#prior-btn')!;
+      prior.focus();
+      await act(async () => {
+        getDismiss().focus();
+        prior.disabled = true;
+        getDismiss().click();
+      });
+      assert.equal(document.activeElement, fallback, 'skips disabled prior element');
+      prior.disabled = false;
+
+      // Prior element becomes hidden or aria-hidden before dismiss
+      await act(async () => reopen.click());
+      prior.focus();
+      await act(async () => {
+        getDismiss().focus();
+        prior.hidden = true;
+        getDismiss().click();
+      });
+      assert.equal(document.activeElement, fallback, 'skips hidden prior element');
+      prior.hidden = false;
+
+      await act(async () => reopen.click());
+      prior.focus();
+      await act(async () => {
+        getDismiss().focus();
+        prior.setAttribute('aria-hidden', 'true');
+        getDismiss().click();
+      });
+      assert.equal(document.activeElement, fallback, 'skips aria-hidden prior element');
+      prior.removeAttribute('aria-hidden');
+
+      // Prior element disconnects before dismiss
+      await act(async () => reopen.click());
+      prior.focus();
+      await act(async () => {
+        getDismiss().focus();
+        view1.container.querySelector<HTMLButtonElement>('#drop-prior')!.click();
+      });
+      await act(async () => {
+        getDismiss().click();
+      });
+      assert.equal(document.activeElement, fallback, 'falls back when prior element is disconnected');
+
+      // Escape while focused on an outside element keeps focus unchanged
+      await act(async () => reopen.click());
+      fallback.focus();
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(document.activeElement, fallback, 'outside Escape leaves focus unchanged');
+    } finally {
+      await view1.unmount();
+    }
+
+    // 2. Without fallbackFocusRef -> falls back to main#main-content
+    const view2 = await renderIntoBody(<Harness withFallback={false} withMain />);
+    try {
+      const dismissBtn = view2.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Dismiss notification"]'
+      )!;
+      (document.activeElement as HTMLElement)?.blur();
+      await act(async () => {
+        dismissBtn.focus();
+        dismissBtn.click();
+      });
+      assert.equal(
+        document.activeElement?.id,
+        'main-content',
+        'falls back to main#main-content when fallbackFocusRef is omitted'
+      );
+    } finally {
+      await view2.unmount();
+    }
   });
 });
