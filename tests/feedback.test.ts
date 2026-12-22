@@ -948,6 +948,239 @@ describe('api/feedback serverless handler', () => {
     assert.equal(outsideFences.includes('spoofed-app'), false);
     assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
   });
+
+  it('skips teams lookup and makes 1 fetch call when process.env.LINEAR_TEAM_ID is set (trimming whitespace)', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+    process.env.LINEAR_TEAM_ID = '  team-env-jer  ';
+
+    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+      calls.push(parsed);
+      return new Response(
+        JSON.stringify({
+          data: {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1101', url: 'https://linear.app/jeriel/issue/JER-1101' },
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const res = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+
+      assert.equal(res.status, 201);
+      assert.equal(calls.length, 1);
+      assert.ok(calls[0].query.includes('issueCreate'));
+      assert.equal(calls[0].query.includes('teams('), false);
+      const issueInput = calls[0].variables.input as { teamId: string };
+      assert.equal(issueInput.teamId, 'team-env-jer');
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
+  it('falls back to teams lookup (2 fetch calls) when process.env.LINEAR_TEAM_ID is unset or whitespace-only', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+
+    const makeMockFetch = () => {
+      const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+      const fetchFn = (async (_url: string, init: RequestInit) => {
+        const parsed = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+        calls.push(parsed);
+        const data = parsed.query.includes('teams(')
+          ? { teams: { nodes: [{ id: 'team-jer-looked-up' }] } }
+          : {
+              issueCreate: {
+                success: true,
+                issue: { identifier: 'JER-1102', url: 'https://linear.app/jeriel/issue/JER-1102' },
+              },
+            };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }) as unknown as typeof fetch;
+      return { calls, fetchFn };
+    };
+
+    try {
+      delete process.env.LINEAR_TEAM_ID;
+      const unsetMock = makeMockFetch();
+      const unsetRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        fetchFn: unsetMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(unsetRes.status, 201);
+      assert.equal(unsetMock.calls.length, 2);
+      assert.ok(unsetMock.calls[0].query.includes('teams('));
+      assert.ok(unsetMock.calls[1].query.includes('issueCreate'));
+      assert.equal((unsetMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-looked-up');
+
+      process.env.LINEAR_TEAM_ID = '   \t\n  ';
+      const blankMock = makeMockFetch();
+      const blankRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        fetchFn: blankMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(blankRes.status, 201);
+      assert.equal(blankMock.calls.length, 2);
+      assert.ok(blankMock.calls[0].query.includes('teams('));
+      assert.ok(blankMock.calls[1].query.includes('issueCreate'));
+      assert.equal((blankMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-looked-up');
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
+  it('prefers explicit deps.teamId over process.env.LINEAR_TEAM_ID and lets empty deps.teamId force dynamic lookup', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+    process.env.LINEAR_TEAM_ID = 'team-from-env';
+
+    const makeMockFetch = () => {
+      const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+      const fetchFn = (async (_url: string, init: RequestInit) => {
+        const parsed = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+        calls.push(parsed);
+        const data = parsed.query.includes('teams(')
+          ? { teams: { nodes: [{ id: 'team-jer-dynamic' }] } }
+          : {
+              issueCreate: {
+                success: true,
+                issue: { identifier: 'JER-1103', url: 'https://linear.app/jeriel/issue/JER-1103' },
+              },
+            };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }) as unknown as typeof fetch;
+      return { calls, fetchFn };
+    };
+
+    try {
+      const overrideMock = makeMockFetch();
+      const overrideRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        teamId: '  team-from-deps  ',
+        fetchFn: overrideMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(overrideRes.status, 201);
+      assert.equal(overrideMock.calls.length, 1);
+      assert.ok(overrideMock.calls[0].query.includes('issueCreate'));
+      assert.equal((overrideMock.calls[0].variables.input as { teamId: string }).teamId, 'team-from-deps');
+
+      const bypassMock = makeMockFetch();
+      const bypassRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        teamId: '',
+        fetchFn: bypassMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(bypassRes.status, 201);
+      assert.equal(bypassMock.calls.length, 2);
+      assert.ok(bypassMock.calls[0].query.includes('teams('));
+      assert.ok(bypassMock.calls[1].query.includes('issueCreate'));
+      assert.equal((bypassMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-dynamic');
+
+      const whitespaceDepsMock = makeMockFetch();
+      const whitespaceDepsRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        teamId: '   ',
+        fetchFn: whitespaceDepsMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(whitespaceDepsRes.status, 201);
+      assert.equal(whitespaceDepsMock.calls.length, 2);
+      assert.ok(whitespaceDepsMock.calls[0].query.includes('teams('));
+      assert.ok(whitespaceDepsMock.calls[1].query.includes('issueCreate'));
+      assert.equal((whitespaceDepsMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-dynamic');
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
+  it('returns sanitized 502 UPSTREAM_ERROR without polluting cachedTeamId when configured LINEAR_TEAM_ID is invalid', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+    const originalFetch = globalThis.fetch;
+    const errMock = mock.method(console, 'error', () => {});
+
+    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+      calls.push(parsed);
+      if (parsed.query.includes('teams(')) {
+        return new Response(JSON.stringify({ data: { teams: { nodes: [{ id: 'team-jer-recovered' }] } } }), {
+          status: 200,
+        });
+      }
+      const input = parsed.variables.input as { teamId?: string } | undefined;
+      if (input?.teamId === 'invalid-team-id') {
+        return new Response(JSON.stringify({ errors: [{ message: 'Entity not found: team' }] }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1104', url: 'https://linear.app/jeriel/issue/JER-1104' },
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
+    try {
+      process.env.LINEAR_TEAM_ID = 'invalid-team-id';
+      const failedRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(failedRes.status, 502);
+      const failedJson = (await failedRes.json()) as { ok: boolean; code: string };
+      assert.equal(failedJson.ok, false);
+      assert.equal(failedJson.code, 'UPSTREAM_ERROR');
+      assert.equal(calls.length, 1);
+      assert.ok(calls[0].query.includes('issueCreate'));
+
+      delete process.env.LINEAR_TEAM_ID;
+      const recoveredRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(recoveredRes.status, 201);
+      assert.equal(calls.length, 3);
+      assert.ok(calls[1].query.includes('teams('));
+      assert.ok(calls[2].query.includes('issueCreate'));
+      assert.equal((calls[2].variables.input as { teamId: string }).teamId, 'team-jer-recovered');
+    } finally {
+      globalThis.fetch = originalFetch;
+      errMock.mock.restore();
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
 });
 
 describe('vercel.json security headers', () => {
