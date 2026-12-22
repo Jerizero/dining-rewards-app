@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, Loader2 } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { REFERENCE_CHECK_DOLLARS } from '../utils/calculator';
 
@@ -133,7 +133,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     checkDollars !== REFERENCE_CHECK_DOLLARS;
 
   const selectBase =
-    'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
+    'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
 
   return (
     <search
@@ -152,7 +152,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (
               <button
@@ -161,7 +161,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   searchInputRef.current?.focus();
                   onSearchChange('');
                 }}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -173,7 +173,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             type="button"
             aria-pressed={openNowOnly}
             onClick={onToggleOpenNow}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               openNowOnly
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                 : 'bg-[#141923] text-slate-300 hover:text-white'
@@ -195,13 +195,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   ? 'Top %, sorted by top reward. Switch to Closest'
                   : 'Closest, sorted by distance. Switch to Top %'
             }
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               locationLoading ? 'opacity-70 cursor-wait' : ''
             }`}
             title={locationLoading ? 'Locating...' : 'Toggle sort order'}
           >
             {locationLoading ? (
-              <Loader2 className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
+              <LoaderCircle className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
             ) : (
               <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
             )}
@@ -266,7 +266,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <button
               type="button"
               onClick={handleReset}
-              className="justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -286,7 +286,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   type="button"
                   aria-pressed={checkDollars === preset}
                   onClick={() => onCheckDollarsChange?.(preset)}
-                  className={`h-7 px-2 rounded-md text-[11px] font-medium tabular-nums control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`h-7 px-2 rounded-md text-[11px] font-medium tabular-nums control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     checkDollars === preset
                       ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 font-semibold'
                       : 'bg-[#141923] text-slate-300 hover:text-white'
@@ -310,7 +310,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 if (e.key === 'Enter') syncCheckInput();
                 else if (e.key === 'Escape') { setCheckInput(String(checkDollars)); e.currentTarget.blur(); }
               }}
-              className="w-[70px] h-7 pl-4.5 pr-1.5 rounded-md bg-[#141923] control-field text-xs font-medium text-slate-100 text-right tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-[70px] h-7 pl-4.5 pr-1.5 rounded-md bg-[#141923] control-field text-xs font-medium text-slate-100 text-right tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
           </div>
         </div>

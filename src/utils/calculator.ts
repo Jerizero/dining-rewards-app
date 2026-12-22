@@ -143,14 +143,32 @@ function resolveCalculateArgs(
   };
 }
 
-function isAmexMrCard(card: CardProfile): boolean {
+export function isAmexMrCard(card: CardProfile): boolean {
   const pt = card.pointType as string;
   return pt === 'Amex MR' || pt === 'MR';
 }
 
-function isBiltPointsCard(card: CardProfile): boolean {
+export function isBiltPointsCard(card: CardProfile): boolean {
   const pt = card.pointType as string;
   return pt === 'Bilt Points' || pt === 'Bilt';
+}
+
+export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean): boolean {
+  return Boolean(isRentDay && card?.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier);
+}
+
+export function pickBestAmexMrCard(
+  cards: CardProfile[]
+): { card: CardProfile; multiplier: number } | null {
+  let best: { card: CardProfile; multiplier: number } | null = null;
+  for (const card of cards) {
+    if (card.enabled === false || !isAmexMrCard(card)) continue;
+    const multiplier = getEffectiveCardMultiplier(card, false);
+    if (!best || multiplier > best.multiplier) {
+      best = { card, multiplier };
+    }
+  }
+  return best;
 }
 
 function roundPercent(value: number): number {
@@ -192,12 +210,22 @@ const nycDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 });
 
-function getNycDateParts(date: Date): {
-  dayOfWeek: number;
-  dayOfMonth: number;
-  hour: number;
-  minute: number;
-} {
+interface NycDateParts {
+  readonly dayOfWeek: number;
+  readonly dayOfMonth: number;
+  readonly hour: number;
+  readonly minute: number;
+}
+
+let cachedNycDateTimestamp = Number.NaN;
+let cachedNycDateParts: NycDateParts | null = null;
+
+function getNycDateParts(date: Date): NycDateParts {
+  const ms = date.getTime();
+  if (Number.isFinite(ms) && cachedNycDateParts !== null && ms === cachedNycDateTimestamp) {
+    return cachedNycDateParts;
+  }
+
   let weekday = '';
   let dayOfMonth = 0;
   let hour = 0;
@@ -216,12 +244,19 @@ function getNycDateParts(date: Date): {
     }
   }
 
-  return {
+  const parts: NycDateParts = Object.freeze({
     dayOfWeek: NYC_WEEKDAY_TO_INDEX[weekday] ?? 0,
     dayOfMonth,
     hour,
     minute,
-  };
+  });
+
+  if (Number.isFinite(ms)) {
+    cachedNycDateTimestamp = ms;
+    cachedNycDateParts = parts;
+  }
+
+  return parts;
 }
 
 export function isNycRentDay(date: Date = new Date()): boolean {
@@ -347,7 +382,7 @@ export function pickBestDiningCard(
         Math.min((rentDayMult! - baseMult) * normalizedCheck, BILT_RENT_DAY_BONUS_CAP_POINTS) /
           normalizedCheck
       : baseMult;
-    const isBiltRentDay = Boolean(card.id === 'bilt' && hasRentDayBoost);
+    const isBiltRentDay = isBiltPointsCard(card) && hasRentDayBoost;
     const exactPct = effectiveMultiplier * getPointCpp(card.pointType, valuations);
     const multiplier = roundPercent(effectiveMultiplier);
     const pct = roundPercent(exactPct);
@@ -375,24 +410,12 @@ export function calculateRankedStacks(
   const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, checkDollars);
   const bestCard = bestCardEntry?.card;
 
-  let bestAmex: CardProfile | undefined;
-  let bestAmexMult = -1;
-  for (const card of activeCards) {
-    if (isAmexMrCard(card)) {
-      const mult = getEffectiveCardMultiplier(card, false);
-      if (mult > bestAmexMult) {
-        bestAmexMult = mult;
-        bestAmex = card;
-      }
-    }
-  }
+  const bestAmexEntry = pickBestAmexMrCard(activeCards);
+  const bestAmex = bestAmexEntry?.card;
+  const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
-  const isRentDayWinner = Boolean(
-    effectiveRentDay &&
-      bestCard?.rentDayMultiplier &&
-      bestCard.rentDayMultiplier > bestCard.diningMultiplier
-  );
+  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay);
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
@@ -449,6 +472,14 @@ export function calculateRankedStacks(
   const amexCpp = getPointCpp('Amex MR', valuations);
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const blackbirdFly =
+    blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
+      ? venue.blackbird.flyEarn
+      : 0;
+  const blackbirdFlyPct =
+    blackbirdFly > 0
+      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / checkDollars)
+      : 0;
 
   const warnings: RecommendationWarning[] = [];
   if (isRentDayWinner) {
@@ -498,15 +529,21 @@ export function calculateRankedStacks(
     });
   }
 
-  // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining when linked!)
+  // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining + Blackbird check-in!)
   if (seatedActive && venue.seated) {
     const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
     const maxReward = venue.seated.maxRewardPercentage;
     const hasRange = maxReward !== undefined && maxReward > baseReward;
     const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
     const stackBilt = biltDiningBonusPts > 0;
+    const stackBlackbird = blackbirdFlyPct > 0;
     const biltIsProxy = venue.bilt?.verified === false;
-    const rawVal = roundPercent(baseReward + bestDiningCardPct + (stackBilt ? biltDiningBonusPct : 0));
+    const rawVal = roundPercent(
+      baseReward +
+        bestDiningCardPct +
+        (stackBilt ? biltDiningBonusPct : 0) +
+        (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const cardClause = stackBilt
       ? biltIsProxy
         ? `${bestDiningCardShort} (confirm Bilt in app)`
@@ -517,9 +554,10 @@ export function calculateRankedStacks(
         ? ' (confirm Bilt in app)'
         : ` (+${biltDiningBonusPts}x Bilt if linked)`
       : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const directive = bestCard
-      ? `Activate in Seated monthly, pay with ${cardClause}`
-      : `Activate in Seated monthly and pay with a linked card${biltSuffix}`;
+      ? `Activate in Seated monthly, pay with ${cardClause}${blackbirdSuffix}`
+      : `Activate in Seated monthly and pay with a linked card${biltSuffix}${blackbirdSuffix}`;
     const details = [
       `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
     ];
@@ -531,8 +569,14 @@ export function calculateRankedStacks(
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on ${formatCheckAmount(checkDollars)} check)`
+      );
+    }
     const estimatedDollars = roundDollars(
-      ((baseReward + bestDiningCardExactPct + (stackBilt ? biltDiningBonusPct : 0)) / 100) * checkDollars
+      ((baseReward + bestDiningCardExactPct + (stackBilt ? biltDiningBonusPct : 0)) / 100) * checkDollars +
+        (stackBlackbird ? (blackbirdFly * FLY_CENTS_PER_TOKEN) / 100 : 0)
     );
     candidates.push({
       primaryPlatform: 'Seated',
@@ -550,32 +594,46 @@ export function calculateRankedStacks(
     });
   }
 
-  // 3. Resy Rewards (+4x MR with enrolled Amex MR card, stackable with Bilt Neighborhood Dining)
+  // 3. Resy Rewards (+4x MR with enrolled Amex MR card, stackable with Bilt Neighborhood Dining + Blackbird check-in)
   // Only score Resy Rewards as a winning play when the offer is fresh and the user has an eligible Amex MR card enabled;
   // otherwise skip it so achievable Bilt/Blackbird/Direct Card plays win instead.
   if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const totalMr = bestAmexMult + resyBonus;
+    const stackBlackbird = blackbirdFlyPct > 0;
     const rawVal = roundPercent(
-      roundPercent(totalMr * amexCpp) + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0)
+      roundPercent(totalMr * amexCpp) +
+        (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
+        (stackBlackbird ? blackbirdFlyPct : 0)
     );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const amexShort = getCardShortName(bestAmex);
+    const details = [
+      `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
+      `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
+    ];
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on ${formatCheckAmount(checkDollars)} check)`
+      );
+    }
+    const resyExactPct = totalMr * amexCpp + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const estimatedDollars = roundDollars(
+      (resyExactPct / 100) * checkDollars + (stackBlackbird ? (blackbirdFly * FLY_CENTS_PER_TOKEN) / 100 : 0)
+    );
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
-      directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}`,
+      directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}${blackbirdSuffix}`,
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
-      details: [
-        `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
-        `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
-      ],
+      details,
       warnings,
       conflicts,
       freshness,
-      estimatedDollars: roundDollars((rawVal / 100) * checkDollars),
+      estimatedDollars,
       checkDollarsUsed: checkDollars,
     });
   }
@@ -638,8 +696,8 @@ export function calculateRankedStacks(
 
   // 5. Blackbird
   if (blackbirdActive && venue.blackbird) {
-    const fly = venue.blackbird.flyEarn;
-    const flyPct = roundPercent((fly * FLY_CENTS_PER_TOKEN) / checkDollars);
+    const fly = blackbirdFly;
+    const flyPct = blackbirdFlyPct;
     const stackBilt = biltDiningBonusPts > 0;
     const rawVal = roundPercent(bestDiningCardPct + flyPct + (stackBilt ? biltDiningBonusPct : 0));
     const estimatedDollars = roundDollars(
