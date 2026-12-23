@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { MultiSelectPopover } from './MultiSelectPopover';
+import { getPlatformDisplayName } from '../utils/calculator';
+import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -27,36 +29,7 @@ interface FilterBarProps {
   onResetFilters?: () => void;
 }
 
-const CUISINES: CuisineType[] = [
-  'Italian',
-  'Japanese',
-  'Cocktails & Bar',
-  'American',
-  'French',
-  'Mexican',
-  'Mediterranean',
-  'Korean',
-  'Indian',
-  'Thai',
-  'Chinese',
-  'Vietnamese',
-  'Steakhouse',
-  'Seafood',
-  'Greek',
-  'Spanish',
-  'Middle Eastern',
-  'Bakery & Coffee',
-];
-
-const PLATFORMS = [
-  { value: 'all', label: 'All Programs' },
-  { value: 'inKind', label: 'inKind' },
-  { value: 'Seated', label: 'Seated' },
-  { value: 'Bilt', label: 'Bilt Dining' },
-  { value: 'Blackbird', label: 'Blackbird' },
-  { value: 'Resy Rewards', label: 'Resy Rewards' },
-];
-
+const CUISINES: CuisineType[] = VALID_CUISINES.filter((c): c is CuisineType => c !== 'All');
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
   onSearchChange,
@@ -251,9 +224,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] text-slate-200'
             }`}
           >
-            {PLATFORMS.map((p) => (
-              <option key={p.value} value={p.value} className="bg-[#141923] text-slate-100">
-                {p.label}
+            {VALID_PLATFORMS.map((p) => (
+              <option key={p} value={p} className="bg-[#141923] text-slate-100">
+                {p === 'all' ? 'All Programs' : getPlatformDisplayName(p)}
               </option>
             ))}
           </select>

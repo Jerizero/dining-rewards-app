@@ -7,7 +7,7 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
 import { normalizeNeighborhood } from '../src/utils/neighborhoods';
-import { VIEW_STATE_KEY } from '../src/utils/storage';
+import { VALID_CUISINES, VALID_PLATFORMS, VIEW_STATE_KEY } from '../src/utils/storage';
 import type { CuisineType, Neighborhood, SortMode } from '../src/types';
 
 function renderFilterBar(
@@ -155,6 +155,72 @@ function setInputVal(el: HTMLInputElement, value: string) {
   setter.call(el, value);
   el.dispatchEvent(new window.Event('input', { bubbles: true }));
 }
+
+describe('FilterBar cuisine and rewards program options', () => {
+  it('renders all 18 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 2 after All Cuisines', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const triggers = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      const cuisinesBtn = triggers[1];
+      assert.ok(cuisinesBtn, 'cuisine popover trigger renders');
+      assert.equal(cuisinesBtn.textContent?.trim(), 'All Cuisines');
+
+      await act(async () => {
+        cuisinesBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const dialog = container.querySelector('[role="dialog"][aria-label="Filter cuisines"]');
+      assert.ok(dialog, 'cuisines popover dialog renders');
+
+      const labels = Array.from(dialog.querySelectorAll('label')).map((l) => l.textContent?.trim());
+      const expectedCuisines = [...VALID_CUISINES].slice(1);
+
+      assert.equal(labels.length, 18);
+      assert.deepEqual(labels, expectedCuisines);
+      assert.equal(labels[1], 'Japanese');
+      assert.equal(labels[2], 'Cocktails & Bar');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const platformSelect = container.querySelector('select[aria-label="Rewards Program"]');
+      assert.ok(platformSelect, 'rewards program select renders');
+
+      const options = Array.from(platformSelect.querySelectorAll('option'));
+      const values = options.map((opt) => opt.value);
+      const labels = options.map((opt) => opt.textContent?.trim());
+
+      assert.equal(options.length, 6);
+      assert.deepEqual(values, [...VALID_PLATFORMS]);
+      assert.deepEqual(labels, [
+        'All Programs',
+        'inKind',
+        'Seated',
+        'Bilt Dining',
+        'Blackbird',
+        'Resy Rewards',
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
 
 describe('FilterBar multi-select popovers and removable active chips', () => {
   it('supports search, Space/Enter checkbox toggling, Escape focus restoration, outside-click dismissal, chip removal, and Reset', async () => {

@@ -14,6 +14,7 @@ import './undoToast.test';
 import './venueCard.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
+import './labelInName.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -1338,6 +1339,66 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
+    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+    assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
+
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal
+            isOpen
+            onClose={noop}
+            cards={USER_CARDS}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={noop}
+            onUpdateCardMultiplier={noop}
+            onAddCustomCard={noop}
+            onDeleteCustomCard={noop}
+            onUpdateValuations={noop}
+          />
+        )
+      );
+
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      );
+      assert.ok(addButton, 'Add Custom Card button renders');
+      await act(async () => addButton.click());
+
+      const pointSelect = container.querySelector('#custom-card-type');
+      assert.ok(pointSelect, 'custom card point ecosystem select renders');
+      const selectOptions = Array.from(pointSelect.querySelectorAll('option'));
+      assert.deepEqual(
+        selectOptions.map((opt) => opt.value),
+        expectedPointTypes
+      );
+      assert.deepEqual(
+        selectOptions.map((opt) => opt.textContent?.trim()),
+        expectedPointTypes
+      );
+
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement | null;
+      assert.ok(valuationsTab, 'Point Values tab renders');
+      await act(async () => valuationsTab.click());
+
+      const valuationPanel = container.querySelector('#wallet-panel-valuations');
+      assert.ok(valuationPanel, 'Point Values panel renders');
+      const valuationLabels = Array.from(valuationPanel.querySelectorAll('label')).map((el) =>
+        el.textContent?.trim()
+      );
+      assert.deepEqual(valuationLabels, expectedPointTypes);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
