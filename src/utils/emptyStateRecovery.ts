@@ -1,0 +1,332 @@
+import type { CuisineType, Neighborhood, PriceTier, Venue } from '../types';
+import { getPlatformDisplayName, isOpenNow } from './calculator';
+import { normalizeNeighborhood } from './neighborhoods';
+import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
+import { matchesMinRating, matchesPriceFilter } from './venueFilters';
+
+export interface VenueFilterCriteria {
+  hiddenIdSet: ReadonlySet<string>;
+  selectedCuisine: CuisineType;
+  selectedNeighborhood: Neighborhood;
+  platformFilter: string;
+  selectedPrices?: readonly PriceTier[];
+  minRating?: number | null;
+  searchQuery: string;
+  openNowOnly: boolean;
+}
+
+export type RecoveryActionKind =
+  | 'openNow'
+  | 'price'
+  | 'rating'
+  | 'neighborhood'
+  | 'cuisine'
+  | 'platform'
+  | 'search'
+  | 'hidden';
+
+export interface RecoveryAction {
+  kind: RecoveryActionKind;
+  label: string;
+  count: number;
+}
+
+export interface EmptyStateRecoveryResult {
+  heading: string;
+  diagnostic: string;
+  actions: RecoveryAction[];
+  hiddenMatchCount: number;
+}
+
+const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
+  openNow: 0,
+  platform: 1,
+  price: 2,
+  rating: 3,
+  neighborhood: 4,
+  cuisine: 5,
+  search: 6,
+  hidden: 7,
+};
+
+const MAX_SEARCH_LABEL_LENGTH = 20;
+
+export function matchesPlatformFilter(venue: Venue, platformFilter: string): boolean {
+  if (platformFilter === 'inKind') return Boolean(venue.inKind?.available);
+  if (platformFilter === 'Seated') return Boolean(venue.seated?.available);
+  if (platformFilter === 'Bilt') return Boolean(venue.bilt?.available);
+  if (platformFilter === 'Blackbird') return Boolean(venue.blackbird?.available);
+  if (platformFilter === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
+  return true;
+}
+
+export function matchesVenueStaticFilters(
+  venue: Venue,
+  criteria: Omit<VenueFilterCriteria, 'openNowOnly' | 'searchQuery'>,
+  searchTokens: readonly string[],
+  venueSearchText: string
+): boolean {
+  if (criteria.hiddenIdSet.has(venue.id)) return false;
+  if (criteria.selectedCuisine !== 'All' && venue.cuisine !== criteria.selectedCuisine) return false;
+  if (
+    criteria.selectedNeighborhood !== 'All' &&
+    normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+  ) {
+    return false;
+  }
+  if (!matchesPlatformFilter(venue, criteria.platformFilter)) return false;
+  if (criteria.selectedPrices && !matchesPriceFilter(venue.priceRange, criteria.selectedPrices)) {
+    return false;
+  }
+  if (criteria.minRating != null && !matchesMinRating(venue.rating, criteria.minRating)) {
+    return false;
+  }
+  if (searchTokens.length > 0 && !matchesSearchTokens(venueSearchText, searchTokens)) {
+    return false;
+  }
+  return true;
+}
+
+function pluralizeSpot(count: number): string {
+  return count === 1 ? 'spot' : 'spots';
+}
+
+export function truncateSearchLabel(query: string, maxLength = MAX_SEARCH_LABEL_LENGTH): string {
+  const collapsed = query.trim().replace(/\s+/g, ' ');
+  if (collapsed.length <= maxLength) return collapsed;
+  return `${collapsed.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
+}
+
+function buildSubjectPhrase(
+  criteria: VenueFilterCriteria,
+  truncatedSearch: string
+): string {
+  const parts: string[] = [
+    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} spots` : 'spots',
+  ];
+  if (truncatedSearch) {
+    parts.push(`matching "${truncatedSearch}"`);
+  }
+  if (criteria.selectedNeighborhood !== 'All') {
+    parts.push(`in ${criteria.selectedNeighborhood}`);
+  }
+  if (criteria.platformFilter !== 'all') {
+    parts.push(`on ${getPlatformDisplayName(criteria.platformFilter)}`);
+  }
+  if (criteria.selectedPrices && criteria.selectedPrices.length > 0) {
+    parts.push(`at ${criteria.selectedPrices.join('/')}`);
+  }
+  if (criteria.minRating != null) {
+    parts.push(`rated ${criteria.minRating.toFixed(1)}+`);
+  }
+  return parts.join(' ');
+}
+
+function buildDiagnosticCopy(
+  criteria: VenueFilterCriteria,
+  truncatedSearch: string,
+  actions: readonly RecoveryAction[],
+  hiddenMatchCount: number
+): string {
+  const hasFilterConstraint =
+    criteria.selectedCuisine !== 'All' ||
+    criteria.selectedNeighborhood !== 'All' ||
+    criteria.platformFilter !== 'all' ||
+    (criteria.selectedPrices?.length ?? 0) > 0 ||
+    criteria.minRating != null ||
+    Boolean(truncatedSearch) ||
+    criteria.openNowOnly;
+
+  const subject = buildSubjectPhrase(criteria, truncatedSearch);
+
+  if (actions.length === 1 && actions[0].kind === 'hidden') {
+    if (!hasFilterConstraint) {
+      return `All ${hiddenMatchCount} matching ${hiddenMatchCount === 1 ? 'spot is' : 'spots are'} currently hidden. Unhide ${hiddenMatchCount === 1 ? 'it' : 'them'} to restore your list.`;
+    }
+    const openSuffix = criteria.openNowOnly ? ' open right now' : '';
+    const verb = hiddenMatchCount === 1 ? 'is' : 'are';
+    const pronoun = hiddenMatchCount === 1 ? 'it' : 'them';
+    return `${hiddenMatchCount} ${subject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
+  }
+
+  if (actions.length > 0) {
+    if (criteria.openNowOnly) {
+      return `No ${subject} are open right now. Relax one filter to see matches:`;
+    }
+    return `No ${subject} were found. Relax one filter to see matches:`;
+  }
+
+  if (!hasFilterConstraint) {
+    return 'No spots are available right now.';
+  }
+
+  if (criteria.openNowOnly) {
+    return `No ${subject} are open right now, and relaxing any single filter still leaves no matches. Reset filters to start fresh.`;
+  }
+  return `No ${subject} were found, and relaxing any single filter still leaves no matches. Reset filters to start fresh.`;
+}
+
+/**
+ * Computes counterfactual single-filter relaxation counts in one pass over `venues`
+ * when `filteredVenues.length === 0`. Restricts `isOpenNow` evaluations to venues
+ * with at most one non-time predicate miss.
+ */
+export function computeEmptyStateRecovery(
+  venues: readonly Venue[],
+  criteria: VenueFilterCriteria,
+  now: Date = new Date(),
+  venueSearchTextMap?: ReadonlyMap<string, string>
+): EmptyStateRecoveryResult {
+  const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
+  const hasSearch = searchTokens.length > 0;
+  const hasHidden = criteria.hiddenIdSet.size > 0;
+  const hasCuisine = criteria.selectedCuisine !== 'All';
+  const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
+  const hasPlatform = criteria.platformFilter !== 'all';
+  const hasPrice = (criteria.selectedPrices?.length ?? 0) > 0;
+  const hasRating = criteria.minRating != null;
+
+  const counts: Record<RecoveryActionKind, number> = {
+    openNow: 0,
+    price: 0,
+    rating: 0,
+    neighborhood: 0,
+    cuisine: 0,
+    platform: 0,
+    search: 0,
+    hidden: 0,
+  };
+
+  for (const venue of venues) {
+    let missKind: Exclude<RecoveryActionKind, 'openNow'> | null = null;
+    let cheapMissCount = 0;
+
+    if (hasHidden && criteria.hiddenIdSet.has(venue.id)) {
+      missKind = 'hidden';
+      cheapMissCount += 1;
+    }
+    if (hasCuisine && venue.cuisine !== criteria.selectedCuisine) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'cuisine';
+      cheapMissCount += 1;
+    }
+    if (
+      hasNeighborhood &&
+      normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+    ) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'neighborhood';
+      cheapMissCount += 1;
+    }
+    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'platform';
+      cheapMissCount += 1;
+    }
+    if (hasPrice && !matchesPriceFilter(venue.priceRange, criteria.selectedPrices!)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'price';
+      cheapMissCount += 1;
+    }
+    if (hasRating && !matchesMinRating(venue.rating, criteria.minRating!)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'rating';
+      cheapMissCount += 1;
+    }
+    if (hasSearch) {
+      const searchText = venueSearchTextMap?.get(venue.id) ?? buildVenueSearchText(venue);
+      if (!matchesSearchTokens(searchText, searchTokens)) {
+        if (cheapMissCount >= 1) continue;
+        missKind = 'search';
+        cheapMissCount += 1;
+      }
+    }
+
+    if (cheapMissCount === 0) {
+      if (criteria.openNowOnly && !isOpenNow(venue.hours, now)) {
+        counts.openNow += 1;
+      }
+      continue;
+    }
+
+    // cheapMissCount === 1
+    if (criteria.openNowOnly && !isOpenNow(venue.hours, now)) {
+      continue;
+    }
+    if (missKind) {
+      counts[missKind] += 1;
+    }
+  }
+
+  const truncatedSearch = hasSearch ? truncateSearchLabel(criteria.searchQuery) : '';
+  const actions: RecoveryAction[] = [];
+
+  if (counts.openNow > 0) {
+    actions.push({
+      kind: 'openNow',
+      label: `Turn off Open Now (${counts.openNow} ${pluralizeSpot(counts.openNow)})`,
+      count: counts.openNow,
+    });
+  }
+  if (counts.platform > 0) {
+    actions.push({
+      kind: 'platform',
+      label: `All programs (${counts.platform} ${pluralizeSpot(counts.platform)})`,
+      count: counts.platform,
+    });
+  }
+  if (counts.price > 0) {
+    actions.push({
+      kind: 'price',
+      label: `Any price (${counts.price} ${pluralizeSpot(counts.price)})`,
+      count: counts.price,
+    });
+  }
+  if (counts.rating > 0) {
+    actions.push({
+      kind: 'rating',
+      label: `Any rating (${counts.rating} ${pluralizeSpot(counts.rating)})`,
+      count: counts.rating,
+    });
+  }
+  if (counts.neighborhood > 0) {
+    actions.push({
+      kind: 'neighborhood',
+      label: `All areas (${counts.neighborhood} ${pluralizeSpot(counts.neighborhood)})`,
+      count: counts.neighborhood,
+    });
+  }
+  if (counts.cuisine > 0) {
+    actions.push({
+      kind: 'cuisine',
+      label: `All cuisines (${counts.cuisine} ${pluralizeSpot(counts.cuisine)})`,
+      count: counts.cuisine,
+    });
+  }
+  if (counts.search > 0) {
+    actions.push({
+      kind: 'search',
+      label: `Clear "${truncatedSearch}" (${counts.search} ${pluralizeSpot(counts.search)})`,
+      count: counts.search,
+    });
+  }
+  if (counts.hidden > 0) {
+    actions.push({
+      kind: 'hidden',
+      label: `View ${counts.hidden} hidden ${counts.hidden === 1 ? 'match' : 'matches'}`,
+      count: counts.hidden,
+    });
+  }
+
+  actions.sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return ACTION_TIE_ORDER[a.kind] - ACTION_TIE_ORDER[b.kind];
+  });
+
+  return {
+    heading: 'No spots match your filters',
+    diagnostic: buildDiagnosticCopy(criteria, truncatedSearch, actions, counts.hidden),
+    actions,
+    hiddenMatchCount: counts.hidden,
+  };
+}
