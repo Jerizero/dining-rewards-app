@@ -170,8 +170,14 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const exclusivityMatches = text.match(/forfeits card-linked/gi) ?? [];
         assert.equal(exclusivityMatches.length, 1, 'exclusivity warning renders exactly once');
 
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li > a'));
+        assert.equal(partnerLinks.length, 3, 'Seated, Bilt, and inKind render as official partner portal links');
+        for (const link of partnerLinks) {
+          assert.equal(link.getAttribute('target'), '_blank');
+          assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+          assert.ok(link.querySelector('svg'), 'linked partner action rows display external icon');
+        }
         const staticRows = Array.from(container.querySelectorAll('li > div'));
-        assert.equal(staticRows.length, 3, 'Seated, Bilt, and inKind render as static div rows');
         for (const row of staticRows) {
           assert.equal(row.querySelector('svg'), null, 'static action rows render without ChevronRight or any SVG');
         }
@@ -210,6 +216,41 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Swagat/);
         assert.match(text, /1,000 pt cap/);
+      }
+    );
+  });
+
+  it('links partner actions to official portals and omits ChevronRight on non-link rows in VenueDetailModal', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
+        const partnerHrefs = partnerLinks.map((a) => a.getAttribute('href'));
+        const allHrefs = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).map((a) => a.getAttribute('href'));
+        assert.ok(partnerHrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
+        assert.ok(partnerHrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
+        assert.ok(partnerHrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
+        assert.ok(allHrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
+      }
+    );
+
+    const malformedResyVenue: Venue = {
+      ...swagatVenue,
+      inKind: undefined,
+      seated: undefined,
+      bilt: undefined,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={malformedResyVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const resyRow = Array.from(container.querySelectorAll('li')).find((li) =>
+          li.textContent?.includes('Resy Rewards')
+        );
+        assert.ok(resyRow, 'Resy Rewards action row renders');
+        assert.equal(resyRow.querySelector('a'), null, 'disallowed bookingUrl renders Resy Rewards row as non-link');
+        assert.equal(resyRow.querySelector('svg'), null, 'non-link action row omits misleading ChevronRight or ExternalLink icon');
       }
     );
   });

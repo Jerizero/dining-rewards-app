@@ -56,9 +56,9 @@ describe('Fallback focus restoration and persistent live regions', () => {
       // Narrow the feed via search to a unique venue name so we can test empty state cleanly,
       // after first testing next/previous focus in the default feed.
       const cards = () => Array.from(view.container.querySelectorAll<HTMLElement>('main article'));
-      const firstId = cards()[0].querySelector('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
-      const secondId = cards()[1].querySelector('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
-      const firstName = cards()[0].querySelector('h2 a')!.textContent!.trim();
+      const firstId = cards()[0].querySelector('[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+      const secondId = cards()[1].querySelector('[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+      const firstName = cards()[0].querySelector('h2')!.textContent!.trim();
 
       // Persistent status region is mounted before any hide action
       const statusRegion = view.container.querySelector('.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]');
@@ -114,7 +114,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       while (cards().length > 1) {
         const currentCards = cards();
         const prevId = currentCards[currentCards.length - 2]
-          .querySelector('a[data-venue-primary-link]')!
+          .querySelector('[data-venue-primary-link]')!
           .getAttribute('data-venue-primary-link')!;
         const lastHideBtn = currentCards[currentCards.length - 1].querySelector<HTMLButtonElement>(
           'button[aria-label^="Hide "]'
@@ -460,7 +460,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.ok(appStatusRegion, 'App persistent live region is mounted');
 
       const firstCard = view.container.querySelector<HTMLElement>('main article')!;
-      const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const venueName = firstCard.querySelector('h2')!.textContent!.trim();
       const firstHideBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
 
       await act(async () => {

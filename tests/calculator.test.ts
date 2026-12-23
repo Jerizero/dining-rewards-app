@@ -900,8 +900,10 @@ test('next actions cover each available program with its own number, directions 
   assert.match(byProgram.Seated.action, /activate this restaurant for the month in Seated/i);
   assert.match(byProgram.Seated.action, /15%/);
   // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
-  assert.equal(byProgram.Seated.url, undefined);
-  assert.equal(byProgram.Bilt.url, undefined);
+  assert.equal(byProgram.Seated.url, 'https://seatedapp.io/');
+  assert.equal(byProgram.Bilt.url, 'https://www.bilt.com/neighborhood');
+  assert.notEqual(byProgram.Seated.url, venue.bookingUrl);
+  assert.notEqual(byProgram.Bilt.url, venue.bookingUrl);
   assert.match(byProgram.Bilt.action, /neighborhood partner/);
   assert.match(byProgram.Bilt.action, /5x/);
   assert.match(byProgram.Blackbird.action, /50 \$FLY/);
