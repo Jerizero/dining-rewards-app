@@ -1,12 +1,31 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, SeatedReward } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, SeatedReward, StackBreakdownLayer } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { getVisibleOffers, venueFreshnessState, venueRewardTermsLine } from './freshness';
+import { freshnessState, getVisibleOffers, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
-interface CalculateOptions {
+export interface WalletContext {
+  activeCards: CardProfile[];
+  effectiveRentDay: boolean;
+  bestCard: CardProfile | undefined;
+  bestCardMult: number;
+  isRentDayWinner: boolean;
+  bestDiningCard: string;
+  bestDiningCardShort: string;
+  bestDiningCardPct: number;
+  defaultCardPoints: string;
+  bestCardIsBilt: boolean;
+  bestAmex: CardProfile | undefined;
+  bestAmexMult: number;
+  bestAmexShort: string;
+  biltCpp: number;
+  amexCpp: number;
+}
+
+export interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
   valuations?: PointValuations;
+  walletContext?: WalletContext;
 }
 
 const RENT_DAY_CAP_WARNING: RecommendationWarning = {
@@ -38,10 +57,13 @@ const PROGRAM_EXCLUSIVITY: ReadonlyArray<ProgramConflict> = [
   },
 ];
 
-export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
-  const asOf = options?.asOf ?? CATALOG_AS_OF;
-  const now = options?.now ?? new Date();
-  const { inKind: hasInKind, bilt: hasBilt, seated: hasSeated } = getVisibleOffers(venue, asOf, now);
+function buildVenueConflicts(
+  venue: Venue,
+  hasInKind: boolean,
+  hasBilt: boolean,
+  hasSeated: boolean
+): ProgramConflict[] {
+  if (!hasInKind && !hasSeated) return [];
   const hasSeatedBookingConflict =
     hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
 
@@ -50,6 +72,13 @@ export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): 
     (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) ||
     (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
+}
+
+export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
+  const now = options?.now ?? new Date();
+  const { inKind: hasInKind, bilt: hasBilt, seated: hasSeated } = getVisibleOffers(venue, asOf, now);
+  return buildVenueConflicts(venue, hasInKind, hasBilt, hasSeated);
 }
 
 /**
@@ -164,10 +193,52 @@ function roundPercent(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function formatPercent(value: number): string {
+export function formatPercent(value: number): string {
   const rounded = roundPercent(value);
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
+
+function formatCpp(cpp: number): string {
+  return Number.isInteger(Math.round(cpp * 100) / 10) ? cpp.toFixed(1) : cpp.toFixed(2);
+}
+
+function buildCardLayer(
+  card: CardProfile,
+  mult: number,
+  pct: number,
+  isRentDayBoosted: boolean,
+  valuations: PointValuations
+): StackBreakdownLayer {
+  const formula =
+    card.pointType === 'Cash Back'
+      ? `${mult}% Cash Back`
+      : `${mult}x ${card.pointType} @ ${formatCpp(getPointCpp(card.pointType, valuations))}¢${isRentDayBoosted ? ' (Rent Day)' : ''}`;
+  return {
+    label: getCardShortName(card),
+    formula,
+    percentValue: pct,
+    kind: 'card',
+  };
+}
+
+export function formatStackEquation(stack: Recommendation): string {
+  const layers = stack.breakdown ?? [];
+  if (layers.length === 0) return '';
+  return `${layers.map((l) => `${formatPercent(l.percentValue)}% ${l.label}`).join(' + ')} = ~${formatPercent(stack.rawPercentValue)}%`;
+}
+
+export function formatMarginLabel(stack: Recommendation, isLeader = true): string | null {
+  if (stack.marginVsNextPct === undefined) return null;
+  if (isLeader && stack.runnerUpPlatform && stack.marginVsNextPct >= 0) {
+    const opp = getPlatformDisplayName(stack.runnerUpPlatform);
+    return stack.isExactTie ? `Tied with ${opp} (0pp)` : `+${formatPercent(stack.marginVsNextPct)}pp vs ${opp}`;
+  }
+  return stack.isExactTie ? 'Tied with #1 (0pp)' : `${formatPercent(stack.marginVsNextPct)}pp vs #1`;
+}
+
+const TIE_BREAK_PRIORITY: Record<Recommendation['primaryPlatform'], number> = {
+  Seated: 0, Bilt: 1, 'Resy Rewards': 2, Blackbird: 3, 'Direct Card': 4, inKind: 5,
+};
 
 function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
@@ -356,17 +427,11 @@ export function pickBestDiningCard(
   evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
   return evaluatedCards[0] ?? null;
 }
-export function calculateRankedStacks(
-  venue: Venue,
+export function prepareWalletContext(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuationsOrOptions?: PointValuations | CalculateOptions,
-  maybeOptions?: CalculateOptions
-): Recommendation[] {
-  const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
-  const asOf = options?.asOf ?? CATALOG_AS_OF;
-  const now = options?.now ?? new Date();
-  const freshness = venueFreshnessState(venue, asOf, now);
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+): WalletContext {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
   const effectiveRentDay = isRentDay && hasRentDayCard;
@@ -391,6 +456,94 @@ export function calculateRankedStacks(
         ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
 
+  return {
+    activeCards,
+    effectiveRentDay,
+    bestCard,
+    bestCardMult,
+    isRentDayWinner,
+    bestDiningCard,
+    bestDiningCardShort,
+    bestDiningCardPct,
+    defaultCardPoints,
+    bestCardIsBilt: Boolean(bestCard && isBiltPointsCard(bestCard)),
+    bestAmex,
+    bestAmexMult,
+    bestAmexShort: bestAmex ? getCardShortName(bestAmex) : '',
+    biltCpp: getPointCpp('Bilt Points', valuations),
+    amexCpp: getPointCpp('Amex MR', valuations),
+  };
+}
+
+export function calculateRankedStacks(
+  venue: Venue,
+  cards: CardProfile[],
+  isRentDay: boolean,
+  valuationsOrOptions?: PointValuations | CalculateOptions,
+  maybeOptions?: CalculateOptions
+): Recommendation[] {
+  const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
+  const now = options?.now ?? new Date();
+  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations);
+  const {
+    bestCard,
+    bestCardMult,
+    isRentDayWinner,
+    bestDiningCard,
+    bestDiningCardShort,
+    bestDiningCardPct,
+    defaultCardPoints,
+    bestCardIsBilt,
+    bestAmex,
+    bestAmexMult,
+    bestAmexShort,
+    biltCpp,
+    amexCpp,
+  } = wallet;
+
+  const inKindState = venue.inKind?.available
+    ? offerFreshnessState(venue.inKind, asOf, now)
+    : undefined;
+  const seatedState = venue.seated?.available
+    ? offerFreshnessState(venue.seated, asOf, now)
+    : undefined;
+  const biltState = venue.bilt?.available
+    ? offerFreshnessState(venue.bilt, asOf, now)
+    : undefined;
+  const resyState = venue.resyRewards?.available
+    ? offerFreshnessState(venue.resyRewards, asOf, now)
+    : undefined;
+  const blackbirdState = venue.blackbird?.available
+    ? offerFreshnessState(venue.blackbird, asOf, now)
+    : undefined;
+
+  let availableCount = 0;
+  let visibleCount = 0;
+  let hasMuted = false;
+  const tally = (state: Freshness | undefined) => {
+    if (state === undefined) return;
+    availableCount += 1;
+    if (state !== 'hidden') {
+      visibleCount += 1;
+      if (state === 'muted') hasMuted = true;
+    }
+  };
+  tally(inKindState);
+  tally(seatedState);
+  tally(biltState);
+  tally(resyState);
+  tally(blackbirdState);
+
+  const freshness: Freshness =
+    availableCount === 0
+      ? freshnessState(asOf, now)
+      : visibleCount === 0
+        ? 'hidden'
+        : hasMuted
+          ? 'muted'
+          : 'fresh';
+
   if (freshness === 'hidden') {
     const termsLine = venueRewardTermsLine(venue, asOf, now);
     return [
@@ -402,6 +555,7 @@ export function calculateRankedStacks(
         rawPercentValue: 0,
         recommendedCard: bestDiningCard,
         details: [termsLine],
+        breakdown: [],
         warnings: [
           {
             code: 'stale-terms',
@@ -415,16 +569,12 @@ export function calculateRankedStacks(
     ];
   }
 
-  const {
-    inKind: inKindActive,
-    seated: seatedActive,
-    bilt: biltActive,
-    resyRewards: resyActive,
-    blackbird: blackbirdActive,
-  } = getVisibleOffers(venue, asOf, now);
+  const inKindActive = inKindState !== undefined && inKindState !== 'hidden';
+  const seatedActive = seatedState !== undefined && seatedState !== 'hidden';
+  const biltActive = biltState !== undefined && biltState !== 'hidden';
+  const resyActive = resyState !== undefined && resyState !== 'hidden';
+  const blackbirdActive = blackbirdState !== undefined && blackbirdState !== 'hidden';
 
-  const biltCpp = getPointCpp('Bilt Points', valuations);
-  const amexCpp = getPointCpp('Amex MR', valuations);
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
   const blackbirdFly =
@@ -457,13 +607,33 @@ export function calculateRankedStacks(
     }
   }
 
-  const conflicts = detectVenueConflicts(venue, { asOf, now });
+  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive);
   const candidates: Recommendation[] = [];
+  const bestCardLayer = bestCard
+    ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)
+    : null;
+  const biltLayerIsProxy = venue.bilt?.verified !== true;
+  const buildBiltBonusLayer = (kind: 'program' | 'bonus'): StackBreakdownLayer => ({
+    label: kind === 'program' ? 'Bilt Dining' : 'Bilt',
+    formula: `${biltLayerIsProxy ? '~' : ''}+${biltDiningBonusPts}x Bilt @ ${formatCpp(biltCpp)}¢`,
+    percentValue: biltDiningBonusPct,
+    kind,
+  });
+  const buildBlackbirdBonusLayer = (): StackBreakdownLayer => ({
+    label: 'Blackbird',
+    formula: `+${blackbirdFly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`,
+    percentValue: blackbirdFlyPct,
+    kind: 'bonus',
+  });
 
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
     const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'inKind', formula: `${bonus}% upfront bonus`, percentValue: bonus, kind: 'program' },
+      ...(bestCardLayer ? [bestCardLayer] : []),
+    ];
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
@@ -475,6 +645,7 @@ export function calculateRankedStacks(
         `Pay check in the inKind app for ${bonus}% bonus credit`,
         `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
       ],
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -484,6 +655,8 @@ export function calculateRankedStacks(
   // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining + Blackbird check-in!)
   if (seatedActive && venue.seated) {
     const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+    const maxReward = venue.seated.maxRewardPercentage ?? baseReward;
+    const hasRange = maxReward > baseReward;
     const rateDisplay = formatSeatedRateRange(venue.seated);
     const stackBilt = biltDiningBonusPts > 0;
     const stackBlackbird = blackbirdFlyPct > 0;
@@ -524,6 +697,12 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'Seated', formula: hasRange ? `${baseReward}% base (up to ${maxReward}%)` : `${baseReward}% back`, percentValue: baseReward, kind: 'program' },
+      ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Seated',
       headline: `Get ${rateDisplay} back via Seated`,
@@ -532,6 +711,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -544,15 +724,18 @@ export function calculateRankedStacks(
   if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const totalMr = bestAmexMult + resyBonus;
+    const totalMrPct = roundPercent(totalMr * amexCpp);
+    const amexCardPct = roundPercent(bestAmexMult * amexCpp);
+    const resyBonusPct = roundPercent(totalMrPct - amexCardPct);
     const stackBlackbird = blackbirdFlyPct > 0;
     const rawVal = roundPercent(
-      roundPercent(totalMr * amexCpp) +
+      totalMrPct +
         (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
         (stackBlackbird ? blackbirdFlyPct : 0)
     );
     const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
-    const amexShort = getCardShortName(bestAmex);
+    const amexShort = bestAmexShort;
     const details = [
       `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
       `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
@@ -562,6 +745,12 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'Resy Rewards', formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: resyBonusPct, kind: 'program' },
+      { label: amexShort, formula: `${bestAmexMult}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: amexCardPct, kind: 'card' },
+      ...(biltDiningBonusPts > 0 ? [buildBiltBonusLayer('bonus')] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
@@ -570,6 +759,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -580,7 +770,7 @@ export function calculateRankedStacks(
   if (biltActive && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = venue.bilt.verified === false;
-    const usingBilt = Boolean(bestCard && isBiltPointsCard(bestCard));
+    const usingBilt = bestCardIsBilt;
     const totalPts = usingBilt ? basePts + bestCardMult : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
     const proxyPrefix = isProxy ? '~' : '';
@@ -615,6 +805,10 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    const breakdown: StackBreakdownLayer[] = [
+      buildBiltBonusLayer('program'),
+      ...(bestCardLayer ? [bestCardLayer] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Bilt',
       headline,
@@ -623,6 +817,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -647,6 +842,11 @@ export function calculateRankedStacks(
     if (stackBilt) {
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
     }
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
+      ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Blackbird',
       headline: `Earn ${fly} $FLY + In-app perk`,
@@ -657,6 +857,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -677,6 +878,7 @@ export function calculateRankedStacks(
           'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
           bestCard ? `Use ${bestDiningCardShort} for ${defaultCardPoints}` : 'Open My Card Wallet to enable at least one credit card',
         ],
+        breakdown: bestCardLayer ? [bestCardLayer] : [],
         warnings,
         conflicts,
         freshness,
@@ -684,8 +886,27 @@ export function calculateRankedStacks(
     ];
   }
 
-  // Sort candidates by highest rawPercentValue descending
-  candidates.sort((a, b) => b.rawPercentValue - a.rawPercentValue);
+  // Sort candidates by highest rawPercentValue descending; break exact ties deterministically in favor of card-linked platforms over inKind
+  candidates.sort(
+    (a, b) =>
+      b.rawPercentValue - a.rawPercentValue ||
+      TIE_BREAK_PRIORITY[a.primaryPlatform] - TIE_BREAK_PRIORITY[b.primaryPlatform]
+  );
+
+  if (candidates.length > 1) {
+    const top = candidates[0];
+    const runnerUp = candidates[1];
+    const topMargin = roundPercent(top.rawPercentValue - runnerUp.rawPercentValue);
+    top.marginVsNextPct = topMargin;
+    top.runnerUpPlatform = runnerUp.primaryPlatform;
+    top.isExactTie = topMargin === 0;
+    for (let i = 1; i < candidates.length; i++) {
+      const gap = roundPercent(candidates[i].rawPercentValue - top.rawPercentValue);
+      candidates[i].marginVsNextPct = gap;
+      candidates[i].isExactTie = gap === 0;
+    }
+  }
+
   return candidates;
 }
 
