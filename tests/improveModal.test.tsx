@@ -12,6 +12,7 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './headerWalletChrome.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';
@@ -1734,12 +1735,14 @@ describe('Cross-tab view state sync', () => {
     try {
       await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
       const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
-      const rentBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
-      const initialRent = rentBtn.getAttribute('aria-pressed') === 'true';
+      const walletBtn = container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!;
       await act(async () => { openBtn.click(); });
       assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
+      await act(async () => { walletBtn.click(); });
+      const rentBtn = container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label*="Rent Day"]')!;
+      const initialRent = rentBtn.getAttribute('aria-checked') === 'true';
       await act(async () => { rentBtn.click(); });
-      assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
+      assert.deepEqual([writes, rentBtn.getAttribute('aria-checked'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
     } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
   });
 });

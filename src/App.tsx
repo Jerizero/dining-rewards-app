@@ -40,7 +40,7 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
-import { X } from 'lucide-react';
+import { X, MessageSquarePlus } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
@@ -718,14 +718,12 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
-          onToggleRentDay={handleToggleRentDay}
+          isBiltEnabled={hasBiltCard}
+          hasBiltCard={hasBiltCard}
+          activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
-          onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
-          activeCardCount={activeCardCount}
-          hasBiltCard={hasBiltCard}
-          improveButtonRef={improveButtonRef}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -772,24 +770,16 @@ export const App: React.FC = () => {
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
           </span>
-          {(userLocation || openNowOnly) && (
+          {userLocation && (
             <div className="flex items-center gap-2.5 flex-wrap">
-              {userLocation && (
-                <button
-                  type="button"
-                  onClick={handleClearLocation}
-                  className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  <X className="w-3 h-3" aria-hidden="true" />
-                  <span>Clear location</span>
-                </button>
-              )}
-              {openNowOnly && (
-                <span className="text-emerald-400 font-bold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                  Open Now
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={handleClearLocation}
+                className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+                <span>Clear location</span>
+              </button>
             </div>
           )}
           {locationNotice && (
@@ -827,6 +817,7 @@ export const App: React.FC = () => {
         {filteredVenues.length === 0 && emptyStateRecovery ? (
           <EmptyStateRecovery
             recovery={emptyStateRecovery}
+            hiddenCount={hiddenVenuesList.length}
             onRelaxFilter={handleRelaxFilter}
             onOpenHiddenModal={() => setIsModalOpen(true)}
             onResetAllFilters={() => {
@@ -870,6 +861,24 @@ export const App: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* Page Footer with global Improve feedback link */}
+      <footer className="border-t border-slate-800/80 py-6 px-4 text-center">
+        <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span>Dining Arbitrage NYC</span>
+          <button
+            ref={improveButtonRef}
+            type="button"
+            onClick={() => setFeedbackTarget({ surface: 'header' })}
+            aria-label="Improve"
+            title="Improve app / report an issue"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <span>Improve app / report an issue</span>
+          </button>
+        </div>
+      </footer>
 
       {/* Persistent polite live region for hide/undo status updates */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -918,6 +927,8 @@ export const App: React.FC = () => {
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        isRentDay={isRentDay}
+        onToggleRentDay={handleToggleRentDay}
       />
 
       {/* Improve / Flag Feedback Modal */}
