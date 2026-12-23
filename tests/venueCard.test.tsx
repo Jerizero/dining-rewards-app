@@ -391,6 +391,48 @@ describe('VenueCard', () => {
     await rendered.unmount();
   });
 
+  it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
+    const bookingRequiredVenue: Venue = {
+      ...swagatVenue,
+      id: 'quality-bistro',
+      name: 'Quality Bistro',
+      seated: { available: true, rewardPercentage: 15, bookingRequired: true },
+      bilt: undefined,
+    };
+
+    const requiredCard = await renderVenueCard({
+      venue: bookingRequiredVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const collapsedText = requiredCard.container.textContent || '';
+    assert.match(collapsedText, /Book in Seated \+ Linked Card/);
+    assert.doesNotMatch(collapsedText, /Activate Monthly \+ Linked Card/);
+
+    const expandBtn = requiredCard.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    await act(async () => {
+      expandBtn.click();
+    });
+    const expandedText = requiredCard.container.textContent || '';
+    assert.match(expandedText, /Book in Seated \+ Linked Card/);
+    assert.match(expandedText, /Book through the Seated app and pay with a linked card/i);
+    assert.doesNotMatch(expandedText, /Activate Monthly \+ Linked Card/);
+    await requiredCard.unmount();
+
+    // Non-booking Seated venue preserves Activate Monthly + Linked Card
+    const monthlyCard = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const monthlyText = monthlyCard.container.textContent || '';
+    assert.match(monthlyText, /Activate Monthly \+ Linked Card/);
+    assert.doesNotMatch(monthlyText, /Book in Seated \+ Linked Card/);
+    await monthlyCard.unmount();
+  });
+
   it('routes venue title click to onShowDetails and shows compact Maps link when onShowDetails is provided', async () => {
     const shown: Venue[] = [];
     const expectedMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
