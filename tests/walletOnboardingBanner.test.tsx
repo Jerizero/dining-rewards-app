@@ -103,12 +103,12 @@ describe('WalletOnboardingBanner', () => {
       assert.equal(main.firstElementChild, banner, 'banner appears above the spot count line');
 
       const headerWalletBtn = view.container.querySelector<HTMLButtonElement>(
-        'header button[aria-label*="Open card wallet"]'
+        'header button[aria-label^="Wallet "]'
       );
       assert.ok(headerWalletBtn, 'header Wallet button renders');
       assert.equal(
         headerWalletBtn.getAttribute('aria-label'),
-        `Open card wallet (${USER_CARDS.length} active ${USER_CARDS.length === 1 ? 'card' : 'cards'})`,
+        `Wallet ${USER_CARDS.length} active ${USER_CARDS.length === 1 ? 'card' : 'cards'}`,
         'header wallet aria-label matches active default card count'
       );
       assert.ok(
