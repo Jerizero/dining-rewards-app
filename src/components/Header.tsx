@@ -45,7 +45,7 @@ export const Header: React.FC<HeaderProps> = ({
         </span>
       </div>
 
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0">
         {onToggleRentDay ? (
           <button
             type="button"
@@ -54,10 +54,10 @@ export const Header: React.FC<HeaderProps> = ({
             aria-pressed={rentDayActive}
             aria-label={
               !biltEnabled
-                ? 'Rent Day 2x unavailable without Bilt Mastercard'
+                ? 'Rent Day, unavailable without Bilt Mastercard'
                 : rentDayActive
-                  ? 'Bilt Rent Day 2x enabled'
-                  : 'Enable Bilt Rent Day 2x'
+                  ? 'Rent Day 2x, Bilt bonus enabled'
+                  : 'Rent Day, enable Bilt 2x bonus'
             }
             className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               !biltEnabled
@@ -74,14 +74,14 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Sparkles className={`w-3.5 h-3.5 ${rentDayActive ? 'text-amber-300' : 'text-slate-400'}`} aria-hidden="true" />
             <span className="hidden sm:inline">{rentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
-            <span className="sm:hidden">Rent 2x</span>
+            <span className="sm:hidden">Rent Day</span>
           </button>
         ) : (
           rentDayActive && (
             <button
               type="button"
               onClick={onOpenWalletModal}
-              aria-label="Bilt Rent Day 2x active"
+              aria-label="Rent Day 2x, Bilt bonus active"
               className="flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border bg-amber-500/20 border-amber-400/60 text-amber-200 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Bilt Rent Day 2x active — manage in Wallet"
             >
@@ -96,18 +96,21 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onOpenWalletModal}
           aria-label={
             activeCardCount !== undefined
-              ? `Open card wallet (${activeCardCount} active ${activeCardCount === 1 ? 'card' : 'cards'})`
-              : 'Open card wallet'
+              ? `Wallet ${activeCardCount} active ${activeCardCount === 1 ? 'card' : 'cards'}`
+              : 'Wallet'
           }
-          className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Configure cards and point valuations"
         >
           <CreditCard className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
           <span>Wallet</span>
           {activeCardCount !== undefined && (
-            <span className="tabular-nums text-[11px] font-semibold px-1.5 py-0.2 rounded bg-slate-700/80 text-slate-100">
-              {activeCardCount}
-            </span>
+            <>
+              {' '}
+              <span className="tabular-nums text-[11px] font-semibold px-1.5 py-0.2 rounded bg-slate-700/80 text-slate-100">
+                {activeCardCount}
+              </span>
+            </>
           )}
         </button>
 
