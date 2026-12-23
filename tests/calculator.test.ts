@@ -13,6 +13,7 @@ import {
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
+  formatStackEquation,
   getPointCpp,
 } from '../src/utils/calculator';
 import {
@@ -27,7 +28,7 @@ import {
   buildVenueSearchText,
   matchesSearchTokens,
 } from '../src/utils/search';
-import type { CardProfile, Venue } from '../src/types';
+import type { CardProfile, PointType, Recommendation, Venue } from '../src/types';
 
 const baseVenue: Venue = {
   id: 'v-1',
@@ -2903,6 +2904,157 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
     assert.equal(loadPointValuations()['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {
+  const fullWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const multiVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const byPlatform = new Map(calculateRankedStacks(multiVenue, fullWallet, false).map((r) => [r.primaryPlatform, r]));
+  const layersOf = (p: Recommendation['primaryPlatform']) =>
+    byPlatform.get(p)!.breakdown.map((l) => [l.label, l.kind, l.percentValue]);
+
+  assert.equal(formatStackEquation(byPlatform.get('Seated')!), '15% Seated + 8% Amex Gold + 9% Bilt + 2% Blackbird = ~34%');
+  assert.deepEqual(layersOf('Seated'), [['Seated', 'program', 15], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 2]]);
+  assert.deepEqual(layersOf('inKind'), [['inKind', 'program', 20], ['Amex Gold', 'card', 8]]);
+  assert.deepEqual(layersOf('Resy Rewards'), [['Resy Rewards', 'program', 8], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 2]]);
+  assert.deepEqual(layersOf('Blackbird'), [['Blackbird', 'program', 2], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9]]);
+  assert.deepEqual(layersOf('Bilt'), [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8]]);
+
+  const direct = calculateRankedStacks(baseVenue, fullWallet, false)[0];
+  assert.equal(direct.primaryPlatform, 'Direct Card');
+  assert.deepEqual(direct.breakdown.map((l) => [l.label, l.kind, l.percentValue]), [['Amex Gold', 'card', 8]]);
+
+  // Catalog-wide invariant: every calculated stack breakdown sums to rawPercentValue
+  for (const venue of VENUES) {
+    for (const rec of calculateRankedStacks(venue, USER_CARDS, false)) {
+      const sum = Math.round(rec.breakdown.reduce((acc, l) => acc + l.percentValue, 0) * 10) / 10;
+      assert.equal(sum, rec.rawPercentValue, `Breakdown sum mismatch for ${venue.id} (${rec.primaryPlatform})`);
+    }
+  }
+});
+
+test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tracks close margins, and reflects 1.0 cpp valuation flips', () => {
+  const byName = new Map(VENUES.map((v) => [v.name, v]));
+
+  // Exact ties at 28%: Scarpetta, The Deep End
+  for (const name of ['Scarpetta', 'The Deep End']) {
+    const ranked = calculateRankedStacks(byName.get(name)!, USER_CARDS, false);
+    assert.equal(ranked[0].primaryPlatform, 'Seated', `${name} should prefer Seated over inKind on 28% tie`);
+    assert.equal(ranked[0].rawPercentValue, 28);
+    assert.equal(ranked[0].marginVsNextPct, 0);
+    assert.equal(ranked[0].runnerUpPlatform, 'inKind');
+    assert.equal(ranked[0].isExactTie, true);
+    assert.equal(ranked[1].primaryPlatform, 'inKind');
+    assert.equal(ranked[1].marginVsNextPct, 0);
+    assert.equal(ranked[1].isExactTie, true);
+  }
+
+  // Amali stacks Blackbird (+2%) onto Seated (20%) + Amex Gold (8%) = 30%, beating inKind (28%) by +2pp
+  const amaliRanked = calculateRankedStacks(byName.get('Amali')!, USER_CARDS, false);
+  assert.equal(amaliRanked[0].primaryPlatform, 'Seated');
+  assert.equal(amaliRanked[0].rawPercentValue, 30);
+  assert.equal(amaliRanked[0].marginVsNextPct, 2);
+  assert.equal(amaliRanked[0].runnerUpPlatform, 'inKind');
+  assert.equal(amaliRanked[0].isExactTie, false);
+  assert.equal(amaliRanked[1].marginVsNextPct, -2);
+
+  const cashValuations = { 'Amex MR': 1.0, 'Chase UR': 1.0, 'Bilt Points': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 };
+  const ellaDefault = calculateRankedStacks(byName.get('Ella Funt')!, USER_CARDS, false);
+  assert.equal(ellaDefault[0].primaryPlatform, 'Seated');
+  assert.equal(ellaDefault[0].rawPercentValue, 30);
+  assert.equal(ellaDefault[0].marginVsNextPct, 2);
+  assert.equal(ellaDefault[0].runnerUpPlatform, 'inKind');
+  assert.equal(ellaDefault[0].isExactTie, false);
+  assert.equal(ellaDefault[1].marginVsNextPct, -2);
+
+  // Under 1.0 cpp cash valuation, Ella Funt narrows to an exact 24% tie and The Deep End flips to inKind (+2pp)
+  const ellaCash = calculateRankedStacks(byName.get('Ella Funt')!, USER_CARDS, false, cashValuations);
+  assert.equal(ellaCash[0].rawPercentValue, 24);
+  assert.equal(ellaCash[0].isExactTie, true);
+  const deepEndCash = calculateRankedStacks(byName.get('The Deep End')!, USER_CARDS, false, cashValuations);
+  assert.equal(deepEndCash[0].primaryPlatform, 'inKind');
+  assert.equal(deepEndCash[0].rawPercentValue, 24);
+  assert.equal(deepEndCash[0].marginVsNextPct, 2);
+  assert.equal(deepEndCash[1].marginVsNextPct, -2);
+
+  // selectScopedStack preserves breakdown and higherOverallStack when platform filter is active
+  const scoped = selectScopedStack(ellaDefault, 'inKind');
+  assert.equal(scoped.stack.primaryPlatform, 'inKind');
+  assert.equal(scoped.stack.marginVsNextPct, -2);
+  assert.equal(scoped.higherOverallStack?.primaryPlatform, 'Seated');
+});
+
+test('breakdown respects disabled cards, empty wallet, and hidden freshness', () => {
+  const disabledAmex: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+  const emptyWallet: CardProfile[] = disabledAmex.map((c) => ({ ...c, enabled: false }));
+  const venue: Venue = { ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: { available: true, rewardPercentage: 15, bookingRequired: false } };
+
+  const withRobinhood = calculateRankedStacks(venue, disabledAmex, false)[0];
+  assert.equal(withRobinhood.rawPercentValue, 23);
+  assert.deepEqual(withRobinhood.breakdown.map((l) => [l.label, l.percentValue]), [['inKind', 20], ['Robinhood Gold', 3]]);
+
+  const withEmpty = calculateRankedStacks(venue, emptyWallet, false)[0];
+  assert.equal(withEmpty.rawPercentValue, 20);
+  assert.deepEqual(withEmpty.breakdown.map((l) => l.label), ['inKind']);
+
+  const directEmpty = calculateRankedStacks(baseVenue, emptyWallet, false)[0];
+  assert.deepEqual(directEmpty.breakdown, []);
+  assert.equal(directEmpty.rawPercentValue, 0);
+
+  const staleHidden = calculateRankedStacks(venue, disabledAmex, false, { asOf: '2026-01-01', now: new Date('2026-06-01T12:00:00Z') })[0];
+  assert.equal(staleHidden.freshness, 'hidden');
+  assert.deepEqual(staleHidden.breakdown, []);
+  assert.equal(staleHidden.marginVsNextPct, undefined);
+});
+
+test('Bilt breakdown layers fail closed when verified is undefined or false across Seated, Resy Rewards, Bilt, and Blackbird', () => {
+  const wallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  const makeVenue = (verified?: boolean): Venue => ({
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    blackbird: { available: true, flyEarn: 200 },
+    bilt: {
+      available: true,
+      baseMultiplier: 5,
+      isNeighborhoodPartner: true,
+      ...(verified !== undefined ? { verified } : {}),
+    },
+  });
+
+  const platforms: Array<Recommendation['primaryPlatform']> = ['Seated', 'Resy Rewards', 'Bilt', 'Blackbird'];
+  for (const verified of [undefined, false, true] as const) {
+    const byPlatform = new Map(
+      calculateRankedStacks(makeVenue(verified), wallet, false).map((r) => [r.primaryPlatform, r])
+    );
+    const expectedFormula = verified === true ? '+5x Bilt @ 1.8¢' : '~+5x Bilt @ 1.8¢';
+    for (const platform of platforms) {
+      const biltLayer = byPlatform
+        .get(platform)!
+        .breakdown.find((l) => l.label === 'Bilt' || l.label === 'Bilt Dining');
+      assert.ok(biltLayer, `Expected Bilt breakdown layer for ${platform} (verified=${String(verified)})`);
+      assert.equal(
+        biltLayer.formula,
+        expectedFormula,
+        `Expected ${platform} Bilt layer formula to fail closed for verified=${String(verified)}`
+      );
+    }
   }
 });
 

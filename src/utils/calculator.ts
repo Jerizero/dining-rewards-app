@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 import { validateHttpUrl } from './nextActions';
@@ -186,10 +186,52 @@ function roundPercent(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function formatPercent(value: number): string {
+export function formatPercent(value: number): string {
   const rounded = roundPercent(value);
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
+
+function formatCpp(cpp: number): string {
+  return Number.isInteger(Math.round(cpp * 100) / 10) ? cpp.toFixed(1) : cpp.toFixed(2);
+}
+
+function buildCardLayer(
+  card: CardProfile,
+  mult: number,
+  pct: number,
+  isRentDayBoosted: boolean,
+  valuations: PointValuations
+): StackBreakdownLayer {
+  const formula =
+    card.pointType === 'Cash Back'
+      ? `${mult}% Cash Back`
+      : `${mult}x ${card.pointType} @ ${formatCpp(getPointCpp(card.pointType, valuations))}¢${isRentDayBoosted ? ' (Rent Day)' : ''}`;
+  return {
+    label: getCardShortName(card),
+    formula,
+    percentValue: pct,
+    kind: 'card',
+  };
+}
+
+export function formatStackEquation(stack: Recommendation): string {
+  const layers = stack.breakdown ?? [];
+  if (layers.length === 0) return '';
+  return `${layers.map((l) => `${formatPercent(l.percentValue)}% ${l.label}`).join(' + ')} = ~${formatPercent(stack.rawPercentValue)}%`;
+}
+
+export function formatMarginLabel(stack: Recommendation, isLeader = true): string | null {
+  if (stack.marginVsNextPct === undefined) return null;
+  if (isLeader && stack.runnerUpPlatform && stack.marginVsNextPct >= 0) {
+    const opp = getPlatformDisplayName(stack.runnerUpPlatform);
+    return stack.isExactTie ? `Tied with ${opp} (0pp)` : `+${formatPercent(stack.marginVsNextPct)}pp vs ${opp}`;
+  }
+  return stack.isExactTie ? 'Tied with #1 (0pp)' : `${formatPercent(stack.marginVsNextPct)}pp vs #1`;
+}
+
+const TIE_BREAK_PRIORITY: Record<Recommendation['primaryPlatform'], number> = {
+  Seated: 0, Bilt: 1, 'Resy Rewards': 2, Blackbird: 3, 'Direct Card': 4, inKind: 5,
+};
 
 function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
@@ -495,6 +537,7 @@ export function calculateRankedStacks(
         rawPercentValue: 0,
         recommendedCard: bestDiningCard,
         details: [termsLine],
+        breakdown: [],
         warnings: [
           {
             code: 'stale-terms',
@@ -548,11 +591,31 @@ export function calculateRankedStacks(
 
   const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive);
   const candidates: Recommendation[] = [];
+  const bestCardLayer = bestCard
+    ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)
+    : null;
+  const biltLayerIsProxy = venue.bilt?.verified !== true;
+  const buildBiltBonusLayer = (kind: 'program' | 'bonus'): StackBreakdownLayer => ({
+    label: kind === 'program' ? 'Bilt Dining' : 'Bilt',
+    formula: `${biltLayerIsProxy ? '~' : ''}+${biltDiningBonusPts}x Bilt @ ${formatCpp(biltCpp)}¢`,
+    percentValue: biltDiningBonusPct,
+    kind,
+  });
+  const buildBlackbirdBonusLayer = (): StackBreakdownLayer => ({
+    label: 'Blackbird',
+    formula: `+${blackbirdFly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`,
+    percentValue: blackbirdFlyPct,
+    kind: 'bonus',
+  });
 
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
     const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'inKind', formula: `${bonus}% upfront bonus`, percentValue: bonus, kind: 'program' },
+      ...(bestCardLayer ? [bestCardLayer] : []),
+    ];
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
@@ -564,6 +627,7 @@ export function calculateRankedStacks(
         `Pay check in the inKind app for ${bonus}% bonus credit`,
         `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
       ],
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -615,6 +679,12 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'Seated', formula: hasRange ? `${baseReward}% base (up to ${maxReward}%)` : `${baseReward}% back`, percentValue: baseReward, kind: 'program' },
+      ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Seated',
       headline: `Get ${rateDisplay} back via Seated`,
@@ -623,6 +693,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -635,9 +706,12 @@ export function calculateRankedStacks(
   if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const totalMr = bestAmexMult + resyBonus;
+    const totalMrPct = roundPercent(totalMr * amexCpp);
+    const amexCardPct = roundPercent(bestAmexMult * amexCpp);
+    const resyBonusPct = roundPercent(totalMrPct - amexCardPct);
     const stackBlackbird = blackbirdFlyPct > 0;
     const rawVal = roundPercent(
-      roundPercent(totalMr * amexCpp) +
+      totalMrPct +
         (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
         (stackBlackbird ? blackbirdFlyPct : 0)
     );
@@ -653,6 +727,12 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'Resy Rewards', formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: resyBonusPct, kind: 'program' },
+      { label: amexShort, formula: `${bestAmexMult}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: amexCardPct, kind: 'card' },
+      ...(biltDiningBonusPts > 0 ? [buildBiltBonusLayer('bonus')] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Resy Rewards',
       headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
@@ -661,6 +741,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -706,6 +787,10 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    const breakdown: StackBreakdownLayer[] = [
+      buildBiltBonusLayer('program'),
+      ...(bestCardLayer ? [bestCardLayer] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Bilt',
       headline,
@@ -714,6 +799,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -738,6 +824,11 @@ export function calculateRankedStacks(
     if (stackBilt) {
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
     }
+    const breakdown: StackBreakdownLayer[] = [
+      { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
+      ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
+    ];
     candidates.push({
       primaryPlatform: 'Blackbird',
       headline: `Earn ${fly} $FLY + In-app perk`,
@@ -748,6 +839,7 @@ export function calculateRankedStacks(
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       details,
+      breakdown,
       warnings,
       conflicts,
       freshness,
@@ -768,6 +860,7 @@ export function calculateRankedStacks(
           'Not currently enrolled on inKind, Seated, Bilt, or Blackbird',
           bestCard ? `Use ${bestDiningCardShort} for ${defaultCardPoints}` : 'Open My Card Wallet to enable at least one credit card',
         ],
+        breakdown: bestCardLayer ? [bestCardLayer] : [],
         warnings,
         conflicts,
         freshness,
@@ -775,8 +868,27 @@ export function calculateRankedStacks(
     ];
   }
 
-  // Sort candidates by highest rawPercentValue descending
-  candidates.sort((a, b) => b.rawPercentValue - a.rawPercentValue);
+  // Sort candidates by highest rawPercentValue descending; break exact ties deterministically in favor of card-linked platforms over inKind
+  candidates.sort(
+    (a, b) =>
+      b.rawPercentValue - a.rawPercentValue ||
+      TIE_BREAK_PRIORITY[a.primaryPlatform] - TIE_BREAK_PRIORITY[b.primaryPlatform]
+  );
+
+  if (candidates.length > 1) {
+    const top = candidates[0];
+    const runnerUp = candidates[1];
+    const topMargin = roundPercent(top.rawPercentValue - runnerUp.rawPercentValue);
+    top.marginVsNextPct = topMargin;
+    top.runnerUpPlatform = runnerUp.primaryPlatform;
+    top.isExactTie = topMargin === 0;
+    for (let i = 1; i < candidates.length; i++) {
+      const gap = roundPercent(candidates[i].rawPercentValue - top.rawPercentValue);
+      candidates[i].marginVsNextPct = gap;
+      candidates[i].isExactTie = gap === 0;
+    }
+  }
+
   return candidates;
 }
 
