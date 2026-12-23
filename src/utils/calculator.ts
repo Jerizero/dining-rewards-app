@@ -451,7 +451,6 @@ export function calculateRankedStacks(
     blackbirdFly > 0
       ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS)
       : 0;
-  const useExplicitInKindDiscount = options?.inKindCreditDiscountPct !== undefined;
   const inKindDiscountPct = clampInKindDiscount(
     options?.inKindCreditDiscountPct ?? DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
   );
@@ -483,56 +482,37 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    if (useExplicitInKindDiscount) {
-      const stackBlackbird = blackbirdFlyPct > 0;
-      const rawVal = roundPercent(
-        bonus + inKindDiscountPct + (stackBlackbird ? blackbirdFlyPct : 0)
+    const stackBlackbird = blackbirdFlyPct > 0;
+    const rawVal = roundPercent(
+      bonus + inKindDiscountPct + (stackBlackbird ? blackbirdFlyPct : 0)
+    );
+    const discountDisplay = formatPercent(inKindDiscountPct);
+    const discountClause =
+      inKindDiscountPct > 0 ? ` + ${discountDisplay}% user credit discount` : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const details = [`Pay check in the inKind app for ${bonus}% bonus credit`];
+    if (inKindDiscountPct > 0) {
+      details.push(
+        `Includes +${discountDisplay}% user-configured inKind credit discount (from Wallet settings)`
       );
-      const discountDisplay = formatPercent(inKindDiscountPct);
-      const discountClause =
-        inKindDiscountPct > 0 ? ` + ${discountDisplay}% user credit discount` : '';
-      const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
-      const details = [`Pay check in the inKind app for ${bonus}% bonus credit`];
-      if (inKindDiscountPct > 0) {
-        details.push(
-          `Includes +${discountDisplay}% user-configured inKind credit discount (from Wallet settings)`
-        );
-      }
-      if (stackBlackbird) {
-        details.push(
-          `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
-        );
-      }
-      candidates.push({
-        primaryPlatform: 'inKind',
-        headline: `Save ${bonus}% upfront with inKind`,
-        directive: `Pay in-app with inKind credit (${bonus}% bonus${discountClause})${blackbirdSuffix}`,
-        effectiveValue: `~${formatPercent(rawVal)}% back`,
-        rawPercentValue: rawVal,
-        recommendedCard: 'inKind App Credit',
-        details,
-        warnings,
-        conflicts,
-        freshness,
-      });
-    } else {
-      const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
-      candidates.push({
-        primaryPlatform: 'inKind',
-        headline: `Save ${bonus}% upfront with inKind`,
-        directive: `Pay in-app with inKind credit (${bonus}% bonus${bestCard ? ' + card earn on credit purchase' : ''})`,
-        effectiveValue: `~${formatPercent(rawVal)}% back`,
-        rawPercentValue: rawVal,
-        recommendedCard: bestDiningCard,
-        details: [
-          `Pay check in the inKind app for ${bonus}% bonus credit`,
-          `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
-        ],
-        warnings,
-        conflicts,
-        freshness,
-      });
     }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+      );
+    }
+    candidates.push({
+      primaryPlatform: 'inKind',
+      headline: `Save ${bonus}% upfront with inKind`,
+      directive: `Pay in-app with inKind credit (${bonus}% bonus${discountClause})${blackbirdSuffix}`,
+      effectiveValue: `~${formatPercent(rawVal)}% back`,
+      rawPercentValue: rawVal,
+      recommendedCard: 'inKind App Credit',
+      details,
+      warnings,
+      conflicts,
+      freshness,
+    });
   }
 
   // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining + Blackbird check-in!)

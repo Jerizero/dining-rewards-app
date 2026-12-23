@@ -921,10 +921,10 @@ test('calculateBestStack ranks Seated by baseline rate, shows range, and never m
     bookingRequired: false,
   };
   const venueWithRange: Venue = { ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: seatedRange };
-  // inKind (20 + 8 = 28%) beats Seated baseline (10 + 8 = 18%), even though off-peak max is 30%
+  // inKind (20%) beats Seated baseline (10 + 8 = 18%), even though off-peak max is 30%
   const winner = calculateBestStack(venueWithRange, cards, false);
   assert.equal(winner.primaryPlatform, 'inKind');
-  assert.equal(winner.rawPercentValue, 28);
+  assert.equal(winner.rawPercentValue, 20);
 
   // Seated-only venue displays base-to-max range and monthly activation copy without receipt upload
   const seatedStack = calculateBestStack({ ...baseVenue, seated: seatedRange }, cards, false);
@@ -2098,7 +2098,7 @@ function walletWithOnly(enabledIds: string[]): CardProfile[] {
   }));
 }
 
-test('inKind valuation reflects active wallet cards and Rent Day boosts instead of a fixed 6% constant', () => {
+test('inKind valuation uses verified bonus without double-counting dining cards and respects user discount', () => {
   const inKindVenue: Venue = {
     ...baseVenue,
     id: 'inkind-test',
@@ -2111,20 +2111,21 @@ test('inKind valuation reflects active wallet cards and Rent Day boosts instead 
   const biltRentDay = calculateBestStack(inKindVenue, walletWithOnly(['bilt']), true);
   const robinhood = calculateBestStack(inKindVenue, walletWithOnly(['robinhood']), false);
 
-  assert.equal(amex.rawPercentValue, 28);
-  assert.equal(csr.rawPercentValue, 26);
-  assert.equal(bilt.rawPercentValue, 25.4);
-  assert.equal(biltRentDay.rawPercentValue, 30.8);
-  assert.equal(robinhood.rawPercentValue, 23);
+  assert.equal(amex.rawPercentValue, 20);
+  assert.equal(csr.rawPercentValue, 20);
+  assert.equal(bilt.rawPercentValue, 20);
+  assert.equal(biltRentDay.rawPercentValue, 20);
+  assert.equal(robinhood.rawPercentValue, 20);
 
-  assert.equal(amex.effectiveValue, '~28% back');
-  assert.equal(robinhood.effectiveValue, '~23% back');
-  assert.equal(robinhood.recommendedCard, 'Robinhood Gold Card');
+  assert.equal(amex.effectiveValue, '~20% back');
+  assert.equal(robinhood.effectiveValue, '~20% back');
+  assert.equal(robinhood.recommendedCard, 'inKind App Credit');
 
-  // When all cards are disabled, uses neutral fallback (inKind bonus only, 0% card earn, no disabled card names)
+  // When all cards are disabled, returns verified bonus with neutral recommendedCard and no card names
   const allDisabled = calculateBestStack(inKindVenue, walletWithOnly([]), false);
   assert.equal(allDisabled.rawPercentValue, 20);
   assert.equal(allDisabled.effectiveValue, '~20% back');
+  assert.equal(allDisabled.recommendedCard, 'inKind App Credit');
   assert.doesNotMatch(allDisabled.recommendedCard, /Amex|Bilt|Chase|Robinhood/i);
 });
 
@@ -2260,7 +2261,7 @@ const multiProgramVenue: Venue = {
 test('calculateRankedStacks returns all eligible stacks sorted descending without Also on text', () => {
   const ranked = calculateRankedStacks(multiProgramVenue, cards, false);
   assert.deepEqual(ranked.map((r) => r.primaryPlatform), ['Seated', 'inKind', 'Bilt']);
-  assert.deepEqual(ranked.map((r) => r.rawPercentValue), [32, 28, 17]);
+  assert.deepEqual(ranked.map((r) => r.rawPercentValue), [32, 20, 17]);
   for (const item of ranked) {
     assert.equal(item.details.some((d) => d.includes('Also on:')), false);
   }
@@ -2359,7 +2360,7 @@ test('single-card wallets (CSR, Robinhood, Amex, Bilt) compute accurate stacks a
   );
   assert.equal(rhInKindVsSeated.primaryPlatform, 'Seated');
   assert.equal(rhInKindVsSeated.rawPercentValue, 18);
-  assert.ok(rhInKindVsSeated.details.some((d) => d.includes('inKind (~17% back)')));
+  assert.ok(rhInKindVsSeated.details.some((d) => d.includes('inKind (~14% back)')));
 
   // Amex-only on Rent Day: no Rent Day Peak or Bilt Card copy; Resy Rewards active
   const amexOnly = walletWithOnly(['amex-gold']);
@@ -2461,12 +2462,12 @@ test('calculateBestStack dynamically scores CapOne, custom cards, edited multipl
   // Lowering Amex MR and Bilt Points to 1.0 cpp changes headline returns and flips winning platform
   const venue: Venue = {
     ...baseVenue,
-    inKind: { available: true, bonusPercentage: 21 },
+    inKind: { available: true, bonusPercentage: 25 },
     seated: { available: true, rewardPercentage: 15, bookingRequired: false },
     bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
   };
   const atDefaults = calculateBestStack(venue, USER_CARDS, false, DEFAULT_POINT_VALUATIONS);
-  assert.equal(atDefaults.primaryPlatform, 'Seated'); // 15 + 8 + 9 = 32% > inKind 21 + 8 = 29%
+  assert.equal(atDefaults.primaryPlatform, 'Seated'); // 15 + 8 + 9 = 32% > inKind 25%
   const atCashCpp: PointValuations = {
     'Amex MR': 1.0,
     'Bilt Points': 1.0,
@@ -2475,7 +2476,7 @@ test('calculateBestStack dynamically scores CapOne, custom cards, edited multipl
     'Cash Back': 1.0,
   };
   const atLowCpp = calculateBestStack(venue, USER_CARDS, false, atCashCpp);
-  // Seated: 15 + 4 + 5 = 24% < inKind: 21 + 4 = 25%
+  // Seated: 15 + 4 + 5 = 24% < inKind: 25%
   assert.equal(atLowCpp.primaryPlatform, 'inKind');
   assert.equal(atLowCpp.rawPercentValue, 25);
 
@@ -2715,8 +2716,8 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
 
   const amaliInKind = amaliRanked.find((r) => r.primaryPlatform === 'inKind');
   assert.ok(amaliInKind);
-  assert.equal(amaliInKind.rawPercentValue, 28);
-  assert.doesNotMatch(amaliInKind.directive, /Blackbird/i);
+  assert.equal(amaliInKind.rawPercentValue, 22);
+  assert.match(amaliInKind.directive, /tap Blackbird puck at arrival/i);
 
   const amaliBlackbirdScoped = selectScopedStack(amaliRanked, 'Blackbird');
   assert.equal(amaliBlackbirdScoped.stack.primaryPlatform, 'Blackbird');
@@ -2879,7 +2880,7 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
 
 test('inKind default rankings fix Scarpetta, Cosme, and Jack\'s Wife Freda without Costco/card-earn inflation', () => {
   const byId = new Map(VENUES.map((v) => [v.id, v]));
-  const scarpettaStacks = calculateRankedStacks(byId.get('scarpetta')!, USER_CARDS, false, { inKindCreditDiscountPct: 0 });
+  const scarpettaStacks = calculateRankedStacks(byId.get('scarpetta')!, USER_CARDS, false);
   assert.equal(scarpettaStacks[0].primaryPlatform, 'Seated');
   assert.equal(scarpettaStacks[0].rawPercentValue, 28);
   const scarpettaInKind = scarpettaStacks.find((s) => s.primaryPlatform === 'inKind')!;
@@ -2887,12 +2888,12 @@ test('inKind default rankings fix Scarpetta, Cosme, and Jack\'s Wife Freda witho
   assert.equal(scarpettaInKind.recommendedCard, 'inKind App Credit');
   assert.doesNotMatch([scarpettaInKind.directive, ...scarpettaInKind.details].join(' '), /Costco|Amex Gold|card earn/i);
 
-  const cosmeStacks = calculateRankedStacks(byId.get('cosme-flatiron')!, USER_CARDS, false, { inKindCreditDiscountPct: 0 });
+  const cosmeStacks = calculateRankedStacks(byId.get('cosme-flatiron')!, USER_CARDS, false);
   assert.equal(cosmeStacks[0].primaryPlatform, 'Bilt');
   assert.equal(cosmeStacks[0].rawPercentValue, 22);
   assert.equal(cosmeStacks.find((s) => s.primaryPlatform === 'inKind')!.rawPercentValue, 20);
 
-  const jwfStacks = calculateRankedStacks(byId.get('jacks-wife-freda-soho')!, USER_CARDS, false, { inKindCreditDiscountPct: 0 });
+  const jwfStacks = calculateRankedStacks(byId.get('jacks-wife-freda-soho')!, USER_CARDS, false);
   assert.equal(jwfStacks[0].primaryPlatform, 'Seated');
   assert.equal(jwfStacks[0].rawPercentValue, 23);
   assert.equal(jwfStacks.find((s) => s.primaryPlatform === 'inKind')!.rawPercentValue, 20);
@@ -2903,7 +2904,7 @@ test('inKind stacks active Blackbird $FLY and user-configured discount at Employ
   const employeesOnly = byId.get('employees-only')!;
   const momofuku = byId.get('momofuku-noodle-bar')!;
 
-  const eoDefault = calculateRankedStacks(employeesOnly, USER_CARDS, false, { inKindCreditDiscountPct: 0 }).find((s) => s.primaryPlatform === 'inKind')!;
+  const eoDefault = calculateRankedStacks(employeesOnly, USER_CARDS, false).find((s) => s.primaryPlatform === 'inKind')!;
   assert.equal(eoDefault.rawPercentValue, 22.5);
   assert.match(eoDefault.directive, /tap Blackbird puck at arrival/i);
   assert.ok(eoDefault.details.some((d) => d.includes('+250 $FLY') && d.includes('+2.5%')));
@@ -2914,7 +2915,7 @@ test('inKind stacks active Blackbird $FLY and user-configured discount at Employ
   assert.match(eoDiscounted.directive, /\+ 10% user credit discount/i);
   assert.ok(eoDiscounted.details.some((d) => d.includes('+10%') && /user-configured/i.test(d)));
 
-  const momoDefault = calculateRankedStacks(momofuku, USER_CARDS, false, { inKindCreditDiscountPct: 0 }).find((s) => s.primaryPlatform === 'inKind')!;
+  const momoDefault = calculateRankedStacks(momofuku, USER_CARDS, false).find((s) => s.primaryPlatform === 'inKind')!;
   assert.equal(momoDefault.rawPercentValue, 22);
   assert.ok(momoDefault.details.some((d) => d.includes('+200 $FLY') && d.includes('+2%')));
 
@@ -2928,8 +2929,7 @@ test('inKind stacks active Blackbird $FLY and user-configured discount at Employ
   const zeroFlyStack = calculateRankedStacks(
     { ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 0 } },
     USER_CARDS,
-    false,
-    { inKindCreditDiscountPct: 0 }
+    false
   ).find((s) => s.primaryPlatform === 'inKind')!;
   assert.equal(zeroFlyStack.rawPercentValue, 20);
   assert.doesNotMatch(zeroFlyStack.directive, /Blackbird/i);
@@ -2938,7 +2938,7 @@ test('inKind stacks active Blackbird $FLY and user-configured discount at Employ
     { ...baseVenue, inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-10' }, blackbird: { available: true, flyEarn: 250, verifiedAt: '2026-09-01' } },
     USER_CARDS,
     false,
-    { asOf: '2026-12-10', now: new Date('2026-12-12T12:00:00Z'), inKindCreditDiscountPct: 0 }
+    { asOf: '2026-12-10', now: new Date('2026-12-12T12:00:00Z') }
   ).find((s) => s.primaryPlatform === 'inKind')!;
   assert.equal(staleStack.rawPercentValue, 20);
   assert.doesNotMatch(staleStack.directive, /Blackbird/i);
