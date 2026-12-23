@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -23,6 +23,7 @@ interface VenueCardProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -39,6 +40,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   userCards,
   isRentDay,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -64,7 +66,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       resyRewards: resyVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  const stack =
+    precomputedStack ??
+    calculateBestStack(venue, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      inKindCreditDiscountPct,
+    });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);

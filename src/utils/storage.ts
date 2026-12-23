@@ -1,6 +1,6 @@
 import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
 import { USER_CARDS } from '../data/venues';
-import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, DEFAULT_POINT_VALUATIONS, clampInKindDiscount, clampMultiplier, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
@@ -9,6 +9,7 @@ export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
+export const INKIND_DISCOUNT_KEY = 'dining_arbitrage_inkind_discount_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 
 const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
@@ -112,6 +113,32 @@ export function savePointValuations(valuations: PointValuations): void {
     localStorage.setItem(VALUATIONS_KEY, JSON.stringify(valuations));
   } catch (e) {
     console.error('Failed to save point valuations to localStorage', e);
+  }
+}
+
+export function loadInKindCreditDiscount(): number {
+  try {
+    const raw = localStorage.getItem(INKIND_DISCOUNT_KEY);
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'number') {
+        return clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load inKind credit discount from localStorage', e);
+  }
+  return DEFAULT_INKIND_CREDIT_DISCOUNT_PCT;
+}
+
+export function saveInKindCreditDiscount(discountPct: number): void {
+  try {
+    localStorage.setItem(
+      INKIND_DISCOUNT_KEY,
+      JSON.stringify(clampInKindDiscount(discountPct, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT))
+    );
+  } catch (e) {
+    console.error('Failed to save inKind credit discount to localStorage', e);
   }
 }
 
@@ -483,6 +510,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(CARDS_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
   } catch (e) {
