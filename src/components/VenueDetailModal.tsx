@@ -1,7 +1,17 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
+import {
+  isOpenNow,
+  formatHours,
+  calculateRankedStacks,
+  getPlatformDisplayName,
+  formatPercent,
+  formatMarginLabel,
+  formatRewardBadge,
+  formatCheckAmount,
+  REFERENCE_CHECK_DOLLARS,
+} from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -12,6 +22,7 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  checkDollars?: number;
   valuations?: PointValuations;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
@@ -24,6 +35,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  checkDollars,
   valuations,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -48,7 +60,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
+      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations, checkDollars });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
@@ -177,11 +189,18 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* Best stack (gated when freshness is hidden) */}
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+                {freshness !== 'hidden' && stack && (
+                  <span className="text-[10px] text-zinc-400 tabular-nums">
+                    · {formatCheckAmount(stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS)} check
+                  </span>
+                )}
+              </div>
               {freshness !== 'hidden' && stack && (
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
-                  {stack.effectiveValue}
+                  {formatRewardBadge(stack)}
                 </span>
               )}
             </div>
@@ -292,7 +311,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           </span>
                         </div>
                         <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
+                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{formatRewardBadge(item)}</div>
                           {item.marginVsNextPct !== undefined && (
                             <span
                               className={`text-[10px] font-mono tabular-nums ${

@@ -12,7 +12,18 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import {
+  isOpenNow,
+  isNycRentDay,
+  calculateDistance,
+  calculateRankedStacks,
+  prepareWalletContext,
+  selectScopedStack,
+  getPlatformDisplayName,
+  REFERENCE_CHECK_DOLLARS,
+  normalizeCheckDollars,
+  formatCheckAmount,
+} from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -25,6 +36,7 @@ import {
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
+  CHECK_DOLLARS_STORAGE_KEY,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -39,6 +51,8 @@ import {
   savePointValuations,
   isWalletConfirmed,
   markWalletConfirmed,
+  getSavedCheckDollars,
+  saveCheckDollars,
 } from './utils/storage';
 import { X } from 'lucide-react';
 
@@ -94,6 +108,14 @@ export const App: React.FC = () => {
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+  const [checkDollars, setCheckDollarsState] = useState<number>(() =>
+    getSavedCheckDollars(REFERENCE_CHECK_DOLLARS)
+  );
+  const setCheckDollars = useCallback((amount: number) => {
+    const normalized = normalizeCheckDollars(amount);
+    setCheckDollarsState(normalized);
+    saveCheckDollars(normalized);
+  }, []);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
@@ -187,7 +209,19 @@ export const App: React.FC = () => {
     platformFilter,
     effectiveSortMode,
     isRentDay,
+    checkDollars,
   ]);
+
+  // Sync check size across browser tabs safely
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === CHECK_DOLLARS_STORAGE_KEY || event.key === null) {
+        setCheckDollarsState(getSavedCheckDollars(REFERENCE_CHECK_DOLLARS));
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // Track mount status to avoid state updates after unmount
   useEffect(() => {
@@ -445,6 +479,7 @@ export const App: React.FC = () => {
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
+    setCheckDollars(REFERENCE_CHECK_DOLLARS);
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
       searchQuery: '',
@@ -539,14 +574,14 @@ export const App: React.FC = () => {
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
-    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext };
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations, checkDollars);
+    const options = { now: passNow, walletContext, checkDollars };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations]);
+  }, [cards, isRentDay, valuations, checkDollars]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -746,6 +781,8 @@ export const App: React.FC = () => {
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
+          checkDollars={checkDollars}
+          onCheckDollarsChange={setCheckDollars}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
         />
@@ -766,15 +803,29 @@ export const App: React.FC = () => {
           />
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
-          <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
-          </span>
+          <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
+            <span role="status" aria-live="polite" aria-atomic="true">
+              Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+              <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+              {effectiveSortMode === 'closest'
+                ? ' sorted by proximity'
+                : platformFilter !== 'all'
+                  ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
+                  : ' sorted by highest reward'}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong className="text-zinc-200">{formatCheckAmount(checkDollars)}</strong> check
+              </span>
+              {isRentDay && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <strong className="text-amber-300">Rent Day</strong>
+                </>
+              )}
+            </span>
+          </div>
           {(userLocation || openNowOnly) && (
             <div className="flex items-center gap-2.5 flex-wrap">
               {userLocation && (
@@ -846,6 +897,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                checkDollars={checkDollars}
                 valuations={valuations}
                 distance={distance}
                 stack={stack}
@@ -896,6 +948,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        checkDollars={checkDollars}
         valuations={valuations}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}

@@ -12,6 +12,7 @@ export interface WalletContext {
   bestDiningCard: string;
   bestDiningCardShort: string;
   bestDiningCardPct: number;
+  bestDiningCardExactPct: number;
   defaultCardPoints: string;
   bestCardIsBilt: boolean;
   bestAmex: CardProfile | undefined;
@@ -19,11 +20,13 @@ export interface WalletContext {
   bestAmexShort: string;
   biltCpp: number;
   amexCpp: number;
+  checkDollars: number;
 }
 
 export interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
+  checkDollars?: number;
   valuations?: PointValuations;
   walletContext?: WalletContext;
 }
@@ -395,38 +398,75 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
+export const BILT_RENT_DAY_BONUS_CAP_POINTS = 1000;
+export const RENT_DAY_CROSSOVER_DOLLARS = 692.31;
+
+export function normalizeCheckDollars(value?: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.min(value, 100000)
+    : REFERENCE_CHECK_DOLLARS;
+}
+
+const roundDollars = (value: number) => Math.round(value * 100) / 100;
+export const formatDollars = (value: number) => `$${roundDollars(value).toFixed(2)}`;
+export const formatCheckAmount = (value: number) => {
+  const rounded = roundDollars(value);
+  return `$${Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2)}`;
+};
+export function formatRewardBadge(stack: Recommendation): string {
+  if (stack.estimatedDollars === undefined) return stack.effectiveValue;
+  if (stack.estimatedDollars === 0) return `$0.00 (${stack.effectiveValue})`;
+  const dollars = `~${formatDollars(stack.estimatedDollars)}`;
+  return stack.effectiveValue.endsWith(' back')
+    ? `${dollars} (${stack.effectiveValue})`
+    : `${dollars} · ${stack.effectiveValue}`;
+}
 export interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
   pct: number;
+  exactPct: number;
   isBiltRentDay: boolean;
 }
 
 export function pickBestDiningCard(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  checkDollars?: number
 ): EvaluatedCard | null {
+  const normalizedCheck = normalizeCheckDollars(checkDollars);
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
-    const multiplier = getEffectiveCardMultiplier(card, isRentDay);
-    const isBiltRentDay = isBiltPointsCard(card) && isRentDayBoosted(card, isRentDay);
-    const pct = roundPercent(multiplier * getPointCpp(card.pointType, valuations));
-    return { card, multiplier, pct, isBiltRentDay };
+    const baseMult = clampMultiplier(card.diningMultiplier);
+    const rentDayMult = card.rentDayMultiplier ? clampMultiplier(card.rentDayMultiplier) : undefined;
+    const hasRentDayBoost = Boolean(isRentDay && rentDayMult && rentDayMult > baseMult);
+    const effectiveMultiplier = hasRentDayBoost
+      ? baseMult +
+        Math.min((rentDayMult! - baseMult) * normalizedCheck, BILT_RENT_DAY_BONUS_CAP_POINTS) /
+          normalizedCheck
+      : baseMult;
+    const isBiltRentDay = isBiltPointsCard(card) && hasRentDayBoost;
+    const exactPct = effectiveMultiplier * getPointCpp(card.pointType, valuations);
+    const multiplier = roundPercent(effectiveMultiplier);
+    const pct = roundPercent(exactPct);
+    return { card, multiplier, pct, exactPct, isBiltRentDay };
   });
-  evaluatedCards.sort((a, b) => b.pct - a.pct || b.multiplier - a.multiplier);
+  evaluatedCards.sort((a, b) => b.exactPct - a.exactPct || b.multiplier - a.multiplier);
   return evaluatedCards[0] ?? null;
 }
 export function prepareWalletContext(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  checkDollars?: number
 ): WalletContext {
+  const normalizedCheck = normalizeCheckDollars(checkDollars);
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
   const effectiveRentDay = isRentDay && hasRentDayCard;
 
-  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations);
+  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, normalizedCheck);
   const bestCard = bestCardEntry?.card;
 
   const bestAmexEntry = pickBestAmexMrCard(activeCards);
@@ -438,6 +478,7 @@ export function prepareWalletContext(
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
+  const bestDiningCardExactPct = bestCardEntry ? bestCardEntry.exactPct : 0;
   const defaultCardPoints = !bestCard
     ? ''
     : bestCard.pointType === 'Cash Back'
@@ -455,6 +496,7 @@ export function prepareWalletContext(
     bestDiningCard,
     bestDiningCardShort,
     bestDiningCardPct,
+    bestDiningCardExactPct,
     defaultCardPoints,
     bestCardIsBilt: Boolean(bestCard && isBiltPointsCard(bestCard)),
     bestAmex,
@@ -462,6 +504,7 @@ export function prepareWalletContext(
     bestAmexShort: bestAmex ? getCardShortName(bestAmex) : '',
     biltCpp: getPointCpp('Bilt Points', valuations),
     amexCpp: getPointCpp('Amex MR', valuations),
+    checkDollars: normalizedCheck,
   };
 }
 
@@ -475,7 +518,12 @@ export function calculateRankedStacks(
   const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
-  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations);
+  const checkDollars = normalizeCheckDollars(options?.checkDollars ?? options?.walletContext?.checkDollars);
+  const wallet =
+    options?.walletContext &&
+    (options.checkDollars === undefined || options.walletContext.checkDollars === checkDollars)
+      ? options.walletContext
+      : prepareWalletContext(cards, isRentDay, valuations, checkDollars);
   const {
     bestCard,
     bestCardMult,
@@ -483,6 +531,7 @@ export function calculateRankedStacks(
     bestDiningCard,
     bestDiningCardShort,
     bestDiningCardPct,
+    bestDiningCardExactPct,
     defaultCardPoints,
     bestCardIsBilt,
     bestAmex,
@@ -573,7 +622,7 @@ export function calculateRankedStacks(
       : 0;
   const blackbirdFlyPct =
     blackbirdFly > 0
-      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS)
+      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / checkDollars)
       : 0;
 
   const warnings: RecommendationWarning[] = [];
@@ -611,7 +660,7 @@ export function calculateRankedStacks(
   });
   const buildBlackbirdBonusLayer = (): StackBreakdownLayer => ({
     label: 'Blackbird',
-    formula: `+${blackbirdFly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`,
+    formula: `+${blackbirdFly} $FLY on ${formatCheckAmount(checkDollars)} check`,
     percentValue: blackbirdFlyPct,
     kind: 'bonus',
   });
@@ -620,6 +669,7 @@ export function calculateRankedStacks(
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
     const rawVal = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    const estimatedDollars = roundDollars(((bonus + (bestCard ? bestDiningCardExactPct : 0)) / 100) * checkDollars);
     const breakdown: StackBreakdownLayer[] = [
       { label: 'inKind', formula: `${bonus}% upfront bonus`, percentValue: bonus, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -639,6 +689,8 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      estimatedDollars,
+      checkDollarsUsed: checkDollars,
     });
   }
 
@@ -684,9 +736,13 @@ export function calculateRankedStacks(
     }
     if (stackBlackbird) {
       details.push(
-        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on ${formatCheckAmount(checkDollars)} check)`
       );
     }
+    const estimatedDollars = roundDollars(
+      ((baseReward + bestDiningCardExactPct + (stackBilt ? biltDiningBonusPct : 0)) / 100) * checkDollars +
+        (stackBlackbird ? (blackbirdFly * FLY_CENTS_PER_TOKEN) / 100 : 0)
+    );
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Seated', formula: hasRange ? `${baseReward}% base (up to ${maxReward}%)` : `${baseReward}% back`, percentValue: baseReward, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -705,6 +761,8 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      estimatedDollars,
+      checkDollarsUsed: checkDollars,
     });
   }
 
@@ -732,9 +790,13 @@ export function calculateRankedStacks(
     ];
     if (stackBlackbird) {
       details.push(
-        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on ${formatCheckAmount(checkDollars)} check)`
       );
     }
+    const resyExactPct = totalMr * amexCpp + (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0);
+    const estimatedDollars = roundDollars(
+      (resyExactPct / 100) * checkDollars + (stackBlackbird ? (blackbirdFly * FLY_CENTS_PER_TOKEN) / 100 : 0)
+    );
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Resy Rewards', formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: resyBonusPct, kind: 'program' },
       { label: amexShort, formula: `${bestAmexMult}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: amexCardPct, kind: 'card' },
@@ -753,6 +815,8 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      estimatedDollars,
+      checkDollarsUsed: checkDollars,
     });
   }
 
@@ -761,8 +825,9 @@ export function calculateRankedStacks(
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = venue.bilt.verified === false;
     const usingBilt = bestCardIsBilt;
-    const totalPts = usingBilt ? basePts + bestCardMult : basePts;
+    const totalPts = usingBilt ? roundPercent(basePts + bestCardMult) : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
+    const estimatedDollars = roundDollars(((biltDiningBonusPct + bestDiningCardExactPct) / 100) * checkDollars);
     const proxyPrefix = isProxy ? '~' : '';
     const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const unverifiedTag = isProxy ? ' (unverified)' : '';
@@ -811,6 +876,8 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      estimatedDollars,
+      checkDollarsUsed: checkDollars,
     });
   }
 
@@ -820,12 +887,16 @@ export function calculateRankedStacks(
     const flyPct = blackbirdFlyPct;
     const stackBilt = biltDiningBonusPts > 0;
     const rawVal = roundPercent(bestDiningCardPct + flyPct + (stackBilt ? biltDiningBonusPct : 0));
+    const estimatedDollars = roundDollars(
+      ((bestDiningCardExactPct + (stackBilt ? biltDiningBonusPct : 0)) / 100) * checkDollars +
+        (fly * FLY_CENTS_PER_TOKEN) / 100
+    );
     const cardClause = stackBilt
       ? `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
       : bestDiningCardShort;
     const biltSuffix = stackBilt ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
     const details = [
-      `Check in via Blackbird at table/counter to earn ${fly} $FLY (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
+      `Check in via Blackbird at table/counter to earn ${fly} $FLY (~${formatPercent(flyPct)}% on ${formatCheckAmount(checkDollars)} check)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
     details.push(venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks');
@@ -833,7 +904,7 @@ export function calculateRankedStacks(
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
     }
     const breakdown: StackBreakdownLayer[] = [
-      { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
+      { label: 'Blackbird', formula: `${fly} $FLY on ${formatCheckAmount(checkDollars)} check`, percentValue: flyPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
       ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
     ];
@@ -851,6 +922,8 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      estimatedDollars,
+      checkDollarsUsed: checkDollars,
     });
   }
 
@@ -872,6 +945,8 @@ export function calculateRankedStacks(
         warnings,
         conflicts,
         freshness,
+        estimatedDollars: bestCard ? roundDollars((bestDiningCardExactPct / 100) * checkDollars) : 0,
+        checkDollarsUsed: checkDollars,
       },
     ];
   }

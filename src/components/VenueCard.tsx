@@ -13,7 +13,18 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import {
+  isOpenNow,
+  formatHours,
+  formatDistance,
+  calculateBestStack,
+  getPlatformDisplayName,
+  formatPercent,
+  formatStackEquation,
+  formatMarginLabel,
+  formatRewardBadge,
+  RENT_DAY_CROSSOVER_DOLLARS,
+} from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -22,6 +33,7 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  checkDollars?: number;
   valuations?: PointValuations;
   distance?: number;
   stack?: Recommendation;
@@ -38,6 +50,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  checkDollars,
   valuations,
   distance,
   stack: precomputedStack,
@@ -64,7 +77,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       resyRewards: resyVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations, checkDollars });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
@@ -218,8 +231,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                       : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
                   }`}
                 >
-                  {stack.effectiveValue}
+                  {formatRewardBadge(stack)}
                 </span>
+                {showBiltRentDay &&
+                  (stack.checkDollarsUsed ?? checkDollars ?? 100) >= RENT_DAY_CROSSOVER_DOLLARS &&
+                  stack.recommendedCard === 'American Express Gold' && (
+                    <span className="text-[11px] font-medium text-amber-300/90 leading-tight">
+                      Amex Gold beats capped Bilt above $692
+                    </span>
+                  )}
                 <span className="text-[11px] text-slate-400 font-medium">
                   {mechanic.label}
                 </span>
@@ -269,7 +289,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
               Higher offer:{' '}
               <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
-                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({formatRewardBadge(higherOverallStack)})
               </strong>
             </span>
             {onShowDetails && (
