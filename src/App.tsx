@@ -15,7 +15,15 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import {
+  buildLocationAnchors,
+  LocationAnchor,
+  locationOutcome,
+  requestLocation,
+  resolveEffectiveSortMode,
+  resolveManualAnchor,
+  toGpsAnchor,
+} from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
 import {
@@ -25,6 +33,7 @@ import {
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
+  MANUAL_LOCATION_KEY,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -39,10 +48,13 @@ import {
   savePointValuations,
   isWalletConfirmed,
   markWalletConfirmed,
+  getSavedManualLocation,
+  saveManualLocation,
 } from './utils/storage';
 import { X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const LOCATION_CATALOG = buildLocationAnchors(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
@@ -92,7 +104,12 @@ export const App: React.FC = () => {
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
-  const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [userLocation, setUserLocation] = useState<LocationAnchor | null>(() =>
+    resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG)
+  );
+  const [sortMode, setSortMode] = useState<SortMode>(() =>
+    initialViewStateRaw === null && userLocation ? 'closest' : initialViewState.sortMode
+  );
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
@@ -140,10 +157,11 @@ export const App: React.FC = () => {
     }
   }, [hasBiltCard, isRentDay]);
 
-  // Geolocation
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  // Geolocation & manual starting point
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
+  const locationTriggerRef = useRef<HTMLButtonElement>(null);
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
@@ -243,7 +261,7 @@ export const App: React.FC = () => {
     []
   );
 
-  // Sync hidden venues, view state, and wallet state across tabs when another tab updates or clears storage
+  // Sync hidden venues, view state, wallet state, and manual location across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
@@ -255,6 +273,13 @@ export const App: React.FC = () => {
         applyViewStateFromStorage({ forceAll: true });
       } else if (e.key === VIEW_STATE_KEY) {
         applyViewStateFromStorage();
+      }
+      if (e.key === null || e.key === MANUAL_LOCATION_KEY) {
+        const next = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
+        setUserLocation((prev) => {
+          if (next) return next;
+          return prev?.kind === 'manual' ? null : prev;
+        });
       }
       if (
         e.key === null ||
@@ -371,6 +396,7 @@ export const App: React.FC = () => {
     const requestId = ++locationRequestIdRef.current;
     const clearEpoch = clearLocationEpochRef.current;
     setLocationLoading(true);
+    setIsLocationPickerOpen(false);
     try {
       const result = await requestLocation(navigator.geolocation);
       const outcome = locationOutcome(result);
@@ -380,16 +406,19 @@ export const App: React.FC = () => {
       const isCurrent = requestId === locationRequestIdRef.current;
       const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
-        if (!wasCleared) {
-          setUserLocation(outcome.userLocation);
-        }
+        const gpsAnchor = toGpsAnchor(outcome.userLocation);
         if (isCurrent) {
+          setUserLocation(gpsAnchor);
           updateViewField('sortMode', setSortMode, 'closest');
           setLocationNotice(null);
+          saveManualLocation(null);
+        } else if (!wasCleared) {
+          setUserLocation((prev) => (prev === null ? gpsAnchor : prev));
         }
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
           setUserLocation(null);
+          saveManualLocation(null);
           updateViewField('sortMode', setSortMode, 'top-reward');
         }
         setLocationNotice(
@@ -404,20 +433,51 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleClearLocation = () => {
+  const handleSelectManualAnchor = useCallback(
+    (anchor: LocationAnchor) => {
+      locationRequestIdRef.current += 1;
+      syncStaleViewStateBeforeWrite(['sortMode']);
+      setUserLocation(anchor);
+      setSortMode('closest');
+      persistViewDelta(['sortMode'], { sortMode: 'closest' });
+      setLocationNotice(null);
+      setIsLocationPickerOpen(false);
+      if (anchor.kind === 'manual') {
+        saveManualLocation({ anchorType: anchor.anchorType, value: anchor.label });
+      }
+    },
+    [persistViewDelta, syncStaleViewStateBeforeWrite]
+  );
+
+  const handleClearLocation = useCallback(() => {
     locationRequestIdRef.current += 1;
     clearLocationEpochRef.current += 1;
+    syncStaleViewStateBeforeWrite(['sortMode']);
     setUserLocation(null);
-    updateViewField('sortMode', setSortMode, 'top-reward');
+    setSortMode('top-reward');
+    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
     setLocationNotice(null);
-  };
+    setIsLocationPickerOpen(false);
+    saveManualLocation(null);
+  }, [persistViewDelta, syncStaleViewStateBeforeWrite]);
 
   const handleNearMeClick = () => {
+    setIsLocationPickerOpen(false);
     if (effectiveSortMode === 'closest') {
       handleClearLocation();
       return;
     }
     if (userLocation !== null) {
+      updateViewField('sortMode', setSortMode, 'closest');
+      setLocationNotice(null);
+      return;
+    }
+    void handleLocateMe();
+  };
+
+  const handleUseMyLocation = () => {
+    setIsLocationPickerOpen(false);
+    if (userLocation?.kind === 'gps' && effectiveSortMode !== 'closest') {
       updateViewField('sortMode', setSortMode, 'closest');
       setLocationNotice(null);
       return;
@@ -720,6 +780,7 @@ export const App: React.FC = () => {
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
+          onUseMyLocation={handleUseMyLocation}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenVenuesList.length}
@@ -729,6 +790,16 @@ export const App: React.FC = () => {
           activeCardCount={activeCardCount}
           hasBiltCard={hasBiltCard}
           improveButtonRef={improveButtonRef}
+          isLocationPickerOpen={isLocationPickerOpen}
+          onToggleLocationPicker={() => {
+            if (locationInFlightRef.current) return;
+            setIsLocationPickerOpen((prev) => !prev);
+          }}
+          onCloseLocationPicker={() => setIsLocationPickerOpen(false)}
+          onSelectManualAnchor={handleSelectManualAnchor}
+          onClearLocation={handleClearLocation}
+          locationCatalog={LOCATION_CATALOG}
+          locationTriggerRef={locationTriggerRef}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -770,7 +841,9 @@ export const App: React.FC = () => {
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
+              ? userLocation?.kind === 'manual'
+                ? ` sorted by proximity to ${userLocation.label}`
+                : ' sorted by proximity'
               : platformFilter !== 'all'
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
@@ -799,10 +872,10 @@ export const App: React.FC = () => {
             <div
               role="status"
               aria-live="polite"
-              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
+              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
             >
               <span className="min-w-0 text-pretty">{locationNotice.message}</span>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 {locationNotice.canRetry && (
                   <button
                     type="button"
@@ -814,6 +887,13 @@ export const App: React.FC = () => {
                     Try again
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setIsLocationPickerOpen(true)}
+                  className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Start somewhere else
+                </button>
                 <button
                   type="button"
                   onClick={() => setLocationNotice(null)}

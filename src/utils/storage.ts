@@ -455,6 +455,46 @@ export function saveCards(cards: CardProfile[]): void {
   }
 }
 
+export const MANUAL_LOCATION_KEY = 'dining_arbitrage_manual_location_v1';
+
+export interface SavedManualLocation {
+  anchorType: 'neighborhood' | 'zip';
+  value: string;
+}
+
+export function getSavedManualLocation(): SavedManualLocation | null {
+  try {
+    const raw = localStorage.getItem(MANUAL_LOCATION_KEY);
+    if (!raw) return null;
+    const v: unknown = JSON.parse(raw);
+    if (
+      v &&
+      typeof v === 'object' &&
+      ((v as SavedManualLocation).anchorType === 'neighborhood' || (v as SavedManualLocation).anchorType === 'zip') &&
+      typeof (v as SavedManualLocation).value === 'string' &&
+      (v as SavedManualLocation).value.trim().length > 0
+    ) {
+      return { anchorType: (v as SavedManualLocation).anchorType, value: (v as SavedManualLocation).value.trim() };
+    }
+    return null;
+  } catch (e) {
+    console.error('Failed to read saved manual location from localStorage', e);
+    return null;
+  }
+}
+
+export function saveManualLocation(anchor: SavedManualLocation | null): void {
+  try {
+    if (anchor === null) {
+      localStorage.removeItem(MANUAL_LOCATION_KEY);
+    } else {
+      localStorage.setItem(MANUAL_LOCATION_KEY, JSON.stringify(anchor));
+    }
+  } catch (e) {
+    console.error('Failed to save manual location', e);
+  }
+}
+
 export function isWalletConfirmed(): boolean {
   try {
     return (
@@ -485,6 +525,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(VALUATIONS_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
+    localStorage.removeItem(MANUAL_LOCATION_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

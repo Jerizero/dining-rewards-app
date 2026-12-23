@@ -1482,6 +1482,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
 
 import './appErrorBoundary.test';
 import './closestSortReset.test';
+import './locationPicker.test';
 
 describe('Cross-tab hidden venues sync', () => {
   it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
