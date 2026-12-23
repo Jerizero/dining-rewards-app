@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
+import { VIEW_STATE_KEY } from '../src/utils/storage';
 import type { CuisineType, Neighborhood, SortMode } from '../src/types';
 
 function typeIntoInput(el: HTMLInputElement, value: string) {
@@ -227,6 +228,95 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
         main,
         'focus moves to main#main-content even when empty state remains mounted'
       );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('focuses main#main-content when a one-tap empty-state relaxation button unmounts', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      );
+      const main = container.querySelector<HTMLElement>('main#main-content');
+      assert.ok(searchInput, 'search input renders in App');
+      assert.ok(main, 'main#main-content renders in App');
+
+      await act(async () => {
+        typeIntoInput(searchInput, 'zzzz-no-such-venue-xyz');
+      });
+
+      const relaxSearchBtn = Array.from(main.querySelectorAll('button')).find((btn) =>
+        btn.textContent?.trim().startsWith('Clear "')
+      );
+      assert.ok(relaxSearchBtn, 'one-tap Clear search relaxation button renders');
+
+      relaxSearchBtn.focus();
+      assert.equal(document.activeElement, relaxSearchBtn, 'relaxation button has focus before click');
+
+      await act(async () => {
+        relaxSearchBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(searchInput.value, '', 'search query is cleared by one-tap relaxation');
+      assert.equal(
+        JSON.parse(localStorage.getItem(VIEW_STATE_KEY) ?? '{}').searchQuery,
+        '',
+        'relaxed filter state is persisted to unified view state storage'
+      );
+      assert.ok(
+        main.querySelectorAll('article').length > 0,
+        'venue cards are restored after relaxing the search filter'
+      );
+      assert.equal(
+        document.activeElement,
+        main,
+        'focus moves to main#main-content instead of dropping to document.body'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('opens HiddenPlacesModal when View N hidden matches is clicked in the empty state', async () => {
+    localStorage.clear();
+    localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify(VENUES.map((v) => v.id))
+    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const main = container.querySelector<HTMLElement>('main#main-content');
+      assert.ok(main, 'main#main-content renders in App');
+
+      const hiddenBtn = Array.from(main.querySelectorAll('button')).find((btn) =>
+        /^View \d+ hidden match/.test(btn.textContent?.trim() ?? '')
+      );
+      assert.ok(hiddenBtn, 'View N hidden matches button renders when all venues are hidden');
+      assert.ok(findResetAllButton(main), 'Reset All Filters button still renders alongside hidden action');
+
+      await act(async () => {
+        hiddenBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const dialog = container.querySelector('[role="dialog"][aria-labelledby="hidden-places-title"]');
+      assert.ok(dialog, 'HiddenPlacesModal opens when View N hidden matches is clicked');
     } finally {
       await act(async () => root.unmount());
       container.remove();
