@@ -5,8 +5,10 @@ import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from '
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
-  selectedCuisine: CuisineType;
-  selectedNeighborhood: Neighborhood;
+  selectedCuisine?: CuisineType;
+  selectedNeighborhood?: Neighborhood;
+  selectedCuisines?: readonly CuisineType[];
+  selectedNeighborhoods?: readonly Neighborhood[];
   platformFilter: string;
   searchQuery: string;
   openNowOnly: boolean;
@@ -53,6 +55,34 @@ export function matchesPlatformFilter(venue: Venue, platformFilter: string): boo
   return true;
 }
 
+function resolveActiveCuisines(
+  criteria: Pick<VenueFilterCriteria, 'selectedCuisine' | 'selectedCuisines'>
+): CuisineType[] {
+  if (criteria.selectedCuisines) {
+    return criteria.selectedCuisines.filter((c) => c !== 'All');
+  }
+  return criteria.selectedCuisine && criteria.selectedCuisine !== 'All'
+    ? [criteria.selectedCuisine]
+    : [];
+}
+
+function resolveActiveNeighborhoods(
+  criteria: Pick<VenueFilterCriteria, 'selectedNeighborhood' | 'selectedNeighborhoods'>
+): Neighborhood[] {
+  if (criteria.selectedNeighborhoods) {
+    return criteria.selectedNeighborhoods.filter((n) => n !== 'All');
+  }
+  return criteria.selectedNeighborhood && criteria.selectedNeighborhood !== 'All'
+    ? [criteria.selectedNeighborhood]
+    : [];
+}
+
+function formatSelectionList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  if (items.length === 2) return `${items[0]} or ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, or ${items[items.length - 1]}`;
+}
+
 export function matchesVenueStaticFilters(
   venue: Venue,
   criteria: Omit<VenueFilterCriteria, 'openNowOnly' | 'searchQuery'>,
@@ -60,10 +90,12 @@ export function matchesVenueStaticFilters(
   venueSearchText: string
 ): boolean {
   if (criteria.hiddenIdSet.has(venue.id)) return false;
-  if (criteria.selectedCuisine !== 'All' && venue.cuisine !== criteria.selectedCuisine) return false;
+  const activeCuisines = resolveActiveCuisines(criteria);
+  if (activeCuisines.length > 0 && !activeCuisines.includes(venue.cuisine)) return false;
+  const activeNeighborhoods = resolveActiveNeighborhoods(criteria);
   if (
-    criteria.selectedNeighborhood !== 'All' &&
-    normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+    activeNeighborhoods.length > 0 &&
+    !activeNeighborhoods.includes(normalizeNeighborhood(venue.neighborhood) as Neighborhood)
   ) {
     return false;
   }
@@ -88,14 +120,16 @@ function buildSubjectPhrase(
   criteria: VenueFilterCriteria,
   truncatedSearch: string
 ): string {
+  const activeCuisines = resolveActiveCuisines(criteria);
+  const activeNeighborhoods = resolveActiveNeighborhoods(criteria);
   const parts: string[] = [
-    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} spots` : 'spots',
+    activeCuisines.length > 0 ? `${formatSelectionList(activeCuisines)} spots` : 'spots',
   ];
   if (truncatedSearch) {
     parts.push(`matching "${truncatedSearch}"`);
   }
-  if (criteria.selectedNeighborhood !== 'All') {
-    parts.push(`in ${criteria.selectedNeighborhood}`);
+  if (activeNeighborhoods.length > 0) {
+    parts.push(`in ${formatSelectionList(activeNeighborhoods)}`);
   }
   if (criteria.platformFilter !== 'all') {
     parts.push(`on ${getPlatformDisplayName(criteria.platformFilter)}`);
@@ -110,8 +144,8 @@ function buildDiagnosticCopy(
   hiddenMatchCount: number
 ): string {
   const hasFilterConstraint =
-    criteria.selectedCuisine !== 'All' ||
-    criteria.selectedNeighborhood !== 'All' ||
+    resolveActiveCuisines(criteria).length > 0 ||
+    resolveActiveNeighborhoods(criteria).length > 0 ||
     criteria.platformFilter !== 'all' ||
     Boolean(truncatedSearch) ||
     criteria.openNowOnly;
@@ -159,8 +193,10 @@ export function computeEmptyStateRecovery(
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
   const hasHidden = criteria.hiddenIdSet.size > 0;
-  const hasCuisine = criteria.selectedCuisine !== 'All';
-  const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
+  const activeCuisineSet = new Set(resolveActiveCuisines(criteria));
+  const activeNeighborhoodSet = new Set(resolveActiveNeighborhoods(criteria));
+  const hasCuisine = activeCuisineSet.size > 0;
+  const hasNeighborhood = activeNeighborhoodSet.size > 0;
   const hasPlatform = criteria.platformFilter !== 'all';
 
   const counts: Record<RecoveryActionKind, number> = {
@@ -180,14 +216,14 @@ export function computeEmptyStateRecovery(
       missKind = 'hidden';
       cheapMissCount += 1;
     }
-    if (hasCuisine && venue.cuisine !== criteria.selectedCuisine) {
+    if (hasCuisine && !activeCuisineSet.has(venue.cuisine)) {
       if (cheapMissCount >= 1) continue;
       missKind = 'cuisine';
       cheapMissCount += 1;
     }
     if (
       hasNeighborhood &&
-      normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+      !activeNeighborhoodSet.has(normalizeNeighborhood(venue.neighborhood) as Neighborhood)
     ) {
       if (cheapMissCount >= 1) continue;
       missKind = 'neighborhood';

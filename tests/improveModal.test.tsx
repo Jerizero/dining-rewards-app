@@ -1563,10 +1563,10 @@ describe('Cross-tab view state sync', () => {
         window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
       });
 
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
-        'select[aria-label="Neighborhood"]'
+      const areasBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-haspopup="dialog"]'
       );
-      assert.equal(neighborhoodSelect?.value, 'West Village');
+      assert.equal(areasBtn?.textContent?.trim(), 'West Village');
 
       // Tab 2 now toggles Open Now; West Village and Rent Day override must be preserved
       const openNowBtn = Array.from(container.querySelectorAll('button')).find(
@@ -1580,6 +1580,7 @@ describe('Cross-tab view state sync', () => {
       const savedAfterToggle = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
       assert.equal(savedAfterToggle.openNowOnly, true);
       assert.equal(savedAfterToggle.selectedNeighborhood, 'West Village');
+      assert.deepEqual(savedAfterToggle.selectedNeighborhoods, ['West Village']);
       assert.equal(savedAfterToggle.isRentDay, true);
       assert.equal(savedAfterToggle.rentDayDate, today);
 
@@ -1589,7 +1590,7 @@ describe('Cross-tab view state sync', () => {
         window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
       });
 
-      assert.equal(neighborhoodSelect?.value, 'All');
+      assert.equal(areasBtn?.textContent?.trim(), 'All Areas');
       assert.equal(localStorage.getItem(VIEW_STATE_KEY), null);
     } finally {
       localStorage.clear();
@@ -1651,14 +1652,15 @@ describe('Cross-tab view state sync', () => {
     try {
       await act(async () => root.render(<App />));
       saveViewState({ selectedNeighborhood: 'West Village' });
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
-      assert.equal(neighborhoodSelect?.value, 'All');
+      const areasBtn = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      assert.equal(areasBtn?.textContent?.trim(), 'All Areas');
       const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
       assert.ok(openNowBtn, 'FilterBar renders Open button');
       await act(async () => { openNowBtn.click(); });
-      assert.equal(neighborhoodSelect?.value, 'West Village');
+      assert.equal(areasBtn?.textContent?.trim(), 'West Village');
       const saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
       assert.equal(saved.selectedNeighborhood, 'West Village');
+      assert.deepEqual(saved.selectedNeighborhoods, ['West Village']);
       assert.equal(saved.openNowOnly, true);
     } finally {
       localStorage.clear();
@@ -1679,22 +1681,27 @@ describe('Cross-tab view state sync', () => {
     try {
       await act(async () => root.render(<App />));
       const searchInput = container.querySelector<HTMLInputElement>('search input')!;
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const areasBtn = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
       const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-      const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
 
       await act(async () => {
-        setSelect?.call(neighborhoodSelect, 'SoHo');
-        neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+        areasBtn.click();
+      });
+      const sohoLabel = Array.from(container.querySelectorAll('[role="dialog"] label')).find((l) =>
+        l.textContent?.includes('SoHo')
+      );
+      assert.ok(sohoLabel, 'SoHo option renders in Areas popover');
+      await act(async () => {
+        sohoLabel.querySelector('input')!.click();
         setInput?.call(searchInput, 'ramen');
         searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
-      assert.equal(neighborhoodSelect.value, 'SoHo');
+      assert.equal(areasBtn.textContent?.trim(), 'SoHo');
       assert.equal(searchInput.value, 'ramen');
 
       saveViewState({ selectedNeighborhood: 'West Village', searchQuery: '' });
       await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
-      assert.equal(neighborhoodSelect.value, 'West Village');
+      assert.equal(areasBtn.textContent?.trim(), 'West Village');
       assert.equal(searchInput.value, '');
 
       console.error = () => {};
@@ -1712,7 +1719,7 @@ describe('Cross-tab view state sync', () => {
       saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
       await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
       assert.equal(searchInput.value, 'sushi');
-      assert.equal(neighborhoodSelect.value, 'SoHo');
+      assert.equal(areasBtn.textContent?.trim(), 'SoHo');
     } finally {
       setLS(origStorage);
       console.error = origErr;

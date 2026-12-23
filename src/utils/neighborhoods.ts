@@ -55,3 +55,27 @@ export function resolveSavedNeighborhood(
     ? (normalized as Neighborhood)
     : 'All';
 }
+
+/**
+ * Validate a persisted neighborhood string or string array against the catalog
+ * options list (normalizing legacy aliases, dropping 'All'/invalid entries,
+ * and deduplicating while preserving order). Empty array means all areas.
+ */
+export function resolveSavedNeighborhoods(
+  saved: string | readonly string[] | null | undefined,
+  options: readonly Neighborhood[]
+): Neighborhood[] {
+  if (!saved) return [];
+  const entries = typeof saved === 'string' ? [saved] : saved;
+  const valid = new Set<Neighborhood>(options.filter((opt) => opt !== 'All'));
+  const resolved: Neighborhood[] = [];
+  const seen = new Set<Neighborhood>();
+  for (const entry of entries) {
+    const normalized = normalizeNeighborhood(entry) as Neighborhood;
+    if (normalized && normalized !== 'All' && valid.has(normalized) && !seen.has(normalized)) {
+      seen.add(normalized);
+      resolved.push(normalized);
+    }
+  }
+  return resolved;
+}

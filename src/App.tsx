@@ -16,7 +16,7 @@ import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prep
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions } from './utils/neighborhoods';
+import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
@@ -30,7 +30,7 @@ import {
   hideVenue,
   unhideVenue,
   resetHiddenVenues,
-  loadViewState,
+  loadMultiSelectViewState,
   saveViewState,
   getLocalDateKey,
   loadWalletCards,
@@ -75,7 +75,7 @@ export const App: React.FC = () => {
 
   // Lazily hydrate unified view state once before first render
   const [initialViewState] = useState(() =>
-    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
+    loadMultiSelectViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
   );
   const [initialViewStateRaw] = useState(() => readRawViewState());
   const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
@@ -84,11 +84,11 @@ export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
-    initialViewState.selectedCuisine
+  const [selectedCuisines, setSelectedCuisines] = useState<CuisineType[]>(
+    initialViewState.selectedCuisines
   );
-  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(
-    initialViewState.selectedNeighborhood
+  const [selectedNeighborhoods, setSelectedNeighborhoods] = useState<Neighborhood[]>(
+    initialViewState.selectedNeighborhoods
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
@@ -181,8 +181,8 @@ export const App: React.FC = () => {
     setVisibleCount(40);
   }, [
     searchQuery,
-    selectedCuisine,
-    selectedNeighborhood,
+    selectedCuisines,
+    selectedNeighborhoods,
     openNowOnly,
     platformFilter,
     effectiveSortMode,
@@ -200,15 +200,15 @@ export const App: React.FC = () => {
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
       const syncDate = new Date();
-      const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
+      const synced = loadMultiSelectViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
       const forceAll = options?.forceAll === true;
       const shouldApply = (field: ViewStateField) =>
         !exclude.has(field) && (forceAll || !dirtyViewFieldsRef.current.has(field));
 
       if (shouldApply('searchQuery')) setSearchQuery(synced.searchQuery);
-      if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
-      if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
+      if (shouldApply('selectedCuisine')) setSelectedCuisines(synced.selectedCuisines);
+      if (shouldApply('selectedNeighborhood')) setSelectedNeighborhoods(synced.selectedNeighborhoods);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
       if (shouldApply('sortMode')) setSortMode(synced.sortMode);
@@ -291,12 +291,16 @@ export const App: React.FC = () => {
     updateViewField('searchQuery', setSearchQuery, value);
   };
 
-  const handleCuisineChange = (value: CuisineType) => {
-    updateViewField('selectedCuisine', setSelectedCuisine, value);
+  const handleCuisinesChange = (value: CuisineType[]) => {
+    syncStaleViewStateBeforeWrite(['selectedCuisine']);
+    setSelectedCuisines(value);
+    persistViewDelta(['selectedCuisine'], { selectedCuisines: value });
   };
 
-  const handleNeighborhoodChange = (value: Neighborhood) => {
-    updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
+  const handleNeighborhoodsChange = (value: Neighborhood[]) => {
+    syncStaleViewStateBeforeWrite(['selectedNeighborhood']);
+    setSelectedNeighborhoods(value);
+    persistViewDelta(['selectedNeighborhood'], { selectedNeighborhoods: value });
   };
 
   const handleToggleOpenNow = () => {
@@ -440,16 +444,16 @@ export const App: React.FC = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     setSearchQuery('');
-    setSelectedCuisine('All');
-    setSelectedNeighborhood('All');
+    setSelectedCuisines([]);
+    setSelectedNeighborhoods([]);
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
       searchQuery: '',
-      selectedCuisine: 'All',
-      selectedNeighborhood: 'All',
+      selectedCuisines: [],
+      selectedNeighborhoods: [],
       openNowOnly: false,
       platformFilter: 'all',
       sortMode: 'top-reward',
@@ -465,10 +469,10 @@ export const App: React.FC = () => {
         persistViewDelta(['openNowOnly'], { openNowOnly: false });
         break;
       case 'neighborhood':
-        handleNeighborhoodChange('All');
+        handleNeighborhoodsChange([]);
         break;
       case 'cuisine':
-        handleCuisineChange('All');
+        handleCuisinesChange([]);
         break;
       case 'platform':
         handlePlatformFilterChange('all');
@@ -548,13 +552,15 @@ export const App: React.FC = () => {
     return stacks;
   }, [cards, isRentDay, valuations]);
 
-  // Filtered & Sorted Venues
-  const filteredVenues = useMemo(() => {
+  // Filtered & Sorted Venues + live per-option facet counts under the other active filters
+  const { filteredVenues, neighborhoodCounts, cuisineCounts } = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
-    const staticCriteria = {
+    const selectedCuisineSet = new Set(selectedCuisines);
+    const selectedNeighborhoodSet = new Set(selectedNeighborhoods);
+    const areaCounts: Record<string, number> = {};
+    const typeCounts: Record<string, number> = {};
+    const baseStaticCriteria = {
       hiddenIdSet,
-      selectedCuisine,
-      selectedNeighborhood,
       platformFilter,
     };
     const result: Array<{
@@ -569,7 +575,7 @@ export const App: React.FC = () => {
       if (
         !matchesVenueStaticFilters(
           venue,
-          staticCriteria,
+          baseStaticCriteria,
           searchTokens,
           VENUE_SEARCH_TEXT.get(venue.id) ?? ''
         )
@@ -580,6 +586,19 @@ export const App: React.FC = () => {
       // Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
+
+      const normalizedArea = normalizeNeighborhood(venue.neighborhood) as Neighborhood;
+      const matchesCuisine = selectedCuisineSet.size === 0 || selectedCuisineSet.has(venue.cuisine);
+      const matchesArea =
+        selectedNeighborhoodSet.size === 0 || selectedNeighborhoodSet.has(normalizedArea);
+
+      if (matchesCuisine && normalizedArea) {
+        areaCounts[normalizedArea] = (areaCounts[normalizedArea] ?? 0) + 1;
+      }
+      if (matchesArea && venue.cuisine) {
+        typeCounts[venue.cuisine] = (typeCounts[venue.cuisine] ?? 0) + 1;
+      }
+      if (!matchesCuisine || !matchesArea) continue;
 
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
@@ -599,12 +618,16 @@ export const App: React.FC = () => {
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
 
-    return result;
+    return {
+      filteredVenues: result,
+      neighborhoodCounts: areaCounts,
+      cuisineCounts: typeCounts,
+    };
   }, [
     hiddenIdSet,
     openNowOnly,
-    selectedCuisine,
-    selectedNeighborhood,
+    selectedCuisines,
+    selectedNeighborhoods,
     platformFilter,
     deferredSearchQuery,
     userLocation,
@@ -619,8 +642,8 @@ export const App: React.FC = () => {
       VENUES,
       {
         hiddenIdSet,
-        selectedCuisine,
-        selectedNeighborhood,
+        selectedCuisines,
+        selectedNeighborhoods,
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
@@ -631,8 +654,8 @@ export const App: React.FC = () => {
   }, [
     filteredVenues.length,
     hiddenIdSet,
-    selectedCuisine,
-    selectedNeighborhood,
+    selectedCuisines,
+    selectedNeighborhoods,
     platformFilter,
     deferredSearchQuery,
     openNowOnly,
@@ -735,11 +758,13 @@ export const App: React.FC = () => {
         <FilterBar
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
-          selectedCuisine={selectedCuisine}
-          onCuisineChange={handleCuisineChange}
-          selectedNeighborhood={selectedNeighborhood}
-          onNeighborhoodChange={handleNeighborhoodChange}
+          selectedCuisines={selectedCuisines}
+          onCuisinesChange={handleCuisinesChange}
+          selectedNeighborhoods={selectedNeighborhoods}
+          onNeighborhoodsChange={handleNeighborhoodsChange}
           neighborhoods={NEIGHBORHOOD_OPTIONS}
+          neighborhoodCounts={neighborhoodCounts}
+          cuisineCounts={cuisineCounts}
           openNowOnly={openNowOnly}
           onToggleOpenNow={handleToggleOpenNow}
           platformFilter={platformFilter}

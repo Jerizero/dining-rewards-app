@@ -1,17 +1,24 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
+import { MultiSelectPopover } from './MultiSelectPopover';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 
 interface FilterBarProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  selectedCuisine: CuisineType;
-  onCuisineChange: (c: CuisineType) => void;
-  selectedNeighborhood: Neighborhood;
-  onNeighborhoodChange: (n: Neighborhood) => void;
+  selectedCuisines?: readonly CuisineType[];
+  onCuisinesChange?: (c: CuisineType[]) => void;
+  selectedNeighborhoods?: readonly Neighborhood[];
+  onNeighborhoodsChange?: (n: Neighborhood[]) => void;
+  selectedCuisine?: CuisineType;
+  onCuisineChange?: (c: CuisineType) => void;
+  selectedNeighborhood?: Neighborhood;
+  onNeighborhoodChange?: (n: Neighborhood) => void;
   neighborhoods?: readonly Neighborhood[];
+  neighborhoodCounts?: Readonly<Record<string, number>>;
+  cuisineCounts?: Readonly<Record<string, number>>;
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
   platformFilter: string;
@@ -22,14 +29,21 @@ interface FilterBarProps {
   onResetFilters?: () => void;
 }
 
+const CUISINES: CuisineType[] = VALID_CUISINES.filter((c): c is CuisineType => c !== 'All');
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
   onSearchChange,
+  selectedCuisines,
+  onCuisinesChange,
+  selectedNeighborhoods,
+  onNeighborhoodsChange,
   selectedCuisine,
   onCuisineChange,
   selectedNeighborhood,
   onNeighborhoodChange,
   neighborhoods = ['All'],
+  neighborhoodCounts,
+  cuisineCounts,
   openNowOnly,
   onToggleOpenNow,
   platformFilter,
@@ -40,24 +54,57 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onResetFilters,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [openPopover, setOpenPopover] = useState<'areas' | 'cuisines' | null>(null);
+
+  const activeCuisines = useMemo<readonly CuisineType[]>(
+    () => selectedCuisines ?? (selectedCuisine && selectedCuisine !== 'All' ? [selectedCuisine] : []),
+    [selectedCuisines, selectedCuisine]
+  );
+  const activeNeighborhoods = useMemo<readonly Neighborhood[]>(
+    () =>
+      selectedNeighborhoods ??
+      (selectedNeighborhood && selectedNeighborhood !== 'All' ? [selectedNeighborhood] : []),
+    [selectedNeighborhoods, selectedNeighborhood]
+  );
+  const areaOptions = useMemo(
+    () => neighborhoods.filter((area) => area !== 'All'),
+    [neighborhoods]
+  );
+
+  const updateCuisines = (next: CuisineType[]) => {
+    if (onCuisinesChange) {
+      onCuisinesChange(next);
+    } else if (onCuisineChange) {
+      onCuisineChange(next[0] ?? 'All');
+    }
+  };
+
+  const updateNeighborhoods = (next: Neighborhood[]) => {
+    if (onNeighborhoodsChange) {
+      onNeighborhoodsChange(next);
+    } else if (onNeighborhoodChange) {
+      onNeighborhoodChange(next[0] ?? 'All');
+    }
+  };
 
   const handleReset = () => {
+    setOpenPopover(null);
     searchInputRef.current?.focus();
     if (onResetFilters) {
       onResetFilters();
       return;
     }
     onSearchChange('');
-    onCuisineChange('All');
-    onNeighborhoodChange('All');
+    updateCuisines([]);
+    updateNeighborhoods([]);
     if (openNowOnly) onToggleOpenNow();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
   };
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
-    selectedCuisine !== 'All' ||
-    selectedNeighborhood !== 'All' ||
+    activeCuisines.length > 0 ||
+    activeNeighborhoods.length > 0 ||
     openNowOnly ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward';
@@ -139,41 +186,33 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           </button>
         </div>
 
-        {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
+        {/* Row 2: Multi-select popovers for Area & Cuisine + Program dropdown */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
-          <select
-            aria-label="Neighborhood"
-            value={selectedNeighborhood}
-            onChange={(e) => onNeighborhoodChange(e.target.value as Neighborhood)}
-            className={`${selectBase} ${
-              selectedNeighborhood !== 'All'
-                ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                : 'bg-[#141923] text-slate-200'
-            }`}
-          >
-            {neighborhoods.map((area) => (
-              <option key={area} value={area} className="bg-[#141923] text-slate-100">
-                {area === 'All' ? 'All Areas' : area}
-              </option>
-            ))}
-          </select>
+          <MultiSelectPopover
+            label="Areas"
+            emptyLabel="All Areas"
+            options={areaOptions}
+            selected={activeNeighborhoods}
+            onChange={(next) => updateNeighborhoods(next as Neighborhood[])}
+            counts={neighborhoodCounts}
+            searchable
+            searchPlaceholder={`Filter ${areaOptions.length} areas...`}
+            align="left"
+            isOpen={openPopover === 'areas'}
+            onOpenChange={(open) => setOpenPopover(open ? 'areas' : null)}
+          />
 
-          <select
-            aria-label="Cuisine"
-            value={selectedCuisine}
-            onChange={(e) => onCuisineChange(e.target.value as CuisineType)}
-            className={`${selectBase} ${
-              selectedCuisine !== 'All'
-                ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                : 'bg-[#141923] text-slate-200'
-            }`}
-          >
-            {VALID_CUISINES.map((c) => (
-              <option key={c} value={c} className="bg-[#141923] text-slate-100">
-                {c === 'All' ? 'All Cuisines' : c}
-              </option>
-            ))}
-          </select>
+          <MultiSelectPopover
+            label="Cuisines"
+            emptyLabel="All Cuisines"
+            options={CUISINES}
+            selected={activeCuisines}
+            onChange={(next) => updateCuisines(next as CuisineType[])}
+            counts={cuisineCounts}
+            align="right"
+            isOpen={openPopover === 'cuisines'}
+            onOpenChange={(open) => setOpenPopover(open ? 'cuisines' : null)}
+          />
 
           <select
             aria-label="Rewards Program"
@@ -204,6 +243,43 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </button>
           )}
         </div>
+
+        {(activeNeighborhoods.length > 0 || activeCuisines.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5" data-active-filter-chips="">
+            {activeNeighborhoods.map((area) => (
+              <span
+                key={`area-${area}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/70 border border-emerald-500/40 text-[11px] font-medium text-emerald-300"
+              >
+                <span>{area}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${area}`}
+                  onClick={() => updateNeighborhoods(activeNeighborhoods.filter((item) => item !== area))}
+                  className="text-emerald-400/80 hover:text-emerald-200 leading-none p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            {activeCuisines.map((cuisine) => (
+              <span
+                key={`cuisine-${cuisine}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/70 border border-emerald-500/40 text-[11px] font-medium text-emerald-300"
+              >
+                <span>{cuisine}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${cuisine}`}
+                  onClick={() => updateCuisines(activeCuisines.filter((item) => item !== cuisine))}
+                  className="text-emerald-400/80 hover:text-emerald-200 leading-none p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </search>
   );
