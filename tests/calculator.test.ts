@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './search.test';
+import './emptyStateRecovery.test';
 import {
   isOpenNow,
   isNycRentDay,
@@ -11,6 +12,7 @@ import {
   calculateRankedStacks,
   selectScopedStack,
   getPlatformDisplayName,
+  getPointCpp,
 } from '../src/utils/calculator';
 import {
   getHiddenVenueIds,
@@ -40,8 +42,8 @@ const baseVenue: Venue = {
 };
 
 const cards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 test('isOpenNow respects standard and overnight carry-over windows', () => {
@@ -953,7 +955,7 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   const proxyBiltOnly: Venue = { ...baseVenue, bilt: proxyBilt };
   const biltStack = calculateBestStack(proxyBiltOnly, cards, false);
   assert.equal(biltStack.primaryPlatform, 'Bilt');
-  assert.match(biltStack.headline, /~3x Bilt \+ 4x MR \(unverified\)/);
+  assert.match(biltStack.headline, /~3x Bilt \+ 4x Amex MR \(unverified\)/);
   assert.match(biltStack.directive, /confirm Bilt in app/i);
   assert.equal(biltStack.effectiveValue, '~13% back');
   assert.ok(biltStack.details.some((d) => /confirm enrollment in the Bilt app/i.test(d)));
@@ -2057,8 +2059,8 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
 test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const noBiltCards: CardProfile[] = [
-    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: false },
+    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
   ];
   const rec = calculateBestStack(
     { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
@@ -2871,6 +2873,71 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('getPointCpp and calculateRankedStacks resolve all five canonical pointType values and combine Bilt Points', () => {
+  const canonicalCases: Array<{ pointType: PointType; expectedCpp: number; mult: number; expectedPct: number }> = [
+    { pointType: 'Amex MR', expectedCpp: 2.0, mult: 4, expectedPct: 8.0 },
+    { pointType: 'Bilt Points', expectedCpp: 1.8, mult: 3, expectedPct: 5.4 },
+    { pointType: 'Chase UR', expectedCpp: 2.0, mult: 3, expectedPct: 6.0 },
+    { pointType: 'CapOne Miles', expectedCpp: 1.8, mult: 3, expectedPct: 5.4 },
+    { pointType: 'Cash Back', expectedCpp: 1.0, mult: 3, expectedPct: 3.0 },
+  ];
+
+  for (const { pointType, expectedCpp, mult, expectedPct } of canonicalCases) {
+    assert.equal(getPointCpp(pointType), expectedCpp, `Expected default CPP for ${pointType}`);
+    const singleCard: CardProfile[] = [
+      { id: `test-${pointType}`, name: `Card ${pointType}`, diningMultiplier: mult, pointType, enabled: true },
+    ];
+    const [direct] = calculateRankedStacks(baseVenue, singleCard, false);
+    assert.equal(direct.primaryPlatform, 'Direct Card');
+    assert.equal(direct.rawPercentValue, expectedPct, `Expected Direct Card yield for ${pointType}`);
+  }
+
+  // Unknown runtime strings (including retired shorthands) fall back defensively to 1.0 cpp
+  for (const unknown of ['MR', 'UR', 'Bilt', 'CapOne', 'Unknown Points']) {
+    assert.equal(getPointCpp(unknown), 1.0, `Expected 1.0 cpp fallback for ${unknown}`);
+  }
+
+  // Canonical 'Bilt Points' card combines with Bilt Dining bonus points (standard and Rent Day)
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const [standardBilt] = calculateRankedStacks(biltVenue, biltWallet, false);
+  assert.equal(standardBilt.primaryPlatform, 'Bilt');
+  assert.match(standardBilt.headline, /6x Bilt Points/);
+  assert.equal(standardBilt.rawPercentValue, 10.4); // 5% Bilt Dining bonus (round(3*1.8)) + 5.4% card (3*1.8)
+
+  const [rentDayBilt] = calculateRankedStacks(biltVenue, biltWallet, true);
+  assert.equal(rentDayBilt.primaryPlatform, 'Bilt');
+  assert.match(rentDayBilt.headline, /Rent Day Peak: 9x Bilt Points/);
+  assert.equal(rentDayBilt.rawPercentValue, 15.8); // 5% Bilt Dining bonus + 10.8% card (6*1.8)
+
+  // Disabled canonical card does not combine with Bilt Dining
+  const disabledBiltWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+  ];
+  const [biltNoCard] = calculateRankedStacks(biltVenue, disabledBiltWallet, false);
+  assert.equal(biltNoCard.primaryPlatform, 'Bilt');
+  assert.match(biltNoCard.headline, /\+3x Bilt Neighborhood Dining/);
+  assert.equal(biltNoCard.rawPercentValue, 5);
+
+  // Canonical 'Amex MR' card activates Resy Rewards; non-Amex cards do not
+  const resyVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4, requiresEnrollment: true },
+  };
+  const amexWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  const [resyStack] = calculateRankedStacks(resyVenue, amexWallet, false);
+  assert.equal(resyStack.primaryPlatform, 'Resy Rewards');
+  assert.match(resyStack.headline, /8x Amex MR via Resy Rewards/);
+  assert.equal(resyStack.rawPercentValue, 16); // (4 + 4) * 2.0
 });
 
 test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {

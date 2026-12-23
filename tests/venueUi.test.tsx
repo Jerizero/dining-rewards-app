@@ -156,6 +156,59 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     );
   });
 
+  it('deduplicates inKind exclusivity warning to once, omits chevrons on static rows, filters template-echo descriptions, and shows header Directions/Book links', async () => {
+    const boilerplateVenue: Venue = {
+      ...swagatVenue,
+      description: 'Swagat in Upper West Side offering signature Indian fare. Rated 4.3 stars.',
+    };
+    await withMounted(
+      <VenueDetailModal venue={boilerplateVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /offering signature Indian fare/i, 'template-echo description is hidden in modal');
+
+        const exclusivityMatches = text.match(/forfeits card-linked/gi) ?? [];
+        assert.equal(exclusivityMatches.length, 1, 'exclusivity warning renders exactly once');
+
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li > a'));
+        assert.equal(partnerLinks.length, 3, 'Seated, Bilt, and inKind render as official partner portal links');
+        for (const link of partnerLinks) {
+          assert.equal(link.getAttribute('target'), '_blank');
+          assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+          assert.ok(link.querySelector('svg'), 'linked partner action rows display external icon');
+        }
+        const staticRows = Array.from(container.querySelectorAll('li > div'));
+        for (const row of staticRows) {
+          assert.equal(row.querySelector('svg'), null, 'static action rows render without ChevronRight or any SVG');
+        }
+
+        const headerLinks = Array.from(container.querySelectorAll('a'));
+        const directionsLink = headerLinks.find((a) => a.textContent?.trim() === 'Directions');
+        const bookLink = headerLinks.find((a) => a.textContent?.trim() === 'Book');
+        assert.ok(directionsLink, 'Directions link renders in modal header');
+        assert.equal(directionsLink.getAttribute('target'), '_blank');
+        assert.equal(directionsLink.getAttribute('rel'), 'noopener noreferrer');
+        assert.ok(directionsLink.querySelector('svg'), 'Directions link displays external icon');
+        assert.ok(bookLink, 'valid Book link renders in modal header');
+        assert.equal(bookLink.getAttribute('href'), swagatVenue.bookingUrl);
+        assert.equal(bookLink.getAttribute('rel'), 'noopener noreferrer');
+      }
+    );
+
+    const invalidBookStaleVenue: Venue = {
+      ...swagatVenue,
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const links = Array.from(container.querySelectorAll('a'));
+        assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
+        assert.equal(links.some((a) => a.textContent?.trim() === 'Book'), false, 'invalid bookingUrl never renders a Book link');
+      }
+    );
+  });
+
   it('falls back to calculateRankedStacks when an empty rankedStacks array is passed', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay rankedStacks={[]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
@@ -171,12 +224,13 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => {
-        const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
-        const hrefs = links.map((a) => a.getAttribute('href'));
-        assert.ok(hrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
-        assert.ok(hrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
-        assert.ok(hrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
-        assert.ok(hrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
+        const partnerHrefs = partnerLinks.map((a) => a.getAttribute('href'));
+        const allHrefs = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).map((a) => a.getAttribute('href'));
+        assert.ok(partnerHrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
+        assert.ok(partnerHrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
+        assert.ok(partnerHrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
+        assert.ok(allHrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
       }
     );
 
