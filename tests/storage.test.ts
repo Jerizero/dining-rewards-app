@@ -4,6 +4,8 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   HIDDEN_KEY,
+  VALID_CUISINES,
+  VALID_PLATFORMS,
   VIEW_STATE_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
@@ -293,5 +295,75 @@ describe('storage wallet confirmation helpers', () => {
       writable: true,
     });
     assert.equal(saveViewState({ isRentDay: false, rentDayDate: getLocalDateKey(today) }), false);
+  });
+});
+
+describe('storage view state option validation', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('keeps all 19 cuisines in VALID_CUISINES with Cocktails & Bar at index 3', () => {
+    assert.equal(VALID_CUISINES.length, 19);
+    assert.equal(VALID_CUISINES[2], 'Japanese');
+    assert.equal(VALID_CUISINES[3], 'Cocktails & Bar');
+  });
+
+  it('accepts every value in VALID_CUISINES and VALID_PLATFORMS in loadViewState', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    for (const cuisine of VALID_CUISINES) {
+      storage.setItem(VIEW_STATE_KEY, JSON.stringify({ selectedCuisine: cuisine }));
+      const loaded = loadViewState(['All']);
+      assert.equal(loaded.selectedCuisine, cuisine);
+    }
+
+    for (const platform of VALID_PLATFORMS) {
+      storage.setItem(VIEW_STATE_KEY, JSON.stringify({ platformFilter: platform }));
+      const loaded = loadViewState(['All']);
+      assert.equal(loaded.platformFilter, platform);
+    }
+  });
+
+  it('falls back to defaults in loadViewState for invalid cuisine and platform values', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    storage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        selectedCuisine: 'Not A Cuisine',
+        platformFilter: 'Bilt Dining',
+      })
+    );
+
+    const loaded = loadViewState(['All']);
+    assert.equal(loaded.selectedCuisine, 'All');
+    assert.equal(loaded.platformFilter, 'all');
   });
 });

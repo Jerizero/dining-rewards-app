@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
+import { calculateRankedStacks } from '../src/utils/calculator';
 import { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 
@@ -164,10 +165,29 @@ test('venueNextActions flags inKind against Bilt & Seated and flags Seated booki
 
   assert.equal(byProgram.Bilt.exclusivityGroup, 'card-linked');
   assert.deepEqual(byProgram.Bilt.conflictsWith, ['inKind']);
+  assert.equal(byProgram.Bilt.conflictNote, undefined);
 
   assert.equal(byProgram.Book.exclusivityGroup, 'venue');
   assert.deepEqual(byProgram.Book.conflictsWith, ['Seated']);
   assert.match(byProgram.Book.conflictNote ?? '', /skips Seated/i);
+});
+
+test('venueNextActions omits duplicate inKind conflictNote on Seated when bookingRequired is false', () => {
+  const venue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(venue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+  assert.deepEqual(byProgram.Seated.conflictsWith, ['inKind']);
+  assert.equal(byProgram.Seated.conflictNote, undefined);
+  assert.deepEqual(byProgram.Bilt.conflictsWith, ['inKind']);
+  assert.equal(byProgram.Bilt.conflictNote, undefined);
 });
 
 test('venueNextActions omits expired offers', () => {
@@ -441,4 +461,36 @@ test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards'
 
   const boostBilt: CardProfile[] = [{ id: 'custom-bilt-boost', name: 'Custom Bilt Plus', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true }];
   assert.match(venueNextActions(comboVenue, 'https://maps.example.com', boostBilt, true).find((a) => a.program === 'Bilt')!.action, /\+6x on Custom Bilt Plus Rent Day = 9x total/);
+});
+
+test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card under custom PointValuations matching calculateRankedStacks', () => {
+  const biltVenue = {
+    ...base,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+  const wallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const highBiltValuations: PointValuations = {
+    'Amex MR': 1.0,
+    'Bilt Points': 3.0,
+    'Chase UR': 2.0,
+    'CapOne Miles': 1.8,
+    'Cash Back': 1.0,
+  };
+
+  // Default valuations: Amex Gold (4x * 2c = 8%) beats Bilt (3x * 2c = 6%)
+  const defaultBiltAction = venueNextActions(biltVenue, 'https://maps.example.com', wallet, false)
+    .find((a) => a.program === 'Bilt')!.action;
+  assert.match(defaultBiltAction, /American Express Gold linked in Bilt/);
+
+  // Custom valuations: Bilt (3x * 3c = 9%) beats Amex Gold (4x * 1c = 4%) in both calculator and nextActions
+  const [topStack] = calculateRankedStacks(biltVenue, wallet, false, highBiltValuations);
+  assert.equal(topStack.recommendedCard, 'Bilt Mastercard');
+  const customBiltAction = venueNextActions(biltVenue, 'https://maps.example.com', wallet, false, {
+    valuations: highBiltValuations,
+  }).find((a) => a.program === 'Bilt')!.action;
+  assert.match(customBiltAction, /\+3x on Bilt Card = 6x total/);
+  assert.doesNotMatch(customBiltAction, /American Express Gold/);
 });

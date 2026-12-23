@@ -14,13 +14,14 @@ import './undoToast.test';
 import './venueCard.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
+import './labelInName.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
 import { WalletModal } from '../src/components/WalletModal';
-import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
+import { DEFAULT_POINT_VALUATIONS, calculateRankedStacks } from '../src/utils/calculator';
 import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
@@ -1340,6 +1341,107 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     container.remove();
   });
 
+  it('shows accurate 0% card earn and None card copy in WalletModal when all cards are disabled, matching calculateRankedStacks', async () => {
+    const allDisabled = USER_CARDS.map((c) => ({ ...c, enabled: false }));
+    const seatedVenue = VENUES.find((v) => v.seated?.available && !v.inKind?.available)!;
+    const [topStack] = calculateRankedStacks(seatedVenue, allDisabled, false);
+    assert.equal(topStack.recommendedCard, 'None', 'calculator recommends None when all cards are disabled');
+    assert.ok(topStack.rawPercentValue > 0, 'program-only bonus still appears when all cards are disabled');
+
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal
+            isOpen
+            onClose={noop}
+            cards={allDisabled}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={noop}
+            onUpdateCardMultiplier={noop}
+            onAddCustomCard={noop}
+            onDeleteCustomCard={noop}
+            onUpdateValuations={noop}
+          />
+        )
+      );
+      const statusBanner = container.querySelector('[role="status"]');
+      assert.ok(statusBanner, 'renders role="status" banner when activeCount === 0');
+      const bannerText = statusBanner.textContent || '';
+      assert.match(bannerText, /All cards are off/i);
+      assert.match(bannerText, /0%/);
+      assert.match(bannerText, /None/);
+      assert.match(bannerText, /program-only bonuses/i);
+      assert.doesNotMatch(bannerText, /fall back to all configured cards/i);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
+    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+    assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
+
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal
+            isOpen
+            onClose={noop}
+            cards={USER_CARDS}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={noop}
+            onUpdateCardMultiplier={noop}
+            onAddCustomCard={noop}
+            onDeleteCustomCard={noop}
+            onUpdateValuations={noop}
+          />
+        )
+      );
+
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      );
+      assert.ok(addButton, 'Add Custom Card button renders');
+      await act(async () => addButton.click());
+
+      const pointSelect = container.querySelector('#custom-card-type');
+      assert.ok(pointSelect, 'custom card point ecosystem select renders');
+      const selectOptions = Array.from(pointSelect.querySelectorAll('option'));
+      assert.deepEqual(
+        selectOptions.map((opt) => opt.value),
+        expectedPointTypes
+      );
+      assert.deepEqual(
+        selectOptions.map((opt) => opt.textContent?.trim()),
+        expectedPointTypes
+      );
+
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement | null;
+      assert.ok(valuationsTab, 'Point Values tab renders');
+      await act(async () => valuationsTab.click());
+
+      const valuationPanel = container.querySelector('#wallet-panel-valuations');
+      assert.ok(valuationPanel, 'Point Values panel renders');
+      const valuationLabels = Array.from(valuationPanel.querySelectorAll('label')).map((el) =>
+        el.textContent?.trim()
+      );
+      assert.deepEqual(valuationLabels, expectedPointTypes);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
     const noop = () => {};
     const container = document.createElement('div');
@@ -1673,15 +1775,17 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
+    let rootMounted = false;
     try {
       saveViewState({ isRentDay: true, rentDayDate: getLocalDateKey() });
       await act(async () => root.render(<App />));
+      rootMounted = true;
       const rentBtn = () => container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
       assert.equal(rentBtn().getAttribute('aria-pressed'), 'true');
 
       // Open WalletModal, edit Bilt to 6x -> derives 12x Rent Day and ~21.6%
-      await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Open card wallet"]')!.click(); });
-      await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="Edit Bilt Mastercard dining multiplier"]')!.click(); });
+      await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
+      await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="edit Bilt Mastercard dining multiplier"]')!.click(); });
       const multInput = container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Bilt Mastercard"]')!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(multInput, '6');
@@ -1698,6 +1802,7 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
 
       // Reload App -> Rent Day stays false
       await act(async () => root.unmount());
+      rootMounted = false;
       const root2 = createRoot(container);
       try {
         await act(async () => root2.render(<App />));
@@ -1705,15 +1810,15 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
         assert.equal(rentBtn().disabled, true);
 
         // Re-enable Bilt, turn Rent Day on, then block localStorage writes and edit Bilt to 20x -> disables without throwing
-        await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Open card wallet"]')!.click(); });
+        await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
         await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Enable Bilt Mastercard"]')!.click(); });
         await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Close card wallet dialog"]')!.click(); });
         await act(async () => { rentBtn().click(); });
         assert.equal(rentBtn().getAttribute('aria-pressed'), 'true');
         console.error = () => {};
         setLS({ getItem: (k: string) => orig.getItem(k), setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
-        await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Open card wallet"]')!.click(); });
-        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="Edit Bilt Mastercard dining multiplier"]')!.click(); });
+        await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
+        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="edit Bilt Mastercard dining multiplier"]')!.click(); });
         const maxInput = container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Bilt Mastercard"]')!;
         await act(async () => {
           Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(maxInput, '20');
@@ -1725,6 +1830,7 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
         await act(async () => root2.unmount());
       }
     } finally {
+      if (rootMounted) await act(async () => root.unmount());
       setLS(orig);
       console.error = origErr;
       localStorage.clear();
