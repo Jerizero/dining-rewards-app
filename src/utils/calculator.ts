@@ -1,5 +1,5 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations } from '../types';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, USER_CARDS } from '../data/venues';
 import { offerFreshnessState, venueFreshnessState, venueRewardTermsLine } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
@@ -326,16 +326,24 @@ export function pickBestDiningCard(
   return evaluatedCards[0] ?? null;
 }
 
+function getPresetBaseMultiplier(cardId: string): number {
+  const preset = USER_CARDS.find((c) => c.id === cardId);
+  return typeof preset?.baseMultiplier === 'number' && Number.isFinite(preset.baseMultiplier)
+    ? clampMultiplier(preset.baseMultiplier, 1)
+    : 1;
+}
+
 export function pickBestNonDiningCard(
   cards: CardProfile[],
   valuations: PointValuations = DEFAULT_POINT_VALUATIONS
 ): EvaluatedCard | null {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
+    const fallbackBase = getPresetBaseMultiplier(card.id);
     const multiplier =
       typeof card.baseMultiplier === 'number' && Number.isFinite(card.baseMultiplier)
-        ? clampMultiplier(card.baseMultiplier, 1)
-        : 1;
+        ? clampMultiplier(card.baseMultiplier, fallbackBase)
+        : fallbackBase;
     const pct = roundPercent(multiplier * getPointCpp(card.pointType, valuations));
     return { card, multiplier, pct, isBiltRentDay: false };
   });

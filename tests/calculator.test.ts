@@ -2408,6 +2408,47 @@ test('storage migrates dining_arbitrage_cards_v1 to v2 while preserving toggles 
   assert.equal(loadedVals['Bilt Points'], 5.0);
 });
 
+test('loadWalletCards hydrates missing baseMultiplier from presets for existing saved v2 and v1 wallets', () => {
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+
+  // Pre-baseMultiplier v2 wallet containing Venture X and Robinhood Gold without baseMultiplier
+  const legacyV2 = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'capone-vx', name: 'Capital One Venture X', diningMultiplier: 2, pointType: 'CapOne Miles', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+    { id: 'custom-legacy', name: 'Custom Dining Card', diningMultiplier: 5, pointType: 'Chase UR', enabled: true, isCustom: true },
+  ];
+  store.set('dining_arbitrage_cards_v2', JSON.stringify(legacyV2));
+
+  const loadedV2 = loadWalletCards(USER_CARDS);
+  assert.equal(loadedV2.find((c) => c.id === 'amex-gold')?.baseMultiplier, 1);
+  assert.equal(loadedV2.find((c) => c.id === 'capone-vx')?.baseMultiplier, 2);
+  assert.equal(loadedV2.find((c) => c.id === 'robinhood')?.baseMultiplier, 3);
+  assert.equal(loadedV2.find((c) => c.id === 'custom-legacy')?.baseMultiplier, 1);
+
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-legacy-wallet-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const vxOnly = loadedV2.map((c) => ({ ...c, enabled: c.id === 'capone-vx' }));
+  const rhOnly = loadedV2.map((c) => ({ ...c, enabled: c.id === 'robinhood' }));
+  assert.equal(calculateRankedStacks(inKindVenue, vxOnly, false)[0].rawPercentValue, 23.6);
+  assert.equal(calculateRankedStacks(inKindVenue, rhOnly, false)[0].rawPercentValue, 23);
+
+  // Also verify v1 migration hydrates Venture X (2x) and Robinhood Gold (3x)
+  store.clear();
+  store.set('dining_arbitrage_cards_v1', JSON.stringify(legacyV2.slice(0, 3)));
+  const migratedV1 = loadWalletCards(USER_CARDS);
+  assert.equal(migratedV1.find((c) => c.id === 'capone-vx')?.baseMultiplier, 2);
+  assert.equal(migratedV1.find((c) => c.id === 'robinhood')?.baseMultiplier, 3);
+});
+
 test('Rent Day never drops a card below its edited diningMultiplier when diningMultiplier > rentDayMultiplier', () => {
   const boostedBilt: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 8, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
