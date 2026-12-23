@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/catalogMeta';
 
@@ -69,6 +70,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
 
+  const visibleProgramCount =
+    Number(inKindVisible) +
+    Number(seatedVisible) +
+    Number(biltVisible) +
+    Number(blackbirdVisible) +
+    Number(resyVisible);
+  const detailsButtonLabel =
+    visibleProgramCount >= 2 ? 'All programs' : 'Details';
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
     switch (stack.primaryPlatform) {
@@ -79,13 +88,19 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           desc: 'Open inKind when check arrives, enter check #, and pay balance',
           bg: 'bg-emerald-950/60 border-emerald-800/40 text-emerald-300',
         };
-      case 'Seated':
+      case 'Seated': {
+        const requiresBooking = venue.seated?.bookingRequired === true;
         return {
-          icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: 'Activate Monthly + Linked Card',
-          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
+          icon: requiresBooking
+            ? <CalendarCheck className="w-3 h-3 text-sky-400" aria-hidden="true" />
+            : <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
+          label: requiresBooking ? 'Book in Seated + Linked Card' : 'Activate Monthly + Linked Card',
+          desc: requiresBooking
+            ? 'Book through the Seated app and pay with a linked card — third-party booking links forfeit Seated rewards'
+            : 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
+      }
       case 'Bilt':
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
@@ -128,15 +143,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
-  // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
-  const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
   const showBiltRentDay = Boolean(
     activeBiltCard &&
       isRentDay &&
       activeBiltCard.rentDayMultiplier &&
       activeBiltCard.rentDayMultiplier > activeBiltCard.diningMultiplier
   );
-  const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
+  const editorialDesc = getEditorialDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
@@ -168,61 +181,57 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-            {freshness === 'hidden' ? (
+        {freshness === 'hidden' ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-medium text-slate-400 italic">
+              Reward terms withheld — re-verify before paying
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
+            className="w-full min-h-[44px] min-w-[44px] -m-1.5 p-1.5 rounded-lg flex items-start justify-between gap-2.5 text-left hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-medium text-slate-400 italic">
-                  Reward terms withheld — re-verify before paying
+                <span
+                  className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
+                    freshness === 'muted'
+                      ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                      : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                  }`}
+                >
+                  {stack.effectiveValue}
+                </span>
+                <span className="text-[11px] text-slate-400 font-medium">
+                  {mechanic.label}
                 </span>
               </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span
-                    className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
-                      freshness === 'muted'
-                        ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
-                        : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
-                    }`}
-                  >
-                    {stack.effectiveValue}
-                  </span>
-                  <span className="text-[11px] text-slate-400 font-medium">
-                    {mechanic.label}
-                  </span>
+              <span className="text-xs font-semibold text-slate-50 leading-snug">
+                {stack.directive}
+              </span>
+              {(capWarnings.length > 0 || conflictPills.length > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
+                    ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
+                  ].map(({ key, label }) => (
+                    <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                      {label}
+                    </span>
+                  ))}
                 </div>
-                <p className="text-xs font-semibold text-slate-50 leading-snug">
-                  {stack.directive}
-                </p>
-                {(capWarnings.length > 0 || conflictPills.length > 0) && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
-                      ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
-                    ].map(({ key, label }) => (
-                      <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                        {label}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+              )}
+            </div>
 
-          {freshness !== 'hidden' && (
-            <button
-              type="button"
-              onClick={() => setExpanded(!expanded)}
-              aria-expanded={expanded}
-              className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-              aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
-            >
+            <span className="text-zinc-400 p-1 shrink-0" aria-hidden="true">
               {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-            </button>
-          )}
-        </div>
+            </span>
+          </button>
+        )}
 
         {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
         {higherOverallStack && freshness !== 'hidden' && (
@@ -237,10 +246,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onShowDetails(venue)}
-                aria-label={`All programs for ${venue.name}`}
+                aria-label={`${detailsButtonLabel} for ${venue.name}`}
                 className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                All programs
+                {detailsButtonLabel}
               </button>
             )}
           </div>
@@ -299,10 +308,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
-                  aria-label={`All programs for ${venue.name}`}
+                  aria-label={`${detailsButtonLabel} for ${venue.name}`}
                   className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
-                  All programs
+                  {detailsButtonLabel}
                 </button>
               )}
             </div>
@@ -360,6 +369,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
+              {onShowDetails && (
+                <button
+                  type="button"
+                  onClick={() => onShowDetails(venue)}
+                  aria-label={`View details for ${venue.name}`}
+                  className="inline-flex items-center gap-1 min-h-6 min-w-6 px-2 py-0.5 rounded-md border border-slate-700/80 bg-white/[0.03] text-slate-200 hover:text-emerald-300 hover:border-slate-500/80 hover:bg-white/[0.06] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <span>View details</span>
+                </button>
+              )}
             </div>
           </div>
 

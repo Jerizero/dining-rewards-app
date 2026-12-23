@@ -8,15 +8,17 @@ import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
+import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { USER_CARDS } from './data/catalogMeta';
 import { getCachedVenueCatalog, loadVenueCatalog } from './data/catalogLoader';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
-import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
+import { buildNeighborhoodOptions } from './utils/neighborhoods';
+import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
@@ -499,6 +501,29 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     });
   };
 
+  const handleRelaxFilter = (kind: RelaxableFilterKind) => {
+    mainRef.current?.focus();
+    switch (kind) {
+      case 'openNow':
+        syncStaleViewStateBeforeWrite(['openNowOnly']);
+        setOpenNowOnly(false);
+        persistViewDelta(['openNowOnly'], { openNowOnly: false });
+        break;
+      case 'neighborhood':
+        handleNeighborhoodChange('All');
+        break;
+      case 'cuisine':
+        handleCuisineChange('All');
+        break;
+      case 'platform':
+        handlePlatformFilterChange('all');
+        break;
+      case 'search':
+        handleSearchChange('');
+        break;
+    }
+  };
+
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
     const hiddenIndex = visibleVenueIdsRef.current.indexOf(id);
@@ -558,9 +583,12 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
   const venueRankedStacks = useMemo(() => {
+    const passNow = new Date();
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const options = { now: passNow, walletContext };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of resolvedVenues) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
   }, [resolvedVenues, cards, isRentDay, valuations]);
@@ -568,6 +596,12 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const staticCriteria = {
+      hiddenIdSet,
+      selectedCuisine,
+      selectedNeighborhood,
+      platformFilter,
+    };
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
@@ -577,36 +611,18 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     }> = [];
 
     for (const venue of resolvedVenues) {
-      // 1. Exclude hidden venues
-      if (hiddenIdSet.has(venue.id)) continue;
-
-      // 2. Cuisine filter
-      if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) continue;
-
-      // 3. Neighborhood filter
       if (
-        selectedNeighborhood !== 'All' &&
-        normalizeNeighborhood(venue.neighborhood) !== selectedNeighborhood
+        !matchesVenueStaticFilters(
+          venue,
+          staticCriteria,
+          searchTokens,
+          venueSearchText.get(venue.id) ?? ''
+        )
       ) {
         continue;
       }
 
-      // 4. Platform filter
-      if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
-      if (platformFilter === 'Seated' && !venue.seated?.available) continue;
-      if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
-      if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
-      if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
-
-      // 5. Search query
-      if (
-        searchTokens.length > 0 &&
-        !matchesSearchTokens(venueSearchText.get(venue.id) ?? '', searchTokens)
-      ) {
-        continue;
-      }
-
-      // 6. Open now check (single Date per filter pass)
+      // Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
@@ -641,6 +657,36 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     userLocation,
     venueRankedStacks,
     effectiveSortMode,
+    now,
+  ]);
+
+  const emptyStateRecovery = useMemo(() => {
+    if (isCatalogLoading || catalogError || filteredVenues.length > 0) return null;
+    return computeEmptyStateRecovery(
+      resolvedVenues,
+      {
+        hiddenIdSet,
+        selectedCuisine,
+        selectedNeighborhood,
+        platformFilter,
+        searchQuery: deferredSearchQuery,
+        openNowOnly,
+      },
+      now,
+      venueSearchText
+    );
+  }, [
+    isCatalogLoading,
+    catalogError,
+    resolvedVenues,
+    venueSearchText,
+    filteredVenues.length,
+    hiddenIdSet,
+    selectedCuisine,
+    selectedNeighborhood,
+    platformFilter,
+    deferredSearchQuery,
+    openNowOnly,
     now,
   ]);
 
@@ -856,26 +902,17 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
               Retry
             </button>
           </div>
-        ) : filteredVenues.length === 0 ? (
-          <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
-            <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-white text-balance">No spots match your filters</h2>
-            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
-              Try toggling off "Open Now", clearing your search, or unhiding spots.
-            </p>
-            <button
-              ref={resetFiltersButtonRef}
-              type="button"
-              onClick={() => {
-                mainRef.current?.focus();
-                handleResetFilters();
-              }}
-              className="mt-4 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              Reset All Filters
-            </button>
-          </div>
+        ) : filteredVenues.length === 0 && emptyStateRecovery ? (
+          <EmptyStateRecovery
+            recovery={emptyStateRecovery}
+            onRelaxFilter={handleRelaxFilter}
+            onOpenHiddenModal={() => setIsModalOpen(true)}
+            onResetAllFilters={() => {
+              mainRef.current?.focus();
+              handleResetFilters();
+            }}
+            resetFiltersButtonRef={resetFiltersButtonRef}
+          />
         ) : (
           <div className="space-y-3.5">
             {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
