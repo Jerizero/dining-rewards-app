@@ -87,7 +87,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
     );
     await view.render();
     try {
-      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="Edit Amex Gold dining multiplier (4x)"]')!.click());
+      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
       const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
       input.focus();
       await act(async () => setInputValue(input, '6'));
@@ -96,7 +96,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
       assert.equal(closeCalls, 0);
       assert.equal(updates.length, 0);
       assert.equal(Boolean(view.container.querySelector('input[aria-label="Dining multiplier for Amex Gold"]')), false);
-      assert.equal(document.activeElement, view.container.querySelector('button[aria-label="Edit Amex Gold dining multiplier (4x)"]'));
+      assert.equal(document.activeElement, view.container.querySelector('button[aria-label="4x, edit Amex Gold dining multiplier"]'));
     } finally {
       await view.unmount();
     }
@@ -113,7 +113,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
     );
     await view.render();
     try {
-      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="Edit Amex Gold dining multiplier (4x)"]')!.click());
+      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
       const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
       input.focus();
       await act(async () => setInputValue(input, '5'));
@@ -121,7 +121,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
 
       assert.equal(closeCalls, 0);
       assert.deepEqual(updates, [{ id: 'amex-gold', mult: 5 }]);
-      assert.equal(document.activeElement, view.container.querySelector('button[aria-label="Edit Amex Gold dining multiplier (5x)"]'));
+      assert.equal(document.activeElement, view.container.querySelector('button[aria-label="5x, edit Amex Gold dining multiplier"]'));
     } finally {
       await view.unmount();
     }
@@ -132,7 +132,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
     const view = mount(<WalletModalHarness onUpdateMultiplierSpy={(id, mult) => updates.push({ id, mult })} />);
     await view.render();
     try {
-      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="Edit Amex Gold dining multiplier (4x)"]')!.click());
+      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
       const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
       input.focus();
       await act(async () => setInputValue(input, '4.5'));
@@ -200,7 +200,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
         });
         const expected = ignoreAdd
           ? findBtn(view.container, '+ Add Custom Card')
-          : view.container.querySelector('button[aria-label="Edit Citi Custom Cash dining multiplier (3x)"]');
+          : view.container.querySelector('button[aria-label="3x, edit Citi Custom Cash dining multiplier"]');
         assert.equal(document.activeElement, expected);
       } finally {
         await view.unmount();
