@@ -12,6 +12,7 @@ const FRESH_DAYS = 14;
 const STALE_DAYS = 45;
 const DAY_MS = 86_400_000;
 const AS_OF_CACHE_MAX = 64;
+const AS_OF_MS_CACHE_MAX = 512;
 
 const asOfDateFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -21,6 +22,21 @@ const asOfDateFormatter = new Intl.DateTimeFormat('en-US', {
 });
 
 const formattedAsOfCache = new Map<string, string>();
+const parsedAsOfMsCache = new Map<string, number>();
+
+function parseAsOfMs(asOf: string | Date): number {
+  if (asOf instanceof Date) {
+    return asOf.getTime();
+  }
+  if (parsedAsOfMsCache.has(asOf)) {
+    return parsedAsOfMsCache.get(asOf)!;
+  }
+  const ms = Date.parse(asOf);
+  if (parsedAsOfMsCache.size < AS_OF_MS_CACHE_MAX) {
+    parsedAsOfMsCache.set(asOf, ms);
+  }
+  return ms;
+}
 
 function freshnessStateFromMs(asOfMs: number, nowMs: number): Freshness {
   const age = Math.max(0, Math.floor((nowMs - asOfMs) / DAY_MS));
@@ -30,7 +46,7 @@ function freshnessStateFromMs(asOfMs: number, nowMs: number): Freshness {
 }
 
 export function catalogAgeDays(asOf: string | Date, now: Date = new Date()): number {
-  return Math.max(0, Math.floor((now.getTime() - new Date(asOf).getTime()) / DAY_MS));
+  return Math.max(0, Math.floor((now.getTime() - parseAsOfMs(asOf)) / DAY_MS));
 }
 
 export function freshnessState(asOf: string | Date, now: Date = new Date()): Freshness {
@@ -125,8 +141,7 @@ export function evaluateVenueFreshness(
   now: Date = new Date()
 ): VenueFreshnessEvaluation {
   const nowMs = now.getTime();
-  const fallbackMs =
-    fallbackAsOf instanceof Date ? fallbackAsOf.getTime() : new Date(fallbackAsOf).getTime();
+  const fallbackMs = parseAsOfMs(fallbackAsOf);
 
   const visibleOffers = {
     inKind: false,
@@ -162,7 +177,7 @@ export function evaluateVenueFreshness(
 
     const offerAsOf = offer.verifiedAt ?? fallbackAsOf;
     const offerAsOfMs =
-      offer.verifiedAt != null ? new Date(offer.verifiedAt).getTime() : fallbackMs;
+      offer.verifiedAt != null ? parseAsOfMs(offer.verifiedAt) : fallbackMs;
 
     if (!hasOldestAll || offerAsOfMs < oldestAllMs) {
       oldestAllAsOf = offerAsOf;
