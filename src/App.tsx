@@ -8,14 +8,16 @@ import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
+import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildGroupedNeighborhoodOptions, getSelectableNeighborhoodValues, isOutsideNycSelection, matchesNeighborhoodFilter, normalizeNeighborhood } from './utils/neighborhoods';
-import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './utils/search';
+import { buildGroupedNeighborhoodOptions, getSelectableNeighborhoodValues, isOutsideNycSelection } from './utils/neighborhoods';
+import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
@@ -41,7 +43,7 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
-import { Utensils, RotateCcw, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 const NEIGHBORHOOD_GROUPS = buildGroupedNeighborhoodOptions(VENUES);
 const SELECTABLE_NEIGHBORHOODS = getSelectableNeighborhoodValues(NEIGHBORHOOD_GROUPS);
@@ -490,6 +492,34 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleRelaxFilter = (kind: RelaxableFilterKind) => {
+    mainRef.current?.focus();
+    switch (kind) {
+      case 'outsideNyc':
+        if (!includeOutsideNyc) {
+          handleToggleIncludeOutsideNyc();
+        }
+        break;
+      case 'openNow':
+        syncStaleViewStateBeforeWrite(['openNowOnly']);
+        setOpenNowOnly(false);
+        persistViewDelta(['openNowOnly'], { openNowOnly: false });
+        break;
+      case 'neighborhood':
+        handleNeighborhoodChange('All');
+        break;
+      case 'cuisine':
+        handleCuisineChange('All');
+        break;
+      case 'platform':
+        handlePlatformFilterChange('all');
+        break;
+      case 'search':
+        handleSearchChange('');
+        break;
+    }
+  };
+
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
     const hiddenIndex = visibleVenueIdsRef.current.indexOf(id);
@@ -549,16 +579,26 @@ export const App: React.FC = () => {
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
   const venueRankedStacks = useMemo(() => {
+    const passNow = new Date();
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const options = { now: passNow, walletContext };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
   }, [cards, isRentDay, valuations]);
 
   // Filtered & Sorted Venues
-  const { filteredVenues, hiddenOutsideNycMatchCount } = useMemo(() => {
+  const filteredVenues = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const staticCriteria = {
+      hiddenIdSet,
+      selectedCuisine,
+      selectedNeighborhood,
+      includeOutsideNyc,
+      platformFilter,
+    };
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
@@ -566,39 +606,22 @@ export const App: React.FC = () => {
       higherOverallStack?: Recommendation;
       isOpen: boolean;
     }> = [];
-    let outsideNycMatches = 0;
 
     for (const venue of VENUES) {
-      // 1. Exclude hidden venues
-      if (hiddenIdSet.has(venue.id)) continue;
-
-      // 2. Cuisine filter
-      if (selectedCuisine !== 'All' && venue.cuisine !== selectedCuisine) continue;
-
-      // 3. Platform filter
-      if (platformFilter === 'inKind' && !venue.inKind?.available) continue;
-      if (platformFilter === 'Seated' && !venue.seated?.available) continue;
-      if (platformFilter === 'Bilt' && !venue.bilt?.available) continue;
-      if (platformFilter === 'Blackbird' && !venue.blackbird?.available) continue;
-      if (platformFilter === 'Resy Rewards' && !venue.resyRewards?.available) continue;
-
-      // 4. Search query
       if (
-        searchTokens.length > 0 &&
-        !matchesSearchTokens(VENUE_SEARCH_TEXT.get(venue.id) ?? '', searchTokens)
+        !matchesVenueStaticFilters(
+          venue,
+          staticCriteria,
+          searchTokens,
+          VENUE_SEARCH_TEXT.get(venue.id) ?? ''
+        )
       ) {
         continue;
       }
 
-      // 5. Open now check (single Date per filter pass)
+      // Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
-
-      // 6. Neighborhood & regional scope filter
-      if (!matchesNeighborhoodFilter(venue, selectedNeighborhood, includeOutsideNyc)) {
-        if (!includeOutsideNyc && (selectedNeighborhood === 'All' || selectedNeighborhood === 'All NYC') && normalizeNeighborhood(venue.neighborhood) === 'Outside NYC') outsideNycMatches += 1;
-        continue;
-      }
 
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
@@ -618,7 +641,7 @@ export const App: React.FC = () => {
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     });
 
-    return { filteredVenues: result, hiddenOutsideNycMatchCount: outsideNycMatches };
+    return result;
   }, [
     hiddenIdSet,
     openNowOnly,
@@ -630,6 +653,34 @@ export const App: React.FC = () => {
     userLocation,
     venueRankedStacks,
     effectiveSortMode,
+    now,
+  ]);
+
+  const emptyStateRecovery = useMemo(() => {
+    if (filteredVenues.length > 0) return null;
+    return computeEmptyStateRecovery(
+      VENUES,
+      {
+        hiddenIdSet,
+        selectedCuisine,
+        selectedNeighborhood,
+        includeOutsideNyc,
+        platformFilter,
+        searchQuery: deferredSearchQuery,
+        openNowOnly,
+      },
+      now,
+      VENUE_SEARCH_TEXT
+    );
+  }, [
+    filteredVenues.length,
+    hiddenIdSet,
+    selectedCuisine,
+    selectedNeighborhood,
+    includeOutsideNyc,
+    platformFilter,
+    deferredSearchQuery,
+    openNowOnly,
     now,
   ]);
 
@@ -824,41 +875,17 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {filteredVenues.length === 0 ? (
-          <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
-            <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-white text-balance">
-              {!includeOutsideNyc && hiddenOutsideNycMatchCount > 0 ? 'No NYC spots match your filters' : 'No spots match your filters'}
-            </h2>
-            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
-              {!includeOutsideNyc && hiddenOutsideNycMatchCount > 0
-                ? `${hiddenOutsideNycMatchCount} ${hiddenOutsideNycMatchCount === 1 ? 'spot' : 'spots'} outside NYC match your current search.`
-                : 'Try toggling off "Open Now", clearing your search, or unhiding spots.'}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              {!includeOutsideNyc && hiddenOutsideNycMatchCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => { mainRef.current?.focus(); handleToggleIncludeOutsideNyc(); }}
-                  className="px-4 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-bold text-emerald-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  Include Outside NYC ({hiddenOutsideNycMatchCount})
-                </button>
-              )}
-            <button
-              ref={resetFiltersButtonRef}
-              type="button"
-              onClick={() => {
-                mainRef.current?.focus();
-                handleResetFilters();
-              }}
-              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              Reset All Filters
-            </button>
-            </div>
-          </div>
+        {filteredVenues.length === 0 && emptyStateRecovery ? (
+          <EmptyStateRecovery
+            recovery={emptyStateRecovery}
+            onRelaxFilter={handleRelaxFilter}
+            onOpenHiddenModal={() => setIsModalOpen(true)}
+            onResetAllFilters={() => {
+              mainRef.current?.focus();
+              handleResetFilters();
+            }}
+            resetFiltersButtonRef={resetFiltersButtonRef}
+          />
         ) : (
           <div className="space-y-3.5">
             {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (

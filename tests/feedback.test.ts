@@ -1217,6 +1217,17 @@ describe('vercel.json security headers', () => {
       assert.equal(cacheControl?.value, 'no-cache, no-store, must-revalidate');
     }
   });
+
+  it('sets immutable Cache-Control header for content-hashed /assets/(.*) files', () => {
+    const config = readVercelConfig();
+    assert.ok(Array.isArray(config.headers));
+
+    const assetsRule = config.headers.find((r) => r.source === '/assets/(.*)');
+    assert.ok(assetsRule, 'vercel.json must contain a /assets/(.*) header rule');
+
+    const cacheControl = assetsRule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
+    assert.equal(cacheControl?.value, 'public, max-age=31536000, immutable');
+  });
 });
 
 describe('async Google Fonts loading', () => {
