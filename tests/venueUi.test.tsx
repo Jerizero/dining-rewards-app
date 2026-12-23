@@ -214,6 +214,56 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     );
   });
 
+  it('renders Blackbird in a separate Check-in section outside card-linked and inKind conflict groups on Sotto La Luna and David Burke Tavern', async () => {
+    const { default: venues } = await import('../src/data/venues.json');
+    const byId = new Map((venues as Venue[]).map((v) => [v.id, v]));
+    const sottoLaLuna = byId.get('sotto-la-luna');
+    const davidBurkeTavern = byId.get('david-burke-tavern');
+    assert.ok(sottoLaLuna && davidBurkeTavern, 'Expected Sotto La Luna and David Burke Tavern in catalog');
+
+    const assertCheckInSection = (container: HTMLDivElement, expectedCardLinked: string[]) => {
+      const text = container.textContent ?? '';
+      assert.match(text, /~30% back/);
+      assert.match(text, /tap Blackbird puck at arrival/i);
+      assert.match(text, /Check-in \(stacks with any payment\)/i);
+
+      const headings = Array.from(container.querySelectorAll('p'));
+      const cardLinkedHeading = headings.find((p) => /Stackable with card/i.test(p.textContent ?? ''));
+      const exclusiveHeading = headings.find((p) => /Mutually exclusive — in-app payment/i.test(p.textContent ?? ''));
+      const checkInHeading = headings.find((p) => /Check-in \(stacks with any payment\)/i.test(p.textContent ?? ''));
+
+      assert.ok(cardLinkedHeading && exclusiveHeading && checkInHeading, 'Expected all three grouped program action headings');
+
+      const cardLinkedText = cardLinkedHeading.parentElement?.textContent ?? '';
+      const exclusiveText = exclusiveHeading.parentElement?.textContent ?? '';
+      const checkInText = checkInHeading.parentElement?.textContent ?? '';
+
+      for (const prog of expectedCardLinked) {
+        assert.ok(cardLinkedText.includes(prog), `Expected ${prog} inside Stackable with card`);
+      }
+      assert.doesNotMatch(cardLinkedText, /Blackbird/, 'Blackbird must not be grouped under Stackable with card');
+      assert.doesNotMatch(exclusiveText, /Blackbird/, 'Blackbird must not be inside the mutually exclusive inKind box');
+      assert.match(checkInText, /Blackbird/);
+      assert.match(checkInText, /200 \$FLY/);
+
+      // Verify Check-in appears after Mutually exclusive box
+      assert.ok(
+        headings.indexOf(exclusiveHeading) < headings.indexOf(checkInHeading),
+        'Check-in section should appear after Mutually exclusive box'
+      );
+    };
+
+    await withMounted(
+      <VenueDetailModal venue={sottoLaLuna} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => assertCheckInSection(container, ['Bilt'])
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={davidBurkeTavern} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => assertCheckInSection(container, ['Seated', 'Bilt'])
+    );
+  });
+
   it('aligns Best way to pay and Next actions under custom valuations and custom cards', async () => {
     const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3 } };
     const resyVenue: Venue = { ...biltOnlyVenue, resyRewards: { available: true, bonusMultiplier: 4 } };

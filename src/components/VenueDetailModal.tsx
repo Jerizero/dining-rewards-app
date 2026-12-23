@@ -65,6 +65,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   );
 
   const cardLinkedActions = programActions.filter((a) => a.exclusivityGroup === 'card-linked');
+  const checkInActions = programActions.filter((a) => a.exclusivityGroup === 'check-in');
   const inAppExclusiveActions = programActions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
   const showGroupedActions =
     freshness !== 'hidden' &&
@@ -361,6 +362,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     {inAppExclusiveActions.map(renderActionItem)}
                   </ul>
                 </div>
+                {checkInActions.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-emerald-400/90 uppercase tracking-wider mb-1.5">
+                      Check-in (stacks with any payment)
+                    </p>
+                    <ul className="space-y-1.5">
+                      {checkInActions.map(renderActionItem)}
+                    </ul>
+                  </div>
+                )}
               </div>
             ) : programActions.length > 0 ? (
               <ul className="space-y-1.5">

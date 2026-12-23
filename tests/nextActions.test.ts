@@ -423,6 +423,32 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   }
 });
 
+test('venueNextActions classifies Blackbird under check-in without conflict flags alongside inKind, Seated, and Bilt', () => {
+  const multiVenue = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/david-burke-tavern',
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 13 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(multiVenue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+
+  assert.ok(byProgram.Blackbird, 'missing Blackbird action');
+  assert.equal(byProgram.Blackbird.exclusivityGroup, 'check-in');
+  assert.equal(byProgram.Blackbird.conflictsWith, undefined);
+  assert.equal(byProgram.Blackbird.conflictNote, undefined);
+
+  // inKind still conflicts only with card-linked Bilt & Seated, not Blackbird
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Bilt', 'Seated']);
+  assert.equal(byProgram.Seated.exclusivityGroup, 'card-linked');
+  assert.equal(byProgram.Bilt.exclusivityGroup, 'card-linked');
+});
+
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
   const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3 }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
   const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
