@@ -1131,23 +1131,12 @@ describe('Location notice dismiss control and retry guard', () => {
     try {
       await act(async () => root.render(<App />));
 
-      const clickUseMyLocation = async () => {
-        const btn = Array.from(container.querySelectorAll('header [role="dialog"] button')).find((b) =>
-          b.textContent?.includes('Use my location')
-        ) as HTMLButtonElement | undefined;
-        assert.ok(btn, 'Use my location button renders inside location picker');
-        await act(async () => {
-          btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-        });
-      };
-
       const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement | null;
       assert.ok(nearMeBtn, 'Near Me button renders');
 
       await act(async () => {
         nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
-      await clickUseMyLocation();
 
       const notice = container.querySelector('main div[role="status"]');
       assert.ok(notice, 'location notice banner renders after denied geolocation');
@@ -1177,7 +1166,6 @@ describe('Location notice dismiss control and retry guard', () => {
       await act(async () => {
         nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
-      await clickUseMyLocation();
 
       assert.equal(container.querySelector('main div[role="status"]'), null, 'banner stays hidden after granted lookup');
       assert.ok(
@@ -1219,22 +1207,11 @@ describe('Location notice dismiss control and retry guard', () => {
     try {
       await act(async () => root.render(<App />));
 
-      const openAndUseMyLocation = async (trigger: HTMLButtonElement) => {
-        await act(async () => {
-          trigger.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-        });
-        const useLocBtn = Array.from(container.querySelectorAll('header [role="dialog"] button')).find((b) =>
-          b.textContent?.includes('Use my location')
-        ) as HTMLButtonElement | undefined;
-        assert.ok(useLocBtn, 'Use my location button renders inside location picker');
-        await act(async () => {
-          useLocBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-        });
-      };
-
       // 1. Trigger initial denied lookup so the banner renders
       const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
-      await openAndUseMyLocation(nearMeBtn);
+      await act(async () => {
+        nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
       assert.equal(callCount, 1);
 
       const getTryAgain = () =>
@@ -1281,7 +1258,12 @@ describe('Location notice dismiss control and retry guard', () => {
       // 4. Clear active proximity sort, start a new pending lookup, and unmount before it settles
       const nearMeReady = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
       assert.equal(nearMeReady.disabled, false, 'Near Me re-enables after active lookup completes');
-      await openAndUseMyLocation(nearMeReady);
+      await act(async () => {
+        nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        nearMeReady.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
       assert.equal(callCount, 3);
       assert.equal(pending.length, 2);
 

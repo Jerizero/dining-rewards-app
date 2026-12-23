@@ -513,20 +513,7 @@ describe('Closest toggle geolocation & unified reset', () => {
     );
   });
 
-  async function openPickerAndClick(container: HTMLElement, label: string) {
-    await act(async () => {
-      getNearMeButton(container).click();
-    });
-    const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('header [role="dialog"] button')).find((b) =>
-      b.textContent?.includes(label)
-    );
-    assert.ok(btn, `${label} button should render inside location picker`);
-    await act(async () => {
-      btn.click();
-    });
-  }
-
-  it('syncs Near Me highlight with Closest, reuses cached coordinates, and clears location via picker or Clear location', async () => {
+  it('syncs Near Me highlight with Closest, reuses cached coordinates, and clears location via active Near Me or Clear location', async () => {
     const getCalls = installGeolocation((ok) => {
       ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
     });
@@ -534,14 +521,16 @@ describe('Closest toggle geolocation & unified reset', () => {
     const { container, unmount } = await mountApp();
     try {
       const nearMeBtn = getNearMeButton(container);
-      assert.equal(nearMeBtn.getAttribute('aria-expanded'), 'false');
+      assert.equal(nearMeBtn.getAttribute('aria-pressed'), 'false');
       assert.ok(!nearMeBtn.className.includes('bg-sky-500/20'));
       assert.equal(getClearLocationButton(container), null);
 
-      // 1. Open Near Me picker -> click Use my location -> grants location, activates both Near Me and Closest
-      await openPickerAndClick(container, 'Use my location');
+      // 1. Click Near Me -> grants location, activates both Near Me and Closest
+      await act(async () => {
+        nearMeBtn.click();
+      });
       assert.equal(getCalls(), 1);
-      assert.equal(getNearMeButton(container).getAttribute('aria-expanded'), 'false');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
       assert.ok(getNearMeButton(container).className.includes('bg-sky-500/20'));
       assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
       assert.ok(getClearLocationButton(container), 'Clear location button renders when userLocation is set');
@@ -552,13 +541,17 @@ describe('Closest toggle geolocation & unified reset', () => {
         getSortButton(container).click();
       });
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
       assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
       assert.ok(getClearLocationButton(container), 'Clear location stays available while coordinates are cached');
 
-      // 3. Choose Use my location while coordinates are cached -> switches back to Closest without a second GPS call
-      await openPickerAndClick(container, 'Use my location');
-      assert.equal(getCalls(), 1, 'cached Use my location click does not re-query geolocation');
+      // 3. Click Near Me while coordinates are cached -> switches back to Closest without a second GPS call
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+      assert.equal(getCalls(), 1, 'cached Near Me click does not re-query geolocation');
       assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
       assert.ok(getNearMeButton(container).className.includes('bg-sky-500/20'));
 
       // 4. FilterBar Reset drops Near Me active highlight while keeping coordinates cached
@@ -568,22 +561,30 @@ describe('Closest toggle geolocation & unified reset', () => {
         resetBtn.click();
       });
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
       assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
 
-      // Switch back via Near Me picker (still cached)
-      await openPickerAndClick(container, 'Use my location');
+      // Switch back via Near Me (still cached)
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
       assert.equal(getCalls(), 1);
-      assert.ok(getNearMeButton(container).className.includes('bg-sky-500/20'));
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
 
-      // 5. Clearing via Near Me picker clears location, removes distances and Clear location button
-      await openPickerAndClick(container, 'Clear location');
+      // 5. Clicking active Near Me clears location, removes distances and Clear location button
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
       assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
-      assert.equal(getClearLocationButton(container), null, 'Clear location hidden after clearing via picker');
+      assert.equal(getClearLocationButton(container), null, 'Clear location hidden after active Near Me click');
       assert.equal(hasAnyDistanceBadge(container), false, 'venue distances removed after clearing location');
 
       // 6. Re-acquire location and clear via the inline Clear location button
-      await openPickerAndClick(container, 'Use my location');
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
       assert.equal(getCalls(), 2, 're-queries geolocation after location was cleared');
       assert.ok(hasAnyDistanceBadge(container));
       const clearBtn = getClearLocationButton(container);
@@ -593,7 +594,7 @@ describe('Closest toggle geolocation & unified reset', () => {
         clearBtn.click();
       });
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
-      assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
       assert.equal(getClearLocationButton(container), null);
       assert.equal(hasAnyDistanceBadge(container), false);
     } finally {
@@ -613,7 +614,9 @@ describe('Closest toggle geolocation & unified reset', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      await openPickerAndClick(container, 'Use my location');
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
       let notice = container.querySelector('main div[role="status"]');
       assert.ok(notice?.textContent?.includes(LOCATION_TIMEOUT_NOTICE));
       let tryAgainBtn = Array.from(notice!.querySelectorAll('button')).find((b) =>
@@ -646,10 +649,6 @@ describe('Closest toggle geolocation & unified reset', () => {
         b.textContent?.includes('Try again')
       );
       assert.equal(unavailableRetry, undefined, 'Try again is hidden when geolocation is unavailable');
-      const startElseBtn = Array.from(notice!.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Start somewhere else')
-      );
-      assert.ok(startElseBtn, 'Start somewhere else remains available when geolocation is unavailable');
     } finally {
       await unmount();
     }
@@ -681,7 +680,9 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(hasAnyDistanceBadge(container), false);
 
       mode = 'timeout';
-      await openPickerAndClick(container, 'Use my location');
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
       const tryAgainBtn = Array.from(container.querySelectorAll('main div[role="status"] button')).find((b) =>
         b.textContent?.includes('Try again')
       ) as HTMLButtonElement;
@@ -695,7 +696,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.ok(notice?.textContent?.includes(LOCATION_OFF_NOTICE));
       assert.equal(hasAnyDistanceBadge(container), false, 'no venue distances rendered beside Location is off');
       assert.equal(getClearLocationButton(container), null, 'Clear location not shown when location is off');
-      assert.ok(!getNearMeButton(container).className.includes('bg-sky-500/20'));
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
     } finally {
       await unmount();
     }

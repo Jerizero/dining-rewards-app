@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, EyeOff, Navigation, MapPin, CreditCard, MessageSquarePlus } from 'lucide-react';
+import { Sparkles, EyeOff, Navigation, MapPin, ChevronDown, CreditCard, MessageSquarePlus } from 'lucide-react';
 import { LocationAnchor, LocationCatalog } from '../utils/location';
 import { LocationPicker } from './LocationPicker';
 
@@ -8,6 +8,7 @@ interface HeaderProps {
   isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;
+  onUseMyLocation?: () => void;
   isRentDay: boolean;
   onToggleRentDay: () => void;
   hiddenCount: number;
@@ -31,6 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   isNearMeActive = false,
   locationLoading,
   onLocateMe,
+  onUseMyLocation,
   isRentDay,
   onToggleRentDay,
   hiddenCount,
@@ -141,20 +143,19 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        <div className="relative">
+        <div className="relative flex items-stretch">
           <button
-            ref={locationTriggerRef}
             type="button"
-            onClick={onToggleLocationPicker ?? onLocateMe}
+            onClick={onLocateMe}
             disabled={locationLoading}
             aria-busy={locationLoading}
-            aria-haspopup={onToggleLocationPicker ? 'dialog' : undefined}
-            aria-expanded={onToggleLocationPicker ? isLocationPickerOpen : undefined}
-            aria-pressed={onToggleLocationPicker ? undefined : isNearMeActive}
+            aria-pressed={isNearMeActive}
             aria-label={locationLoading ? 'Locating nearby venues' : nearLabel}
             title={nearLabel}
-            className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              isNearMeActive || isLocationPickerOpen
+            className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              onToggleLocationPicker ? 'rounded-l-lg' : 'rounded-lg'
+            } ${
+              isNearMeActive
                 ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
                 : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
             }`}
@@ -169,6 +170,29 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           </button>
 
+          {onToggleLocationPicker && (
+            <button
+              ref={locationTriggerRef}
+              type="button"
+              onClick={onToggleLocationPicker}
+              disabled={locationLoading}
+              aria-haspopup="dialog"
+              aria-expanded={isLocationPickerOpen}
+              aria-label="Choose starting point"
+              title="Choose starting point"
+              className={`flex items-center justify-center px-1.5 py-1.5 rounded-r-lg border border-l-0 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                isNearMeActive || isLocationPickerOpen
+                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30'
+                  : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-slate-100'
+              }`}
+            >
+              <ChevronDown
+                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${isLocationPickerOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+
           {isLocationPickerOpen &&
             locationCatalog &&
             onSelectManualAnchor &&
@@ -178,7 +202,7 @@ export const Header: React.FC<HeaderProps> = ({
                 userLocation={anchorForPicker}
                 locationLoading={locationLoading}
                 catalog={locationCatalog}
-                onUseMyLocation={onLocateMe}
+                onUseMyLocation={onUseMyLocation ?? onLocateMe}
                 onSelectManualAnchor={onSelectManualAnchor}
                 onClearLocation={onClearLocation}
                 onClose={onCloseLocationPicker}

@@ -173,27 +173,25 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      // Open picker from Near Me, press Escape -> closes and returns focus to trigger
-      const trigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Near Me"]')!;
+      // Open picker from Choose starting point trigger, press Escape -> closes and returns focus to trigger
+      const trigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Choose starting point"]')!;
       await act(async () => trigger.click());
       assert.ok(container.querySelector('[role="dialog"]'));
       await act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })));
       assert.equal(container.querySelector('[role="dialog"]'), null);
-      assert.equal(document.activeElement, trigger, 'Escape returns focus to Near Me trigger');
+      assert.equal(document.activeElement, trigger, 'Escape returns focus to Choose starting point trigger');
 
       // Start pending GPS lookup, then pick West Village via picker before GPS resolves
       const sortBtn = container.querySelector<HTMLButtonElement>('button[aria-label*="Switch to Closest"]')!;
       await act(async () => sortBtn.click());
       assert.ok(pendingOk, 'GPS request is in flight');
 
-      // Trigger manual selection while GPS is pending (simulate opening picker via notice or state)
-      // First open picker by resetting? No: start from denied notice -> Try again -> Start somewhere else
+      // Resolve first pending GPS
       await act(async () => {
-        // Resolve first pending GPS? Better: test Start somewhere else while Try again is in flight below
         pendingOk!({ coords: { latitude: 40.7831, longitude: -73.9712 } });
       });
 
-      // Now switch to manual West Village from Near Me picker
+      // Now switch to manual West Village from Choose starting point picker
       await act(async () => trigger.click());
       const wvBtn = Array.from(container.querySelectorAll('[role="dialog"] ul button')).find(
         (b) => b.textContent?.trim() === 'West Village'
@@ -201,11 +199,11 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       assert.ok(wvBtn, 'West Village option exists');
       await act(async () => wvBtn.click());
       assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to West Village/);
+      assert.ok(container.querySelector('header button[aria-label="Near West Village"]'), 'header shows Near West Village');
       assert.ok(store.get(MANUAL_LOCATION_KEY)?.includes('West Village'), 'persisted to localStorage');
 
       // Clear location resets anchor and returns to Top %
-      const activeTrigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Near West Village"]')!;
-      await act(async () => activeTrigger.click());
+      await act(async () => trigger.click());
       const clearBtn = Array.from(container.querySelectorAll('[role="dialog"] button')).find((b) =>
         b.textContent?.includes('Clear location')
       ) as HTMLButtonElement;
@@ -220,6 +218,17 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
         window.dispatchEvent(new window.StorageEvent('storage', { key: MANUAL_LOCATION_KEY }));
       });
       assert.ok(container.querySelector('header button[aria-label="Near Williamsburg"]'), 'synced from cross-tab storage event');
+
+      // Use my location inside picker switches from manual anchor back to live GPS
+      await act(async () => trigger.click());
+      const useMyLocBtn = Array.from(container.querySelectorAll('[role="dialog"] button')).find((b) =>
+        b.textContent?.includes('Use my location')
+      ) as HTMLButtonElement;
+      assert.ok(useMyLocBtn, 'Use my location renders inside picker');
+      await act(async () => useMyLocBtn.click());
+      await act(async () => pendingOk!({ coords: { latitude: 40.7336, longitude: -74.0027 } }));
+      assert.ok(container.querySelector('header button[aria-label="Near Me"]'), 'header returns to Near Me for live GPS');
+      assert.equal(store.get(MANUAL_LOCATION_KEY), undefined, 'manual anchor cleared when switching to live GPS');
     } finally {
       await unmount();
     }

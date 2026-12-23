@@ -461,6 +461,20 @@ export const App: React.FC = () => {
     saveManualLocation(null);
   }, [persistViewDelta, syncStaleViewStateBeforeWrite]);
 
+  const handleNearMeClick = () => {
+    setIsLocationPickerOpen(false);
+    if (effectiveSortMode === 'closest') {
+      handleClearLocation();
+      return;
+    }
+    if (userLocation !== null) {
+      updateViewField('sortMode', setSortMode, 'closest');
+      setLocationNotice(null);
+      return;
+    }
+    void handleLocateMe();
+  };
+
   const handleUseMyLocation = () => {
     setIsLocationPickerOpen(false);
     if (userLocation?.kind === 'gps' && effectiveSortMode !== 'closest') {
@@ -765,7 +779,8 @@ export const App: React.FC = () => {
           userLocation={userLocation}
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
-          onLocateMe={handleUseMyLocation}
+          onLocateMe={handleNearMeClick}
+          onUseMyLocation={handleUseMyLocation}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenVenuesList.length}
