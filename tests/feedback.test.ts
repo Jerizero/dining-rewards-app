@@ -1190,11 +1190,15 @@ describe('vercel.json security headers', () => {
     assert.ok(csp, 'Content-Security-Policy header must be configured');
     assert.equal(
       csp,
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
     );
     const directives = csp.split(';').map((part) => part.trim());
     assert.ok(directives.includes("frame-ancestors 'none'"), "CSP must include frame-ancestors 'none'");
     assert.ok(directives.includes("script-src 'self'"), "CSP must restrict script-src to 'self'");
+    assert.ok(
+      directives.includes("img-src 'self' data: https://tile.openstreetmap.org"),
+      'CSP img-src must allow OpenStreetMap map tiles from https://tile.openstreetmap.org'
+    );
     assert.doesNotMatch(csp, /unsafe-eval/);
 
     assert.equal(headerMap.get('x-frame-options'), 'DENY');

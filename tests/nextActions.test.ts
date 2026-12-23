@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
+import {
+  clusterVenues,
+  computeBounds,
+  computeFitView,
+  computeViewportBounds,
+  computeVisibleTiles,
+  filterItemsByBounds,
+  formatPinPercent,
+  latLngToWorldPx,
+  worldPxToLatLng,
+} from '../src/utils/mapCluster';
 import { calculateRankedStacks } from '../src/utils/calculator';
 import { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
@@ -421,6 +432,121 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('clusterVenues clusters all 3,444 catalog venues cleanly with exact total count conservation', async () => {
+  const { default: venues } = await import('../src/data/venues.json');
+  const items = (venues as Venue[]).map((venue, idx) => ({
+    venue,
+    stack: { rawPercentValue: (idx % 40) + 5 },
+  }));
+
+  assert.equal(items.length, 3444, 'catalog contains 3,444 venues');
+
+  const cityZoom = clusterVenues(items, 12);
+  assert.ok(cityZoom.length < items.length / 4, `city zoom clusters 3,444 venues down to manageable markers (got ${cityZoom.length})`);
+  const totalAtCity = cityZoom.reduce((sum, entry) => sum + (entry.type === 'cluster' ? entry.count : 1), 0);
+  assert.equal(totalAtCity, items.length, 'sum of cluster counts and points equals exact filtered total');
+
+  const streetZoom = clusterVenues(items, 16);
+  const totalAtStreet = streetZoom.reduce((sum, entry) => sum + (entry.type === 'cluster' ? entry.count : 1), 0);
+  assert.equal(totalAtStreet, items.length, 'zoom >= 16 conserves exact total count across points and co-located clusters');
+  assert.ok(
+    streetZoom.every(
+      (entry) =>
+        entry.type === 'point' ||
+        (entry.bounds.north - entry.bounds.south < 1e-6 && entry.bounds.east - entry.bounds.west < 1e-6)
+    ),
+    'zoom >= 16 only keeps venues with identical coordinates clustered'
+  );
+});
+
+test('clusterVenues keeps venues with identical coordinates clustered at max zoom while separating distinct coordinates', () => {
+  const items = [
+    { venue: { id: 'same-1', lat: 40.758, lng: -73.9855 }, stack: { rawPercentValue: 30 } },
+    { venue: { id: 'same-2', lat: 40.758, lng: -73.9855 }, stack: { rawPercentValue: 20 } },
+    { venue: { id: 'other', lat: 40.759, lng: -73.9845 }, stack: { rawPercentValue: 15 } },
+  ];
+
+  const atZoom16 = clusterVenues(items, 16);
+  assert.equal(atZoom16.length, 2);
+  const cluster = atZoom16.find((entry) => entry.type === 'cluster');
+  const point = atZoom16.find((entry) => entry.type === 'point');
+  assert.ok(cluster && cluster.type === 'cluster', 'identical coordinates stay clustered at zoom 16');
+  assert.equal(cluster.count, 2);
+  assert.equal(cluster.bounds.south, cluster.bounds.north);
+  assert.equal(cluster.bounds.west, cluster.bounds.east);
+  assert.ok(point && point.type === 'point' && point.id === 'other', 'distinct coordinate renders as individual point');
+});
+
+test('clusterVenues keeps selectedVenueId as a standalone point and expands on zoom', () => {
+  const items = [
+    { venue: { id: 'a', lat: 40.7200, lng: -73.9970 }, stack: { rawPercentValue: 43 } },
+    { venue: { id: 'b', lat: 40.7201, lng: -73.9971 }, stack: { rawPercentValue: 25 } },
+    { venue: { id: 'c', lat: 40.7202, lng: -73.9972 }, stack: { rawPercentValue: 30 } },
+  ];
+
+  const clustered = clusterVenues(items, 12);
+  assert.equal(clustered.length, 1);
+  assert.equal(clustered[0].type, 'cluster');
+  if (clustered[0].type === 'cluster') {
+    assert.equal(clustered[0].count, 3);
+    assert.equal(clustered[0].maxPercent, 43);
+  }
+
+  const withSelected = clusterVenues(items, 12, { selectedVenueId: 'a' });
+  const selectedPoint = withSelected.find((entry) => entry.type === 'point' && entry.id === 'a');
+  const remainingCluster = withSelected.find((entry) => entry.type === 'cluster');
+  assert.ok(selectedPoint, 'selected venue stays visible as an individual pin');
+  assert.ok(remainingCluster && remainingCluster.type === 'cluster' && remainingCluster.count === 2);
+});
+
+test('computeBounds and filterItemsByBounds handle empty, single, and multi-point subsets', () => {
+  assert.equal(computeBounds([]), null);
+
+  const single = computeBounds([{ lat: 40.7196, lng: -73.9977 }]);
+  assert.ok(single && single.north > single.south && single.east > single.west, 'single point gets padded bounds');
+
+  const multi = computeBounds([
+    { lat: 40.71, lng: -74.01 },
+    { lat: 40.75, lng: -73.97 },
+  ]);
+  assert.deepEqual(multi, { south: 40.71, west: -74.01, north: 40.75, east: -73.97 });
+
+  const venues = [
+    { venue: { id: 'inside', lat: 40.73, lng: -73.99 } },
+    { venue: { id: 'outside', lat: 40.80, lng: -73.95 } },
+  ];
+  assert.equal(filterItemsByBounds(venues, null).length, 2);
+  const filtered = filterItemsByBounds(venues, multi);
+  assert.deepEqual(filtered.map((v) => v.venue.id), ['inside']);
+  assert.equal(formatPinPercent({ rawPercentValue: 42.6 }), '43%');
+});
+
+test('Web Mercator projection round-trips accurately and computes fit view and visible tiles', () => {
+  const nyc = { lat: 40.728, lng: -73.994 };
+  const px = latLngToWorldPx(nyc.lat, nyc.lng, 12);
+  const back = worldPxToLatLng(px.x, px.y, 12);
+  assert.ok(Math.abs(back.lat - nyc.lat) < 1e-6, 'latitude round-trips within 1e-6 deg');
+  assert.ok(Math.abs(back.lng - nyc.lng) < 1e-6, 'longitude round-trips within 1e-6 deg');
+
+  const viewport = computeViewportBounds(nyc, 12, 800, 540);
+  assert.ok(viewport.north > nyc.lat && viewport.south < nyc.lat);
+  assert.ok(viewport.east > nyc.lng && viewport.west < nyc.lng);
+
+  const fit = computeFitView(
+    { south: 40.71, west: -74.01, north: 40.75, east: -73.97 },
+    800,
+    540,
+    { padding: 48, minZoom: 10, maxZoom: 16 }
+  );
+  assert.ok(fit.zoom >= 12 && fit.zoom <= 15, `expected NYC neighborhood fit zoom in [12, 15], got ${fit.zoom}`);
+  assert.ok(Math.abs(fit.center.lat - 40.73) < 0.01);
+  assert.ok(Math.abs(fit.center.lng - -73.99) < 0.01);
+
+  const tiles = computeVisibleTiles(nyc, 12, 800, 540);
+  assert.ok(tiles.length >= 6 && tiles.length <= 40, `expected reasonable tile grid count, got ${tiles.length}`);
+  assert.ok(tiles.every((t) => t.z === 12 && t.x >= 0 && t.y >= 0));
 });
 
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {

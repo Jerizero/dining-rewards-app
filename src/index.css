@@ -81,6 +81,26 @@
   font-family: var(--font-serif);
 }
 
+@keyframes map-user-halo {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.15;
+  }
+}
+
+.map-user-halo {
+  animation: map-user-halo 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.dining-map-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(92%) saturate(55%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
