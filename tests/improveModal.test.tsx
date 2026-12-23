@@ -1383,7 +1383,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
   });
 
   it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
-    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Citi TYP', 'Cash Back'];
     assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
 
     const noop = () => {};
@@ -1741,5 +1741,118 @@ describe('Cross-tab view state sync', () => {
       await act(async () => { rentBtn.click(); });
       assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
     } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+  });
+});
+
+describe('WalletModal Citi TYP, Savor toggle, Bilt note, and Dining Credits', () => {
+  it('supports adding Citi TYP cards, valuing Citi TYP, toggling Savor mode, showing Bilt note, and rendering Resy/OpenTable badges', async () => {
+    const { VenueDetailModal } = await import('../src/components/VenueDetailModal');
+    const { DEFAULT_DINING_CREDITS } = await import('../src/utils/storage');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    function Harness() {
+      const [cards, setCards] = useState(() => USER_CARDS.map((c) => ({ ...c, enabled: true })));
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      const [credits, setCredits] = useState({
+        resy: { ...DEFAULT_DINING_CREDITS.resy },
+        opentable: { ...DEFAULT_DINING_CREDITS.opentable },
+      });
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => {}}
+          cards={cards}
+          valuations={valuations}
+          diningCredits={credits}
+          onToggleCard={(id) => setCards((prev) => prev.map((c) => (c.id === id ? { ...c, enabled: !c.enabled } : c)))}
+          onUpdateCardMultiplier={(id, mult) => setCards((prev) => prev.map((c) => (c.id === id ? { ...c, diningMultiplier: mult } : c)))}
+          onUpdateCardPointType={(id, pt) => setCards((prev) => prev.map((c) => (c.id === id ? { ...c, pointType: pt } : c)))}
+          onAddCustomCard={(card) => setCards((prev) => [...prev, card])}
+          onDeleteCustomCard={(id) => setCards((prev) => prev.filter((c) => c.id !== id))}
+          onUpdateValuations={setValuations}
+          onUpdateDiningCredits={setCredits}
+        />
+      );
+    }
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      // 1. Bilt Rewards Network note renders inside WalletModal
+      assert.ok(container.textContent?.includes('Rewards Network note:'), 'shows Bilt Rewards Network note');
+
+      // 2. Capital One Savor defaults to Cash Back (~3.0%) and toggles to CapOne Miles (~5.4%)
+      assert.ok(container.textContent?.includes('3x Cash Back · ~3.0% at 1.0¢'), 'Savor defaults to Cash Back 3.0%');
+      const milesBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'CapOne Miles')!;
+      assert.ok(milesBtn, 'Savor CapOne Miles toggle button renders');
+      await act(async () => { milesBtn.click(); });
+      assert.ok(container.textContent?.includes('3x CapOne Miles · ~5.4% at 1.8¢'), 'Savor switches to CapOne Miles 5.4%');
+
+      // 3. Add a custom Citi Custom Cash card with Citi TYP
+      const addBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Add Custom Card'))!;
+      await act(async () => { addBtn.click(); });
+      const nameInput = document.getElementById('custom-card-name') as HTMLInputElement;
+      const multInput = document.getElementById('custom-card-mult') as HTMLInputElement;
+      const typeSelect = document.getElementById('custom-card-type') as HTMLSelectElement;
+      assert.ok(Array.from(typeSelect.options).some((o) => o.value === 'Citi TYP'), 'Citi TYP option exists in ecosystem selector');
+      const setInputVal = (el: HTMLInputElement, val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, val);
+        el.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+      await act(async () => {
+        setInputVal(nameInput, 'Citi Custom Cash');
+        setInputVal(multInput, '5');
+        Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!.call(typeSelect, 'Citi TYP');
+        typeSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+      const submitBtn = container.querySelector('form button[type="submit"]') as HTMLButtonElement;
+      await act(async () => { submitBtn.click(); });
+      assert.ok(container.textContent?.includes('5x Citi TYP · ~9.0% at 1.8¢'), 'custom Citi TYP card renders with 9.0% at 1.8¢');
+
+      // 4. Enable Resy credit badge and customize label
+      const resySwitch = container.querySelector('button[aria-label="Toggle Resy credit badge"]') as HTMLButtonElement;
+      assert.equal(resySwitch.getAttribute('aria-checked'), 'false');
+      await act(async () => { resySwitch.click(); });
+      assert.equal(resySwitch.getAttribute('aria-checked'), 'true');
+      const resyLabelInput = container.querySelector('input[aria-label="Resy credit badge label"]') as HTMLInputElement;
+      assert.ok(resyLabelInput, 'Resy label input appears when enabled');
+
+      // 5. Switch to Point Values (cpp) tab and verify Citi TYP input
+      await act(async () => { (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click(); });
+      const citiCppInput = document.getElementById('cpp-citi-typ') as HTMLInputElement;
+      assert.ok(citiCppInput, 'Citi TYP cpp input renders on Point Values tab');
+      assert.equal(citiCppInput.value, '1.8');
+
+      // 6. Verify matching badge renders only on resy.com venue in VenueCard and VenueDetailModal
+      const resyVenue = VENUES.find((v) => v.bookingUrl?.includes('resy.com'))!;
+      const openTableVenue = VENUES.find((v) => v.bookingUrl?.includes('opentable.com'))!;
+      const activeCredits = {
+        resy: { enabled: true, label: 'Amex Resy' },
+        opentable: { enabled: false, label: 'OpenTable credit' },
+      };
+      await act(async () =>
+        root.render(
+          <>
+            <VenueCard venue={resyVenue} userCards={USER_CARDS} isRentDay={false} diningCredits={activeCredits} onHideVenue={() => {}} />
+            <VenueCard venue={openTableVenue} userCards={USER_CARDS} isRentDay={false} diningCredits={activeCredits} onHideVenue={() => {}} />
+          </>
+        )
+      );
+      const articles = container.querySelectorAll('article');
+      assert.ok(articles[0].textContent?.includes('Amex Resy'), 'Resy venue card shows Resy credit badge');
+      assert.ok(!articles[1].textContent?.includes('Amex Resy'), 'OpenTable venue card does not show Resy credit badge');
+
+      await act(async () =>
+        root.render(
+          <VenueDetailModal venue={resyVenue} userCards={USER_CARDS} isRentDay={false} diningCredits={activeCredits} onClose={() => {}} />
+        )
+      );
+      assert.ok(container.textContent?.includes('Amex Resy'), 'VenueDetailModal shows matching Resy credit badge');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

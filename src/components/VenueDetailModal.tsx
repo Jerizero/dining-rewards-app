@@ -1,11 +1,11 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
-import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
-import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { ProgramAction, getVenueCreditBadgeLabel, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface VenueDetailModalProps {
@@ -13,6 +13,7 @@ interface VenueDetailModalProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   valuations?: PointValuations;
+  diningCredits?: DiningCreditPreferences;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
@@ -25,6 +26,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   userCards,
   isRentDay,
   valuations,
+  diningCredits,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
@@ -56,6 +58,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
   const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const creditBadge = getVenueCreditBadgeLabel(venue.bookingUrl, diningCredits);
 
   const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
   const inKindConflicts = (stack?.conflicts ?? []).filter((c) => c.code === 'inkind-vs-card-linked');
@@ -74,6 +77,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   const renderActionItem = (a: ProgramAction) => {
     const showRowConflictNote = Boolean(a.conflictNote) && !(showGroupedActions && a.program === 'inKind');
+    const rowNotes = [
+      ...(showRowConflictNote && a.conflictNote ? [a.conflictNote] : []),
+      ...(a.note ? [a.note] : []),
+    ];
     const inner = (
       <>
         <div className="flex items-center gap-2">
@@ -81,7 +88,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <span className="flex-1 text-zinc-300">{a.action}</span>
           {a.url && <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />}
         </div>
-        {showRowConflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}
+        {rowNotes.map((noteText) => (
+          <p key={noteText} className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{noteText}</p>
+        ))}
       </>
     );
     return (
@@ -122,6 +131,11 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
               <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
             </p>
+            {creditBadge && (
+              <span className="inline-flex items-center mt-2 text-[11px] font-medium px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/35">
+                {creditBadge}
+              </span>
+            )}
             <div className="flex items-center gap-2 flex-wrap pt-2">
               <a
                 href={mapsUrl}

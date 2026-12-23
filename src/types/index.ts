@@ -129,9 +129,18 @@ export interface Venue {
   bookingUrl?: string;
 }
 
-export type PointType = 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Cash Back' | 'CapOne Miles';
+export type PointType = 'Amex MR' | 'Chase UR' | 'Bilt Points' | 'Citi TYP' | 'Cash Back' | 'CapOne Miles';
 
 export type PointValuations = Record<PointType, number>;
+
+export type DiningCreditProvider = 'resy' | 'opentable';
+
+export interface DiningCreditPreference {
+  enabled: boolean;
+  label: string;
+}
+
+export type DiningCreditPreferences = Record<DiningCreditProvider, DiningCreditPreference>;
 
 export interface CardProfile {
   id: string;

@@ -40,7 +40,7 @@ export const USER_CARDS: CardProfile[] = [
     id: 'capone-savor',
     name: 'Capital One Savor',
     diningMultiplier: 3,
-    pointType: 'CapOne Miles',
+    pointType: 'Cash Back',
   },
   {
     id: 'capone-vx',

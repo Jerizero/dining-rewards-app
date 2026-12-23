@@ -423,9 +423,63 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   }
 });
 
+test('venueNextActions includes Rewards Network unlinking note on Bilt actions without altering conflictsWith', () => {
+  const biltOnlyVenue = {
+    ...base,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+  const standalone = venueNextActions(biltOnlyVenue, 'https://maps.example.com');
+  const biltAction = standalone.find((a) => a.program === 'Bilt');
+  assert.ok(biltAction, 'missing Bilt action');
+  assert.equal(biltAction.conflictsWith, undefined);
+  assert.equal(biltAction.conflictNote, undefined);
+  assert.match(biltAction.note ?? '', /Rewards Network/i);
+  assert.match(biltAction.note ?? '', /AAdvantage Dining/i);
+
+  const biltAndInKind = {
+    ...biltOnlyVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  } as unknown as Venue;
+  const combined = venueNextActions(biltAndInKind, 'https://maps.example.com');
+  const biltCombined = combined.find((a) => a.program === 'Bilt');
+  assert.deepEqual(biltCombined?.conflictsWith, ['inKind']);
+  assert.equal(biltCombined?.conflictNote, undefined);
+  assert.match(biltCombined?.note ?? '', /Rewards Network/i);
+});
+
+test('getBookingCreditProvider and getVenueCreditBadgeLabel match only validated resy.com and opentable.com hostnames', async () => {
+  const { getBookingCreditProvider, getVenueCreditBadgeLabel } = await import('../src/utils/nextActions');
+
+  assert.equal(getBookingCreditProvider('https://resy.com/cities/ny/via-carota'), 'resy');
+  assert.equal(getBookingCreditProvider('https://widgets.resy.com/r/123'), 'resy');
+  assert.equal(getBookingCreditProvider('https://www.opentable.com/r/carbone-new-york'), 'opentable');
+  assert.equal(getBookingCreditProvider('https://opentable.com/r/test'), 'opentable');
+
+  // Reject spoofed/non-matching hosts and unsafe schemes
+  assert.equal(getBookingCreditProvider('https://evil-resy.com/r/1'), null);
+  assert.equal(getBookingCreditProvider('https://resy.com.evil.test/r/1'), null);
+  assert.equal(getBookingCreditProvider('https://example.com/?url=https://resy.com'), null);
+  assert.equal(getBookingCreditProvider('javascript:alert(1)'), null);
+  assert.equal(getBookingCreditProvider(undefined), null);
+
+  const credits = {
+    resy: { enabled: true, label: 'Amex Resy credit' },
+    opentable: { enabled: false, label: 'OpenTable credit' },
+  };
+  assert.equal(getVenueCreditBadgeLabel('https://resy.com/cities/ny/via-carota', credits), 'Amex Resy credit');
+  assert.equal(getVenueCreditBadgeLabel('https://www.opentable.com/r/carbone', credits), null);
+  assert.equal(
+    getVenueCreditBadgeLabel('https://resy.com/cities/ny/via-carota', {
+      ...credits,
+      resy: { enabled: true, label: '   ' },
+    }),
+    'Resy credit'
+  );
+});
+
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
   const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3 }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
-  const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
+  const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Citi TYP': 1, 'Cash Back': 1 };
   const cashWallet: CardProfile[] = [
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
     { id: 'custom-cash', name: 'Custom 5% Cash', diningMultiplier: 5, pointType: 'Cash Back', enabled: true },
@@ -458,6 +512,7 @@ test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card und
     'Bilt Points': 3.0,
     'Chase UR': 2.0,
     'CapOne Miles': 1.8,
+    'Citi TYP': 1.8,
     'Cash Back': 1.0,
   };
 
