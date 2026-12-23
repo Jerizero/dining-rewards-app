@@ -2988,6 +2988,43 @@ test('breakdown respects disabled cards, empty wallet, and hidden freshness', ()
   assert.equal(staleHidden.marginVsNextPct, undefined);
 });
 
+test('Bilt breakdown layers fail closed when verified is undefined or false across Seated, Resy Rewards, Bilt, and Blackbird', () => {
+  const wallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  const makeVenue = (verified?: boolean): Venue => ({
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    blackbird: { available: true, flyEarn: 200 },
+    bilt: {
+      available: true,
+      baseMultiplier: 5,
+      isNeighborhoodPartner: true,
+      ...(verified !== undefined ? { verified } : {}),
+    },
+  });
+
+  const platforms: Array<Recommendation['primaryPlatform']> = ['Seated', 'Resy Rewards', 'Bilt', 'Blackbird'];
+  for (const verified of [undefined, false, true] as const) {
+    const byPlatform = new Map(
+      calculateRankedStacks(makeVenue(verified), wallet, false).map((r) => [r.primaryPlatform, r])
+    );
+    const expectedFormula = verified === true ? '+5x Bilt @ 1.8¢' : '~+5x Bilt @ 1.8¢';
+    for (const platform of platforms) {
+      const biltLayer = byPlatform
+        .get(platform)!
+        .breakdown.find((l) => l.label === 'Bilt' || l.label === 'Bilt Dining');
+      assert.ok(biltLayer, `Expected Bilt breakdown layer for ${platform} (verified=${String(verified)})`);
+      assert.equal(
+        biltLayer.formula,
+        expectedFormula,
+        `Expected ${platform} Bilt layer formula to fail closed for verified=${String(verified)}`
+      );
+    }
+  }
+});
+
 test('getPointCpp and calculateRankedStacks resolve all five canonical pointType values and combine Bilt Points', () => {
   const canonicalCases: Array<{ pointType: PointType; expectedCpp: number; mult: number; expectedPct: number }> = [
     { pointType: 'Amex MR', expectedCpp: 2.0, mult: 4, expectedPct: 8.0 },

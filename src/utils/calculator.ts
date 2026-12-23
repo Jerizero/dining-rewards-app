@@ -506,9 +506,10 @@ export function calculateRankedStacks(
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)
     : null;
-  const buildBiltBonusLayer = (kind: 'program' | 'bonus', isProxy: boolean): StackBreakdownLayer => ({
+  const biltLayerIsProxy = venue.bilt?.verified !== true;
+  const buildBiltBonusLayer = (kind: 'program' | 'bonus'): StackBreakdownLayer => ({
     label: kind === 'program' ? 'Bilt Dining' : 'Bilt',
-    formula: `${isProxy ? '~' : ''}+${biltDiningBonusPts}x Bilt @ ${formatCpp(biltCpp)}¢`,
+    formula: `${biltLayerIsProxy ? '~' : ''}+${biltDiningBonusPts}x Bilt @ ${formatCpp(biltCpp)}¢`,
     percentValue: biltDiningBonusPct,
     kind,
   });
@@ -593,7 +594,7 @@ export function calculateRankedStacks(
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Seated', formula: hasRange ? `${baseReward}% base (up to ${maxReward}%)` : `${baseReward}% back`, percentValue: baseReward, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
-      ...(stackBilt ? [buildBiltBonusLayer('bonus', biltIsProxy)] : []),
+      ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
       ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     candidates.push({
@@ -641,7 +642,7 @@ export function calculateRankedStacks(
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Resy Rewards', formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: resyBonusPct, kind: 'program' },
       { label: amexShort, formula: `${bestAmexMult}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: amexCardPct, kind: 'card' },
-      ...(biltDiningBonusPts > 0 ? [buildBiltBonusLayer('bonus', venue.bilt?.verified === false)] : []),
+      ...(biltDiningBonusPts > 0 ? [buildBiltBonusLayer('bonus')] : []),
       ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     candidates.push({
@@ -699,7 +700,7 @@ export function calculateRankedStacks(
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
     const breakdown: StackBreakdownLayer[] = [
-      buildBiltBonusLayer('program', isProxy),
+      buildBiltBonusLayer('program'),
       ...(bestCardLayer ? [bestCardLayer] : []),
     ];
     candidates.push({
@@ -738,7 +739,7 @@ export function calculateRankedStacks(
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
-      ...(stackBilt ? [buildBiltBonusLayer('bonus', venue.bilt?.verified === false)] : []),
+      ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
     ];
     candidates.push({
       primaryPlatform: 'Blackbird',
