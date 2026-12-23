@@ -11,6 +11,7 @@ import {
   calculateRankedStacks,
   selectScopedStack,
   getPlatformDisplayName,
+  getPointCpp,
 } from '../src/utils/calculator';
 import {
   getHiddenVenueIds,
@@ -40,8 +41,8 @@ const baseVenue: Venue = {
 };
 
 const cards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 test('isOpenNow respects standard and overnight carry-over windows', () => {
@@ -223,7 +224,10 @@ test('wallet consistency audit: all deduplicated catalog venues have zero contra
   ];
   const emptyWallet = noBiltNoAmex.map((c) => ({ ...c, enabled: false }));
 
-  assert.ok(VENUES.length >= 3400, `expected >= 3400 deduplicated venues, got ${VENUES.length}`);
+  assert.ok(
+    VENUES.length + VENUE_DEDUPE_DROPS.length >= 3400 && VENUES.length >= 3200,
+    `expected >= 3400 catalog venues (>= 3200 after dedupe), got ${VENUES.length} kept + ${VENUE_DEDUPE_DROPS.length} dropped`
+  );
 
   const contradictions: string[] = [];
   for (const venue of VENUES) {
@@ -681,6 +685,184 @@ test('dedupeVenues preserves kept/dropped outputs across multi-branch chains, ce
   assert.ok(elapsed < 250, `Expected linear-time dedupe under 250ms, got ${elapsed.toFixed(1)}ms`);
 });
 
+test('normalizeVenueName folds Unicode diacritics with NFD while preserving existing ASCII outputs', () => {
+  assert.equal(normalizeVenueName('Ánimo!'), 'animo');
+  assert.equal(normalizeVenueName('Animo!'), 'animo');
+  assert.equal(normalizeVenueName('Festivál'), 'festival');
+  assert.equal(normalizeVenueName('Festival'), 'festival');
+  assert.equal(normalizeVenueName('MáLà Project - East Village'), 'mala project east village');
+  assert.equal(normalizeVenueName('MaLa Project - East Village'), 'mala project east village');
+  assert.equal(normalizeVenueName("L'Artusi"), 'l artusi');
+  assert.equal(normalizeVenueName('Pesce lulu Seafood Kitchen NYC'), 'pesce lulu seafood kitchen');
+});
+
+test('dedupeVenues merges diacritic, apostrophe/ampersand, suffix, and three-way chained same-address variants', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'desc',
+    hours: [],
+  };
+
+  // Diacritic pair
+  const animoRes = dedupeVenues([
+    { ...base, id: 'nimo', name: 'Ánimo!', address: '1004 2nd Avenue, New York, NY 10022', lat: 40.7568, lng: -73.9668, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'animo', name: 'Animo!', address: '1004 2nd Ave, New York, NY 10022', lat: 40.7569, lng: -73.9671, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(animoRes.venues.length, 1);
+  assert.equal(animoRes.venues[0].inKind?.available, true);
+  assert.equal(animoRes.venues[0].bilt?.available, true);
+
+  // Apostrophe and ampersand variants
+  const vacationRes = dedupeVenues([
+    { ...base, id: 'vacation-s', name: "Vacation's", address: '48 Cypress Avenue, Brooklyn, NY 11237', lat: 40.7083, lng: -73.9203, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'vacations-bar-rooftop', name: 'Vacations Bar & Rooftop', address: '48 Cypress Ave, New York City, NY 11237', lat: 40.7084, lng: -73.9204, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(vacationRes.venues.length, 1);
+  assert.equal(vacationRes.venues[0].inKind?.available, true);
+  assert.equal(vacationRes.venues[0].seated?.available, true);
+  assert.equal(vacationRes.venues[0].bilt?.available, true);
+
+  const butcherRes = dedupeVenues([
+    { ...base, id: 'tbd-1', name: "The Butcher's Daughter", address: '271 Metropolitan Ave., New York, NY 11211', lat: 40.7149, lng: -73.9585, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'tbd-2', name: 'The Butchers Daughter - Williamsburg', address: '271 Metropolitan Ave, Brooklyn, NY 11211', lat: 40.7147, lng: -73.9585, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(butcherRes.venues.length, 1);
+  assert.equal(butcherRes.venues[0].inKind?.available, true);
+  assert.equal(butcherRes.venues[0].bilt?.available, true);
+
+  // Suffix variants: Hutong, Ivan Ramen, Starchild Rooftop
+  const suffixRes = dedupeVenues([
+    { ...base, id: 'hutong-1', name: 'Hutong', address: '731 Lexington Ave, New York, NY 10022', lat: 40.7618, lng: -73.9688, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+    { ...base, id: 'hutong-2', name: 'Hutong New York', address: '731 Lexington Ave, New York, NY 10022', lat: 40.7617, lng: -73.9675, seated: { available: true, rewardPercentage: 20, bookingRequired: false } },
+    { ...base, id: 'ivan-1', name: 'Ivan Ramen', address: '25 Clinton Street, New York, NY 10002', lat: 40.7206, lng: -73.9845, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'ivan-2', name: 'Ivan Ramen - Clinton St.', address: '25 Clinton St, New York, NY 10002', lat: 40.7205, lng: -73.9846, seated: { available: true, rewardPercentage: 18, bookingRequired: false } },
+    { ...base, id: 'starchild-1', name: 'Starchild Rooftop', address: '305 West 48th Street, New York, NY 10036', lat: 40.7614, lng: -73.9876, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 100 } },
+    { ...base, id: 'starchild-2', name: 'Starchild Rooftop Bar & Lounge', address: '305 W 48th St, New York, NY 10036', lat: 40.7614, lng: -73.9874, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(suffixRes.venues.length, 3);
+  assert.equal(suffixRes.dropped.length, 3);
+  const mergedStarchild = suffixRes.venues.find((v) => /starchild/i.test(v.name));
+  assert.ok(mergedStarchild);
+  assert.equal(mergedStarchild.inKind?.available, true);
+  assert.equal(mergedStarchild.seated?.available, true);
+  assert.equal(mergedStarchild.bilt?.available, true);
+  assert.equal(mergedStarchild.blackbird?.available, true);
+
+  // Three-way chained merge: Amelie at 566 Amsterdam Ave
+  const amelieRes = dedupeVenues([
+    { ...base, id: 'amelie-1', name: 'Amelie Bistro & Wine Bar - Upper West Side', address: '566 Amsterdam Ave, New York, NY 10024', lat: 40.7888, lng: -73.9746, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'amelie-2', name: 'Amelie Wine Bar - Upper West Side', address: '566 Amsterdam Ave, New York City, NY 10024', lat: 40.7887, lng: -73.9745, seated: { available: true, rewardPercentage: 18, bookingRequired: false } },
+    { ...base, id: 'amelie-3', name: 'Amelie Wine Bar', address: '566 Amsterdam Ave, New York, NY 10024', lat: 40.7886, lng: -73.9743, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(amelieRes.venues.length, 1);
+  assert.equal(amelieRes.dropped.length, 2);
+  assert.equal(amelieRes.venues[0].inKind?.available, true);
+  assert.equal(amelieRes.venues[0].seated?.available, true);
+  assert.equal(amelieRes.venues[0].bilt?.available, true);
+});
+
+test('dedupeVenues keeps food hall vendors, shared-address neighbors, sibling hotel concepts, and chain branches separate', () => {
+  const base = {
+    neighborhood: 'Midtown',
+    cuisine: 'American' as const,
+    priceRange: '$$' as const,
+    description: 'desc',
+    hours: [],
+  };
+
+  // Food hall vendors at 601 Lexington Ave
+  const hughRes = dedupeVenues([
+    { ...base, id: 'maman-hugh', name: 'Maman - The Hugh', address: '601 Lexington Ave, New York, NY 10022', lat: 40.7584, lng: -73.9698, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'alidoro-hugh', name: 'Alidoro - The Hugh', address: '601 Lexington Ave, New York, NY 10022', lat: 40.7586, lng: -73.9704, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+  ]);
+  assert.equal(hughRes.venues.length, 2);
+  assert.equal(hughRes.dropped.length, 0);
+
+  // Shared-address neighbors at 19 Kenmare St
+  const kenmareRes = dedupeVenues([
+    { ...base, id: 'otwo-nolita', name: 'Only the Wild Ones - Nolita', address: '19 Kenmare Street, New York, NY 10012', lat: 40.7207, lng: -73.9947, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'tbd-nolita', name: "The Butcher's Daughter - Nolita", address: '19 Kenmare St., New York, NY 10012', lat: 40.7207, lng: -73.9946, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+  ]);
+  assert.equal(kenmareRes.venues.length, 2);
+  assert.equal(kenmareRes.dropped.length, 0);
+
+  // Sibling hotel concepts at 305 W 48th St and 22 E 29th St
+  const hotelRes = dedupeVenues([
+    { ...base, id: 'rosevale-cocktail', name: 'Rosevale Cocktail Room', address: '305 W 48th St, New York, NY 10036', lat: 40.7614, lng: -73.9876, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'rosevale-kitchen', name: 'Rosevale Kitchen', address: '305 West 48th Street, New York, NY 10036', lat: 40.7614, lng: -73.9876, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...base, id: 'the-seville', name: 'The Seville', address: '22 East 29th Street, New York, NY 10016', lat: 40.7445, lng: -73.9852, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'lobby-seville', name: 'Lobby Bar @ Hotel Seville', address: '22 East 29th Street, New York, NY 10016', lat: 40.7445, lng: -73.9852, inKind: { available: true, bonusPercentage: 20 } },
+  ]);
+  assert.equal(hotelRes.venues.length, 4);
+  assert.equal(hotelRes.dropped.length, 0);
+
+  // Pure street-number collision guard and multi-branch chain at different addresses
+  const branchAndNumberRes = dedupeVenues([
+    { ...base, id: '138-bk-bar', name: '138 BK Bar', address: '138 Havemeyer Street, Brooklyn, NY 11211', lat: 40.713, lng: -73.957, inKind: { available: true, bonusPercentage: 20 } },
+    { ...base, id: 'cantina-138', name: 'CANTINA 138', address: '138 Havemeyer St, New York City, NY 11211', lat: 40.713, lng: -73.957, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...base, id: 'mala-ev', name: 'MáLà Project - East Village', address: '122 1st Ave., New York, NY 10009', lat: 40.7271, lng: -73.9854, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...base, id: 'mala-gp', name: 'MáLà Project - Greenpoint', address: '603 Manhattan Ave, New York City, NY 11222', lat: 40.7232, lng: -73.9506, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+  ]);
+  assert.equal(branchAndNumberRes.venues.length, 4);
+  assert.equal(branchAndNumberRes.dropped.length, 0);
+});
+
+test('shipped catalog collapses diacritic and same-address duplicates and surfaces merged programs and inKind conflicts', () => {
+  // Diacritic pairs collapse to one venue each with combined programs
+  const animos = VENUES.filter((v) => /animo/i.test(normalizeVenueName(v.name)));
+  assert.equal(animos.length, 1);
+  assert.equal(animos[0].inKind?.available, true);
+  assert.equal(animos[0].seated?.available, true);
+  assert.equal(animos[0].bilt?.available, true);
+  assert.equal(animos[0].blackbird?.available, true);
+  assert.ok(detectVenueConflicts(animos[0]).some((c) => c.programs.includes('inKind')));
+
+  const festivals = VENUES.filter((v) => normalizeVenueName(v.name) === 'festival');
+  assert.equal(festivals.length, 1);
+  assert.equal(festivals[0].inKind?.available, true);
+  assert.equal(festivals[0].bilt?.available, true);
+
+  // Same-address cross-platform duplicates merge cleanly
+  const starchilds = VENUES.filter((v) => /starchild/i.test(v.name));
+  assert.equal(starchilds.length, 1);
+  assert.equal(starchilds[0].inKind?.available, true);
+  assert.equal(starchilds[0].seated?.available, true);
+  assert.equal(starchilds[0].bilt?.available, true);
+  assert.equal(starchilds[0].blackbird?.available, true);
+  assert.ok(detectVenueConflicts(starchilds[0]).some((c) => c.programs.includes('inKind')));
+
+  const hutongs = VENUES.filter((v) => /^hutong\b/i.test(v.name));
+  assert.equal(hutongs.length, 1);
+  assert.equal(hutongs[0].seated?.available, true);
+  assert.equal(hutongs[0].bilt?.available, true);
+  assert.equal(hutongs[0].blackbird?.available, true);
+
+  const ivans = VENUES.filter((v) => /^ivan ramen\b/i.test(v.name));
+  assert.equal(ivans.length, 1);
+  assert.equal(ivans[0].inKind?.available, true);
+  assert.equal(ivans[0].seated?.available, true);
+  assert.equal(ivans[0].bilt?.available, true);
+
+  // Amelie: 2 distinct NYC branches (566 Amsterdam Ave + 22 W 8th St), each merged across platforms
+  const amelies = VENUES.filter((v) => /^amelie\b/i.test(v.name));
+  assert.equal(amelies.length, 2);
+  const amelieUws = amelies.find((v) => /566 amsterdam/i.test(v.address));
+  assert.ok(amelieUws);
+  assert.equal(amelieUws.inKind?.available, true);
+  assert.equal(amelieUws.seated?.available, true);
+  assert.equal(amelieUws.bilt?.available, true);
+
+  // Distinct concepts in multi-tenant buildings remain separate
+  assert.ok(VENUES.some((v) => v.name === 'Maman - The Hugh'));
+  assert.ok(VENUES.some((v) => v.name === 'Alidoro - The Hugh'));
+  assert.ok(VENUES.some((v) => v.name === 'Rosevale Cocktail Room'));
+  assert.ok(VENUES.some((v) => v.name === 'Rosevale Kitchen'));
+  assert.ok(VENUES.some((v) => v.name === 'Only the Wild Ones - Nolita'));
+  assert.ok(VENUES.some((v) => v.name === "The Butcher's Daughter - Nolita"));
+});
+
 test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
   const sharedNow = new Date('2026-11-14T01:30:00-05:00'); // Saturday Nov 14 2026, 1:30 AM EST
   const originalTime = sharedNow.getTime();
@@ -770,7 +952,7 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   const proxyBiltOnly: Venue = { ...baseVenue, bilt: proxyBilt };
   const biltStack = calculateBestStack(proxyBiltOnly, cards, false);
   assert.equal(biltStack.primaryPlatform, 'Bilt');
-  assert.match(biltStack.headline, /~3x Bilt \+ 4x MR \(unverified\)/);
+  assert.match(biltStack.headline, /~3x Bilt \+ 4x Amex MR \(unverified\)/);
   assert.match(biltStack.directive, /confirm Bilt in app/i);
   assert.equal(biltStack.effectiveValue, '~13% back');
   assert.ok(biltStack.details.some((d) => /confirm enrollment in the Bilt app/i.test(d)));
@@ -1874,8 +2056,8 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
 test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const noBiltCards: CardProfile[] = [
-    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: false },
+    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
   ];
   const rec = calculateBestStack(
     { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
@@ -2807,6 +2989,71 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('getPointCpp and calculateRankedStacks resolve all five canonical pointType values and combine Bilt Points', () => {
+  const canonicalCases: Array<{ pointType: PointType; expectedCpp: number; mult: number; expectedPct: number }> = [
+    { pointType: 'Amex MR', expectedCpp: 2.0, mult: 4, expectedPct: 8.0 },
+    { pointType: 'Bilt Points', expectedCpp: 1.8, mult: 3, expectedPct: 5.4 },
+    { pointType: 'Chase UR', expectedCpp: 2.0, mult: 3, expectedPct: 6.0 },
+    { pointType: 'CapOne Miles', expectedCpp: 1.8, mult: 3, expectedPct: 5.4 },
+    { pointType: 'Cash Back', expectedCpp: 1.0, mult: 3, expectedPct: 3.0 },
+  ];
+
+  for (const { pointType, expectedCpp, mult, expectedPct } of canonicalCases) {
+    assert.equal(getPointCpp(pointType), expectedCpp, `Expected default CPP for ${pointType}`);
+    const singleCard: CardProfile[] = [
+      { id: `test-${pointType}`, name: `Card ${pointType}`, diningMultiplier: mult, pointType, enabled: true },
+    ];
+    const [direct] = calculateRankedStacks(baseVenue, singleCard, false);
+    assert.equal(direct.primaryPlatform, 'Direct Card');
+    assert.equal(direct.rawPercentValue, expectedPct, `Expected Direct Card yield for ${pointType}`);
+  }
+
+  // Unknown runtime strings (including retired shorthands) fall back defensively to 1.0 cpp
+  for (const unknown of ['MR', 'UR', 'Bilt', 'CapOne', 'Unknown Points']) {
+    assert.equal(getPointCpp(unknown), 1.0, `Expected 1.0 cpp fallback for ${unknown}`);
+  }
+
+  // Canonical 'Bilt Points' card combines with Bilt Dining bonus points (standard and Rent Day)
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const [standardBilt] = calculateRankedStacks(biltVenue, biltWallet, false);
+  assert.equal(standardBilt.primaryPlatform, 'Bilt');
+  assert.match(standardBilt.headline, /6x Bilt Points/);
+  assert.equal(standardBilt.rawPercentValue, 10.4); // 5% Bilt Dining bonus (round(3*1.8)) + 5.4% card (3*1.8)
+
+  const [rentDayBilt] = calculateRankedStacks(biltVenue, biltWallet, true);
+  assert.equal(rentDayBilt.primaryPlatform, 'Bilt');
+  assert.match(rentDayBilt.headline, /Rent Day Peak: 9x Bilt Points/);
+  assert.equal(rentDayBilt.rawPercentValue, 15.8); // 5% Bilt Dining bonus + 10.8% card (6*1.8)
+
+  // Disabled canonical card does not combine with Bilt Dining
+  const disabledBiltWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+  ];
+  const [biltNoCard] = calculateRankedStacks(biltVenue, disabledBiltWallet, false);
+  assert.equal(biltNoCard.primaryPlatform, 'Bilt');
+  assert.match(biltNoCard.headline, /\+3x Bilt Neighborhood Dining/);
+  assert.equal(biltNoCard.rawPercentValue, 5);
+
+  // Canonical 'Amex MR' card activates Resy Rewards; non-Amex cards do not
+  const resyVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4, requiresEnrollment: true },
+  };
+  const amexWallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  const [resyStack] = calculateRankedStacks(resyVenue, amexWallet, false);
+  assert.equal(resyStack.primaryPlatform, 'Resy Rewards');
+  assert.match(resyStack.headline, /8x Amex MR via Resy Rewards/);
+  assert.equal(resyStack.rawPercentValue, 16); // (4 + 4) * 2.0
 });
 
 test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {
