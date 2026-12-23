@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
-import { CuisineType, Neighborhood, SortMode } from '../types';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, LayoutGrid, Table2 } from 'lucide-react';
+import { CuisineType, Neighborhood, SortMode, ViewMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 
@@ -20,6 +20,9 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
+  viewMode?: ViewMode;
+  onViewModeChange?: (mode: ViewMode) => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -38,8 +41,12 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   locationLoading = false,
   onResetFilters,
+  viewMode = 'cards',
+  onViewModeChange,
+  searchInputRef: externalSearchInputRef,
 }) => {
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const internalSearchInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = externalSearchInputRef ?? internalSearchInputRef;
 
   const handleReset = () => {
     searchInputRef.current?.focus();
@@ -70,8 +77,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       aria-label="Search and filter spots"
       className="px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90"
     >
-      <div className="max-w-2xl mx-auto space-y-2">
-        {/* Row 1: Search + Open Now + Sort */}
+      <div className="max-w-7xl mx-auto space-y-2">
+        {/* Row 1: Search + Open Now + Sort + Desktop View Toggle */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[140px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
@@ -81,10 +88,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               aria-label="Search spot, dish, or neighborhood"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' || e.key === 'Enter') {
+                  e.currentTarget.blur();
+                }
+              }}
               placeholder="Search spot, dish, or area..."
               className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
-            {searchQuery && (
+            {searchQuery ? (
               <button
                 type="button"
                 onClick={() => {
@@ -96,6 +108,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className="hidden lg:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700/80 rounded pointer-events-none"
+              >
+                /
+              </kbd>
             )}
           </div>
 
@@ -137,6 +156,41 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             )}
             <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
           </button>
+
+          {onViewModeChange && (
+            <div
+              role="group"
+              aria-label="Feed view"
+              className="hidden lg:inline-flex items-center rounded-lg bg-[#141923] border border-slate-700/80 p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'cards'}
+                onClick={() => onViewModeChange('cards')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  viewMode === 'cards'
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'table'}
+                onClick={() => onViewModeChange('table')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  viewMode === 'table'
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Table</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}

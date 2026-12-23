@@ -391,6 +391,63 @@ describe('VenueCard', () => {
     await rendered.unmount();
   });
 
+  it('renders inline stack breakdown pills above the fold without expanding and hides them for stale hidden venues', async () => {
+    const rendered = await renderVenueCard({
+      venue: { ...swagatVenue, bilt: { ...swagatVenue.bilt!, verified: true } },
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const pills = rendered.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(pills, 'inline stack pills render without expanding the card');
+    assert.match(pills.textContent || '', /Seated 30%/);
+    assert.match(pills.textContent || '', /Bilt 3x/);
+    assert.doesNotMatch(pills.textContent || '', /~Bilt 3x/);
+    assert.match(pills.textContent || '', /Amex Gold 4x/);
+    await rendered.unmount();
+
+    const unverifiedOmitted = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const unverifiedPills = unverifiedOmitted.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(unverifiedPills, 'inline stack pills fail closed when bilt.verified is omitted');
+    assert.match(unverifiedPills.textContent || '', /~Bilt 3x/);
+    await unverifiedOmitted.unmount();
+
+    const rentDayProxy = await renderVenueCard({
+      venue: {
+        ...directVenue,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+      },
+      userCards: defaultWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    const rentDayPills = rentDayProxy.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(rentDayPills, 'inline stack pills render for Rent Day + unverified Bilt proxy');
+    assert.match(rentDayPills.textContent || '', /~Bilt 3x/);
+    assert.match(rentDayPills.textContent || '', /Bilt Card 6x Rent Day/);
+    await rentDayProxy.unmount();
+
+    const hiddenFreshness = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      asOf: '2026-09-01',
+      now: new Date('2026-12-11T12:00:00Z'),
+      onHideVenue: () => {},
+    });
+    assert.equal(
+      hiddenFreshness.container.querySelector('[data-stack-pills="true"]'),
+      null,
+      'inline stack pills are withheld when freshness is hidden'
+    );
+    await hiddenFreshness.unmount();
+  });
+
   it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
     const bookingRequiredVenue: Venue = {
       ...swagatVenue,
