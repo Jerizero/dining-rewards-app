@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
-import type { SortMode, ViewMode } from '../src/types';
+import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
+import VenueMapView from '../src/components/VenueMapView';
+import type { FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 
 function renderFilterBar(
@@ -274,6 +276,296 @@ describe('FilterBar cuisine and rewards program options', () => {
         'Resy Rewards',
       ]);
     } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+function makeMapVenueItem(id: string, name: string, lat: number, lng: number, pct = 20): FilteredVenueItem {
+  const venue: Venue = {
+    id,
+    name,
+    neighborhood: 'Midtown',
+    address: '100 Main St, New York, NY',
+    lat,
+    lng,
+    cuisine: 'American',
+    priceRange: '$$',
+    description: `${name} test venue`,
+    hours: [],
+  };
+  return {
+    venue,
+    isOpen: true,
+    stack: {
+      type: 'inKind',
+      title: 'inKind',
+      effectiveValue: `${pct}% Back`,
+      rawPercentValue: pct,
+      directive: 'Pay via inKind',
+      recommendedCard: 'Amex Gold',
+      reasoning: 'Test',
+    },
+  };
+}
+
+describe('VenueMapView review fixes & MapErrorBoundary', () => {
+  it('fits active filtered venues instead of saved userLocation when opening Map', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const uesVenue = makeMapVenueItem('ues-1', 'Upper East Spot', 40.774, -73.956, 25);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[uesVenue]}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={{ lat: 40.65, lng: -73.95 }}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="ues"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const pin = container.querySelector('button[aria-label="Upper East Spot, 25% back"]');
+      assert.ok(pin, 'filtered venue pin is visible even when saved userLocation is far away');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('reruns initial fit once after first real viewport measurement on narrow screens', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const wideVenues = [
+      makeMapVenueItem('west-spot', 'West Side Spot', 40.74, -74.005, 18),
+      makeMapVenueItem('east-spot', 'East Side Spot', 40.74, -73.972, 22),
+    ];
+    const origGetBCR = window.HTMLElement.prototype.getBoundingClientRect;
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.getAttribute('role') === 'region') {
+        return { width: 375, height: 500, top: 0, left: 0, right: 375, bottom: 500, x: 0, y: 0, toJSON: () => {} } as DOMRect;
+      }
+      return origGetBCR.call(this);
+    };
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={wideVenues}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="wide"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const westPin = container.querySelector<HTMLButtonElement>('button[aria-label="West Side Spot, 18% back"]');
+      const eastPin = container.querySelector<HTMLButtonElement>('button[aria-label="East Side Spot, 22% back"]');
+      assert.ok(westPin && eastPin, 'both widely spaced pins render inside the 375px viewport');
+      const westLeft = parseFloat(westPin.style.left);
+      const eastLeft = parseFloat(eastPin.style.left);
+      assert.ok(westLeft >= 0 && westLeft <= 375, `west pin left (${westLeft}) fits within 375px width`);
+      assert.ok(eastLeft >= 0 && eastLeft <= 375, `east pin left (${eastLeft}) fits within 375px width`);
+    } finally {
+      window.HTMLElement.prototype.getBoundingClientRect = origGetBCR;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('opens a venue list when clicking a same-coordinate cluster so every co-located venue is selectable', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const sameBuilding = [
+      makeMapVenueItem('bldg-1', 'Floor One Bistro', 40.758, -73.9855, 28),
+      makeMapVenueItem('bldg-2', 'Rooftop Lounge', 40.758, -73.9855, 19),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={sameBuilding}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="bldg"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const clusterBtn = container.querySelector('button[aria-label="Cluster of 2 spots"]');
+      assert.ok(clusterBtn, 'same-coordinate venues stay clustered');
+
+      await act(async () => {
+        clusterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const listRegion = container.querySelector('[aria-label="2 spots at this location"]');
+      assert.ok(listRegion, 'clicking same-coordinate cluster opens venue list');
+      const items = Array.from(listRegion.querySelectorAll('ul button'));
+      assert.equal(items.length, 2, 'lists both co-located venues');
+
+      await act(async () => {
+        items[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Rooftop Lounge"]'), 'second co-located venue is selectable');
+
+      const backBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Back to 2 spots here')
+      );
+      assert.ok(backBtn, 'preview card offers Back to 2 spots here button');
+      await act(async () => {
+        backBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('[aria-label="2 spots at this location"]'), 'returns to co-located list');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('reports area-filtered spot count up via onAreaCountChange and clears drag when buttons === 0', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const reportedCounts: Array<number | null> = [];
+    const venues = [
+      makeMapVenueItem('center-spot', 'Center Spot', 40.728, -73.994, 24),
+      makeMapVenueItem('far-spot', 'Far Bronx Spot', 40.88, -73.85, 16),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={venues}
+            totalCatalogCount={2}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="all"
+            onAreaCountChange={(count) => reportedCounts.push(count)}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      // Simulate pointerdown then pointermove with buttons === 0 (released outside): should NOT pan or show Search this area
+      const canvas = container.querySelector('[role="region"]')!;
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 0, clientX: 250, clientY: 250 }));
+      });
+      const searchAreaAfterReleasedDrag = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Search this area')
+      );
+      assert.equal(searchAreaAfterReleasedDrag, undefined, 'pointermove with buttons === 0 clears drag without panning');
+
+      // Zoom in to trigger Search this area, then apply and clear
+      const zoomInBtn = container.querySelector('button[aria-label="Zoom in"]')!;
+      await act(async () => {
+        zoomInBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const searchAreaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Search this area')
+      );
+      assert.ok(searchAreaBtn, 'Search this area appears after zooming');
+      await act(async () => {
+        searchAreaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(reportedCounts[reportedCounts.length - 1], 1, 'reports 1 venue in zoomed map area');
+
+      const clearAreaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('1 in area')
+      );
+      assert.ok(clearAreaBtn, 'shows 1 in area pill');
+      await act(async () => {
+        clearAreaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(reportedCounts[reportedCounts.length - 1], null, 'clears reported area count when pill is dismissed');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('MapErrorBoundary contains map chunk load errors and offers Return to List and Reload', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let returnedToList = 0;
+    let reloaded = 0;
+    const origError = console.error;
+    console.error = () => {};
+
+    function BrokenMap(): React.ReactElement {
+      throw new Error('Failed to fetch dynamically imported module');
+    }
+
+    try {
+      await act(async () =>
+        root.render(
+          <MapErrorBoundary
+            onReturnToList={() => { returnedToList += 1; }}
+            onReload={() => { reloaded += 1; }}
+          >
+            <BrokenMap />
+          </MapErrorBoundary>
+        )
+      );
+
+      const alert = container.querySelector('[role="alert"]');
+      assert.ok(alert, 'renders contained error alert');
+      assert.match(alert.textContent ?? '', /Couldn't load the map/);
+
+      const buttons = Array.from(alert.querySelectorAll('button'));
+      const listBtn = buttons.find((b) => b.textContent?.includes('Return to List'));
+      const reloadBtn = buttons.find((b) => b.textContent?.includes('Reload'));
+      assert.ok(listBtn && reloadBtn, 'offers both Return to List and Reload actions');
+
+      await act(async () => {
+        reloadBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(reloaded, 1);
+
+      await act(async () => {
+        listBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(returnedToList, 1);
+    } finally {
+      console.error = origError;
       await act(async () => root.unmount());
       container.remove();
     }

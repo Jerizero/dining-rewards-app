@@ -9,6 +9,7 @@ import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
+import { MapErrorBoundary } from './components/MapErrorBoundary';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
@@ -96,6 +97,7 @@ export const App: React.FC = () => {
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
@@ -698,6 +700,12 @@ export const App: React.FC = () => {
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   useStickyChromeOffset(stickyChromeRef);
   const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
+  const hasActiveMapFilters =
+    deferredSearchQuery.trim() !== '' ||
+    selectedCuisine !== 'All' ||
+    selectedNeighborhood !== 'All' ||
+    platformFilter !== 'all' ||
+    openNowOnly;
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -767,9 +775,16 @@ export const App: React.FC = () => {
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             {viewMode === 'map' ? (
-              <>
-                Showing <strong className="text-zinc-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
-              </>
+              mapAreaCount !== null ? (
+                <>
+                  Showing <strong className="text-zinc-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
+                  <strong className="text-zinc-200">{filteredVenues.length.toLocaleString()}</strong> spots in map area ·
+                </>
+              ) : (
+                <>
+                  Showing <strong className="text-zinc-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
+                </>
+              )
             ) : (
               <>
                 Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
@@ -846,30 +861,34 @@ export const App: React.FC = () => {
             resetFiltersButtonRef={resetFiltersButtonRef}
           />
         ) : viewMode === 'map' ? (
-          <Suspense
-            fallback={
-              <div
-                role="status"
-                aria-live="polite"
-                className="w-full h-[calc(100dvh-14.5rem)] min-h-[460px] sm:min-h-[540px] rounded-xl border border-slate-800 bg-[#0b111c] flex items-center justify-center text-xs text-slate-400"
-              >
-                Loading interactive map...
-              </div>
-            }
-          >
-            <VenueMapView
-              venues={filteredVenues}
-              totalCatalogCount={VENUES.length}
-              userLocation={userLocation}
-              userCards={cards}
-              isRentDay={isRentDay}
-              filterKey={mapFilterKey}
-              onHideVenue={handleHideVenue}
-              onFlagVenue={handleFlagVenue}
-              onShowDetails={handleShowDetails}
-              onSwitchToList={() => setViewMode('list')}
-            />
-          </Suspense>
+          <MapErrorBoundary onReturnToList={() => setViewMode('list')}>
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="w-full h-[calc(100dvh-14.5rem)] min-h-[460px] sm:min-h-[540px] rounded-xl border border-slate-800 bg-[#0b111c] flex items-center justify-center text-xs text-slate-400"
+                >
+                  Loading interactive map...
+                </div>
+              }
+            >
+              <VenueMapView
+                venues={filteredVenues}
+                totalCatalogCount={VENUES.length}
+                hasActiveFilters={hasActiveMapFilters}
+                userLocation={userLocation}
+                userCards={cards}
+                isRentDay={isRentDay}
+                filterKey={mapFilterKey}
+                onAreaCountChange={setMapAreaCount}
+                onHideVenue={handleHideVenue}
+                onFlagVenue={handleFlagVenue}
+                onShowDetails={handleShowDetails}
+                onSwitchToList={() => setViewMode('list')}
+              />
+            </Suspense>
+          </MapErrorBoundary>
         ) : (
           <div className="space-y-3.5">
             {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (

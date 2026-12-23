@@ -449,8 +449,34 @@ test('clusterVenues clusters all 3,444 catalog venues cleanly with exact total c
   assert.equal(totalAtCity, items.length, 'sum of cluster counts and points equals exact filtered total');
 
   const streetZoom = clusterVenues(items, 16);
-  assert.equal(streetZoom.length, items.length, 'zoom >= 16 expands all venues into individual points');
-  assert.ok(streetZoom.every((entry) => entry.type === 'point'));
+  const totalAtStreet = streetZoom.reduce((sum, entry) => sum + (entry.type === 'cluster' ? entry.count : 1), 0);
+  assert.equal(totalAtStreet, items.length, 'zoom >= 16 conserves exact total count across points and co-located clusters');
+  assert.ok(
+    streetZoom.every(
+      (entry) =>
+        entry.type === 'point' ||
+        (entry.bounds.north - entry.bounds.south < 1e-6 && entry.bounds.east - entry.bounds.west < 1e-6)
+    ),
+    'zoom >= 16 only keeps venues with identical coordinates clustered'
+  );
+});
+
+test('clusterVenues keeps venues with identical coordinates clustered at max zoom while separating distinct coordinates', () => {
+  const items = [
+    { venue: { id: 'same-1', lat: 40.758, lng: -73.9855 }, stack: { rawPercentValue: 30 } },
+    { venue: { id: 'same-2', lat: 40.758, lng: -73.9855 }, stack: { rawPercentValue: 20 } },
+    { venue: { id: 'other', lat: 40.759, lng: -73.9845 }, stack: { rawPercentValue: 15 } },
+  ];
+
+  const atZoom16 = clusterVenues(items, 16);
+  assert.equal(atZoom16.length, 2);
+  const cluster = atZoom16.find((entry) => entry.type === 'cluster');
+  const point = atZoom16.find((entry) => entry.type === 'point');
+  assert.ok(cluster && cluster.type === 'cluster', 'identical coordinates stay clustered at zoom 16');
+  assert.equal(cluster.count, 2);
+  assert.equal(cluster.bounds.south, cluster.bounds.north);
+  assert.equal(cluster.bounds.west, cluster.bounds.east);
+  assert.ok(point && point.type === 'point' && point.id === 'other', 'distinct coordinate renders as individual point');
 });
 
 test('clusterVenues keeps selectedVenueId as a standalone point and expands on zoom', () => {

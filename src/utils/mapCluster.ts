@@ -184,18 +184,22 @@ export function clusterVenues<T extends ClusterableVenueItem>(
     type: 'point', id: item.venue.id, lat: item.venue.lat, lng: item.venue.lng, item, maxPercent: item.stack.rawPercentValue,
   });
 
-  if (zoom >= unclusterZoom) return items.map(toPoint);
-
   const buckets = new Map<string, T[]>();
   const standalone: MapClusterItem<T>[] = [];
+  const exactOnly = zoom >= unclusterZoom;
 
   for (const item of items) {
     if (selectedVenueId && item.venue.id === selectedVenueId) {
       standalone.push(toPoint(item));
       continue;
     }
-    const { x, y } = latLngToWorldPx(item.venue.lat, item.venue.lng, zoom);
-    const key = `${Math.floor(x / cellSizePx)}:${Math.floor(y / cellSizePx)}`;
+    let key: string;
+    if (exactOnly) {
+      key = `${item.venue.lat.toFixed(6)},${item.venue.lng.toFixed(6)}`;
+    } else {
+      const { x, y } = latLngToWorldPx(item.venue.lat, item.venue.lng, zoom);
+      key = `${Math.floor(x / cellSizePx)}:${Math.floor(y / cellSizePx)}`;
+    }
     const bucket = buckets.get(key);
     if (bucket) bucket.push(item);
     else buckets.set(key, [item]);
