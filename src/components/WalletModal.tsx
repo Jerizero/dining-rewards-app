@@ -22,13 +22,16 @@ interface WalletModalProps {
 const DEFAULT_ENABLED_PROGRAMS: ReadonlySet<DiningProgram> = new Set<DiningProgram>(ALL_DINING_PROGRAMS);
 const NOOP = () => {};
 
-const POINT_TYPES: PointType[] = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
   { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
   { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Cash Back': 1.0 } },
   { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Cash Back': 1.0 } },
 ];
+
+const PRIMARY_BLUE_BUTTON_CLASSES =
+  'rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
 
 function formatCpp(cpp: number): string {
   return Number.isInteger(cpp * 10) ? cpp.toFixed(1) : cpp.toFixed(2);
@@ -410,7 +413,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors"
+                    className={`px-3 py-1.5 ${PRIMARY_BLUE_BUTTON_CLASSES}`}
                   >
                     Add Card
                   </button>
@@ -506,7 +509,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white text-xs shadow-sm transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className={`px-5 py-2 shadow-sm ${PRIMARY_BLUE_BUTTON_CLASSES}`}
           >
             Done
           </button>
