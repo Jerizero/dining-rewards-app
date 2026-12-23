@@ -42,6 +42,7 @@ import {
 import { Utensils, RotateCcw, X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
@@ -107,7 +108,7 @@ export const App: React.FC = () => {
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
-  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds());
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
   const undoActionIdRef = useRef(0);
@@ -135,10 +136,11 @@ export const App: React.FC = () => {
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
-  const activeCardCount = useMemo(
-    () => cards.filter((c) => c.enabled !== false).length,
+  const activeCards = useMemo(
+    () => cards.filter((c) => c.enabled !== false),
     [cards]
   );
+  const activeCardCount = activeCards.length;
   const hasBiltCard = useMemo(
     () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
     [cards]
@@ -262,7 +264,7 @@ export const App: React.FC = () => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
-        setHiddenIds(getHiddenVenueIds());
+        setHiddenIds(getHiddenVenueIds(KNOWN_VENUE_IDS));
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -287,29 +289,34 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('storage', handleStorage);
   }, [applyViewStateFromStorage]);
 
+  const updateViewField = <K extends ViewStateField>(
+    field: K,
+    setter: (value: PersistedViewState[K]) => void,
+    value: PersistedViewState[K],
+    extraDelta?: Parameters<typeof saveViewState>[0]
+  ) => {
+    syncStaleViewStateBeforeWrite([field]);
+    setter(value);
+    persistViewDelta([field], {
+      ...extraDelta,
+      [field]: value,
+    } as Parameters<typeof saveViewState>[0]);
+  };
+
   const handleSearchChange = (value: string) => {
-    syncStaleViewStateBeforeWrite(['searchQuery']);
-    setSearchQuery(value);
-    persistViewDelta(['searchQuery'], { searchQuery: value });
+    updateViewField('searchQuery', setSearchQuery, value);
   };
 
   const handleCuisineChange = (value: CuisineType) => {
-    syncStaleViewStateBeforeWrite(['selectedCuisine']);
-    setSelectedCuisine(value);
-    persistViewDelta(['selectedCuisine'], { selectedCuisine: value });
+    updateViewField('selectedCuisine', setSelectedCuisine, value);
   };
 
   const handleNeighborhoodChange = (value: Neighborhood) => {
-    syncStaleViewStateBeforeWrite(['selectedNeighborhood']);
-    setSelectedNeighborhood(value);
-    persistViewDelta(['selectedNeighborhood'], { selectedNeighborhood: value });
+    updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
   };
 
   const handleToggleOpenNow = () => {
-    syncStaleViewStateBeforeWrite(['openNowOnly']);
-    const next = !openNowOnly;
-    setOpenNowOnly(next);
-    persistViewDelta(['openNowOnly'], { openNowOnly: next });
+    updateViewField('openNowOnly', setOpenNowOnly, !openNowOnly);
   };
 
   const handleSelectedPlatformsChange = (value: string[]) => {
@@ -319,69 +326,50 @@ export const App: React.FC = () => {
   };
 
   const handlePlatformMatchModeChange = (value: PlatformMatchMode) => {
-    syncStaleViewStateBeforeWrite(['platformMatchMode']);
-    setPlatformMatchMode(value);
-    persistViewDelta(['platformMatchMode'], { platformMatchMode: value });
+    updateViewField('platformMatchMode', setPlatformMatchMode, value);
   };
 
   const handleToggleStackableOnly = () => {
-    syncStaleViewStateBeforeWrite(['stackableOnly']);
-    const next = !stackableOnly;
-    setStackableOnly(next);
-    persistViewDelta(['stackableOnly'], { stackableOnly: next });
+    updateViewField('stackableOnly', setStackableOnly, !stackableOnly);
   };
 
   const handleToggleRentDay = () => {
-    const dateKey = getLocalDateKey();
-    syncStaleViewStateBeforeWrite(['isRentDay']);
-    const next = !isRentDay;
-    setIsRentDay(next);
-    persistViewDelta(['isRentDay'], { isRentDay: next, rentDayDate: dateKey });
+    updateViewField('isRentDay', setIsRentDay, !isRentDay, {
+      rentDayDate: getLocalDateKey(),
+    });
   };
 
   // Save cards to storage
-  const handleToggleCard = (cardId: string) => {
+  const updateWalletCards = (transform: (prev: CardProfile[]) => CardProfile[]) => {
     setCards((prev) => {
-      const updated = prev.map((c) =>
-        c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
-      );
+      const updated = transform(prev);
       saveWalletCards(updated);
       return updated;
     });
     markWalletConfirmed();
     setWalletConfirmed(true);
+  };
+
+  const handleToggleCard = (cardId: string) => {
+    updateWalletCards((prev) =>
+      prev.map((c) =>
+        c.id === cardId ? { ...c, enabled: c.enabled === false ? true : false } : c
+      )
+    );
   };
 
   const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
-    setCards((prev) => {
-      const updated = prev.map((c) =>
-        c.id === cardId ? { ...c, diningMultiplier: multiplier } : c
-      );
-      saveWalletCards(updated);
-      return updated;
-    });
-    markWalletConfirmed();
-    setWalletConfirmed(true);
+    updateWalletCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, diningMultiplier: multiplier } : c))
+    );
   };
 
   const handleAddCustomCard = (card: CardProfile) => {
-    setCards((prev) => {
-      const updated = [...prev, card];
-      saveWalletCards(updated);
-      return updated;
-    });
-    markWalletConfirmed();
-    setWalletConfirmed(true);
+    updateWalletCards((prev) => [...prev, card]);
   };
 
   const handleDeleteCustomCard = (cardId: string) => {
-    setCards((prev) => {
-      const updated = prev.filter((c) => c.id !== cardId);
-      saveWalletCards(updated);
-      return updated;
-    });
-    markWalletConfirmed();
-    setWalletConfirmed(true);
+    updateWalletCards((prev) => prev.filter((c) => c.id !== cardId));
   };
 
   const handleUpdateValuations = (next: PointValuations) => {
@@ -422,17 +410,13 @@ export const App: React.FC = () => {
           setUserLocation(outcome.userLocation);
         }
         if (isCurrent) {
-          syncStaleViewStateBeforeWrite(['sortMode']);
-          setSortMode('closest');
-          persistViewDelta(['sortMode'], { sortMode: 'closest' });
+          updateViewField('sortMode', setSortMode, 'closest');
           setLocationNotice(null);
         }
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
           setUserLocation(null);
-          syncStaleViewStateBeforeWrite(['sortMode']);
-          setSortMode('top-reward');
-          persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+          updateViewField('sortMode', setSortMode, 'top-reward');
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
@@ -450,9 +434,7 @@ export const App: React.FC = () => {
     locationRequestIdRef.current += 1;
     clearLocationEpochRef.current += 1;
     setUserLocation(null);
-    syncStaleViewStateBeforeWrite(['sortMode']);
-    setSortMode('top-reward');
-    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+    updateViewField('sortMode', setSortMode, 'top-reward');
     setLocationNotice(null);
   };
 
@@ -462,9 +444,7 @@ export const App: React.FC = () => {
       return;
     }
     if (userLocation !== null) {
-      syncStaleViewStateBeforeWrite(['sortMode']);
-      setSortMode('closest');
-      persistViewDelta(['sortMode'], { sortMode: 'closest' });
+      updateViewField('sortMode', setSortMode, 'closest');
       setLocationNotice(null);
       return;
     }
@@ -479,9 +459,7 @@ export const App: React.FC = () => {
     if (nextMode === 'closest') {
       setLocationNotice(null);
     }
-    syncStaleViewStateBeforeWrite(['sortMode']);
-    setSortMode(nextMode);
-    persistViewDelta(['sortMode'], { sortMode: nextMode });
+    updateViewField('sortMode', setSortMode, nextMode);
   };
 
   const handleResetFilters = () => {
@@ -734,7 +712,7 @@ export const App: React.FC = () => {
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
-          hiddenCount={hiddenIds.length}
+          hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
@@ -776,6 +754,7 @@ export const App: React.FC = () => {
       >
         {!walletConfirmed && (
           <WalletOnboardingBanner
+            cards={activeCards}
             onCustomize={() => setIsWalletOpen(true)}
             onConfirmDefaults={handleConfirmWalletDefaults}
           />
