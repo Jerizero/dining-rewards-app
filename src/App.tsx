@@ -12,7 +12,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -577,8 +577,8 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // Open now check (single Date per filter pass)
-      const isOpen = isOpenNow(venue.hours, now);
+      // Open now check (single Date per filter pass; exclude unverified placeholder hours)
+      const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
       const distance = userLocation
@@ -626,7 +626,8 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      VENUE_SEARCH_TEXT
+      VENUE_SEARCH_TEXT,
+      (venue, currentNow) => !hasEstimatedHours(venue) && isOpenNow(venue.hours, currentNow)
     );
   }, [
     filteredVenues.length,
@@ -790,7 +791,7 @@ export const App: React.FC = () => {
               {openNowOnly && (
                 <span className="text-emerald-400 font-bold flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                  Open Now
+                  Open Now · Verified hours only
                 </span>
               )}
             </div>
@@ -851,6 +852,7 @@ export const App: React.FC = () => {
                 stack={stack}
                 higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
+                now={now}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
@@ -900,6 +902,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        now={now}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}

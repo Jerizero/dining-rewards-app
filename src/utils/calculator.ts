@@ -348,6 +348,57 @@ export function isOpenNow(hours: OperatingHours[], date: Date = new Date()): boo
   return false;
 }
 
+const PLACEHOLDER_OPEN_HOURS = new Set([11, 11.5, 12]);
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+const DAY_NAMES: Record<number, string> = {
+  0: 'Sun',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+};
+const TEMPLATE_ECHO_RE = /\boffering signature .+ fare\.\s*Rated\s+\d/i;
+
+export function hasEstimatedHours(venue: Pick<Venue, 'hours' | 'hoursEstimated'>): boolean {
+  if (typeof venue.hoursEstimated === 'boolean') return venue.hoursEstimated;
+  if (!venue.hours || venue.hours.length !== 1) return false;
+  const schedule = venue.hours[0];
+  return (
+    Array.isArray(schedule.days) &&
+    new Set(schedule.days).size === 7 &&
+    PLACEHOLDER_OPEN_HOURS.has(schedule.openHour) &&
+    schedule.closeHour === 23
+  );
+}
+
+function formatDayRanges(days: number[]): string {
+  const present = new Set(days);
+  const ordered = DAY_ORDER.filter((d) => present.has(d));
+  if (ordered.length === 0) return '';
+  if (ordered.length === 7) return 'Daily';
+
+  const ranges: string[] = [];
+  let start = 0;
+  while (start < ordered.length) {
+    let end = start;
+    while (
+      end + 1 < ordered.length &&
+      DAY_ORDER.indexOf(ordered[end + 1]) === DAY_ORDER.indexOf(ordered[end]) + 1
+    ) {
+      end += 1;
+    }
+    ranges.push(
+      start === end
+        ? DAY_NAMES[ordered[start]]
+        : `${DAY_NAMES[ordered[start]]}–${DAY_NAMES[ordered[end]]}`
+    );
+    start = end + 1;
+  }
+  return ranges.join(', ');
+}
+
 export function formatHours(hours: OperatingHours[]): string {
   if (!hours || hours.length === 0) return 'Hours variable';
   const first = hours[0];
@@ -360,6 +411,61 @@ export function formatHours(hours: OperatingHours[]): string {
     return `${displayHour}:${min < 10 ? '0' : ''}${min} ${period}`;
   };
   return `${fmt(first.openHour)} to ${fmt(first.closeHour)}`;
+}
+
+export function formatSchedule(hours: OperatingHours[]): string {
+  if (!hours || hours.length === 0) return 'Hours variable';
+  return hours
+    .map((schedule) => {
+      const timeRange = formatHours([schedule]);
+      const dayLabel = formatDayRanges(schedule.days || []);
+      return !dayLabel || (dayLabel === 'Daily' && hours.length === 1) ? timeRange : `${dayLabel} ${timeRange}`;
+    })
+    .join(' · ');
+}
+
+export function isTemplateEcho(description?: string): boolean {
+  return TEMPLATE_ECHO_RE.test(description || '');
+}
+
+export function sanitizeVenueDescription(description?: string): string {
+  let text = (description || '').trim();
+  if (!text || isTemplateEcho(text)) return '';
+
+  // Strip unmatched leading double or curly opening quotes
+  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
+    text = text.slice(1).trimStart();
+  }
+  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
+    text = text.slice(1).trimStart();
+  }
+
+  // Collapse four or more trailing dots (e.g. "Kitchen....") to a single period
+  if (/\.{4,}$/.test(text)) {
+    text = text.replace(/\.{4,}$/, '.');
+  } else if (text.endsWith('...')) {
+    const body = text.slice(0, -3);
+    const trimmedBody = body.trimEnd();
+    if (/[.!?]["”']?$/.test(trimmedBody)) {
+      text = trimmedBody;
+    } else if (body.length >= 145) {
+      // Hard 150-char slice: drop trailing partial word if slice did not end on whitespace
+      let clean = /\S$/.test(body) && /\s/.test(body) ? body.replace(/\s+\S+$/, '') : body;
+      clean = clean.replace(/[\s,;:–—\-("“']+$/, '');
+      text = /[.!?]["”']?$/.test(clean) ? clean : `${clean}...`;
+    } else {
+      text = `${trimmedBody}...`;
+    }
+  }
+
+  // Strip any remaining unmatched leading quote exposed after truncation cleanup
+  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
+    text = text.slice(1).trimStart();
+  }
+  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
+    text = text.slice(1).trimStart();
+  }
+  return text;
 }
 
 export function calculateDistance(

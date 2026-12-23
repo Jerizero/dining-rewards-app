@@ -1,8 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
-import { getEditorialDescription } from '../utils/description';
+import { isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel } from '../utils/calculator';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -43,7 +42,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   if (!venue) return null;
 
-  const open = isOpenNow(venue.hours);
+  const estimatedHours = hasEstimatedHours(venue);
+  const open = estimatedHours ? false : isOpenNow(venue.hours, now);
+  const editorialDesc = sanitizeVenueDescription(venue.description);
   const freshness = venueFreshnessState(venue, asOf, now);
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
@@ -52,7 +53,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
-  const editorialDesc = getEditorialDescription(venue.description);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
   const termsLine = venueRewardTermsLine(venue, asOf, now);
@@ -160,11 +160,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Status + hours */}
-          <div className="flex items-center gap-2 text-xs">
-            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
-              <Clock className="w-3.5 h-3.5" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
-            </span>
-            <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            {estimatedHours ? (
+              <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                Hours unverified
+              </span>
+            ) : (
+              <>
+                <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
+                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
+                </span>
+                <span className="text-text-muted-neutral">{formatSchedule(venue.hours)}</span>
+              </>
+            )}
             {venue.rating !== undefined && (
               <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto tabular-nums">
                 <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> {venue.rating}
