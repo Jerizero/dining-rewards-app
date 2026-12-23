@@ -13,7 +13,18 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import {
+  isOpenNow,
+  formatHours,
+  formatDistance,
+  calculateBestStack,
+  getPlatformDisplayName,
+  formatPercent,
+  formatStackEquation,
+  formatMarginLabel,
+  formatSeatedRateRange,
+  buildGoogleMapsSearchUrl,
+} from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -65,7 +76,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     },
   } = evaluateVenueFreshness(venue, asOf, now);
   const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildGoogleMapsSearchUrl(venue);
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
@@ -485,16 +496,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </span>
           )}
 
-          {seatedVisible && venue.seated && (() => {
-            const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-            const max = venue.seated.maxRewardPercentage;
-            const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
-            return (
-              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-                Seated {rateLabel}
-              </span>
-            );
-          })()}
+          {seatedVisible && venue.seated && (
+            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
+              Seated {formatSeatedRateRange(venue.seated)}
+            </span>
+          )}
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = venue.bilt.verified === false;

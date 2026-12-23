@@ -13,6 +13,8 @@ import {
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
+  formatSeatedRateRange,
+  buildGoogleMapsSearchUrl,
   formatStackEquation,
   getPointCpp,
 } from '../src/utils/calculator';
@@ -1746,7 +1748,9 @@ import {
   effectiveVerifiedAt,
   evaluateVenueFreshness,
   formatAsOf,
+  getVisibleOffers,
   isOfferExpired,
+  isOfferVisible,
   offerFreshnessState,
   venueFreshnessState,
   venueRewardTermsLine,
@@ -2873,6 +2877,91 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('isOfferVisible and getVisibleOffers evaluate availability, expiry, and staleness consistently', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const freshAsOf = '2026-12-06';
+
+  assert.equal(isOfferVisible(undefined, freshAsOf, now), false);
+  assert.equal(isOfferVisible({ available: false }, freshAsOf, now), false);
+  assert.equal(isOfferVisible({ available: true }, freshAsOf, now), true);
+  assert.equal(isOfferVisible({ available: true, verifiedAt: '2026-11-10' }, freshAsOf, now), true); // muted (32d)
+  assert.equal(isOfferVisible({ available: true, verifiedAt: '2026-10-01' }, freshAsOf, now), false); // stale (>45d)
+  assert.equal(isOfferVisible({ available: true, expiresAt: '2026-12-11' }, freshAsOf, now), false); // expired
+  assert.equal(isOfferVisible({ available: true, expiresAt: '2026-12-12' }, freshAsOf, now), true); // expires end of today
+
+  const mixedVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, verifiedAt: '2026-11-15' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: false, flyEarn: 100 },
+    resyRewards: { available: true, bonusMultiplier: 4, verifiedAt: '2026-09-01' },
+  };
+  assert.deepEqual(getVisibleOffers(mixedVenue, freshAsOf, now), {
+    inKind: false,
+    seated: true,
+    bilt: true,
+    blackbird: false,
+    resyRewards: false,
+  });
+});
+
+test('formatSeatedRateRange formats single-rate and base-to-max Seated offers identically', () => {
+  assert.equal(formatSeatedRateRange({ rewardPercentage: 15 }), '15%');
+  assert.equal(
+    formatSeatedRateRange({ rewardPercentage: 10, baseRewardPercentage: 12 }),
+    '12%'
+  );
+  assert.equal(
+    formatSeatedRateRange({ rewardPercentage: 10, baseRewardPercentage: 10, maxRewardPercentage: 30 }),
+    '10% to 30%'
+  );
+  assert.equal(
+    formatSeatedRateRange({ rewardPercentage: 15, maxRewardPercentage: 15 }),
+    '15%'
+  );
+  assert.equal(
+    formatSeatedRateRange({ rewardPercentage: 20, baseRewardPercentage: 20, maxRewardPercentage: 10 }),
+    '20%'
+  );
+});
+
+test('buildGoogleMapsSearchUrl builds encoded Google Maps search URLs', () => {
+  assert.equal(
+    buildGoogleMapsSearchUrl({ name: 'Test Bistro', address: '123 Bleecker St' }),
+    'https://www.google.com/maps/search/?api=1&query=Test%20Bistro%20123%20Bleecker%20St'
+  );
+  assert.equal(
+    buildGoogleMapsSearchUrl({ name: "L'Artusi & Bar", address: '228 W 10th St, New York, NY' }),
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("L'Artusi & Bar 228 W 10th St, New York, NY")}`
+  );
+});
+
+test('rewardTermsLine and venueRewardTermsLine preserve fresh, muted, stale, and expired wording', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  assert.equal(
+    rewardTermsLine('2026-12-06', [], now),
+    'Reward terms as of Dec 6, 2026'
+  );
+  assert.equal(
+    rewardTermsLine('2026-11-10', ['inKind', 'Bilt'], now),
+    'Reward terms as of Nov 10, 2026 (may be stale - re-verify) · inKind / Bilt'
+  );
+  assert.equal(
+    rewardTermsLine('2026-09-01', ['Seated'], now),
+    'Reward terms last verified Sep 1, 2026 - too stale to show. Re-verify before relying. · Seated'
+  );
+
+  const expiredOnlyVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
+  };
+  assert.equal(
+    venueRewardTermsLine(expiredOnlyVenue, '2026-12-06', now),
+    'Reward terms expired (last verified Dec 6, 2026) - too stale to show. Re-verify before relying. · inKind'
+  );
 });
 
 test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {

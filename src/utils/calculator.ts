@@ -1,6 +1,6 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, SeatedReward, StackBreakdownLayer } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
+import { freshnessState, getVisibleOffers, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 import { validateHttpUrl } from './nextActions';
 
 export interface WalletContext {
@@ -77,9 +77,8 @@ function buildVenueConflicts(
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
-  const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
-    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  return buildVenueConflicts(venue, active(venue.inKind), active(venue.bilt), active(venue.seated));
+  const { inKind: hasInKind, bilt: hasBilt, seated: hasSeated } = getVisibleOffers(venue, asOf, now);
+  return buildVenueConflicts(venue, hasInKind, hasBilt, hasSeated);
 }
 
 /**
@@ -395,6 +394,17 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
+export function formatSeatedRateRange(
+  seated: Pick<SeatedReward, 'rewardPercentage' | 'baseRewardPercentage' | 'maxRewardPercentage'>
+): string {
+  const base = seated.baseRewardPercentage ?? seated.rewardPercentage;
+  const max = seated.maxRewardPercentage;
+  return max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+}
+
+export function buildGoogleMapsSearchUrl(venue: Pick<Venue, 'name' | 'address'>): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue.name} ${venue.address}`)}`;
+}
 export interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
@@ -645,9 +655,9 @@ export function calculateRankedStacks(
   // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining + Blackbird check-in!)
   if (seatedActive && venue.seated) {
     const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-    const maxReward = venue.seated.maxRewardPercentage;
-    const hasRange = maxReward !== undefined && maxReward > baseReward;
-    const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
+    const maxReward = venue.seated.maxRewardPercentage ?? baseReward;
+    const hasRange = maxReward > baseReward;
+    const rateDisplay = formatSeatedRateRange(venue.seated);
     const stackBilt = biltDiningBonusPts > 0;
     const stackBlackbird = blackbirdFlyPct > 0;
     const biltIsProxy = venue.bilt?.verified === false;
