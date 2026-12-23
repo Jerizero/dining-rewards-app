@@ -238,7 +238,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       ) : (
                         <button
                           type="button"
-                          aria-label={`Edit ${card.name} dining multiplier (${card.diningMultiplier}x)`}
+                          aria-label={`${card.diningMultiplier}x, edit ${card.name} dining multiplier`}
                           onClick={() => {
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
