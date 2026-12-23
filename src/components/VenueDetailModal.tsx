@@ -50,7 +50,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now }), freshness);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
   const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
