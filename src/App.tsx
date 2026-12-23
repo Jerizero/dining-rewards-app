@@ -226,6 +226,8 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     return () => { cancelled = true; };
   }, [venues, catalogReloadSeq, catalogLoader]);
 
+  // Restore saved neighborhood once catalog options load; saveViewState merges partial deltas,
+  // so changing other filters while loading preserves selectedNeighborhood in localStorage.
   useEffect(() => {
     if (venues === null || hasRestoredNeighborhoodRef.current) return;
     hasRestoredNeighborhoodRef.current = true;

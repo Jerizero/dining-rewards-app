@@ -1,6 +1,11 @@
 import { CardProfile } from '../types';
 
-/** Date the venue catalog's reward terms were last verified/refreshed. */
+/**
+ * Date the venue catalog's reward terms were last verified/refreshed, matching the
+ * last real change to venues.json. The catalog generator (scripts/generate_full_catalog.cjs)
+ * and any manual refresh MUST bump this constant; the freshness line on every card
+ * (JER-788) reads it. Never bump without an actual data pass - it is a claim, not a timer.
+ */
 export const CATALOG_AS_OF = '2026-12-06';
 
 export const USER_CARDS: CardProfile[] = [

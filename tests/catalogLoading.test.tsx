@@ -106,4 +106,37 @@ describe('Async venue catalog loading', () => {
       await v2.unmount();
     }
   });
+
+  it('preserves a saved neighborhood in UI and storage when another filter changes during loading', async () => {
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ selectedNeighborhood: 'SoHo' }));
+    const deferred = createDeferred<Venue[]>();
+    const view = await mountApp(() => deferred.promise);
+    try {
+      const searchInput = view.container.querySelector<HTMLInputElement>('input[type="text"]');
+      assert.ok(searchInput);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(searchInput, 'Bistro');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      const openNowBtn = Array.from(view.container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find(
+        (b) => b.textContent?.trim() === 'Open'
+      );
+      assert.ok(openNowBtn);
+      await act(async () => { openNowBtn.click(); });
+
+      const midLoadStored = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) ?? '{}');
+      assert.equal(midLoadStored.selectedNeighborhood, 'SoHo');
+      assert.equal(midLoadStored.searchQuery, 'Bistro');
+      assert.equal(midLoadStored.openNowOnly, true);
+
+      await act(async () => { deferred.resolve(SAMPLE_VENUES); await deferred.promise; });
+      assert.equal(view.container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'SoHo');
+      const finalStored = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) ?? '{}');
+      assert.equal(finalStored.selectedNeighborhood, 'SoHo');
+      assert.equal(finalStored.searchQuery, 'Bistro');
+      assert.equal(finalStored.openNowOnly, true);
+    } finally {
+      await view.unmount();
+    }
+  });
 });
