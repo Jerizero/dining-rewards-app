@@ -308,12 +308,15 @@ describe('Closest toggle geolocation & unified reset', () => {
       const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
       const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
-      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
 
       await act(async () => {
         setSelectValue(cuisineSelect, 'Italian');
         setSelectValue(neighborhoodSelect, 'SoHo');
-        setSelectValue(programSelect, 'inKind');
+        programTrigger.click();
+      });
+      await act(async () => {
+        container.querySelector<HTMLInputElement>('#program-filter-popover input[type="checkbox"]')!.click();
         setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
       });
 
@@ -329,7 +332,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(searchInput.value, '');
       assert.equal(cuisineSelect.value, 'All');
       assert.equal(neighborhoodSelect.value, 'All');
-      assert.equal(programSelect.value, 'all');
+      assert.equal(programTrigger.textContent?.trim(), 'All Programs');
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
       assert.equal(getFilterBarResetButton(container), null);

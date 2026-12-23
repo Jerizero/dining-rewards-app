@@ -146,11 +146,16 @@ export const VALID_PLATFORMS = [
   'Resy Rewards',
 ] as const;
 
+export type PlatformMatchMode = 'all' | 'any';
+
 export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
+const CONCRETE_PLATFORM_SET = new Set<string>(VALID_PLATFORMS.filter((p) => p !== 'all'));
 const VALID_SORT_MODE_SET = new Set<string>(VALID_SORT_MODES);
+const sanitizeSelectedPlatforms = (raw: unknown): string[] =>
+  Array.isArray(raw) ? Array.from(new Set(raw.filter((p): p is string => typeof p === 'string' && CONCRETE_PLATFORM_SET.has(p)))) : [];
 
 export interface PersistedViewState {
   searchQuery: string;
@@ -158,6 +163,9 @@ export interface PersistedViewState {
   selectedNeighborhood: Neighborhood;
   openNowOnly: boolean;
   platformFilter: string;
+  selectedPlatforms: string[];
+  platformMatchMode: PlatformMatchMode;
+  stackableOnly: boolean;
   sortMode: SortMode;
   isRentDay: boolean;
 }
@@ -181,6 +189,9 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
     selectedNeighborhood: 'All',
     openNowOnly: false,
     platformFilter: 'all',
+    selectedPlatforms: [],
+    platformMatchMode: 'all',
+    stackableOnly: false,
     sortMode: 'top-reward',
     isRentDay: defaultIsRentDay,
   };
@@ -249,6 +260,13 @@ export function loadViewState(
     const obj = parsed as Record<string, unknown>;
     const hasTodayRentDayOverride =
       typeof obj.isRentDay === 'boolean' && obj.rentDayDate === getLocalDateKey(now);
+    const selectedPlatforms = Array.isArray(obj.selectedPlatforms)
+      ? sanitizeSelectedPlatforms(obj.selectedPlatforms)
+      : typeof obj.platformFilter === 'string' && CONCRETE_PLATFORM_SET.has(obj.platformFilter)
+        ? [obj.platformFilter]
+        : defaults.selectedPlatforms;
+    const platformMatchMode: PlatformMatchMode =
+      obj.platformMatchMode === 'any' ? 'any' : defaults.platformMatchMode;
 
     return {
       searchQuery: typeof obj.searchQuery === 'string' ? obj.searchQuery : defaults.searchQuery,
@@ -261,9 +279,14 @@ export function loadViewState(
         defaults.selectedNeighborhood,
       openNowOnly: typeof obj.openNowOnly === 'boolean' ? obj.openNowOnly : defaults.openNowOnly,
       platformFilter:
-        typeof obj.platformFilter === 'string' && VALID_PLATFORM_SET.has(obj.platformFilter)
-          ? obj.platformFilter
-          : defaults.platformFilter,
+        selectedPlatforms.length === 1
+          ? selectedPlatforms[0]
+          : typeof obj.platformFilter === 'string' && VALID_PLATFORM_SET.has(obj.platformFilter) && !Array.isArray(obj.selectedPlatforms)
+            ? obj.platformFilter
+            : defaults.platformFilter,
+      selectedPlatforms,
+      platformMatchMode,
+      stackableOnly: typeof obj.stackableOnly === 'boolean' ? obj.stackableOnly : defaults.stackableOnly,
       sortMode:
         typeof obj.sortMode === 'string' && VALID_SORT_MODE_SET.has(obj.sortMode)
           ? (obj.sortMode as SortMode)
@@ -298,15 +321,21 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
       }
     }
 
+    const normalizedPlatforms = state.selectedPlatforms !== undefined ? sanitizeSelectedPlatforms(state.selectedPlatforms) : undefined;
+    const platformPatch = normalizedPlatforms !== undefined
+      ? { selectedPlatforms: normalizedPlatforms, platformFilter: normalizedPlatforms.length === 1 ? normalizedPlatforms[0] : 'all' }
+      : state.platformFilter !== undefined
+        ? { platformFilter: state.platformFilter, selectedPlatforms: CONCRETE_PLATFORM_SET.has(state.platformFilter) ? [state.platformFilter] : [] }
+        : {};
     const payload: Record<string, unknown> = {
       ...existing,
       ...(state.searchQuery !== undefined ? { searchQuery: state.searchQuery } : {}),
       ...(state.selectedCuisine !== undefined ? { selectedCuisine: state.selectedCuisine } : {}),
-      ...(state.selectedNeighborhood !== undefined
-        ? { selectedNeighborhood: state.selectedNeighborhood }
-        : {}),
+      ...(state.selectedNeighborhood !== undefined ? { selectedNeighborhood: state.selectedNeighborhood } : {}),
       ...(state.openNowOnly !== undefined ? { openNowOnly: state.openNowOnly } : {}),
-      ...(state.platformFilter !== undefined ? { platformFilter: state.platformFilter } : {}),
+      ...platformPatch,
+      ...(state.platformMatchMode !== undefined ? { platformMatchMode: state.platformMatchMode } : {}),
+      ...(state.stackableOnly !== undefined ? { stackableOnly: state.stackableOnly } : {}),
       ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
       ...(typeof state.isRentDay === 'boolean'
         ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }

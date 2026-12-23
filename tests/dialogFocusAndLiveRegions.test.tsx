@@ -777,10 +777,14 @@ describe('Fallback focus restoration and persistent live regions', () => {
       }
 
       // Rewards platform filtering: updates counts and platform sort description
-      const programSelect = view.container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
-      assert.ok(programSelect, 'Rewards Program select renders');
+      const programTrigger = view.container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+      assert.ok(programTrigger, 'Rewards Program trigger renders');
       await act(async () => {
-        setSelectValue(programSelect, 'inKind');
+        programTrigger.click();
+      });
+      const inKindCheckbox = view.container.querySelector<HTMLInputElement>('#program-filter-popover input[type="checkbox"]')!;
+      await act(async () => {
+        inKindCheckbox.click();
       });
       const inKindTotal = VENUES.filter((v) => v.inKind?.available).length;
       assert.equal(
@@ -791,7 +795,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
       // Reset platform back to All before search filtering
       await act(async () => {
-        setSelectValue(programSelect, 'all');
+        inKindCheckbox.click();
+        programTrigger.click();
       });
 
       // Search filtering: narrows to matching venue(s)

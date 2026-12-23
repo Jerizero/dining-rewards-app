@@ -1,13 +1,17 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isOpenNow } from './calculator';
+import { getPlatformDisplayName, isOpenNow, isVenueStackable } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
+import type { PlatformMatchMode } from './storage';
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
   platformFilter: string;
+  selectedPlatforms?: readonly string[];
+  platformMatchMode?: PlatformMatchMode;
+  stackableOnly?: boolean;
   searchQuery: string;
   openNowOnly: boolean;
 }
@@ -17,6 +21,7 @@ export type RecoveryActionKind =
   | 'neighborhood'
   | 'cuisine'
   | 'platform'
+  | 'stackable'
   | 'search'
   | 'hidden';
 
@@ -36,10 +41,11 @@ export interface EmptyStateRecoveryResult {
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
   openNow: 0,
   platform: 1,
-  neighborhood: 2,
-  cuisine: 3,
-  search: 4,
-  hidden: 5,
+  stackable: 2,
+  neighborhood: 3,
+  cuisine: 4,
+  search: 5,
+  hidden: 6,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -51,6 +57,26 @@ export function matchesPlatformFilter(venue: Venue, platformFilter: string): boo
   if (platformFilter === 'Blackbird') return Boolean(venue.blackbird?.available);
   if (platformFilter === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
   return true;
+}
+
+function getEffectivePlatforms(
+  criteria: Pick<VenueFilterCriteria, 'platformFilter' | 'selectedPlatforms'>
+): readonly string[] {
+  if (criteria.selectedPlatforms !== undefined) return criteria.selectedPlatforms;
+  return criteria.platformFilter && criteria.platformFilter !== 'all'
+    ? [criteria.platformFilter]
+    : [];
+}
+
+export function matchesPlatformsFilter(
+  venue: Venue,
+  platforms: readonly string[],
+  matchMode: PlatformMatchMode = 'all'
+): boolean {
+  if (platforms.length === 0) return true;
+  return matchMode === 'any'
+    ? platforms.some((p) => matchesPlatformFilter(venue, p))
+    : platforms.every((p) => matchesPlatformFilter(venue, p));
 }
 
 export function matchesVenueStaticFilters(
@@ -67,7 +93,9 @@ export function matchesVenueStaticFilters(
   ) {
     return false;
   }
-  if (!matchesPlatformFilter(venue, criteria.platformFilter)) return false;
+  if (!matchesPlatformsFilter(venue, getEffectivePlatforms(criteria), criteria.platformMatchMode)) {
+    return false;
+  }
   if (searchTokens.length > 0 && !matchesSearchTokens(venueSearchText, searchTokens)) {
     return false;
   }
@@ -88,8 +116,12 @@ function buildSubjectPhrase(
   criteria: VenueFilterCriteria,
   truncatedSearch: string
 ): string {
+  const effectivePlatforms = getEffectivePlatforms(criteria);
+  const stackablePrefix = criteria.stackableOnly ? 'stackable ' : '';
   const parts: string[] = [
-    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} spots` : 'spots',
+    criteria.selectedCuisine !== 'All'
+      ? `${stackablePrefix}${criteria.selectedCuisine} spots`
+      : `${stackablePrefix}spots`,
   ];
   if (truncatedSearch) {
     parts.push(`matching "${truncatedSearch}"`);
@@ -97,8 +129,9 @@ function buildSubjectPhrase(
   if (criteria.selectedNeighborhood !== 'All') {
     parts.push(`in ${criteria.selectedNeighborhood}`);
   }
-  if (criteria.platformFilter !== 'all') {
-    parts.push(`on ${getPlatformDisplayName(criteria.platformFilter)}`);
+  if (effectivePlatforms.length > 0) {
+    const joiner = criteria.platformMatchMode === 'any' ? ' or ' : ' + ';
+    parts.push(`on ${effectivePlatforms.map(getPlatformDisplayName).join(joiner)}`);
   }
   return parts.join(' ');
 }
@@ -112,7 +145,8 @@ function buildDiagnosticCopy(
   const hasFilterConstraint =
     criteria.selectedCuisine !== 'All' ||
     criteria.selectedNeighborhood !== 'All' ||
-    criteria.platformFilter !== 'all' ||
+    getEffectivePlatforms(criteria).length > 0 ||
+    Boolean(criteria.stackableOnly) ||
     Boolean(truncatedSearch) ||
     criteria.openNowOnly;
 
@@ -161,13 +195,16 @@ export function computeEmptyStateRecovery(
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
-  const hasPlatform = criteria.platformFilter !== 'all';
+  const effectivePlatforms = getEffectivePlatforms(criteria);
+  const hasPlatform = effectivePlatforms.length > 0;
+  const hasStackable = Boolean(criteria.stackableOnly);
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
     neighborhood: 0,
     cuisine: 0,
     platform: 0,
+    stackable: 0,
     search: 0,
     hidden: 0,
   };
@@ -193,9 +230,14 @@ export function computeEmptyStateRecovery(
       missKind = 'neighborhood';
       cheapMissCount += 1;
     }
-    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter)) {
+    if (hasPlatform && !matchesPlatformsFilter(venue, effectivePlatforms, criteria.platformMatchMode)) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
+      cheapMissCount += 1;
+    }
+    if (hasStackable && !isVenueStackable(venue, { now })) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'stackable';
       cheapMissCount += 1;
     }
     if (hasSearch) {
@@ -238,6 +280,13 @@ export function computeEmptyStateRecovery(
       kind: 'platform',
       label: `All programs (${counts.platform} ${pluralizeSpot(counts.platform)})`,
       count: counts.platform,
+    });
+  }
+  if (counts.stackable > 0) {
+    actions.push({
+      kind: 'stackable',
+      label: `Turn off Stackable (2+) (${counts.stackable} ${pluralizeSpot(counts.stackable)})`,
+      count: counts.stackable,
     });
   }
   if (counts.neighborhood > 0) {

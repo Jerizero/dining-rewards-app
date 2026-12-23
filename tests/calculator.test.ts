@@ -13,6 +13,8 @@ import {
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
+  isVenueStackable,
+  getSelectedProgramConflict,
   getPointCpp,
 } from '../src/utils/calculator';
 import {
@@ -1047,6 +1049,9 @@ test('loadViewState returns defaults and respects defaultIsRentDay when storage 
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: false,
     });
@@ -1076,6 +1081,9 @@ test('saveViewState and loadViewState round-trip all valid view-state fields', (
       selectedNeighborhood: 'West Village',
       openNowOnly: true,
       platformFilter: 'Bilt',
+      selectedPlatforms: ['Bilt'],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'closest',
       isRentDay: true,
     });
@@ -1149,6 +1157,9 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: false,
     });
@@ -1178,6 +1189,9 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: true,
     });
@@ -1202,6 +1216,9 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       selectedNeighborhood: 'All',
       openNowOnly: true,
       platformFilter: 'Seated',
+      selectedPlatforms: ['Seated'],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: true,
     });
@@ -1271,6 +1288,9 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
         selectedNeighborhood: 'All',
         openNowOnly: false,
         platformFilter: 'all',
+        selectedPlatforms: [],
+        platformMatchMode: 'all',
+        stackableOnly: false,
         sortMode: 'top-reward',
         isRentDay: false,
       });
@@ -2872,6 +2892,53 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('isVenueStackable classifies genuinely stackable pairs, excludes inKind-only conflicts, and gates expired offers', () => {
+  const freshNow = new Date('2026-12-10T12:00:00Z');
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }, { now: freshNow }), false);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: { available: true, rewardPercentage: 15, bookingRequired: false } }, { now: freshNow }), false);
+  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }, { now: freshNow }), true);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 100 } }, { now: freshNow }), true);
+  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false, expiresAt: '2026-12-01' }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }, { now: freshNow }), false);
+
+  const stackableVenues = VENUES.filter((v) => isVenueStackable(v, { now: freshNow }));
+  assert.ok(stackableVenues.length >= 430);
+  assert.equal(
+    stackableVenues.some((v) => Boolean(v.inKind?.available) && !v.blackbird?.available && !v.resyRewards?.available && !(v.seated?.available && v.bilt?.available)),
+    false
+  );
+  assert.match(getSelectedProgramConflict(['inKind', 'Bilt']) ?? '', /inKind forfeits Bilt/);
+  assert.equal(getSelectedProgramConflict(['Seated', 'Bilt']), null);
+});
+
+test('selectScopedStack supports multi-program arrays and preserves higherOverallStack', () => {
+  const ranked = calculateRankedStacks(multiProgramVenue, cards, false);
+  const biltAndInKind = selectScopedStack(ranked, ['Bilt', 'inKind']);
+  assert.equal(biltAndInKind.stack.primaryPlatform, 'inKind');
+  assert.equal(biltAndInKind.higherOverallStack?.primaryPlatform, 'Seated');
+  const seatedAndBilt = selectScopedStack(ranked, ['Seated', 'Bilt']);
+  assert.equal(seatedAndBilt.stack.primaryPlatform, 'Seated');
+  assert.equal(seatedAndBilt.higherOverallStack, undefined);
+  assert.equal(selectScopedStack(ranked, []).stack.primaryPlatform, 'Seated');
+});
+
+test('loadViewState hydrates legacy platformFilter and persists multi-program and stackableOnly state', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ platformFilter: 'Bilt' }));
+    const legacy = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.deepEqual(legacy.selectedPlatforms, ['Bilt']);
+    assert.equal(legacy.platformFilter, 'Bilt');
+    assert.equal(legacy.platformMatchMode, 'all');
+    assert.equal(legacy.stackableOnly, false);
+
+    saveViewState({ selectedPlatforms: ['Seated', 'Bilt', 'Invalid', 'Seated'], platformMatchMode: 'any', stackableOnly: true });
+    const loaded = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.deepEqual(loaded.selectedPlatforms, ['Seated', 'Bilt']);
+    assert.equal(loaded.platformMatchMode, 'any');
+    assert.equal(loaded.stackableOnly, true);
+  });
 });
 
 test('prepareWalletContext + shared now produces identical calculateRankedStacks output across all catalog venues and wallet modes', () => {

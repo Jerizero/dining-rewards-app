@@ -12,7 +12,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVenueStackable } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -26,6 +26,7 @@ import {
   HIDDEN_KEY,
   VIEW_STATE_KEY,
   type PersistedViewState,
+  type PlatformMatchMode,
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
@@ -57,6 +58,9 @@ const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'selectedNeighborhood',
   'openNowOnly',
   'platformFilter',
+  'selectedPlatforms',
+  'platformMatchMode',
+  'stackableOnly',
   'sortMode',
 ];
 
@@ -91,7 +95,9 @@ export const App: React.FC = () => {
     initialViewState.selectedNeighborhood
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
-  const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(initialViewState.selectedPlatforms);
+  const [platformMatchMode, setPlatformMatchMode] = useState<PlatformMatchMode>(initialViewState.platformMatchMode);
+  const [stackableOnly, setStackableOnly] = useState(initialViewState.stackableOnly);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
@@ -184,7 +190,9 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     openNowOnly,
-    platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     effectiveSortMode,
     isRentDay,
   ]);
@@ -210,7 +218,9 @@ export const App: React.FC = () => {
       if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
       if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
-      if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
+      if (shouldApply('selectedPlatforms')) setSelectedPlatforms(synced.selectedPlatforms);
+      if (shouldApply('platformMatchMode')) setPlatformMatchMode(synced.platformMatchMode);
+      if (shouldApply('stackableOnly')) setStackableOnly(synced.stackableOnly);
       if (shouldApply('sortMode')) setSortMode(synced.sortMode);
       if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
 
@@ -303,8 +313,18 @@ export const App: React.FC = () => {
     updateViewField('openNowOnly', setOpenNowOnly, !openNowOnly);
   };
 
-  const handlePlatformFilterChange = (value: string) => {
-    updateViewField('platformFilter', setPlatformFilter, value);
+  const handleSelectedPlatformsChange = (value: string[]) => {
+    syncStaleViewStateBeforeWrite(['selectedPlatforms', 'platformFilter']);
+    setSelectedPlatforms(value);
+    persistViewDelta(['selectedPlatforms', 'platformFilter'], { selectedPlatforms: value });
+  };
+
+  const handlePlatformMatchModeChange = (value: PlatformMatchMode) => {
+    updateViewField('platformMatchMode', setPlatformMatchMode, value);
+  };
+
+  const handleToggleStackableOnly = () => {
+    updateViewField('stackableOnly', setStackableOnly, !stackableOnly);
   };
 
   const handleToggleRentDay = () => {
@@ -443,7 +463,9 @@ export const App: React.FC = () => {
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
-    setPlatformFilter('all');
+    setSelectedPlatforms([]);
+    setPlatformMatchMode('all');
+    setStackableOnly(false);
     setSortMode('top-reward');
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
@@ -452,6 +474,9 @@ export const App: React.FC = () => {
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
     });
   };
@@ -471,7 +496,17 @@ export const App: React.FC = () => {
         handleCuisineChange('All');
         break;
       case 'platform':
-        handlePlatformFilterChange('all');
+        syncStaleViewStateBeforeWrite(['selectedPlatforms', 'platformFilter', 'platformMatchMode']);
+        setSelectedPlatforms([]);
+        setPlatformMatchMode('all');
+        persistViewDelta(['selectedPlatforms', 'platformFilter', 'platformMatchMode'], {
+          selectedPlatforms: [],
+          platformFilter: 'all',
+          platformMatchMode: 'all',
+        });
+        break;
+      case 'stackable':
+        updateViewField('stackableOnly', setStackableOnly, false);
         break;
       case 'search':
         handleSearchChange('');
@@ -555,7 +590,9 @@ export const App: React.FC = () => {
       hiddenIdSet,
       selectedCuisine,
       selectedNeighborhood,
-      platformFilter,
+      platformFilter: selectedPlatforms.length === 1 ? selectedPlatforms[0] : 'all',
+      selectedPlatforms,
+      platformMatchMode,
     };
     const result: Array<{
       venue: Venue;
@@ -577,6 +614,8 @@ export const App: React.FC = () => {
         continue;
       }
 
+      if (stackableOnly && !isVenueStackable(venue, { now })) continue;
+
       // Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
@@ -585,7 +624,7 @@ export const App: React.FC = () => {
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
-      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
+      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, selectedPlatforms);
       result.push({ venue, distance, stack, higherOverallStack, isOpen });
     }
 
@@ -605,7 +644,9 @@ export const App: React.FC = () => {
     openNowOnly,
     selectedCuisine,
     selectedNeighborhood,
-    platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -621,7 +662,10 @@ export const App: React.FC = () => {
         hiddenIdSet,
         selectedCuisine,
         selectedNeighborhood,
-        platformFilter,
+        platformFilter: selectedPlatforms.length === 1 ? selectedPlatforms[0] : 'all',
+        selectedPlatforms,
+        platformMatchMode,
+        stackableOnly,
         searchQuery: deferredSearchQuery,
         openNowOnly,
       },
@@ -633,7 +677,9 @@ export const App: React.FC = () => {
     hiddenIdSet,
     selectedCuisine,
     selectedNeighborhood,
-    platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     deferredSearchQuery,
     openNowOnly,
     now,
@@ -742,8 +788,12 @@ export const App: React.FC = () => {
           neighborhoods={NEIGHBORHOOD_OPTIONS}
           openNowOnly={openNowOnly}
           onToggleOpenNow={handleToggleOpenNow}
-          platformFilter={platformFilter}
-          onPlatformFilterChange={handlePlatformFilterChange}
+          selectedPlatforms={selectedPlatforms}
+          onSelectedPlatformsChange={handleSelectedPlatformsChange}
+          platformMatchMode={platformMatchMode}
+          onPlatformMatchModeChange={handlePlatformMatchModeChange}
+          stackableOnly={stackableOnly}
+          onToggleStackableOnly={handleToggleStackableOnly}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -768,12 +818,17 @@ export const App: React.FC = () => {
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+            <strong className="text-zinc-200">{filteredVenues.length}</strong>{' '}
+            {stackableOnly ? 'stackable spots' : 'spots'}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
+              : selectedPlatforms.length === 1
+                ? ` sorted by highest ${getPlatformDisplayName(selectedPlatforms[0])} reward`
+                : selectedPlatforms.length > 1
+                  ? ` sorted by highest ${selectedPlatforms
+                      .map((p) => (p === 'Bilt' ? 'Bilt' : p))
+                      .join(platformMatchMode === 'any' ? ' or ' : ' + ')} reward`
+                  : ' sorted by highest reward'}
           </span>
           {(userLocation || openNowOnly) && (
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -898,7 +953,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         valuations={valuations}
         rankedStacks={detailRankedStacks}
-        activePlatformFilter={platformFilter}
+        activePlatformFilter={selectedPlatforms}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal

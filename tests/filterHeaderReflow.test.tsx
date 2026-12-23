@@ -124,7 +124,7 @@ describe('FilterBar mobile reflow', () => {
     assert.ok(getClassTokens(row1).includes('flex-wrap'), 'Row 1 uses flex-wrap');
 
     const selects = Array.from(container.querySelectorAll('select'));
-    assert.equal(selects.length, 3, 'renders Neighborhood, Cuisine, and Rewards Program selects');
+    assert.equal(selects.length, 2, 'renders Neighborhood and Cuisine selects');
     for (const select of selects) {
       const classes = getClassTokens(select);
       assert.ok(classes.includes('w-full'), 'select uses w-full inside mobile grid');
@@ -133,6 +133,11 @@ describe('FilterBar mobile reflow', () => {
     }
 
     const row2 = selects[0].parentElement!;
+    assert.ok(row2.querySelector('button[aria-haspopup="dialog"]'), 'renders Rewards Program popover trigger');
+    assert.ok(
+      Array.from(row2.querySelectorAll('button')).some((b) => b.textContent?.includes('Stackable (2+)')),
+      'renders Stackable (2+) toggle button'
+    );
     const row2Classes = getClassTokens(row2);
     assert.ok(row2Classes.includes('grid'), 'Row 2 uses CSS grid on mobile');
     assert.ok(row2Classes.includes('grid-cols-2'), 'Row 2 uses two columns on mobile');
