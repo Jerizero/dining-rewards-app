@@ -1,19 +1,24 @@
-import type { CuisineType, Neighborhood, Venue } from '../types';
+import type { CuisineType, Neighborhood, PriceTier, Venue } from '../types';
 import { getPlatformDisplayName, isOpenNow } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
+import { matchesMinRating, matchesPriceFilter } from './venueFilters';
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
   platformFilter: string;
+  selectedPrices?: readonly PriceTier[];
+  minRating?: number | null;
   searchQuery: string;
   openNowOnly: boolean;
 }
 
 export type RecoveryActionKind =
   | 'openNow'
+  | 'price'
+  | 'rating'
   | 'neighborhood'
   | 'cuisine'
   | 'platform'
@@ -36,10 +41,12 @@ export interface EmptyStateRecoveryResult {
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
   openNow: 0,
   platform: 1,
-  neighborhood: 2,
-  cuisine: 3,
-  search: 4,
-  hidden: 5,
+  price: 2,
+  rating: 3,
+  neighborhood: 4,
+  cuisine: 5,
+  search: 6,
+  hidden: 7,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -68,6 +75,12 @@ export function matchesVenueStaticFilters(
     return false;
   }
   if (!matchesPlatformFilter(venue, criteria.platformFilter)) return false;
+  if (criteria.selectedPrices && !matchesPriceFilter(venue.priceRange, criteria.selectedPrices)) {
+    return false;
+  }
+  if (criteria.minRating != null && !matchesMinRating(venue.rating, criteria.minRating)) {
+    return false;
+  }
   if (searchTokens.length > 0 && !matchesSearchTokens(venueSearchText, searchTokens)) {
     return false;
   }
@@ -100,6 +113,12 @@ function buildSubjectPhrase(
   if (criteria.platformFilter !== 'all') {
     parts.push(`on ${getPlatformDisplayName(criteria.platformFilter)}`);
   }
+  if (criteria.selectedPrices && criteria.selectedPrices.length > 0) {
+    parts.push(`at ${criteria.selectedPrices.join('/')}`);
+  }
+  if (criteria.minRating != null) {
+    parts.push(`rated ${criteria.minRating.toFixed(1)}+`);
+  }
   return parts.join(' ');
 }
 
@@ -113,6 +132,8 @@ function buildDiagnosticCopy(
     criteria.selectedCuisine !== 'All' ||
     criteria.selectedNeighborhood !== 'All' ||
     criteria.platformFilter !== 'all' ||
+    (criteria.selectedPrices?.length ?? 0) > 0 ||
+    criteria.minRating != null ||
     Boolean(truncatedSearch) ||
     criteria.openNowOnly;
 
@@ -162,9 +183,13 @@ export function computeEmptyStateRecovery(
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
+  const hasPrice = (criteria.selectedPrices?.length ?? 0) > 0;
+  const hasRating = criteria.minRating != null;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
+    price: 0,
+    rating: 0,
     neighborhood: 0,
     cuisine: 0,
     platform: 0,
@@ -196,6 +221,16 @@ export function computeEmptyStateRecovery(
     if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter)) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
+      cheapMissCount += 1;
+    }
+    if (hasPrice && !matchesPriceFilter(venue.priceRange, criteria.selectedPrices!)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'price';
+      cheapMissCount += 1;
+    }
+    if (hasRating && !matchesMinRating(venue.rating, criteria.minRating!)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'rating';
       cheapMissCount += 1;
     }
     if (hasSearch) {
@@ -238,6 +273,20 @@ export function computeEmptyStateRecovery(
       kind: 'platform',
       label: `All programs (${counts.platform} ${pluralizeSpot(counts.platform)})`,
       count: counts.platform,
+    });
+  }
+  if (counts.price > 0) {
+    actions.push({
+      kind: 'price',
+      label: `Any price (${counts.price} ${pluralizeSpot(counts.price)})`,
+      count: counts.price,
+    });
+  }
+  if (counts.rating > 0) {
+    actions.push({
+      kind: 'rating',
+      label: `Any rating (${counts.rating} ${pluralizeSpot(counts.rating)})`,
+      count: counts.rating,
     });
   }
   if (counts.neighborhood > 0) {

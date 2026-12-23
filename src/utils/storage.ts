@@ -146,7 +146,13 @@ export const VALID_PLATFORMS = [
   'Resy Rewards',
 ] as const;
 
-export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
+export const VALID_SORT_MODES: readonly SortMode[] = [
+  'top-reward',
+  'closest',
+  'rating-desc',
+  'price-asc',
+  'name',
+];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);

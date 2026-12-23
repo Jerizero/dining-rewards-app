@@ -15,7 +15,10 @@ export function resolveEffectiveSortMode(
   sortMode: SortMode,
   userLocation: { lat: number; lng: number } | null
 ): SortMode {
-  return sortMode === 'closest' && userLocation !== null ? 'closest' : 'top-reward';
+  if (sortMode === 'closest' && userLocation === null) {
+    return 'top-reward';
+  }
+  return sortMode;
 }
 
 interface LocationOutcome {

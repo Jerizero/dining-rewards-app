@@ -1169,7 +1169,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
         selectedNeighborhood: 'Nonexistent Area',
         openNowOnly: 'yes',
         platformFilter: 'UnknownProgram',
-        sortMode: 'price-asc',
+        sortMode: 'unknown-sort',
         isRentDay: 'true',
       })
     );

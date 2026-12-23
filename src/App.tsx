@@ -11,8 +11,8 @@ import { UndoToast } from './components/UndoToast';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { CuisineType, Neighborhood, PriceTier, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -40,6 +40,7 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
+import { compareVenueEntries, getSortBannerLabel } from './utils/venueFilters';
 import { X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
@@ -92,6 +93,8 @@ export const App: React.FC = () => {
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
+  const [selectedPrices, setSelectedPrices] = useState<PriceTier[]>([]);
+  const [minRating, setMinRating] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
 
@@ -185,6 +188,8 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
+    selectedPrices,
+    minRating,
     effectiveSortMode,
     isRentDay,
   ]);
@@ -390,7 +395,9 @@ export const App: React.FC = () => {
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
           setUserLocation(null);
-          updateViewField('sortMode', setSortMode, 'top-reward');
+          if (sortMode === 'closest') {
+            updateViewField('sortMode', setSortMode, 'top-reward');
+          }
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
@@ -402,6 +409,12 @@ export const App: React.FC = () => {
         setLocationLoading(false);
       }
     }
+  };
+
+  const handleTogglePrice = (price: PriceTier) => {
+    setSelectedPrices((prev) =>
+      prev.includes(price) ? prev.filter((item) => item !== price) : [...prev, price]
+    );
   };
 
   const handleClearLocation = () => {
@@ -444,6 +457,8 @@ export const App: React.FC = () => {
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
     setPlatformFilter('all');
+    setSelectedPrices([]);
+    setMinRating(null);
     setSortMode('top-reward');
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
@@ -472,6 +487,12 @@ export const App: React.FC = () => {
         break;
       case 'platform':
         handlePlatformFilterChange('all');
+        break;
+      case 'price':
+        setSelectedPrices([]);
+        break;
+      case 'rating':
+        setMinRating(null);
         break;
       case 'search':
         handleSearchChange('');
@@ -556,6 +577,8 @@ export const App: React.FC = () => {
       selectedCuisine,
       selectedNeighborhood,
       platformFilter,
+      selectedPrices,
+      minRating,
     };
     const result: Array<{
       venue: Venue;
@@ -590,14 +613,7 @@ export const App: React.FC = () => {
     }
 
     // Sorting
-    result.sort((a, b) => {
-      if (effectiveSortMode === 'closest') {
-        if (a.distance !== undefined && b.distance !== undefined) {
-          return a.distance - b.distance;
-        }
-      }
-      return b.stack.rawPercentValue - a.stack.rawPercentValue;
-    });
+    result.sort((a, b) => compareVenueEntries(a, b, effectiveSortMode));
 
     return result;
   }, [
@@ -606,6 +622,8 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    selectedPrices,
+    minRating,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -622,6 +640,8 @@ export const App: React.FC = () => {
         selectedCuisine,
         selectedNeighborhood,
         platformFilter,
+        selectedPrices,
+        minRating,
         searchQuery: deferredSearchQuery,
         openNowOnly,
       },
@@ -634,6 +654,8 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    selectedPrices,
+    minRating,
     deferredSearchQuery,
     openNowOnly,
     now,
@@ -744,6 +766,10 @@ export const App: React.FC = () => {
           onToggleOpenNow={handleToggleOpenNow}
           platformFilter={platformFilter}
           onPlatformFilterChange={handlePlatformFilterChange}
+          selectedPrices={selectedPrices}
+          onTogglePrice={handleTogglePrice}
+          minRating={minRating}
+          onMinRatingChange={setMinRating}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -769,11 +795,7 @@ export const App: React.FC = () => {
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
             <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
+            {getSortBannerLabel(effectiveSortMode, platformFilter)}
           </span>
           {(userLocation || openNowOnly) && (
             <div className="flex items-center gap-2.5 flex-wrap">

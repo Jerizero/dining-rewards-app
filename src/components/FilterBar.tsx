@@ -1,8 +1,9 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
-import { CuisineType, Neighborhood, SortMode } from '../types';
+import { Search, X, Clock, RotateCcw } from 'lucide-react';
+import { CuisineType, Neighborhood, PriceTier, SortMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
+import { MIN_RATING_OPTIONS, PRICE_TIERS, SORT_MODE_OPTIONS } from '../utils/venueFilters';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -16,6 +17,10 @@ interface FilterBarProps {
   onToggleOpenNow: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
+  selectedPrices?: readonly PriceTier[];
+  onTogglePrice?: (price: PriceTier) => void;
+  minRating?: number | null;
+  onMinRatingChange?: (rating: number | null) => void;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
@@ -34,6 +39,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onToggleOpenNow,
   platformFilter,
   onPlatformFilterChange,
+  selectedPrices = [],
+  onTogglePrice = () => {},
+  minRating = null,
+  onMinRatingChange = () => {},
   sortMode,
   onSortModeChange,
   locationLoading = false,
@@ -52,6 +61,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
     onPlatformFilterChange('all');
+    for (const price of selectedPrices) {
+      onTogglePrice(price);
+    }
+    onMinRatingChange(null);
     onSortModeChange('top-reward');
   };
   const hasActiveFilters =
@@ -60,6 +73,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
     platformFilter !== 'all' ||
+    selectedPrices.length > 0 ||
+    minRating !== null ||
     sortMode !== 'top-reward';
 
   const selectBase =
@@ -113,33 +128,26 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <span>Open</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onSortModeChange(sortMode === 'top-reward' ? 'closest' : 'top-reward')}
+          <select
+            aria-label="Sort order"
+            value={sortMode}
             disabled={locationLoading}
             aria-busy={locationLoading}
-            aria-label={
-              locationLoading
-                ? 'Locating to sort by closest'
-                : sortMode === 'top-reward'
-                  ? 'Top %, sorted by top reward. Switch to Closest'
-                  : 'Closest, sorted by distance. Switch to Top %'
-            }
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              locationLoading ? 'opacity-70 cursor-wait' : ''
+            onChange={(e) => onSortModeChange(e.target.value as SortMode)}
+            title={locationLoading ? 'Locating...' : 'Sort order'}
+            className={`w-[108px] sm:w-auto min-w-0 max-w-full truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 bg-[#141923] text-slate-200 control-field shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              locationLoading ? 'opacity-70 cursor-wait' : 'cursor-pointer'
             }`}
-            title={locationLoading ? 'Locating...' : 'Toggle sort order'}
           >
-            {locationLoading ? (
-              <LoaderCircle className="w-3.5 h-3.5 text-sky-300 motion-safe:animate-spin" aria-hidden="true" />
-            ) : (
-              <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-            )}
-            <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
-          </button>
+            {SORT_MODE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value} className="bg-[#141923] text-slate-100">
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
 
-        {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
+        {/* Row 2: Clean Dropdowns for Area, Cuisine, Program, Rating */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
           <select
             aria-label="Neighborhood"
@@ -192,11 +200,52 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             ))}
           </select>
 
+          <select
+            aria-label="Minimum rating"
+            value={minRating === null ? '' : String(minRating)}
+            onChange={(e) => onMinRatingChange(e.target.value === '' ? null : Number(e.target.value))}
+            className={`${selectBase} ${
+              minRating !== null
+                ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                : 'bg-[#141923] text-slate-200'
+            }`}
+          >
+            {MIN_RATING_OPTIONS.map((option) => (
+              <option key={option.value || 'any'} value={option.value} className="bg-[#141923] text-slate-100">
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Row 3: Price Tier Toggle Chips + Reset */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="Price tier" className="flex flex-wrap items-center gap-1.5">
+            {PRICE_TIERS.map((price) => {
+              const isSelected = selectedPrices.includes(price);
+              return (
+                <button
+                  key={price}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onTogglePrice(price)}
+                  className={`min-h-7 px-3 py-1 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    isSelected
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                      : 'bg-[#141923] text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {price}
+                </button>
+              );
+            })}
+          </div>
+
           {hasActiveFilters && (
             <button
               type="button"
               onClick={handleReset}
-              className="justify-self-start flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white shrink-0 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Reset filters"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />

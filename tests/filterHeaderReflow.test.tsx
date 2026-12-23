@@ -86,7 +86,7 @@ describe('Header mobile reflow', () => {
 });
 
 describe('FilterBar mobile reflow', () => {
-  it('renders all three selects and Reset in a responsive grid without overflow-x-auto or no-scrollbar', async () => {
+  it('renders filter selects, sort select, price chips, and Reset in responsive wrapping rows without overflow-x-auto or no-scrollbar', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -123,16 +123,21 @@ describe('FilterBar mobile reflow', () => {
     const row1 = searchWrapper.parentElement!;
     assert.ok(getClassTokens(row1).includes('flex-wrap'), 'Row 1 uses flex-wrap');
 
-    const selects = Array.from(container.querySelectorAll('select'));
-    assert.equal(selects.length, 3, 'renders Neighborhood, Cuisine, and Rewards Program selects');
-    for (const select of selects) {
+    const sortSelect = row1.querySelector('select[aria-label="Sort order"]');
+    assert.ok(sortSelect, 'Sort order select renders in Row 1');
+    assert.ok(getClassTokens(sortSelect).includes('min-w-0'), 'Sort order select uses min-w-0');
+
+    const neighborhoodSelect = container.querySelector('select[aria-label="Neighborhood"]')!;
+    const row2 = neighborhoodSelect.parentElement!;
+    const row2Selects = Array.from(row2.querySelectorAll('select'));
+    assert.equal(row2Selects.length, 4, 'renders Neighborhood, Cuisine, Rewards Program, and Minimum rating selects');
+    for (const select of row2Selects) {
       const classes = getClassTokens(select);
       assert.ok(classes.includes('w-full'), 'select uses w-full inside mobile grid');
       assert.ok(classes.includes('sm:w-auto'), 'select restores sm:w-auto on desktop');
       assert.ok(classes.includes('min-w-0'), 'select uses min-w-0 to prevent long option overflow');
     }
 
-    const row2 = selects[0].parentElement!;
     const row2Classes = getClassTokens(row2);
     assert.ok(row2Classes.includes('grid'), 'Row 2 uses CSS grid on mobile');
     assert.ok(row2Classes.includes('grid-cols-2'), 'Row 2 uses two columns on mobile');
@@ -141,10 +146,16 @@ describe('FilterBar mobile reflow', () => {
     assert.ok(!row2Classes.includes('overflow-x-auto'), 'Row 2 does not use overflow-x-auto');
     assert.ok(!row2Classes.includes('no-scrollbar'), 'Row 2 does not use no-scrollbar');
 
-    const resetButton = Array.from(row2.querySelectorAll('button')).find((b) =>
+    const priceGroup = container.querySelector('[role="group"][aria-label="Price tier"]')!;
+    assert.ok(priceGroup, 'Price tier group renders');
+    assert.ok(getClassTokens(priceGroup).includes('flex-wrap'), 'Price tier group wraps cleanly');
+    const row3 = priceGroup.parentElement!;
+    assert.ok(getClassTokens(row3).includes('flex-wrap'), 'Row 3 uses flex-wrap');
+
+    const resetButton = Array.from(row3.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Reset')
     );
-    assert.ok(resetButton, 'Reset button renders inside Row 2 when filters are active');
+    assert.ok(resetButton, 'Reset button renders inside Row 3 when filters are active');
 
     await act(async () => root.unmount());
     container.remove();

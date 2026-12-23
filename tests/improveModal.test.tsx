@@ -9,6 +9,7 @@ import './storage.test';
 import './targetSizes.test';
 import './dialogFocusAndLiveRegions.test';
 import './filterBar.test';
+import './priceRatingSort.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
