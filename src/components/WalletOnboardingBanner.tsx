@@ -74,7 +74,7 @@ export const WalletOnboardingBanner: React.FC<WalletOnboardingBannerProps> = ({
         <button
           type="button"
           onClick={onCustomize}
-          className="min-h-9 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="min-h-9 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           Customize wallet
         </button>
