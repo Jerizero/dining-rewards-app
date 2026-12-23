@@ -13,7 +13,10 @@ export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 
 const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
 
-function sanitizeCard(raw: unknown): CardProfile | null {
+function sanitizeCard(
+  raw: unknown,
+  presetById?: ReadonlyMap<string, CardProfile>
+): CardProfile | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Partial<CardProfile>;
   if (typeof c.id !== 'string' || !c.id.trim() || typeof c.name !== 'string' || !c.name.trim()) {
@@ -23,10 +26,19 @@ function sanitizeCard(raw: unknown): CardProfile | null {
     typeof c.pointType === 'string' && VALID_POINT_TYPES.has(c.pointType)
       ? (c.pointType as PointType)
       : 'Cash Back';
+  const presetBase = presetById?.get(c.id)?.baseMultiplier;
+  const fallbackBase =
+    typeof presetBase === 'number' && Number.isFinite(presetBase)
+      ? clampMultiplier(presetBase, 1)
+      : 1;
   const card: CardProfile = {
     id: c.id,
     name: c.name.trim(),
     diningMultiplier: clampMultiplier(Number(c.diningMultiplier)),
+    baseMultiplier:
+      typeof c.baseMultiplier === 'number' && Number.isFinite(c.baseMultiplier)
+        ? clampMultiplier(c.baseMultiplier, fallbackBase)
+        : fallbackBase,
     pointType,
     enabled: c.enabled !== false,
   };
@@ -50,23 +62,29 @@ function mergePresets(saved: CardProfile[], presets: CardProfile[]): CardProfile
   return merged;
 }
 
-function readStoredCards(key: string): CardProfile[] | null {
+function readStoredCards(
+  key: string,
+  presetById?: ReadonlyMap<string, CardProfile>
+): CardProfile[] | null {
   const raw = localStorage.getItem(key);
   if (!raw) return null;
   const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) return null;
-  const sanitized = parsed.map(sanitizeCard).filter((c): c is CardProfile => c !== null);
+  const sanitized = parsed
+    .map((rawCard) => sanitizeCard(rawCard, presetById))
+    .filter((c): c is CardProfile => c !== null);
   return sanitized.length > 0 ? sanitized : null;
 }
 
 export function loadWalletCards(presets: CardProfile[]): CardProfile[] {
+  const presetById = new Map(presets.map((p) => [p.id, p]));
   try {
-    const savedV2 = readStoredCards(CARDS_V2_KEY);
+    const savedV2 = readStoredCards(CARDS_V2_KEY, presetById);
     if (savedV2) {
       return mergePresets(savedV2, presets);
     }
 
-    const savedV1 = readStoredCards(CARDS_STORAGE_KEY);
+    const savedV1 = readStoredCards(CARDS_STORAGE_KEY, presetById);
     if (savedV1) {
       const migrated = mergePresets(savedV1, presets);
       saveWalletCards(migrated);
