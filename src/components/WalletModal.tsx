@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
-import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
+import React, { useState } from 'react';
+import { CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
-import { useDialogA11y } from '../hooks/useDialogA11y';
+import { ModalDialog } from './ModalDialog';
 import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
 
 interface WalletModalProps {
@@ -42,8 +42,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onDeleteCustomCard,
   onUpdateValuations,
 }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [activeTab, setActiveTab] = useState<'cards' | 'valuations'>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
@@ -52,10 +50,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newName, setNewName] = useState('');
   const [newMultiplier, setNewMultiplier] = useState('3');
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
-
-  const { backdropProps } = useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
-
-  if (!isOpen) return null;
 
   const activeCount = cards.filter((c) => c.enabled !== false).length;
 
@@ -97,42 +91,15 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     }
     clearCppDraft(pt);
   };
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="wallet-modal-title"
-      {...backdropProps}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
+    <ModalDialog
+      isOpen={isOpen} onClose={onClose} titleId="wallet-modal-title"
+      title={<><CreditCard className="w-4 h-4 text-blue-400" aria-hidden="true" />My Card Wallet</>}
+      titleClassName="font-bold text-white text-base flex items-center gap-2 text-balance"
+      subtitle="Select the cards you carry to optimize dining multipliers"
+      closeLabel="Close card wallet dialog"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none overflow-hidden"
-      >
-        <div className="px-5 pt-4 pb-3 flex items-start justify-between gap-3">
-          <div>
-            <h2 id="wallet-modal-title" className="font-bold text-white text-base flex items-center gap-2 text-balance">
-              <CreditCard className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />
-              My Card Wallet
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5 text-pretty">
-              Select the cards you carry to optimize dining multipliers
-            </p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close card wallet dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="px-5 pb-3">
+        <div className="px-5 py-3">
           <div
             role="tablist"
             aria-label="Wallet configuration views"
@@ -447,7 +414,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             Done
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

@@ -1,7 +1,7 @@
 import React, { RefObject, useEffect, useRef, useState } from 'react';
-import { X, Eye, RotateCcw, MapPin } from 'lucide-react';
+import { Eye, RotateCcw, MapPin } from 'lucide-react';
 import { Venue } from '../types';
-import { useDialogA11y } from '../hooks/useDialogA11y';
+import { ModalDialog } from './ModalDialog';
 
 interface HiddenPlacesModalProps {
   isOpen: boolean;
@@ -20,7 +20,6 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   onRestoreAll,
   fallbackFocusRef,
 }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const unhideButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
@@ -28,14 +27,6 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     seq: 0,
   });
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
-
-  const { backdropProps } = useDialogA11y({
-    isOpen,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: closeButtonRef,
-    fallbackFocusRef,
-  });
 
   useEffect(() => {
     if (!isOpen) {
@@ -65,8 +56,6 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     setPendingFocusIndex(null);
   }, [isOpen, pendingFocusIndex, hiddenVenues]);
 
-  if (!isOpen) return null;
-
   const handleUnhideClick = (venue: Venue, index: number) => {
     setPendingFocusIndex(index);
     setStatusAnnouncement((prev) => ({
@@ -77,41 +66,15 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="hidden-places-title"
-      {...backdropProps}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
+    <ModalDialog
+      isOpen={isOpen} onClose={onClose} titleId="hidden-places-title" title="Hidden Places"
+      subtitle={`${hiddenVenues.length} ${hiddenVenues.length === 1 ? 'place' : 'places'} hidden from your feed`}
+      closeLabel="Close hidden places dialog" closeButtonRef={closeButtonRef} fallbackFocusRef={fallbackFocusRef}
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
-      >
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {statusAnnouncement.text ? (
             <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
           ) : null}
-        </div>
-
-        {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-          <div>
-            <h2 id="hidden-places-title" className="font-bold text-white text-base text-balance">Hidden Places</h2>
-            <p className="text-xs text-zinc-400 text-pretty">
-              {hiddenVenues.length} {hiddenVenues.length === 1 ? 'place' : 'places'} hidden from your feed
-            </p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close hidden places dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
         </div>
 
         {/* Content list */}
@@ -172,7 +135,6 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 };
