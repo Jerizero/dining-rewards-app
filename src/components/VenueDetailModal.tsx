@@ -16,7 +16,7 @@ interface VenueDetailModalProps {
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
-  onShareVenue?: (venue: Venue) => void;
+  onCopyVenueLink?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
 }
@@ -29,7 +29,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
-  onShareVenue,
+  onCopyVenueLink,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -150,10 +150,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {onShareVenue && (
+            {onCopyVenueLink && (
               <button
                 type="button"
-                onClick={() => onShareVenue(venue)}
+                onClick={() => onCopyVenueLink(venue)}
                 aria-label={`Copy link for ${venue.name}`}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700/80 rounded-lg whitespace-nowrap transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >

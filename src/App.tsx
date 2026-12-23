@@ -40,7 +40,7 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
-import { buildShareUrl, parseUrlState, serializeUrlState, shareOrCopyUrl } from './utils/urlState';
+import { buildShareUrl, copyUrlToClipboard, parseUrlState, serializeUrlState, shareOrCopyUrl } from './utils/urlState';
 import { X, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const SHARE_TOAST_DURATION_MS = 3500;
@@ -627,6 +627,37 @@ export const App: React.FC = () => {
     showShareToast,
   ]);
 
+  const handleCopyVenueLink = useCallback(
+    async (venue: Venue) => {
+      const requestId = ++shareRequestIdRef.current;
+      const url = buildShareUrl(window.location.href, {
+        searchQuery,
+        selectedNeighborhood,
+        selectedCuisine,
+        platformFilter,
+        openNowOnly,
+        sortMode,
+        venueId: venue.id,
+      });
+      const outcome = await copyUrlToClipboard(url);
+      if (!isMountedRef.current || requestId !== shareRequestIdRef.current) return;
+      if (outcome === 'copied') {
+        showShareToast(`Link copied for ${venue.name}`, 'success');
+      } else {
+        showShareToast('Could not copy link', 'error');
+      }
+    },
+    [
+      searchQuery,
+      selectedNeighborhood,
+      selectedCuisine,
+      platformFilter,
+      openNowOnly,
+      sortMode,
+      showShareToast,
+    ]
+  );
+
   const handleShareVenue = useCallback(
     async (venue: Venue) => {
       const requestId = ++shareRequestIdRef.current;
@@ -1086,7 +1117,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
-        onShareVenue={handleShareVenue}
+        onCopyVenueLink={handleCopyVenueLink}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}

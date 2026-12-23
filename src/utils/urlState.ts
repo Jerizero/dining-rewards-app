@@ -99,7 +99,7 @@ export function parseUrlState(
 
   const rawQ = params.get('q');
   const searchQuery = rawQ ? rawQ.trim() : '';
-  const hasValidUrlQuery = searchQuery.length > 0;
+  const hasValidUrlQuery = rawQ !== null;
 
   const rawArea = params.get('area');
   let selectedNeighborhood: Neighborhood = 'All';
@@ -152,32 +152,50 @@ export function parseUrlState(
   };
 }
 
+export interface SerializeUrlStateOptions {
+  includeDefaults?: boolean;
+}
+
 export function serializeUrlState(
   state: SerializableUrlState,
-  currentSearch = ''
+  currentSearch = '',
+  options: SerializeUrlStateOptions = {}
 ): string {
+  const { includeDefaults = false } = options;
   const params = new URLSearchParams(currentSearch);
   for (const key of MANAGED_QUERY_KEYS) {
     params.delete(key);
   }
 
   const trimmedQuery = state.searchQuery.trim();
-  if (trimmedQuery) {
+  if (includeDefaults || trimmedQuery) {
     params.set('q', trimmedQuery);
   }
-  if (state.selectedNeighborhood && state.selectedNeighborhood !== 'All') {
+  if (includeDefaults) {
+    params.set('area', state.selectedNeighborhood || 'All');
+  } else if (state.selectedNeighborhood && state.selectedNeighborhood !== 'All') {
     params.set('area', state.selectedNeighborhood);
   }
-  if (state.selectedCuisine && state.selectedCuisine !== 'All') {
+  if (includeDefaults) {
+    params.set('cuisine', state.selectedCuisine || 'All');
+  } else if (state.selectedCuisine && state.selectedCuisine !== 'All') {
     params.set('cuisine', state.selectedCuisine);
   }
-  if (state.platformFilter && state.platformFilter !== 'all') {
+  if (includeDefaults) {
+    params.set('program', state.platformFilter || 'all');
+  } else if (state.platformFilter && state.platformFilter !== 'all') {
     params.set('program', state.platformFilter);
   }
-  if (state.openNowOnly) {
+  if (includeDefaults) {
+    params.set('open', state.openNowOnly ? '1' : '0');
+  } else if (state.openNowOnly) {
     params.set('open', '1');
   }
-  if (state.sortMode && state.sortMode !== 'top-reward' && VALID_SORT_MODES.has(state.sortMode)) {
+  if (includeDefaults) {
+    const validSort =
+      state.sortMode && VALID_SORT_MODES.has(state.sortMode) ? state.sortMode : 'top-reward';
+    params.set('sort', validSort);
+  } else if (state.sortMode && state.sortMode !== 'top-reward' && VALID_SORT_MODES.has(state.sortMode)) {
     params.set('sort', state.sortMode);
   }
   if (state.venueId) {
@@ -193,7 +211,7 @@ export function buildShareUrl(
   state: SerializableUrlState
 ): string {
   const url = new URL(baseHref);
-  url.search = serializeUrlState(state, url.search);
+  url.search = serializeUrlState(state, url.search, { includeDefaults: true });
   return url.toString();
 }
 
@@ -207,6 +225,19 @@ export interface SharePayload {
   url: string;
   title: string;
   text?: string;
+}
+
+export async function copyUrlToClipboard(url: string): Promise<'copied' | 'error'> {
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+    try {
+      await nav.clipboard.writeText(url);
+      return 'copied';
+    } catch {
+      return 'error';
+    }
+  }
+  return 'error';
 }
 
 export async function shareOrCopyUrl(payload: SharePayload): Promise<ShareOutcome> {
@@ -228,14 +259,6 @@ export async function shareOrCopyUrl(payload: SharePayload): Promise<ShareOutcom
     }
   }
 
-  if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
-    try {
-      await nav.clipboard.writeText(payload.url);
-      return { status: 'copied' };
-    } catch {
-      return { status: 'error' };
-    }
-  }
-
-  return { status: 'error' };
+  const copyStatus = await copyUrlToClipboard(payload.url);
+  return { status: copyStatus };
 }

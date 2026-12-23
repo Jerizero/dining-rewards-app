@@ -103,6 +103,44 @@ describe('urlState helpers', () => {
     assert.equal(defaultSearch, '');
   });
 
+  it('buildShareUrl writes explicit defaults and parseUrlState treats empty q= as explicit', () => {
+    const sharedItalian = buildShareUrl('http://localhost/?utm_source=friend', {
+      searchQuery: '',
+      selectedNeighborhood: 'All',
+      selectedCuisine: 'Italian',
+      platformFilter: 'all',
+      openNowOnly: false,
+      sortMode: 'top-reward',
+      venueId: null,
+    });
+    const italianParams = new URL(sharedItalian).searchParams;
+    assert.equal(italianParams.get('utm_source'), 'friend');
+    assert.equal(italianParams.get('q'), '');
+    assert.equal(italianParams.get('area'), 'All');
+    assert.equal(italianParams.get('cuisine'), 'Italian');
+    assert.equal(italianParams.get('program'), 'all');
+    assert.equal(italianParams.get('open'), '0');
+    assert.equal(italianParams.get('sort'), 'top-reward');
+    assert.equal(italianParams.has('venue'), false);
+
+    const parsedShared = parseUrlState(new URL(sharedItalian).search, NEIGHBORHOOD_OPTIONS, VENUES);
+    assert.equal(parsedShared.hasValidUrlQuery, true);
+    assert.equal(parsedShared.searchQuery, '');
+    assert.equal(parsedShared.hasValidUrlArea, true);
+    assert.equal(parsedShared.selectedNeighborhood, 'All');
+    assert.equal(parsedShared.hasValidUrlCuisine, true);
+    assert.equal(parsedShared.selectedCuisine, 'Italian');
+    assert.equal(parsedShared.hasValidUrlProgram, true);
+    assert.equal(parsedShared.platformFilter, 'all');
+    assert.equal(parsedShared.hasValidUrlOpen, true);
+    assert.equal(parsedShared.openNowOnly, false);
+    assert.equal(parsedShared.hasValidUrlSort, true);
+    assert.equal(parsedShared.sortMode, 'top-reward');
+
+    const parsedWithoutQ = parseUrlState('?cuisine=Italian', NEIGHBORHOOD_OPTIONS, VENUES);
+    assert.equal(parsedWithoutQ.hasValidUrlQuery, false);
+  });
+
   it('uses navigator.share when available, ignores AbortError, and falls back to clipboard', async () => {
     const origShareDesc = Object.getOwnPropertyDescriptor(navigator, 'share');
     const origClipboardDesc = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -437,6 +475,145 @@ describe('App URL sync and share controls', () => {
       shouldFailClipboard = false;
       await act(async () => filterShareBtn.click());
       assert.ok(container.textContent?.includes('Search link copied'));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('shared search links override all recipient localStorage filters without overwriting localStorage', async () => {
+    const savedArea = NEIGHBORHOOD_OPTIONS.find((n) => n !== 'All')!;
+    saveViewState({
+      searchQuery: 'ramen',
+      selectedNeighborhood: savedArea,
+      selectedCuisine: 'Japanese',
+      openNowOnly: true,
+      platformFilter: 'Seated',
+      sortMode: 'top-reward',
+    });
+
+    // Shared link for Italian across all neighborhoods/programs/hours with empty search
+    const sharedItalianUrl = buildShareUrl('http://localhost/', {
+      searchQuery: '',
+      selectedNeighborhood: 'All',
+      selectedCuisine: 'Italian',
+      platformFilter: 'all',
+      openNowOnly: false,
+      sortMode: 'top-reward',
+      venueId: null,
+    });
+    window.history.replaceState(null, '', new URL(sharedItalianUrl).search);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const searchInput = container.querySelector<HTMLInputElement>('search input[type="text"]')!;
+      const areaSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      const openNowBtn = container.querySelector<HTMLButtonElement>('search button[aria-pressed]')!;
+
+      assert.equal(searchInput.value, '', 'explicit empty q= overrides recipient saved search query');
+      assert.equal(areaSelect.value, 'All', 'explicit area=All overrides recipient saved neighborhood');
+      assert.equal(cuisineSelect.value, 'Italian', 'cuisine=Italian hydrates as shared');
+      assert.equal(programSelect.value, 'all', 'explicit program=all overrides recipient saved program');
+      assert.equal(openNowBtn.getAttribute('aria-pressed'), 'false', 'explicit open=0 overrides recipient saved Open Now');
+
+      // Address-bar sync keeps omitting defaults
+      assert.equal(window.location.search, '?cuisine=Italian');
+
+      // Recipient's saved localStorage view state remains untouched
+      const stored = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+      assert.equal(stored.searchQuery, 'ramen');
+      assert.equal(stored.selectedNeighborhood, savedArea);
+      assert.equal(stored.selectedCuisine, 'Japanese');
+      assert.equal(stored.openNowOnly, true);
+      assert.equal(stored.platformFilter, 'Seated');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    // Also verify sharing an unfiltered view (all defaults) overrides all recipient saved filters
+    const sharedDefaultUrl = buildShareUrl('http://localhost/', {
+      searchQuery: '',
+      selectedNeighborhood: 'All',
+      selectedCuisine: 'All',
+      platformFilter: 'all',
+      openNowOnly: false,
+      sortMode: 'top-reward',
+      venueId: null,
+    });
+    window.history.replaceState(null, '', new URL(sharedDefaultUrl).search);
+
+    const container2 = document.createElement('div');
+    document.body.appendChild(container2);
+    const root2 = createRoot(container2);
+
+    try {
+      await act(async () => root2.render(<App />));
+      assert.equal(container2.querySelector<HTMLInputElement>('search input[type="text"]')!.value, '');
+      assert.equal(container2.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'All');
+      assert.equal(container2.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!.value, 'All');
+      assert.equal(container2.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!.value, 'all');
+      assert.equal(
+        container2.querySelector<HTMLButtonElement>('search button[aria-pressed]')!.getAttribute('aria-pressed'),
+        'false'
+      );
+      assert.equal(window.location.search, '');
+    } finally {
+      await act(async () => root2.unmount());
+      container2.remove();
+    }
+  });
+
+  it('VenueDetailModal Copy link writes directly to clipboard even when navigator.share is available', async () => {
+    const shareCalls: unknown[] = [];
+    const copiedUrls: string[] = [];
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      writable: true,
+      value: async (data: unknown) => {
+        shareCalls.push(data);
+      },
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      writable: true,
+      value: {
+        writeText: async (text: string) => {
+          copiedUrls.push(text);
+        },
+      },
+    });
+
+    const sampleVenue = VENUES[0];
+    window.history.replaceState(null, '', `/?venue=${encodeURIComponent(sampleVenue.id)}`);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const modalCopyBtn = container.querySelector<HTMLButtonElement>(
+        `[role="dialog"] button[aria-label="Copy link for ${sampleVenue.name}"]`
+      )!;
+      assert.ok(modalCopyBtn, 'Copy link button renders in VenueDetailModal');
+      await act(async () => modalCopyBtn.click());
+
+      assert.equal(shareCalls.length, 0, 'Copy link button does not invoke navigator.share');
+      assert.equal(copiedUrls.length, 1, 'Copy link button writes directly to clipboard');
+      assert.ok(copiedUrls[0].includes(`venue=${encodeURIComponent(sampleVenue.id)}`));
+      assert.ok(
+        container.textContent?.includes(`Link copied for ${sampleVenue.name}`),
+        'shows Link copied confirmation toast'
+      );
     } finally {
       await act(async () => root.unmount());
       container.remove();
