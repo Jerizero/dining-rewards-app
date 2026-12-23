@@ -257,19 +257,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           </div>
         </div>
 
-        <div
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className={
-            feedbackNotice.text
-              ? 'mx-5 mb-2.5 px-3 py-2 rounded-xl bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200'
-              : 'sr-only'
-          }
-        >
-          {feedbackNotice.text ? <span key={feedbackNotice.seq}>{feedbackNotice.text}</span> : null}
-        </div>
-
         {activeTab === 'cards' ? (
           <div
             id="wallet-panel-cards"
@@ -574,6 +561,19 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             </div>
           </div>
         )}
+
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className={
+            feedbackNotice.text
+              ? 'mx-5 my-2.5 px-3 py-2 rounded-xl bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200'
+              : 'sr-only'
+          }
+        >
+          {feedbackNotice.text ? <span key={feedbackNotice.seq}>{feedbackNotice.text}</span> : null}
+        </div>
 
         <div className="px-5 py-3.5 border-t border-zinc-800 bg-zinc-900/95 flex items-center justify-between gap-4">
           <span className="text-xs text-text-muted-neutral">Changes saved automatically</span>

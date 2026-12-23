@@ -1056,7 +1056,7 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
       await act(async () => trigger.click());
 
       const firstCard = USER_CARDS[0];
-      const editBtn = () => view.container.querySelector<HTMLButtonElement>(`button[aria-label^="Edit ${firstCard.name} dining multiplier"]`);
+      const editBtn = () => view.container.querySelector<HTMLButtonElement>(`button[aria-label$="edit ${firstCard.name} dining multiplier"]`);
       await act(async () => editBtn()!.click());
       const multInput = view.container.querySelector<HTMLInputElement>(`input[aria-label="Dining multiplier for ${firstCard.name}"]`)!;
       assert.ok(view.container.textContent?.includes('0.5x-20x'), 'inline multiplier range hint renders');
@@ -1158,7 +1158,7 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
       await act(async () => trigger.click());
 
       const firstCard = USER_CARDS[0];
-      const editBtn = view.container.querySelector<HTMLButtonElement>(`button[aria-label^="Edit ${firstCard.name} dining multiplier"]`)!;
+      const editBtn = view.container.querySelector<HTMLButtonElement>(`button[aria-label$="edit ${firstCard.name} dining multiplier"]`)!;
       await act(async () => editBtn.click());
       await act(async () => { (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click(); });
       await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="Close card wallet dialog"]')!.click());
