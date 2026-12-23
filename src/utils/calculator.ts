@@ -102,10 +102,6 @@ export function getPointCpp(
   if (pointType in valuations) {
     return clampValuation(valuations[pointType as PointType], DEFAULT_POINT_VALUATIONS[pointType as PointType] ?? 1.0);
   }
-  if (pointType === 'MR') return clampValuation(valuations['Amex MR'], DEFAULT_POINT_VALUATIONS['Amex MR']);
-  if (pointType === 'Bilt') return clampValuation(valuations['Bilt Points'], DEFAULT_POINT_VALUATIONS['Bilt Points']);
-  if (pointType === 'UR') return clampValuation(valuations['Chase UR'], DEFAULT_POINT_VALUATIONS['Chase UR']);
-  if (pointType === 'CapOne') return clampValuation(valuations['CapOne Miles'], DEFAULT_POINT_VALUATIONS['CapOne Miles']);
   return 1.0;
 }
 
@@ -143,13 +139,11 @@ function resolveCalculateArgs(
 }
 
 export function isAmexMrCard(card: CardProfile): boolean {
-  const pt = card.pointType as string;
-  return pt === 'Amex MR' || pt === 'MR';
+  return card.pointType === 'Amex MR';
 }
 
 export function isBiltPointsCard(card: CardProfile): boolean {
-  const pt = card.pointType as string;
-  return pt === 'Bilt Points' || pt === 'Bilt';
+  return card.pointType === 'Bilt Points';
 }
 
 export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean): boolean {
@@ -209,12 +203,22 @@ const nycDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 });
 
-function getNycDateParts(date: Date): {
-  dayOfWeek: number;
-  dayOfMonth: number;
-  hour: number;
-  minute: number;
-} {
+interface NycDateParts {
+  readonly dayOfWeek: number;
+  readonly dayOfMonth: number;
+  readonly hour: number;
+  readonly minute: number;
+}
+
+let cachedNycDateTimestamp = Number.NaN;
+let cachedNycDateParts: NycDateParts | null = null;
+
+function getNycDateParts(date: Date): NycDateParts {
+  const ms = date.getTime();
+  if (Number.isFinite(ms) && cachedNycDateParts !== null && ms === cachedNycDateTimestamp) {
+    return cachedNycDateParts;
+  }
+
   let weekday = '';
   let dayOfMonth = 0;
   let hour = 0;
@@ -233,12 +237,19 @@ function getNycDateParts(date: Date): {
     }
   }
 
-  return {
+  const parts: NycDateParts = Object.freeze({
     dayOfWeek: NYC_WEEKDAY_TO_INDEX[weekday] ?? 0,
     dayOfMonth,
     hour,
     minute,
-  };
+  });
+
+  if (Number.isFinite(ms)) {
+    cachedNycDateTimestamp = ms;
+    cachedNycDateParts = parts;
+  }
+
+  return parts;
 }
 
 export function isNycRentDay(date: Date = new Date()): boolean {

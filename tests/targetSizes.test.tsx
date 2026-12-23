@@ -1,7 +1,7 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useState } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
@@ -25,8 +25,8 @@ const sampleVenue: Venue = {
 };
 
 const sampleCards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 function hasTokens(el: Element, tokens: string[]) {
