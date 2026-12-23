@@ -2695,6 +2695,89 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
   );
 });
 
+test('normalizeSearchText, tokenizeSearchQuery, and matchesSearchTokens fold apostrophe variants and dashes', () => {
+  // Unicode apostrophe variants map to ASCII '
+  for (const apos of ["'", '\u2018', '\u2019', '`', '\u02bc', '\u2032', '\uff07']) {
+    assert.equal(normalizeSearchText(`Xi${apos}an`), "xi'an");
+    assert.deepEqual(tokenizeSearchQuery(`Xi${apos}an Famous Foods`), ['xian', 'famous', 'foods']);
+  }
+
+  // ASCII hyphen and Unicode dashes map to spaces and split cleanly into tokens
+  for (const dash of ['-', '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212']) {
+    assert.equal(normalizeSearchText(`Emilia${dash}Romagna`), 'emilia romagna');
+    assert.deepEqual(tokenizeSearchQuery(`Xi\u2019an${dash}Greenpoint`), ['xian', 'greenpoint']);
+  }
+
+  // Punctuation-only queries produce empty token lists and match all venues
+  for (const punct of ["'", '\u2019', '-', '\u2013', " ' \u2019 - \u2013 "]) {
+    assert.deepEqual(tokenizeSearchQuery(punct), []);
+    assert.equal(matchesSearchTokens("l'artusi\0lartusi", tokenizeSearchQuery(punct)), true);
+  }
+
+  // Direct callers passing normalizeSearchText(...) without buildVenueSearchText still match omitted apostrophes
+  const rawJoe = normalizeSearchText("Joe\u2019s Pizza");
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery('Joes Pizza')), true);
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery("Joe's Pizza")), true);
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery("Joe\u2019s Pizza")), true);
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery('Joes Ramen')), false);
+
+  // Single-character boundary checks remain intact alongside apostrophe folding
+  const lArtusi = buildVenueSearchText({
+    name: "L\u2019Artusi",
+    cuisine: 'Italian',
+    neighborhood: 'West Village',
+    tags: ['Pasta'],
+    description: 'West Village pasta bar.',
+  });
+  assert.equal(lArtusi.includes("l'artusi"), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery('lartusi')), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery("L'Artusi")), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery("L\u2019Artusi")), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery('italian w')), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery('italian z')), false);
+});
+
+test('catalog VENUES tokenized search achieves parity across apostrophe and dash variants', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const searchIds = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens)).map((v) => v.id);
+  };
+
+  for (const punct of ["'", '\u2019', '-', '\u2013']) {
+    assert.equal(searchIds(punct).length, VENUES.length);
+  }
+
+  const xianIds = searchIds("Xi'an Famous Foods");
+  assert.equal(xianIds.length, 19, 'Expected all 19 Xi\u2019an Famous Foods spots to match');
+  for (const variant of [
+    "Xi\u2019an Famous Foods",
+    "Xi\u02bcan Famous Foods",
+    'Xian Famous Foods',
+  ]) {
+    assert.deepEqual(searchIds(variant), xianIds, `Expected parity for ${JSON.stringify(variant)}`);
+  }
+
+  const xianGreenpoint = searchIds("Xi'an Famous Foods - Greenpoint");
+  assert.ok(xianGreenpoint.length > 0);
+  assert.deepEqual(searchIds("Xi\u2019an Famous Foods \u2013 Greenpoint"), xianGreenpoint);
+  assert.deepEqual(searchIds('Xian Famous Foods Greenpoint'), xianGreenpoint);
+
+  for (const variants of [
+    ["Joe's Pizza", "Joe\u2019s Pizza", 'Joes Pizza'],
+    ["Duke's Ramen", "Duke\u2019s Ramen", 'Dukes Ramen'],
+    ["Katz's", "Katz\u2019s", 'Katzs'],
+    ["L'Artusi", "L\u2019Artusi", 'LArtusi'],
+    ["gertrude's", "gertrude\u2019s", 'gertrudes'],
+  ] as const) {
+    const baseline = searchIds(variants[0]);
+    assert.ok(baseline.length > 0, `Expected catalog matches for ${variants[0]}`);
+    for (const variant of variants.slice(1)) {
+      assert.deepEqual(searchIds(variant), baseline, `Expected parity for ${JSON.stringify(variant)}`);
+    }
+  }
+});
+
 test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
   const byId = new Map(VENUES.map((v) => [v.id, v]));
 
