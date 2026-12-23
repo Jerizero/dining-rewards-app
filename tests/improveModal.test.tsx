@@ -14,6 +14,7 @@ import './undoToast.test';
 import './venueCard.test';
 import './walletOnboardingBanner.test';
 import './catalogLoading.test';
+import './testHelpers.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
