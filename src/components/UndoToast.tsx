@@ -208,9 +208,9 @@ export const UndoToast: React.FC<UndoToastProps> = ({
       onBlur={handleBlur}
       className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm"
     >
-      <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white shadow-2xl backdrop-blur-md">
+      <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#141923] border border-slate-700/80 text-slate-100 shadow-2xl backdrop-blur-md">
         <div className="flex items-center gap-2 text-xs min-w-0 truncate">
-          <EyeOff className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
+          <EyeOff className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
           <span className="truncate">{message}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -222,12 +222,12 @@ export const UndoToast: React.FC<UndoToastProps> = ({
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Undo</span>
           </button>
-          <span className="h-4 w-px bg-zinc-700/80 shrink-0" aria-hidden="true" />
+          <span className="h-4 w-px bg-slate-700/80 shrink-0" aria-hidden="true" />
           <button
             type="button"
             onClick={triggerDismiss}
             aria-label="Dismiss notification"
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

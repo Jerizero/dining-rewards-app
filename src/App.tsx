@@ -767,8 +767,8 @@ export const App: React.FC = () => {
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+            Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+            <strong className="text-slate-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
@@ -862,7 +862,7 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                  className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>
                     Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})

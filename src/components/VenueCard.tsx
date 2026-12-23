@@ -1,17 +1,19 @@
 import React, { useId, useState } from 'react';
-import { 
-  MapPin, 
-  Clock, 
-  EyeOff, 
+import {
+  MapPin,
+  Clock,
+  EyeOff,
   Flag,
-  CreditCard, 
-  ChevronDown, 
-  ChevronUp, 
+  CreditCard,
+  ChevronDown,
+  ChevronUp,
   CalendarCheck,
   Smartphone,
   Radio,
+  Star,
   Check
 } from 'lucide-react';
+import { ProgramBadge } from './ProgramBadge';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
@@ -128,10 +130,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         };
       default:
         return {
-          icon: <CreditCard className="w-3 h-3 text-zinc-400" aria-hidden="true" />,
+          icon: <CreditCard className="w-3 h-3 text-slate-400" aria-hidden="true" />,
           label: 'Pay Directly with Card',
           desc: 'Standard dining transaction',
-          bg: 'bg-zinc-800/60 border-zinc-700/40 text-zinc-300',
+          bg: 'bg-slate-800/60 border-slate-700/60 text-slate-300',
         };
     }
   };
@@ -400,9 +402,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
                 {venue.cuisine}
               </span>
-              {venue.rating && (
-                <span className="text-[11px] font-mono text-amber-300 tabular-nums">
-                  ★ {venue.rating.toFixed(1)}{venue.reviewCount ? ` (${venue.reviewCount})` : ''}
+              {venue.rating !== undefined && venue.rating > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+                  <span>
+                    {venue.rating.toFixed(1)}
+                    {venue.reviewCount ? ` (${venue.reviewCount})` : ''}
+                  </span>
                 </span>
               )}
             </div>
@@ -480,9 +486,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           ) : (
           <>
           {inKindVisible && venue.inKind && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              inKind {venue.inKind.bonusPercentage}%
-            </span>
+            <ProgramBadge
+              program="inKind"
+              label={`inKind ${venue.inKind.bonusPercentage}%`}
+            />
           )}
 
           {seatedVisible && venue.seated && (() => {
@@ -490,9 +497,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             const max = venue.seated.maxRewardPercentage;
             const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
             return (
-              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-                Seated {rateLabel}
-              </span>
+              <ProgramBadge
+                program="Seated"
+                label={`Seated ${rateLabel}`}
+              />
             );
           })()}
 
@@ -504,31 +512,28 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 ? `${venue.bilt.baseMultiplier + (activeBiltCard.diningMultiplier ?? 3)}x`
                 : `+${venue.bilt.baseMultiplier}x`;
             const multText = `${isProxy ? '~' : ''}${rawMultText}`;
+            const tone = showBiltRentDay ? 'rent-day' : isProxy ? 'proxy' : 'default';
             return (
-              <span
-                className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-                  showBiltRentDay
-                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                    : isProxy
-                      ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
-                      : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
-                }`}
+              <ProgramBadge
+                program="Bilt"
+                label={`Bilt ${multText}${isProxy ? ' · Unverified' : ''}`}
+                tone={tone}
                 title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
-              >
-                Bilt {multText}{isProxy ? ' · Unverified' : ''}
-              </span>
+              />
             );
           })()}
 
           {blackbirdVisible && venue.blackbird && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Blackbird {venue.blackbird.flyEarn} $FLY
-            </span>
+            <ProgramBadge
+              program="Blackbird"
+              label={`Blackbird ${venue.blackbird.flyEarn} $FLY`}
+            />
           )}
           {resyVisible && venue.resyRewards && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Resy Rewards +{venue.resyRewards.bonusMultiplier || 4}x MR
-            </span>
+            <ProgramBadge
+              program="Resy Rewards"
+              label={`Resy Rewards +${venue.resyRewards.bonusMultiplier || 4}x MR`}
+            />
           )}
           <span
             className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}

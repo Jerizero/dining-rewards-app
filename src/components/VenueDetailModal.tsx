@@ -77,9 +77,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     const inner = (
       <>
         <div className="flex items-center gap-2">
-          <span className="shrink-0 w-16 font-semibold text-white">{a.program}</span>
-          <span className="flex-1 text-zinc-300">{a.action}</span>
-          {a.url && <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />}
+          <span className="shrink-0 w-16 font-semibold text-slate-50">{a.program}</span>
+          <span className="flex-1 text-slate-300">{a.action}</span>
+          {a.url && <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />}
         </div>
         {showRowConflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}
       </>
@@ -87,11 +87,11 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     return (
       <li key={a.program}>
         {a.url ? (
-          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-xl px-3.5 py-2.5 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-slate-200 hover:text-white bg-[#10141D] hover:bg-slate-800/80 border border-slate-800/90 rounded-xl px-3.5 py-2.5 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
             {inner}
           </a>
         ) : (
-          <div className="flex flex-col gap-1 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+          <div className="flex flex-col gap-1 text-xs text-slate-200 bg-[#10141D] border border-slate-800/90 rounded-xl px-3.5 py-2.5">
             {inner}
           </div>
         )}
@@ -105,21 +105,21 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       aria-modal="true"
       aria-labelledby="venue-detail-title"
       {...backdropProps}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full sm:max-w-[680px] bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
+        className="w-full sm:max-w-[680px] bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
       >
         {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
+        <div className="p-4 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
           <div>
-            <h2 id="venue-detail-title" className="font-bold text-white text-base text-balance">{venue.name}</h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <h2 id="venue-detail-title" className="font-display text-2xl tracking-wide text-slate-50 leading-tight text-balance">{venue.name}</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
               {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
             </p>
-            <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
+            <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
               <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
             </p>
             <div className="flex items-center gap-2 flex-wrap pt-2">
@@ -152,7 +152,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -161,22 +161,22 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
-            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
+            <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
               <Clock className="w-3.5 h-3.5" aria-hidden="true" /> {open ? 'Open now' : 'Closed'}
             </span>
-            <span className="text-text-muted-neutral">{formatHours(venue.hours)}</span>
-            {venue.rating !== undefined && (
+            <span className="text-text-muted">{formatHours(venue.hours)}</span>
+            {venue.rating !== undefined && venue.rating > 0 && (
               <span className="inline-flex items-center gap-1 text-amber-400 font-semibold ml-auto tabular-nums">
-                <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> {venue.rating}
-                {venue.reviewCount !== undefined && <span className="text-text-muted-neutral font-normal">({venue.reviewCount})</span>}
+                <Star className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" /> {venue.rating.toFixed(1)}
+                {venue.reviewCount !== undefined && <span className="text-text-muted font-normal">({venue.reviewCount})</span>}
               </span>
             )}
           </div>
 
-          {editorialDesc && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{editorialDesc}</p>}
+          {editorialDesc && <p className="text-xs text-slate-300 leading-relaxed text-pretty">{editorialDesc}</p>}
 
           {/* Best stack (gated when freshness is hidden) */}
-          <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
+          <section className="bg-[#10141D] border border-slate-800/90 rounded-xl p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
               {freshness !== 'hidden' && stack && (
@@ -186,16 +186,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               )}
             </div>
             {freshness === 'hidden' ? (
-              <p className="text-xs text-text-muted-neutral italic text-pretty">{termsLine}</p>
+              <p className="text-xs text-text-muted italic text-pretty">{termsLine}</p>
             ) : !stack ? (
-              <p className="text-xs text-text-muted-neutral italic text-pretty">No reward stack available for the current wallet settings.</p>
+              <p className="text-xs text-text-muted italic text-pretty">No reward stack available for the current wallet settings.</p>
             ) : (
               <>
-                <p className="text-sm font-bold text-white">{stack.headline}</p>
-                <p className="text-xs leading-relaxed text-zinc-200 text-pretty">{stack.directive}</p>
+                <p className="text-sm font-bold text-slate-50">{stack.headline}</p>
+                <p className="text-xs leading-relaxed text-slate-200 text-pretty">{stack.directive}</p>
                 {(stack.breakdown ?? []).length > 0 && (
-                  <div className="rounded-lg bg-zinc-900/60 border border-zinc-700/50 px-2.5 py-2 space-y-1">
-                    <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <div className="rounded-lg bg-[#0B0E14]/60 border border-slate-800/90 px-2.5 py-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       <span>Stack math</span>
                       {stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0 && (
                         <span className={`normal-case font-medium tabular-nums ${stack.isExactTie ? 'text-sky-300' : stack.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-300'}`}>
@@ -206,9 +206,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     <ul className="space-y-1">
                       {(stack.breakdown ?? []).map((layer, idx) => (
                         <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                          <span className="text-zinc-300 min-w-0 break-words">
-                            <span className="font-medium text-zinc-100">{layer.label}</span>
-                            <span className="text-zinc-400"> · {layer.formula}</span>
+                          <span className="text-slate-300 min-w-0 break-words">
+                            <span className="font-medium text-slate-100">{layer.label}</span>
+                            <span className="text-slate-400"> · {layer.formula}</span>
                           </span>
                           <span className="font-mono text-emerald-400 shrink-0 tabular-nums">
                             +{formatPercent(layer.percentValue)}%
@@ -216,18 +216,18 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         </li>
                       ))}
                     </ul>
-                    <div className="pt-1 border-t border-white/5 flex items-center justify-between text-[11px] font-semibold">
-                      <span className="text-zinc-300">Total estimated return</span>
+                    <div className="pt-1 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-semibold">
+                      <span className="text-slate-300">Total estimated return</span>
                       <span className="font-mono text-emerald-400 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
                     </div>
                   </div>
                 )}
-                <div className="pt-2 flex items-center gap-2 text-xs text-zinc-400 border-t border-white/5">
+                <div className="pt-2 flex items-center gap-2 text-xs text-slate-400 border-t border-slate-800/80">
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
+                  <span>Recommended card: <strong className="font-medium text-slate-200">{stack.recommendedCard}</strong></span>
                 </div>
                 {(capWarnings.length > 0 || Boolean(seatedBookingConflict)) && (
-                  <div className="mt-2 pt-2 border-t border-zinc-700/60 space-y-1.5">
+                  <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {capWarnings.map((w, idx) => (
                         <span
@@ -272,21 +272,21 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                   const isBest = idx === 0;
                   const isActive = activePlatformFilter !== 'all' && item.primaryPlatform === activePlatformFilter;
                   const borderCls = isBest
-                    ? `border-zinc-700/80 border-t-2 border-t-emerald-500${isActive ? ' ring-1 ring-emerald-500/30' : ''}`
+                    ? `border-slate-700/80 border-t-2 border-t-emerald-500${isActive ? ' ring-1 ring-emerald-500/30' : ''}`
                     : isActive
                       ? 'border-teal-500/35 ring-1 ring-teal-500/30'
-                      : 'border-zinc-800';
+                      : 'border-slate-800/90';
                   const badgeCls = isBest
                     ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'
                     : isActive
                       ? 'bg-teal-500/15 text-teal-300 border-teal-500/30'
-                      : 'bg-zinc-800 text-zinc-300 border-zinc-700';
-                  const valueCls = freshness === 'muted' ? 'text-amber-300/90' : isBest ? 'text-emerald-400' : isActive ? 'text-teal-300' : 'text-zinc-200';
+                      : 'bg-slate-800 text-slate-300 border-slate-700';
+                  const valueCls = freshness === 'muted' ? 'text-amber-300/90' : isBest ? 'text-emerald-400' : isActive ? 'text-teal-300' : 'text-slate-200';
                   return (
-                    <article key={item.primaryPlatform} className={`rounded-xl bg-zinc-800/40 border p-3 flex flex-col justify-between space-y-2 ${borderCls}`}>
+                    <article key={item.primaryPlatform} className={`rounded-xl bg-[#10141D] border p-3 flex flex-col justify-between space-y-2 ${borderCls}`}>
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-white">{getPlatformDisplayName(item.primaryPlatform)}</span>
+                          <span className="text-xs font-semibold text-slate-50">{getPlatformDisplayName(item.primaryPlatform)}</span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 ${badgeCls}`}>
                             {isBest ? '#1 Best' : `#${idx + 1}`}{isActive ? ' · Active filter' : ''}
                           </span>
@@ -296,7 +296,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           {item.marginVsNextPct !== undefined && (
                             <span
                               className={`text-[10px] font-mono tabular-nums ${
-                                item.isExactTie ? 'text-sky-300' : isBest ? (item.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-400') : 'text-zinc-400'
+                                item.isExactTie ? 'text-sky-300' : isBest ? (item.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-400') : 'text-slate-400'
                               }`}
                             >
                               {formatMarginLabel(item, isBest)}
@@ -304,24 +304,24 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           )}
                         </div>
                         {(item.breakdown ?? []).length > 0 && (
-                          <ul className="space-y-0.5 pt-1 border-t border-white/5">
+                          <ul className="space-y-0.5 pt-1 border-t border-slate-800/80">
                             {(item.breakdown ?? []).map((layer, layerIdx) => (
                               <li key={`${layer.kind}-${layer.label}-${layerIdx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                                <span className="text-zinc-400 min-w-0 break-words">
-                                  <span className="text-zinc-200 font-medium">{layer.label}</span> · {layer.formula}
+                                <span className="text-slate-400 min-w-0 break-words">
+                                  <span className="text-slate-200 font-medium">{layer.label}</span> · {layer.formula}
                                 </span>
-                                <span className="font-mono text-zinc-200 shrink-0 tabular-nums">
+                                <span className="font-mono text-slate-200 shrink-0 tabular-nums">
                                   +{formatPercent(layer.percentValue)}%
                                 </span>
                               </li>
                             ))}
                           </ul>
                         )}
-                        <div className="text-[11px] text-zinc-400">
-                          Card: <span className="text-zinc-200 font-medium">{item.recommendedCard}</span>
+                        <div className="text-[11px] text-slate-400">
+                          Card: <span className="text-slate-200 font-medium">{item.recommendedCard}</span>
                         </div>
                       </div>
-                      <p className="text-[11px] leading-relaxed text-zinc-300 pt-1.5 border-t border-white/5 text-pretty">{item.directive}</p>
+                      <p className="text-[11px] leading-relaxed text-slate-300 pt-1.5 border-t border-slate-800/80 text-pretty">{item.directive}</p>
                     </article>
                   );
                 })}
@@ -333,7 +333,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <div>
             <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider mb-2">Next actions</h3>
             {freshness === 'hidden' && (
-              <p className="text-[11px] text-text-muted-neutral italic mb-2 text-pretty">{termsLine}</p>
+              <p className="text-[11px] text-text-muted italic mb-2 text-pretty">{termsLine}</p>
             )}
             {showGroupedActions ? (
               <div className="space-y-3">
