@@ -1,18 +1,20 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
 import { getPlatformDisplayName, isOpenNow } from './calculator';
-import { normalizeNeighborhood } from './neighborhoods';
+import { matchesNeighborhoodFilter } from './neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
+  includeOutsideNyc?: boolean;
   platformFilter: string;
   searchQuery: string;
   openNowOnly: boolean;
 }
 
 export type RecoveryActionKind =
+  | 'outsideNyc'
   | 'openNow'
   | 'neighborhood'
   | 'cuisine'
@@ -34,12 +36,13 @@ export interface EmptyStateRecoveryResult {
 }
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
-  openNow: 0,
-  platform: 1,
-  neighborhood: 2,
-  cuisine: 3,
-  search: 4,
-  hidden: 5,
+  outsideNyc: 0,
+  openNow: 1,
+  platform: 2,
+  neighborhood: 3,
+  cuisine: 4,
+  search: 5,
+  hidden: 6,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -62,8 +65,11 @@ export function matchesVenueStaticFilters(
   if (criteria.hiddenIdSet.has(venue.id)) return false;
   if (criteria.selectedCuisine !== 'All' && venue.cuisine !== criteria.selectedCuisine) return false;
   if (
-    criteria.selectedNeighborhood !== 'All' &&
-    normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+    !matchesNeighborhoodFilter(
+      venue,
+      criteria.selectedNeighborhood,
+      criteria.includeOutsideNyc ?? true
+    )
   ) {
     return false;
   }
@@ -156,14 +162,17 @@ export function computeEmptyStateRecovery(
   now: Date = new Date(),
   venueSearchTextMap?: ReadonlyMap<string, string>
 ): EmptyStateRecoveryResult {
+  const includeOutsideNyc = criteria.includeOutsideNyc ?? true;
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
+  const hasOutsideNycScope = !includeOutsideNyc && criteria.selectedNeighborhood === 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
 
   const counts: Record<RecoveryActionKind, number> = {
+    outsideNyc: 0,
     openNow: 0,
     neighborhood: 0,
     cuisine: 0,
@@ -187,10 +196,19 @@ export function computeEmptyStateRecovery(
     }
     if (
       hasNeighborhood &&
-      normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+      !matchesNeighborhoodFilter(venue, criteria.selectedNeighborhood, includeOutsideNyc)
+    ) {
+      if (cheapMissCount >= 1 || !matchesNeighborhoodFilter(venue, 'All', includeOutsideNyc)) {
+        continue;
+      }
+      missKind = 'neighborhood';
+      cheapMissCount += 1;
+    } else if (
+      hasOutsideNycScope &&
+      !matchesNeighborhoodFilter(venue, 'All', false)
     ) {
       if (cheapMissCount >= 1) continue;
-      missKind = 'neighborhood';
+      missKind = 'outsideNyc';
       cheapMissCount += 1;
     }
     if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter)) {
@@ -226,6 +244,13 @@ export function computeEmptyStateRecovery(
   const truncatedSearch = hasSearch ? truncateSearchLabel(criteria.searchQuery) : '';
   const actions: RecoveryAction[] = [];
 
+  if (counts.outsideNyc > 0) {
+    actions.push({
+      kind: 'outsideNyc',
+      label: `Include Outside NYC (${counts.outsideNyc})`,
+      count: counts.outsideNyc,
+    });
+  }
   if (counts.openNow > 0) {
     actions.push({
       kind: 'openNow',
@@ -243,7 +268,7 @@ export function computeEmptyStateRecovery(
   if (counts.neighborhood > 0) {
     actions.push({
       kind: 'neighborhood',
-      label: `All areas (${counts.neighborhood} ${pluralizeSpot(counts.neighborhood)})`,
+      label: `${includeOutsideNyc ? 'All areas' : 'All NYC'} (${counts.neighborhood} ${pluralizeSpot(counts.neighborhood)})`,
       count: counts.neighborhood,
     });
   }

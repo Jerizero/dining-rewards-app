@@ -11,6 +11,7 @@ import { WalletModal } from '../src/components/WalletModal';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
+import { normalizeNeighborhood } from '../src/utils/neighborhoods';
 
 function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto =
@@ -752,11 +753,12 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.equal(summary.getAttribute('aria-live'), 'polite', 'feed results summary uses aria-live="polite"');
       assert.equal(summary.getAttribute('aria-atomic'), 'true', 'feed results summary uses aria-atomic="true"');
 
-      const totalCount = VENUES.length;
+      const nycVenues = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC');
+      const totalCount = nycVenues.length;
       const initialVisible = Math.min(40, totalCount);
       assert.equal(
         summary.textContent?.trim(),
-        `Showing ${initialVisible} of ${totalCount} spots sorted by highest reward`,
+        `Showing ${initialVisible} of ${totalCount} NYC spots sorted by highest reward`,
         'initial summary shows default visible and total venue counts'
       );
 
@@ -771,7 +773,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
         });
         assert.equal(
           summary.textContent?.trim(),
-          `Showing ${Math.min(80, totalCount)} of ${totalCount} spots sorted by highest reward`,
+          `Showing ${Math.min(80, totalCount)} of ${totalCount} NYC spots sorted by highest reward`,
           'pagination updates visible count in feed results summary'
         );
       }
@@ -782,10 +784,10 @@ describe('Fallback focus restoration and persistent live regions', () => {
       await act(async () => {
         setSelectValue(programSelect, 'inKind');
       });
-      const inKindTotal = VENUES.filter((v) => v.inKind?.available).length;
+      const inKindTotal = nycVenues.filter((v) => v.inKind?.available).length;
       assert.equal(
         summary.textContent?.trim(),
-        `Showing ${Math.min(40, inKindTotal)} of ${inKindTotal} spots sorted by highest inKind reward`,
+        `Showing ${Math.min(40, inKindTotal)} of ${inKindTotal} NYC spots sorted by highest inKind reward`,
         'rewards platform filter updates summary counts and sort label'
       );
 
@@ -795,7 +797,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
 
       // Search filtering: narrows to matching venue(s)
-      const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
+      const uniqueVenue = nycVenues.find((v) => nycVenues.filter((o) => o.name === v.name).length === 1)!;
       const searchInput = view.container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'
       )!;
@@ -807,7 +809,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.ok(matchedCount >= 1 && matchedCount < totalCount, 'search narrows visible venue cards');
       assert.equal(
         summary.textContent?.trim(),
-        `Showing ${matchedCount} of ${matchedCount} spots sorted by highest reward`,
+        `Showing ${matchedCount} of ${matchedCount} NYC spots sorted by highest reward`,
         'search filter updates full summary text'
       );
 
@@ -817,7 +819,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
       assert.equal(
         summary.textContent?.trim(),
-        'Showing 0 of 0 spots sorted by highest reward',
+        'Showing 0 of 0 NYC spots sorted by highest reward',
         'zero-result search updates full summary text to 0 of 0 spots'
       );
     } finally {
