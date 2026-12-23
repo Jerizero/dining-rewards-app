@@ -21,7 +21,9 @@ function getMechanicLabel(stack: Recommendation, venue: Venue): string {
     case 'inKind':
       return 'Pay In-App at Table';
     case 'Seated':
-      return 'Activate Monthly + Linked Card';
+      return venue.seated?.bookingRequired === true
+        ? 'Book in Seated + Linked Card'
+        : 'Activate Monthly + Linked Card';
     case 'Bilt':
       return venue.bilt?.verified !== true
         ? 'Confirm in Bilt App + Linked Card'
