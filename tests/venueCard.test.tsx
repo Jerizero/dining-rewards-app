@@ -146,6 +146,78 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       await withDistance.cleanup();
     }
   });
+
+  it('renders a one-click View details button when onShowDetails is provided and uses Details on single-program venues', async () => {
+    let openedVenue: Venue | null = null;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={baseVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={(v) => {
+              openedVenue = v;
+            }}
+          />
+        )
+      );
+
+      const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="View details for ${baseVenue.name}"]`
+      );
+      assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
+      assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
+      await act(async () => viewDetailsBtn.click());
+      assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    const singleProgramVenue: Venue = {
+      ...baseVenue,
+      id: 'v-single-program',
+      bilt: undefined,
+    };
+    const singleContainer = document.createElement('div');
+    document.body.appendChild(singleContainer);
+    const singleRoot = createRoot(singleContainer);
+    try {
+      await act(async () =>
+        singleRoot.render(
+          <VenueCard
+            venue={singleProgramVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={() => {}}
+          />
+        )
+      );
+
+      const toggle = singleContainer.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+      await act(async () => toggle.click());
+      const detailsBtn = Array.from(singleContainer.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Details'
+      );
+      assert.ok(detailsBtn, 'single-program venue shows Details button');
+      assert.equal(detailsBtn.getAttribute('aria-label'), `Details for ${singleProgramVenue.name}`);
+      assert.equal(
+        Array.from(singleContainer.querySelectorAll('button')).some((b) => b.textContent?.includes('All programs')),
+        false
+      );
+    } finally {
+      await act(async () => singleRoot.unmount());
+      singleContainer.remove();
+    }
+  });
 });
 
 describe('VenueCard', () => {
@@ -317,5 +389,47 @@ describe('VenueCard', () => {
     assert.match(text, /No active cards in wallet/);
     assert.doesNotMatch(text, /Amex Gold|Bilt Card|Chase Sapphire|Robinhood/);
     await rendered.unmount();
+  });
+
+  it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
+    const bookingRequiredVenue: Venue = {
+      ...swagatVenue,
+      id: 'quality-bistro',
+      name: 'Quality Bistro',
+      seated: { available: true, rewardPercentage: 15, bookingRequired: true },
+      bilt: undefined,
+    };
+
+    const requiredCard = await renderVenueCard({
+      venue: bookingRequiredVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const collapsedText = requiredCard.container.textContent || '';
+    assert.match(collapsedText, /Book in Seated \+ Linked Card/);
+    assert.doesNotMatch(collapsedText, /Activate Monthly \+ Linked Card/);
+
+    const expandBtn = requiredCard.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    await act(async () => {
+      expandBtn.click();
+    });
+    const expandedText = requiredCard.container.textContent || '';
+    assert.match(expandedText, /Book in Seated \+ Linked Card/);
+    assert.match(expandedText, /Book through the Seated app and pay with a linked card/i);
+    assert.doesNotMatch(expandedText, /Activate Monthly \+ Linked Card/);
+    await requiredCard.unmount();
+
+    // Non-booking Seated venue preserves Activate Monthly + Linked Card
+    const monthlyCard = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const monthlyText = monthlyCard.container.textContent || '';
+    assert.match(monthlyText, /Activate Monthly \+ Linked Card/);
+    assert.doesNotMatch(monthlyText, /Book in Seated \+ Linked Card/);
+    await monthlyCard.unmount();
   });
 });
