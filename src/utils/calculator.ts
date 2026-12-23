@@ -395,6 +395,18 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
+export function getBestEnabledAmexCard(cards: CardProfile[]): CardProfile | undefined {
+  return pickBestAmexMrCard(cards)?.card;
+}
+
+export function matchesPlatformFilter(
+  rankedStacks: Recommendation[],
+  platformFilter: string
+): boolean {
+  if (platformFilter === 'all') return true;
+  return rankedStacks.some((stack) => stack.primaryPlatform === platformFilter);
+}
+
 export interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;

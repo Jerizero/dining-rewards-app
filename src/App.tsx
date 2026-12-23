@@ -12,7 +12,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -40,7 +40,7 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
-import { X } from 'lucide-react';
+import { RotateCcw, X, CreditCard } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
@@ -536,6 +536,7 @@ export const App: React.FC = () => {
   };
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+  const hasAmexMrCard = useMemo(() => Boolean(getBestEnabledAmexCard(cards)), [cards]);
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
@@ -577,6 +578,10 @@ export const App: React.FC = () => {
         continue;
       }
 
+      // Platform filter (match only eligible, non-hidden stacks)
+      const rankedStacks = venueRankedStacks.get(venue.id)!;
+      if (!matchesPlatformFilter(rankedStacks, platformFilter)) continue;
+
       // Open now check (single Date per filter pass)
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
@@ -584,7 +589,6 @@ export const App: React.FC = () => {
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
-      const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       result.push({ venue, distance, stack, higherOverallStack, isOpen });
     }
@@ -626,7 +630,8 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      VENUE_SEARCH_TEXT
+      VENUE_SEARCH_TEXT,
+      venueRankedStacks
     );
   }, [
     filteredVenues.length,
@@ -637,6 +642,7 @@ export const App: React.FC = () => {
     deferredSearchQuery,
     openNowOnly,
     now,
+    venueRankedStacks,
   ]);
 
   const visibleVenues = useMemo(
@@ -744,6 +750,7 @@ export const App: React.FC = () => {
           onToggleOpenNow={handleToggleOpenNow}
           platformFilter={platformFilter}
           onPlatformFilterChange={handlePlatformFilterChange}
+          hasAmexMrCard={hasAmexMrCard}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
@@ -827,17 +834,51 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {filteredVenues.length === 0 && emptyStateRecovery ? (
-          <EmptyStateRecovery
-            recovery={emptyStateRecovery}
-            onRelaxFilter={handleRelaxFilter}
-            onOpenHiddenModal={() => setIsModalOpen(true)}
-            onResetAllFilters={() => {
-              mainRef.current?.focus();
-              handleResetFilters();
-            }}
-            resetFiltersButtonRef={resetFiltersButtonRef}
-          />
+        {filteredVenues.length === 0 ? (
+          platformFilter === 'Resy Rewards' && !hasAmexMrCard ? (
+            <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
+              <CreditCard className="w-8 h-8 text-emerald-400/80 mx-auto mb-3" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-white text-balance">
+                Resy Rewards requires an Amex MR card
+              </h2>
+              <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
+                Enable an Amex Membership Rewards card in your wallet to see eligible Resy Rewards spots and bonus MR totals.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsWalletOpen(true)}
+                  className="px-4 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-bold text-emerald-200 rounded-xl transition-colors duration-150 inline-flex items-center justify-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+                  Manage Wallet
+                </button>
+                <button
+                  ref={resetFiltersButtonRef}
+                  type="button"
+                  onClick={() => {
+                    mainRef.current?.focus();
+                    handleResetFilters();
+                  }}
+                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center justify-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reset All Filters
+                </button>
+              </div>
+            </div>
+          ) : emptyStateRecovery ? (
+            <EmptyStateRecovery
+              recovery={emptyStateRecovery}
+              onRelaxFilter={handleRelaxFilter}
+              onOpenHiddenModal={() => setIsModalOpen(true)}
+              onResetAllFilters={() => {
+                mainRef.current?.focus();
+                handleResetFilters();
+              }}
+              resetFiltersButtonRef={resetFiltersButtonRef}
+            />
+          ) : null
         ) : (
           <div className="space-y-3.5">
             {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (

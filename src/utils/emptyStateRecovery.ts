@@ -1,5 +1,9 @@
-import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isOpenNow } from './calculator';
+import type { CuisineType, Neighborhood, Recommendation, Venue } from '../types';
+import {
+  getPlatformDisplayName,
+  isOpenNow,
+  matchesPlatformFilter as matchesRankedStackPlatformFilter,
+} from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
 
@@ -154,7 +158,8 @@ export function computeEmptyStateRecovery(
   venues: readonly Venue[],
   criteria: VenueFilterCriteria,
   now: Date = new Date(),
-  venueSearchTextMap?: ReadonlyMap<string, string>
+  venueSearchTextMap?: ReadonlyMap<string, string>,
+  venueRankedStacks?: ReadonlyMap<string, Recommendation[]>
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
@@ -193,7 +198,12 @@ export function computeEmptyStateRecovery(
       missKind = 'neighborhood';
       cheapMissCount += 1;
     }
-    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter)) {
+    if (
+      hasPlatform &&
+      !(venueRankedStacks
+        ? matchesRankedStackPlatformFilter(venueRankedStacks.get(venue.id) ?? [], criteria.platformFilter)
+        : matchesPlatformFilter(venue, criteria.platformFilter))
+    ) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
       cheapMissCount += 1;

@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, getBestEnabledAmexCard, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -61,15 +61,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       seated: seatedVisible,
       bilt: biltVisible,
       blackbird: blackbirdVisible,
-      resyRewards: resyVisible,
+      resyRewards: resyOfferVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
   const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
+  const hasEligibleAmexCard = Boolean(getBestEnabledAmexCard(userCards));
+  const resyVisible = resyOfferVisible && hasEligibleAmexCard;
   const neighborhood = (venue.neighborhood || '').trim();
-
   const visibleProgramCount =
     Number(inKindVisible) +
     Number(seatedVisible) +
