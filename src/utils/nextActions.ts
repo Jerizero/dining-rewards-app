@@ -120,7 +120,6 @@ export function venueNextActions(
     const notes: string[] = [];
     if (hasInKind) {
       conflicts.push('inKind');
-      notes.push('Forfeited if you pay in-app with inKind.');
     }
     if (seatedBookingConflict) {
       conflicts.push('Book');
@@ -132,7 +131,7 @@ export function venueNextActions(
       action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
       exclusivityGroup: 'card-linked',
       ...(conflicts.length > 0
-        ? { conflictsWith: conflicts, conflictNote: notes.join(' ') }
+        ? { conflictsWith: conflicts, ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}) }
         : {}),
     });
   }
@@ -165,7 +164,6 @@ export function venueNextActions(
       ...(hasInKind
         ? {
             conflictsWith: ['inKind'],
-            conflictNote: 'Forfeited if you pay in-app with inKind.',
           }
         : {}),
     });
