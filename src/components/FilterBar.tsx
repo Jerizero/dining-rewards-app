@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, Bookmark } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -14,6 +14,9 @@ interface FilterBarProps {
   neighborhoods?: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
+  savedOnly?: boolean;
+  savedCount?: number;
+  onToggleSavedOnly?: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
@@ -32,6 +35,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
+  savedOnly = false,
+  savedCount = 0,
+  onToggleSavedOnly,
   platformFilter,
   onPlatformFilterChange,
   sortMode,
@@ -51,6 +57,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onCuisineChange('All');
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
+    if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
   };
@@ -59,6 +66,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
+    savedOnly ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward';
 
@@ -137,6 +145,25 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             )}
             <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
           </button>
+
+          {onToggleSavedOnly && (
+            <button
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={onToggleSavedOnly}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                savedOnly
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+            >
+              <Bookmark
+                className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current text-emerald-400' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="tabular-nums">Saved{savedCount > 0 ? ` ${savedCount}` : ''}</span>
+            </button>
+          )}
         </div>
 
         {/* Row 2: Clean Dropdowns for Area, Cuisine, Program */}
