@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, Share2 } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -20,6 +20,7 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
+  onShareSearch?: () => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -38,6 +39,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   locationLoading = false,
   onResetFilters,
+  onShareSearch,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -191,6 +193,19 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
+
+          {onShareSearch && (
+            <button
+              type="button"
+              onClick={onShareSearch}
+              aria-label="Share search link"
+              title="Share current search and filters"
+              className="justify-self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Share2 className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <span>Share</span>
+            </button>
+          )}
 
           {hasActiveFilters && (
             <button

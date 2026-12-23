@@ -42,6 +42,11 @@ function mount(element: React.ReactElement) {
 describe('Fallback focus restoration and persistent live regions', () => {
   beforeEach(() => {
     localStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
   });
 
   afterEach(() => {

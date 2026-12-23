@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard, Link2 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
@@ -16,6 +16,7 @@ interface VenueDetailModalProps {
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
+  onCopyVenueLink?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
 }
@@ -28,6 +29,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
+  onCopyVenueLink,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -114,7 +116,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       >
         {/* Header */}
         <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h2 id="venue-detail-title" className="font-bold text-white text-base text-balance">{venue.name}</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
               {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
@@ -147,15 +149,28 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               )}
             </div>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onCopyVenueLink && (
+              <button
+                type="button"
+                onClick={() => onCopyVenueLink(venue)}
+                aria-label={`Copy link for ${venue.name}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700/80 rounded-lg whitespace-nowrap transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copy link</span>
+              </button>
+            )}
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close details"
+              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-4 space-y-4">

@@ -12,10 +12,11 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './urlState.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';
-import { describe, it } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -1537,6 +1538,14 @@ describe('Cross-tab hidden venues sync', () => {
 });
 
 describe('Cross-tab view state sync', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
   it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
     localStorage.clear();
     const container = document.createElement('div');
