@@ -17,7 +17,7 @@ interface WalletModalProps {
   onUpdateValuations: (valuations: PointValuations) => void;
 }
 
-const POINT_TYPES: PointType[] = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Citi TYP', 'Cash Back'];
+const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
   { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Citi TYP': 1.0, 'Cash Back': 1.0 } },
@@ -217,7 +217,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200"
               >
                 <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>All cards are off. Rankings fall back to all configured cards until you enable at least one.</span>
+                <span>All cards are off. Card earn is 0% (recommended card: None); program-only bonuses still appear until you enable a card.</span>
               </div>
             )}
 
@@ -330,7 +330,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       ) : (
                         <button
                           type="button"
-                          aria-label={`Edit ${card.name} dining multiplier (${card.diningMultiplier}x)`}
+                          aria-label={`${card.diningMultiplier}x, edit ${card.name} dining multiplier`}
                           onClick={() => {
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
@@ -399,7 +399,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         onClick={() => handleAddCatalogCard(catalogCard)}
                         className="shrink-0 px-3 py-1.5 rounded-lg border border-blue-500/70 text-blue-400 hover:bg-blue-600/20 hover:text-blue-300 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
-                        + Add
+                        <span aria-hidden="true">+ </span>Add
                       </button>
                     </div>
                   );
