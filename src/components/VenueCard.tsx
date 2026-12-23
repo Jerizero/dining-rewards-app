@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -182,6 +182,20 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       : inKindConflictTargets.length === 1
         ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
         : null;
+  const breakdown = stack.breakdown ?? [];
+  const stackEquation = formatStackEquation(stack);
+  const expandedMarginSummary =
+    stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
+      ? formatMarginLabel(stack, true)
+      : null;
+  const marginCueLabel =
+    !higherOverallStack && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0 && stack.marginVsNextPct <= 2
+      ? stack.isExactTie
+        ? (expandedMarginSummary ?? 'Tied for best (0pp)')
+        : expandedMarginSummary
+          ? `Close call · ${expandedMarginSummary}`
+          : null
+      : null;
 
   return (
     <article
@@ -218,10 +232,26 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <span className="text-[11px] text-slate-400 font-medium">
                   {mechanic.label}
                 </span>
+                {marginCueLabel && (
+                  <span
+                    className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+                      stack.isExactTie
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    }`}
+                  >
+                    {marginCueLabel}
+                  </span>
+                )}
               </div>
               <span className="text-xs font-semibold text-slate-50 leading-snug">
                 {stack.directive}
               </span>
+              {stackEquation && (
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug break-words">
+                  {stackEquation}
+                </span>
+              )}
               {(capWarnings.length > 0 || conflictPills.length > 0) && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {[
@@ -296,6 +326,36 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
               {mechanic.desc}
             </p>
+
+            {breakdown.length > 0 && (
+              <div className="rounded-lg bg-slate-900/70 border border-slate-800/90 px-2.5 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span>Stack math</span>
+                  {expandedMarginSummary && (
+                    <span className="normal-case font-medium text-sky-300 tabular-nums">
+                      {expandedMarginSummary}
+                    </span>
+                  )}
+                </div>
+                <ul className="space-y-1">
+                  {breakdown.map((layer, idx) => (
+                    <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <span className="text-zinc-300 min-w-0 break-words">
+                        <span className="font-medium text-slate-100">{layer.label}</span>
+                        <span className="text-zinc-400"> · {layer.formula}</span>
+                      </span>
+                      <span className="font-mono text-emerald-300 shrink-0 tabular-nums">
+                        +{formatPercent(layer.percentValue)}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-semibold">
+                  <span className="text-slate-300">Total estimated return</span>
+                  <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1">
               {stack.details
