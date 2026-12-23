@@ -12,6 +12,7 @@ const FRESH_DAYS = 14;
 const STALE_DAYS = 45;
 const DAY_MS = 86_400_000;
 const AS_OF_CACHE_MAX = 64;
+const AS_OF_MS_CACHE_MAX = 512;
 
 const asOfDateFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -21,9 +22,20 @@ const asOfDateFormatter = new Intl.DateTimeFormat('en-US', {
 });
 
 const formattedAsOfCache = new Map<string, string>();
+const parsedAsOfMsCache = new Map<string, number>();
 
-function toTimeMs(value: string | Date): number {
-  return value instanceof Date ? value.getTime() : new Date(value).getTime();
+function parseAsOfMs(asOf: string | Date): number {
+  if (asOf instanceof Date) {
+    return asOf.getTime();
+  }
+  if (parsedAsOfMsCache.has(asOf)) {
+    return parsedAsOfMsCache.get(asOf)!;
+  }
+  const ms = Date.parse(asOf);
+  if (parsedAsOfMsCache.size < AS_OF_MS_CACHE_MAX) {
+    parsedAsOfMsCache.set(asOf, ms);
+  }
+  return ms;
 }
 
 function ageDaysFromMs(asOfMs: number, nowMs: number): number {
@@ -38,11 +50,11 @@ function freshnessStateFromMs(asOfMs: number, nowMs: number): Freshness {
 }
 
 export function catalogAgeDays(asOf: string | Date, now: Date = new Date()): number {
-  return ageDaysFromMs(toTimeMs(asOf), now.getTime());
+  return ageDaysFromMs(parseAsOfMs(asOf), now.getTime());
 }
 
 export function freshnessState(asOf: string | Date, now: Date = new Date()): Freshness {
-  return freshnessStateFromMs(toTimeMs(asOf), now.getTime());
+  return freshnessStateFromMs(parseAsOfMs(asOf), now.getTime());
 }
 
 /** True when an offer carries an expiresAt date/timestamp strictly in the past. */
@@ -122,7 +134,7 @@ export function evaluateVenueFreshness(
   now: Date = new Date()
 ): VenueFreshnessEvaluation {
   const nowMs = now.getTime();
-  const fallbackMs = toTimeMs(fallbackAsOf);
+  const fallbackMs = parseAsOfMs(fallbackAsOf);
 
   const visibleOffers = {
     inKind: false,
@@ -158,7 +170,7 @@ export function evaluateVenueFreshness(
 
     const offerAsOf = offer.verifiedAt ?? fallbackAsOf;
     const offerAsOfMs =
-      offer.verifiedAt != null ? new Date(offer.verifiedAt).getTime() : fallbackMs;
+      offer.verifiedAt != null ? parseAsOfMs(offer.verifiedAt) : fallbackMs;
 
     if (!hasOldestAll || offerAsOfMs < oldestAllMs) {
       oldestAllAsOf = offerAsOf;
