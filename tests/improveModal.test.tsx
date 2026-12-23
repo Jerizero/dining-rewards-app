@@ -13,6 +13,7 @@ import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
 import './walletOnboardingBanner.test';
+import './desktopWorkbench.test';
 import './testHelpers.test';
 import './labelInName.test';
 import { describe, it } from 'node:test';

@@ -70,7 +70,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       aria-label="Search and filter spots"
       className="px-4 py-2.5 space-y-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90"
     >
-      <div className="max-w-2xl mx-auto space-y-2">
+      <div className="max-w-2xl lg:max-w-7xl mx-auto space-y-2">
         {/* Row 1: Search + Open Now + Sort */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[140px]">
