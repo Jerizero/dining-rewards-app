@@ -16,7 +16,7 @@ interface WalletModalProps {
   onUpdateValuations: (valuations: PointValuations) => void;
 }
 
-const POINT_TYPES: PointType[] = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
   { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
@@ -238,7 +238,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       ) : (
                         <button
                           type="button"
-                          aria-label={`Edit ${card.name} dining multiplier (${card.diningMultiplier}x)`}
+                          aria-label={`${card.diningMultiplier}x, edit ${card.name} dining multiplier`}
                           onClick={() => {
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
