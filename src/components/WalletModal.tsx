@@ -18,13 +18,16 @@ interface WalletModalProps {
   onUpdateInKindCreditDiscount?: (discountPct: number) => void;
 }
 
-const POINT_TYPES: PointType[] = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
   { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
   { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Cash Back': 1.0 } },
   { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Cash Back': 1.0 } },
 ];
+
+const PRIMARY_BLUE_BUTTON_CLASSES =
+  'rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
 
 function formatCpp(cpp: number): string {
   return Number.isInteger(cpp * 10) ? cpp.toFixed(1) : cpp.toFixed(2);
@@ -251,7 +254,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       ) : (
                         <button
                           type="button"
-                          aria-label={`Edit ${card.name} dining multiplier (${card.diningMultiplier}x)`}
+                          aria-label={`${card.diningMultiplier}x, edit ${card.name} dining multiplier`}
                           onClick={() => {
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
@@ -359,7 +362,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors"
+                    className={`px-3 py-1.5 ${PRIMARY_BLUE_BUTTON_CLASSES}`}
                   >
                     Add Card
                   </button>
@@ -450,41 +453,43 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               })}
             </div>
 
-            <div className="pt-2 border-t border-zinc-800">
-              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="min-w-0">
-                  <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-white">
-                    inKind Credit Discount (%)
-                  </label>
-                  <p className="text-[11px] text-text-muted-neutral text-pretty">
-                    Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default 0%)
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <input
-                    id="inkind-credit-discount"
-                    type="text"
-                    inputMode="decimal"
-                    value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
-                    onChange={(e) => setInKindDiscountDraft(e.target.value)}
-                    onBlur={commitInKindDiscountEdit}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        commitInKindDiscountEdit();
-                      }
-                      if (e.key === 'Escape' && inKindDiscountDraft !== null) {
-                        e.preventDefault();
-                        e.nativeEvent.stopPropagation();
-                        setInKindDiscountDraft(null);
-                      }
-                    }}
-                    className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  />
-                  <span className="text-xs text-zinc-400 w-8">%</span>
+            {onUpdateInKindCreditDiscount && (
+              <div className="pt-2 border-t border-zinc-800">
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                  <div className="min-w-0">
+                    <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-white">
+                      inKind Credit Discount (%)
+                    </label>
+                    <p className="text-[11px] text-text-muted-neutral text-pretty">
+                      Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default 0%)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      id="inkind-credit-discount"
+                      type="text"
+                      inputMode="decimal"
+                      value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
+                      onChange={(e) => setInKindDiscountDraft(e.target.value)}
+                      onBlur={commitInKindDiscountEdit}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitInKindDiscountEdit();
+                        }
+                        if (e.key === 'Escape' && inKindDiscountDraft !== null) {
+                          e.preventDefault();
+                          e.nativeEvent.stopPropagation();
+                          setInKindDiscountDraft(null);
+                        }
+                      }}
+                      className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    />
+                    <span className="text-xs text-zinc-400 w-8">%</span>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -493,7 +498,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white text-xs shadow-sm transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className={`px-5 py-2 shadow-sm ${PRIMARY_BLUE_BUTTON_CLASSES}`}
           >
             Done
           </button>

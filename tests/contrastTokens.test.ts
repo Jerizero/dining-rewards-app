@@ -124,3 +124,41 @@ test('semantic control border tokens in src/index.css meet WCAG 2.2 SC 1.4.11 (>
   }
   assert.equal(braceDepth, 0, 'Unclosed brace in src/index.css');
 });
+
+test('primary blue wallet buttons meet WCAG 2.2 SC 1.4.3 (>= 4.5:1) at rest and on hover', () => {
+  const WHITE = '#ffffff';
+  const BLUE_600 = '#155dfc';
+  const BLUE_700 = '#1447e6';
+  const BLUE_500 = '#2b7fff';
+
+  const restRatio = contrastRatio(WHITE, BLUE_600);
+  const hoverRatio = contrastRatio(WHITE, BLUE_700);
+  const failingHoverRatio = contrastRatio(WHITE, BLUE_500);
+
+  assert.ok(
+    restRatio >= WCAG_AA_NORMAL_TEXT_RATIO,
+    `Expected white on blue-600 (${BLUE_600}) >= ${WCAG_AA_NORMAL_TEXT_RATIO}:1, got ${restRatio.toFixed(2)}:1`
+  );
+  assert.ok(
+    hoverRatio >= WCAG_AA_NORMAL_TEXT_RATIO,
+    `Expected white on blue-700 (${BLUE_700}) >= ${WCAG_AA_NORMAL_TEXT_RATIO}:1, got ${hoverRatio.toFixed(2)}:1`
+  );
+  assert.ok(
+    failingHoverRatio < WCAG_AA_NORMAL_TEXT_RATIO,
+    `Sanity check: white on blue-500 (${BLUE_500}) should fail AA (${failingHoverRatio.toFixed(2)}:1)`
+  );
+
+  for (const relPath of ['src/components/WalletModal.tsx', 'src/components/WalletOnboardingBanner.tsx']) {
+    const source = readFileSync(resolve(process.cwd(), relPath), 'utf8');
+    assert.doesNotMatch(
+      source,
+      /hover:bg-blue-500/,
+      `${relPath} must not pair text-white with hover:bg-blue-500 (3.76:1 fails WCAG 2.2 SC 1.4.3)`
+    );
+    assert.match(
+      source,
+      /bg-blue-600\s+hover:bg-blue-700/,
+      `Expected ${relPath} to pair bg-blue-600 with hover:bg-blue-700 for primary blue buttons`
+    );
+  }
+});
