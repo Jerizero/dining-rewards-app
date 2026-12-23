@@ -1,7 +1,7 @@
 import React from 'react';
 import { CreditCard } from 'lucide-react';
 import { CardProfile } from '../types';
-import { USER_CARDS } from '../data/venues';
+import { USER_CARDS } from '../data/catalogMeta';
 
 interface WalletOnboardingBannerProps {
   cards?: CardProfile[];

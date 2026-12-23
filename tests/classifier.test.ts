@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getCuisine, getNeighborhood, NTA_CHIP, NTAS, UNKNOWN, OUTSIDE } from '../scripts/classifier.cjs';
 
 const requireFromRepo = createRequire(path.resolve(process.cwd(), 'package.json'));
-const { loadCuratedVenues, parseCuratedVenuesSource } = requireFromRepo('./scripts/generate_full_catalog.cjs');
+const { loadCuratedVenues, parseCuratedVenuesSource, generateCatalog } = requireFromRepo('./scripts/generate_full_catalog.cjs');
 const { fetchPage: fetchBiltPage } = requireFromRepo('./scripts/fetch_all_bilt.cjs');
 const { fetchPage: fetchSeatedPage } = requireFromRepo('./scripts/fetch_all_seated.cjs');
 
@@ -172,4 +174,41 @@ test('11b. fetch_all_seated fetchPage sends timeout signal and rejects non-2xx a
 
   await assert.rejects(() => fetchSeatedPage(1, { fetchImpl: async () => new Response('Error', { status: 500 }) }), /500/);
   await assert.rejects(() => fetchSeatedPage(1, { timeoutMs: 20, fetchImpl: abortablePendingFetch }), isAbortOrTimeout);
+});
+
+test('12. generate_full_catalog omits mapsUrl, inKind.tierNote, and seated.notes while preserving active fields', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dining-gen-test-'));
+  const outPath = path.join(tmpDir, 'venues.json');
+  const [prevRaw, prevOut, prevLog] = [process.env.DINING_RAW_DIR, process.env.DINING_OUTPUT_PATH, console.log];
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'seated'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'seated', 'all_seated_nyc.json'),
+      JSON.stringify([{
+        id: 's1', name: 'Seated Test Bistro', address: '100 Spring St, New York, NY 10012',
+        latitude: 40.7233, longitude: -73.9999, baseReward: 15, maxReward: 25, priceRating: 3,
+        primaryCuisine: { name: 'Italian' }, primaryBookingProvider: { url: 'https://resy.com/cities/ny/seated-test-bistro' },
+      }])
+    );
+    process.env.DINING_RAW_DIR = tmpDir;
+    process.env.DINING_OUTPUT_PATH = outPath;
+    console.log = () => {};
+    generateCatalog();
+
+    const venues = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    assert.ok(venues.length > 0);
+    for (const v of venues) {
+      assert.equal('mapsUrl' in v, false, `venue ${v.id} must omit mapsUrl`);
+      if (v.inKind) assert.equal('tierNote' in v.inKind, false, `venue ${v.id} must omit inKind.tierNote`);
+      if (v.seated) assert.equal('notes' in v.seated, false, `venue ${v.id} must omit seated.notes`);
+    }
+    assert.ok(venues.some((v: { blackbird?: { perkTitle?: string } }) => Boolean(v.blackbird?.perkTitle)));
+    assert.equal(venues.find((v: { name: string }) => v.name === 'Seated Test Bistro')?.bookingUrl, 'https://resy.com/cities/ny/seated-test-bistro');
+    assert.equal(venues.filter((v: { resyRewards?: { available?: boolean } }) => v.resyRewards?.available).length, 6);
+  } finally {
+    console.log = prevLog;
+    if (prevRaw === undefined) delete process.env.DINING_RAW_DIR; else process.env.DINING_RAW_DIR = prevRaw;
+    if (prevOut === undefined) delete process.env.DINING_OUTPUT_PATH; else process.env.DINING_OUTPUT_PATH = prevOut;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

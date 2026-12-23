@@ -16,7 +16,7 @@ import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF } from '../data/catalogMeta';
 
 interface VenueCardProps {
   venue: Venue;

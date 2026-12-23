@@ -1,5 +1,5 @@
 import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
-import { USER_CARDS } from '../data/venues';
+import { USER_CARDS } from '../data/catalogMeta';
 import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
