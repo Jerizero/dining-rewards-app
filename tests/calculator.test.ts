@@ -27,7 +27,6 @@ import {
   tokenizeSearchQuery,
   buildVenueSearchText,
   matchesSearchTokens,
-  matchesVenueSearch,
 } from '../src/utils/search';
 import type { CardProfile, PointType, Recommendation, Venue } from '../src/types';
 
@@ -310,7 +309,7 @@ test('storage helpers hide, unhide, and reset venues in localStorage', () => {
 import {
   freshnessState,
   catalogAgeDays,
-  rewardTermsLine,
+  venueRewardTermsLine,
 } from '../src/utils/freshness';
 
 test('freshness thresholds: fresh to 14d, muted to 45d, hidden after', () => {
@@ -325,13 +324,22 @@ test('freshness thresholds: fresh to 14d, muted to 45d, hidden after', () => {
 
 test('terms line: muted flags staleness, hidden withholds numbers and names the date', () => {
   const now = new Date('2026-11-26T12:00:00Z');
-  const fresh = rewardTermsLine('2026-11-20', ['inKind', 'Bilt'], now);
+  const inKindAndBilt: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const seatedOnly: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const fresh = venueRewardTermsLine(inKindAndBilt, '2026-11-20', now);
   assert.match(fresh, /as of Nov 20, 2026/);
   assert.match(fresh, /inKind \/ Bilt/);
   assert.doesNotMatch(fresh, /stale/);
-  const muted = rewardTermsLine('2026-10-25', ['Seated'], now);
+  const muted = venueRewardTermsLine(seatedOnly, '2026-10-25', now);
   assert.match(muted, /may be stale/);
-  const hidden = rewardTermsLine('2026-09-01', ['Seated'], now);
+  const hidden = venueRewardTermsLine(seatedOnly, '2026-09-01', now);
   assert.match(hidden, /too stale to show/);
   assert.match(hidden, /Sep 1, 2026/);
 });
@@ -979,25 +987,20 @@ test('venue with no programs still gets directions, and no booking action withou
 import {
   VIEW_STATE_KEY,
   getSavedNeighborhood,
-  saveNeighborhood,
-  getSavedCards,
-  saveCards,
   clearAppStorage,
   loadViewState,
   saveViewState,
-  hasSavedRentDay,
   getLocalDateKey,
 } from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
 import {
   normalizeNeighborhood,
   buildNeighborhoodOptions,
-  resolveSavedNeighborhood,
 } from '../src/utils/neighborhoods';
 
 test('neighborhood filter round-trips through storage; junk falls back to null', () => {
   assert.equal(getSavedNeighborhood(), null);
-  saveNeighborhood('West Village');
+  localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
   assert.equal(getSavedNeighborhood(), 'West Village');
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '{not json');
   assert.equal(getSavedNeighborhood(), null);
@@ -1053,7 +1056,7 @@ test('loadViewState returns defaults and respects defaultIsRentDay when storage 
     });
 
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
-    assert.equal(hasSavedRentDay(), false);
+    assert.equal(storage.getItem(VIEW_STATE_KEY), null);
   });
 });
 
@@ -1070,7 +1073,9 @@ test('saveViewState and loadViewState round-trip all valid view-state fields', (
       isRentDay: true,
     });
 
-    assert.equal(hasSavedRentDay(), true);
+    const saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}');
+    assert.equal(saved.isRentDay, true);
+    assert.equal(saved.rentDayDate, getLocalDateKey());
     assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
       searchQuery: 'pasta',
       selectedCuisine: 'Italian',
@@ -1107,7 +1112,8 @@ test('saveViewState without explicit isRentDay preserves defaultIsRentDay on loa
       sortMode: 'top-reward',
     });
 
-    assert.equal(hasSavedRentDay(), false);
+    const saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}');
+    assert.equal(saved.isRentDay, undefined);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).isRentDay, false);
   });
@@ -1116,17 +1122,17 @@ test('saveViewState without explicit isRentDay preserves defaultIsRentDay on loa
 test('loadViewState migrates legacy dining_arbitrage_neighborhood_v1 when unified key is absent', () => {
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
-    saveNeighborhood('West Village');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
     const migrated = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
     assert.equal(migrated.selectedNeighborhood, 'West Village');
     assert.equal(migrated.selectedCuisine, 'All');
 
     // Invalid legacy neighborhood falls back to All
-    saveNeighborhood('Atlantis');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('Atlantis'));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).selectedNeighborhood, 'All');
 
     // Once unified key exists (even reset to All), legacy key does not override it
-    saveNeighborhood('SoHo');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('SoHo'));
     saveViewState({
       searchQuery: '',
       selectedCuisine: 'All',
@@ -1329,11 +1335,11 @@ test('saved isRentDay override applies only on the same local date and expires o
       rentDayDate: getLocalDateKey(dec12),
     });
 
-    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(dec12));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, dec12).isRentDay, false);
 
     // On Jan 1 (actual Rent Day), the stale Dec 12 override is ignored
-    assert.equal(hasSavedRentDay(jan1), false);
+    assert.notEqual(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(jan1));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, jan1).isRentDay, true);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, undefined, jan1).isRentDay, true);
 
@@ -1348,14 +1354,14 @@ test('saved isRentDay override applies only on the same local date and expires o
       isRentDay: true,
       rentDayDate: getLocalDateKey(dec12),
     });
-    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(dec12));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec12).isRentDay, true);
-    assert.equal(hasSavedRentDay(dec13), false);
+    assert.notEqual(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(dec13));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
 
     // Undated legacy isRentDay payload is ignored so automatic detection is never stuck
     storage.setItem(VIEW_STATE_KEY, JSON.stringify({ isRentDay: true }));
-    assert.equal(hasSavedRentDay(dec13), false);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, undefined);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
   });
 });
@@ -1387,7 +1393,9 @@ test('saveViewState merges with existing stored object so omitted Rent Day overr
       sortMode: 'top-reward',
     });
 
-    assert.equal(hasSavedRentDay(), true);
+    const saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}');
+    assert.equal(saved.isRentDay, true);
+    assert.equal(saved.rentDayDate, today);
     const loaded = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
     assert.equal(loaded.searchQuery, 'pasta');
     assert.equal(loaded.selectedNeighborhood, 'West Village');
@@ -1450,7 +1458,7 @@ test('saveViewState partial patch preserves other tabs filters and migrates lega
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Legacy neighborhood exists before unified key is written
-    saveNeighborhood('West Village');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
     saveViewState({ openNowOnly: true });
     const afterFirstPatch = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
     assert.equal(afterFirstPatch.selectedNeighborhood, 'West Village');
@@ -1518,7 +1526,7 @@ test('getHiddenVenueIds validates array and string elements and tolerates storag
   }
 });
 
-test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, and preserves new defaults', () => {
+test('loadWalletCards and saveWalletCards handle missing keys, corrupt v1 payloads, preset merging, and storage errors', () => {
   const prevStorage = (globalThis as Record<string, unknown>).localStorage;
   const store = new Map<string, string>();
   const mockStorage = {
@@ -1530,29 +1538,31 @@ test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, an
 
   try {
     // Missing key returns all USER_CARDS
-    const initial = getSavedCards(USER_CARDS);
+    const initial = loadWalletCards(USER_CARDS);
     assert.equal(initial.length, USER_CARDS.length);
     assert.deepEqual(
       initial.map((c) => c.id),
       USER_CARDS.map((c) => c.id)
     );
 
-    // Malformed JSON and non-array JSON return all defaults
+    // Malformed JSON and non-array JSON in v1 key return all defaults
     for (const raw of ['{not json', '{}', '123', 'null', '"bilt"', '[]']) {
+      store.delete('dining_arbitrage_cards_v2');
       store.set('dining_arbitrage_cards_v1', raw);
-      const loaded = getSavedCards(USER_CARDS);
+      const loaded = loadWalletCards(USER_CARDS);
       assert.equal(loaded.length, USER_CARDS.length, `expected full defaults for ${raw}`);
       assert.ok(loaded.every((c) => c.enabled !== false));
     }
 
-    // Round-trip saveCards -> getSavedCards
+    // Round-trip saveWalletCards -> loadWalletCards
     const toggled = USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
-    saveCards(toggled);
-    const roundTripped = getSavedCards(USER_CARDS);
+    saveWalletCards(toggled);
+    const roundTripped = loadWalletCards(USER_CARDS);
     assert.equal(roundTripped.find((c) => c.id === 'amex-gold')?.enabled, false);
-    assert.equal(roundTripped.find((c) => c.id === 'bilt')?.enabled, undefined);
+    assert.equal(roundTripped.find((c) => c.id === 'bilt')?.enabled, true);
 
-    // Mixed invalid elements, unknown IDs, stale metadata, and new default card entries
+    // Mixed invalid elements in v1 payload and new default preset entries
+    store.delete('dining_arbitrage_cards_v2');
     store.set(
       'dining_arbitrage_cards_v1',
       JSON.stringify([
@@ -1561,23 +1571,23 @@ test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, an
         'bilt',
         { id: 42, enabled: false },
         { id: 'csr', enabled: 'false' },
-        { id: 'unknown-card', name: 'Ghost Card', diningMultiplier: 99, enabled: false },
-        { id: 'bilt', name: 'Old Bilt Name', diningMultiplier: 1, enabled: false },
+        { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, pointType: 'Bilt Points', enabled: false },
       ])
     );
     const extendedDefaults: CardProfile[] = [
       ...USER_CARDS,
-      { id: 'capone-savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles' },
+      { id: 'capone-savor-test', name: 'Capital One Savor Test', diningMultiplier: 3, pointType: 'CapOne Miles' },
     ];
-    const merged = getSavedCards(extendedDefaults);
+    const merged = loadWalletCards(extendedDefaults);
     assert.equal(merged.length, extendedDefaults.length);
     const bilt = merged.find((c) => c.id === 'bilt')!;
     assert.equal(bilt.enabled, false);
     assert.equal(bilt.name, 'Bilt Mastercard');
     assert.equal(bilt.diningMultiplier, 3);
-    assert.equal(merged.find((c) => c.id === 'csr')?.enabled, undefined);
-    assert.ok(merged.some((c) => c.id === 'capone-savor'));
-    assert.ok(!merged.some((c) => c.id === 'unknown-card'));
+    assert.equal(merged.find((c) => c.id === 'csr')?.enabled, false);
+    assert.ok(merged.some((c) => c.id === 'capone-savor-test'));
+    assert.equal(merged.find((c) => c.id === 'capone-savor-test')?.enabled, false);
+    assert.ok(store.has('dining_arbitrage_cards_v2'));
 
     // Storage throwing SecurityError / QuotaExceededError fails silently
     (globalThis as Record<string, unknown>).localStorage = {
@@ -1591,8 +1601,8 @@ test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, an
         throw new Error('SecurityError');
       },
     };
-    assert.doesNotThrow(() => saveCards(USER_CARDS));
-    assert.equal(getSavedCards(USER_CARDS).length, USER_CARDS.length);
+    assert.doesNotThrow(() => saveWalletCards(USER_CARDS));
+    assert.equal(loadWalletCards(USER_CARDS).length, USER_CARDS.length);
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
@@ -1713,43 +1723,49 @@ test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alp
   }
 });
 
-test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorage values', () => {
+test('loadViewState and normalizeNeighborhood validate valid, aliased, and invalid legacy neighborhood values', () => {
   const options = buildNeighborhoodOptions(VENUES);
+  const resolveLegacy = (saved: string | null | undefined) => {
+    const { storage } = createMockStorage();
+    let resolved = 'All';
+    withMockStorage(storage, () => {
+      if (saved !== undefined) {
+        storage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify(saved));
+      }
+      resolved = loadViewState(options, false).selectedNeighborhood;
+    });
+    return resolved;
+  };
 
-  assert.equal(resolveSavedNeighborhood('All', options), 'All');
-  assert.equal(resolveSavedNeighborhood('Brooklyn', options), 'Brooklyn');
-  assert.equal(resolveSavedNeighborhood('  Queens  ', options), 'Queens');
+  assert.equal(resolveLegacy('All'), 'All');
+  assert.equal(resolveLegacy('Brooklyn'), 'Brooklyn');
+  assert.equal(resolveLegacy('  Queens  '), 'Queens');
+  assert.equal(normalizeNeighborhood('  Queens  '), 'Queens');
 
   // Legacy aliased values resolve to their canonical selectable option
-  assert.equal(resolveSavedNeighborhood('Husdon Yards', options), 'Hudson Yards');
-  assert.equal(resolveSavedNeighborhood('Hudon Yards', options), 'Hudson Yards');
-  assert.equal(resolveSavedNeighborhood('Upper West Side 440', options), 'Upper West Side');
-  assert.equal(
-    resolveSavedNeighborhood('Pera Mediterranean Brasserie - Bryant Park', options),
-    'Bryant Park'
-  );
-  assert.equal(
-    resolveSavedNeighborhood('Thai Pavilion NYC - Midtown West', options),
-    'Midtown'
-  );
+  assert.equal(resolveLegacy('Husdon Yards'), 'Hudson Yards');
+  assert.equal(resolveLegacy('Hudon Yards'), 'Hudson Yards');
+  assert.equal(resolveLegacy('Upper West Side 440'), 'Upper West Side');
+  assert.equal(resolveLegacy('Pera Mediterranean Brasserie - Bryant Park'), 'Bryant Park');
+  assert.equal(resolveLegacy('Thai Pavilion NYC - Midtown West'), 'Midtown');
+  assert.equal(normalizeNeighborhood('Husdon Yards'), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Pera Mediterranean Brasserie - Bryant Park'), 'Bryant Park');
 
   // Invalid, removed, blank, or null values fall back cleanly to 'All'
-  assert.equal(resolveSavedNeighborhood('Atlantis', options), 'All');
-  assert.equal(resolveSavedNeighborhood('', options), 'All');
-  assert.equal(resolveSavedNeighborhood('   ', options), 'All');
-  assert.equal(resolveSavedNeighborhood(null, options), 'All');
-  assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
+  assert.equal(resolveLegacy('Atlantis'), 'All');
+  assert.equal(resolveLegacy(''), 'All');
+  assert.equal(resolveLegacy('   '), 'All');
+  assert.equal(resolveLegacy(null), 'All');
+  assert.equal(resolveLegacy(undefined), 'All');
 });
 
 // Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts
 import {
-  effectiveVerifiedAt,
   evaluateVenueFreshness,
   formatAsOf,
   isOfferExpired,
   offerFreshnessState,
   venueFreshnessState,
-  venueRewardTermsLine,
 } from '../src/utils/freshness';
 import { CATALOG_AS_OF } from '../src/data/venues';
 import { detectVenueConflicts } from '../src/utils/calculator';
@@ -1916,14 +1932,14 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
   assert.deepEqual(walkInSeated, []);
 });
 
-test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer and exclude hidden offers when others are visible', () => {
+test('evaluateVenueFreshness and venueRewardTermsLine use fallbackAsOf per offer and exclude hidden offers when others are visible', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const mixedFallback: Venue = {
     ...baseVenue,
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
     seated: { available: true, rewardPercentage: 15, bookingRequired: false },
   };
-  assert.equal(effectiveVerifiedAt(mixedFallback, '2026-11-01', now), '2026-11-01');
+  assert.equal(evaluateVenueFreshness(mixedFallback, '2026-11-01', now).effectiveVerifiedAt, '2026-11-01');
   assert.match(venueRewardTermsLine(mixedFallback, '2026-11-01', now), /Nov 1, 2026 \(may be stale - re-verify\) · Seated \/ Bilt/);
 
   const hiddenAndFresh: Venue = {
@@ -1931,7 +1947,7 @@ test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer an
     inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
   };
-  assert.equal(effectiveVerifiedAt(hiddenAndFresh, '2026-12-06', now), '2026-12-06');
+  assert.equal(evaluateVenueFreshness(hiddenAndFresh, '2026-12-06', now).effectiveVerifiedAt, '2026-12-06');
   const terms = venueRewardTermsLine(hiddenAndFresh, '2026-12-06', now);
   assert.match(terms, /Dec 6, 2026 · Bilt$/);
   assert.doesNotMatch(terms, /Sep 1|inKind/);
@@ -1975,10 +1991,12 @@ test('formatAsOf formats YYYY-MM-DD strings, ISO timestamps, Date instances, cac
 
 test('evaluateVenueFreshness matches individual freshness helpers across fresh, muted, partially expired, fully hidden, and empty venues', () => {
   const now = new Date('2026-12-12T12:00:00Z');
-  const cases: Array<{ label: string; venue: Venue; asOf: string | Date }> = [
+  const dateAsOf = new Date('2026-12-06T00:00:00Z');
+  const cases: Array<{ label: string; venue: Venue; asOf: string | Date; expectedVerifiedAt: string | Date }> = [
     {
       label: 'fresh multi-offer venue',
       asOf: '2026-12-06',
+      expectedVerifiedAt: '2026-12-06',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20 },
@@ -1991,6 +2009,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'muted venue via fallbackAsOf and newer offer',
       asOf: '2026-11-01',
+      expectedVerifiedAt: '2026-11-01',
       venue: {
         ...baseVenue,
         bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
@@ -2000,6 +2019,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'partially expired venue',
       asOf: '2026-12-06',
+      expectedVerifiedAt: '2026-12-08',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
@@ -2010,6 +2030,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'fully expired venue (hidden by expiresAt)',
       asOf: '2026-12-06',
+      expectedVerifiedAt: '2026-12-05',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01', verifiedAt: '2026-12-05' },
@@ -2019,6 +2040,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'fully stale venue (hidden by catalog age)',
       asOf: '2026-10-01',
+      expectedVerifiedAt: '2026-10-01',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20 },
@@ -2027,20 +2049,22 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     },
     {
       label: 'zero-offer fresh venue with Date asOf',
-      asOf: new Date('2026-12-06T00:00:00Z'),
+      asOf: dateAsOf,
+      expectedVerifiedAt: dateAsOf,
       venue: baseVenue,
     },
     {
       label: 'zero-offer stale venue',
       asOf: '2026-10-01',
+      expectedVerifiedAt: '2026-10-01',
       venue: baseVenue,
     },
   ];
 
-  for (const { label, venue, asOf } of cases) {
+  for (const { label, venue, asOf, expectedVerifiedAt } of cases) {
     const evaluated = evaluateVenueFreshness(venue, asOf, now);
     assert.equal(evaluated.freshness, venueFreshnessState(venue, asOf, now), `${label}: freshness`);
-    assert.equal(evaluated.effectiveVerifiedAt, effectiveVerifiedAt(venue, asOf, now), `${label}: effectiveVerifiedAt`);
+    assert.equal(evaluated.effectiveVerifiedAt, expectedVerifiedAt, `${label}: effectiveVerifiedAt`);
     assert.equal(evaluated.termsLine, venueRewardTermsLine(venue, asOf, now), `${label}: termsLine`);
     assert.deepEqual(
       evaluated.visibleOffers,
@@ -2400,27 +2424,35 @@ test('empty wallet omits card names across all platforms and returns 0% Direct C
   assert.equal(calculateBestStack(baseVenue, emptyWallet, true).effectiveValue, '0% back');
 });
 
-test('getSavedCards validates localStorage and merges enabled flags onto USER_CARDS', () => {
-  const key = 'dining_arbitrage_cards_v1';
-  localStorage.removeItem(key);
-  assert.deepEqual(getSavedCards().map((c) => c.id), USER_CARDS.map((c) => c.id));
+test('loadWalletCards validates localStorage and merges saved cards onto USER_CARDS', () => {
+  const v1Key = 'dining_arbitrage_cards_v1';
+  const v2Key = 'dining_arbitrage_cards_v2';
+  localStorage.removeItem(v1Key);
+  localStorage.removeItem(v2Key);
+  assert.deepEqual(loadWalletCards(USER_CARDS).map((c) => c.id), USER_CARDS.map((c) => c.id));
 
-  saveCards(USER_CARDS.map((c) => ({ ...c, enabled: c.id !== 'bilt' && c.id !== 'amex-gold' })));
-  const loaded = getSavedCards();
+  saveWalletCards(USER_CARDS.map((c) => ({ ...c, enabled: c.id !== 'bilt' && c.id !== 'amex-gold' })));
+  const loaded = loadWalletCards(USER_CARDS);
   assert.equal(loaded.find((c) => c.id === 'bilt')?.enabled, false);
   assert.equal(loaded.find((c) => c.id === 'csr')?.enabled, true);
 
-  localStorage.setItem(key, JSON.stringify([{ id: 'csr', enabled: false }]));
-  const partial = getSavedCards();
+  localStorage.removeItem(v2Key);
+  localStorage.setItem(
+    v1Key,
+    JSON.stringify([{ id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: false }])
+  );
+  const partial = loadWalletCards(USER_CARDS);
   assert.equal(partial.length, USER_CARDS.length);
   assert.equal(partial.find((c) => c.id === 'csr')?.enabled, false);
-  assert.equal(partial.find((c) => c.id === 'bilt')?.enabled, undefined);
+  assert.equal(partial.find((c) => c.id === 'bilt')?.enabled, false);
 
   for (const bad of ['[]', 'null', '{}', '123', '"hello"', '{not json']) {
-    localStorage.setItem(key, bad);
-    assert.deepEqual(getSavedCards().map((c) => c.id), USER_CARDS.map((c) => c.id));
+    localStorage.removeItem(v2Key);
+    localStorage.setItem(v1Key, bad);
+    assert.deepEqual(loadWalletCards(USER_CARDS).map((c) => c.id), USER_CARDS.map((c) => c.id));
   }
-  localStorage.removeItem(key);
+  localStorage.removeItem(v1Key);
+  localStorage.removeItem(v2Key);
 });
 
 // Dynamic wallet valuations, CapOne presets, custom cards, and v1->v2 migration
@@ -2651,7 +2683,7 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
   assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('italian w')), true);
   assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('italian s')), false);
 
-  // matchesVenueSearch also folds diacritics via buildVenueSearchText + normalizeSearchQuery
+  // buildVenueSearchText + tokenizeSearchQuery + matchesSearchTokens also fold diacritics
   const rezdoraVenue = {
     name: 'Rezdôra',
     cuisine: 'Italian',
@@ -2659,9 +2691,9 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
     tags: ['Pasta'],
     description: 'Emilia-Romagna pasta.',
   };
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora'), true);
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'Rezdôra'), true);
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora', rezdora), true);
+  assert.equal(matchesSearchTokens(buildVenueSearchText(rezdoraVenue), tokenizeSearchQuery('rezdora')), true);
+  assert.equal(matchesSearchTokens(buildVenueSearchText(rezdoraVenue), tokenizeSearchQuery('Rezdôra')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora')), true);
 });
 
 test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {

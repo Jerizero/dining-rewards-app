@@ -20,7 +20,7 @@ describe('Header mobile reflow', () => {
     await act(async () =>
       root.render(
         <Header
-          userLocation={null}
+          isNearMeActive={false}
           locationLoading={false}
           onLocateMe={() => {}}
           isRentDay={false}
@@ -47,6 +47,7 @@ describe('Header mobile reflow', () => {
     assert.ok(heading, 'h1 renders');
     assert.equal(heading.textContent?.trim(), 'Dining Arbitrage');
     assert.ok(!getClassTokens(heading).includes('truncate'), 'h1 is not truncated on mobile');
+    assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false');
 
     await act(async () => root.unmount());
     container.remove();
@@ -60,7 +61,7 @@ describe('Header mobile reflow', () => {
     await act(async () =>
       root.render(
         <Header
-          userLocation={null}
+          isNearMeActive={true}
           locationLoading={false}
           onLocateMe={() => {}}
           isRentDay={false}
@@ -79,6 +80,7 @@ describe('Header mobile reflow', () => {
     const actionRowClasses = getClassTokens(actionRow);
     assert.ok(actionRowClasses.includes('flex-wrap'), 'action button row allows wrapping on mobile');
     assert.ok(actionRowClasses.includes('sm:flex-nowrap'), 'action button row prevents wrapping at sm: where sm:h-14 is fixed');
+    assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'true');
 
     await act(async () => root.unmount());
     container.remove();

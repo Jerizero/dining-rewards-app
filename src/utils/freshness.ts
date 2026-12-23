@@ -100,16 +100,6 @@ const namedActiveOffers = (venue: Venue): Array<{ name: string; offer: RewardTer
     .filter((entry): entry is [string, RewardTermMetadata] => Boolean(entry[1]?.available))
     .map(([name, offer]) => ({ name, offer }));
 
-const relevantOffers = (
-  venue: Venue,
-  fallbackAsOf: string | Date,
-  now: Date = new Date()
-): Array<{ name: string; offer: RewardTermMetadata }> => {
-  const all = namedActiveOffers(venue);
-  const visible = all.filter(({ offer }) => offerFreshnessState(offer, fallbackAsOf, now) !== 'hidden');
-  return visible.length > 0 ? visible : all;
-};
-
 /** Effective freshness across a venue's available offers. */
 export function venueFreshnessState(
   venue: Venue,
@@ -123,19 +113,6 @@ export function venueFreshnessState(
     .filter((s) => s !== 'hidden');
   if (nonHidden.length === 0) return 'hidden';
   return nonHidden.includes('muted') ? 'muted' : 'fresh';
-}
-
-/** Earliest verifiedAt (with fallbackAsOf) across visible offers, or all offers if all are hidden. */
-export function effectiveVerifiedAt(
-  venue: Venue,
-  fallbackAsOf: string | Date,
-  now: Date = new Date()
-): string | Date {
-  const offers = relevantOffers(venue, fallbackAsOf, now);
-  if (offers.length === 0) return fallbackAsOf;
-  return offers
-    .map(({ offer }) => offer.verifiedAt ?? fallbackAsOf)
-    .reduce((oldest, curr) => (parseAsOfMs(curr) < parseAsOfMs(oldest) ? curr : oldest));
 }
 
 /** "Oct 25, 2026" */
@@ -275,17 +252,6 @@ export function evaluateVenueFreshness(
     termsLine,
     visibleOffers,
   };
-}
-
-/** The one-line source/freshness caption shown with a venue's reward numbers. */
-export function rewardTermsLine(asOf: string | Date, programs: string[], now?: Date): string {
-  const state = freshnessState(asOf, now);
-  const src = programs.length ? ` · ${programs.join(' / ')}` : '';
-  if (state === 'hidden') {
-    return `Reward terms last verified ${formatAsOf(asOf)} - too stale to show. Re-verify before relying.${src}`;
-  }
-  const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
-  return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
 }
 
 /** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */

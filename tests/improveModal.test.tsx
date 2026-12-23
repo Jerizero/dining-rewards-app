@@ -1451,7 +1451,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       await act(async () =>
         root.render(
           <Header
-            userLocation={null}
+            isNearMeActive={false}
             locationLoading={false}
             onLocateMe={noop}
             isRentDay={true}
@@ -1473,6 +1473,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
       const sparkleIcon = rentDayBtn.querySelector('svg');
       assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+      assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false', 'Near Me button is inactive');
     } finally {
       await act(async () => root.unmount());
       container.remove();
