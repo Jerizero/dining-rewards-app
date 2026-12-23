@@ -1,19 +1,13 @@
 const fs = require('fs');
 const path = require('path');
+const { getRawDir, fetchJson, FETCH_TIMEOUT_MS } = require('./catalogUtils.cjs');
 
-const rawDir = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
+const rawDir = getRawDir();
 const outputPath = path.join(rawDir, 'seated/all_seated_nyc.json');
-const FETCH_TIMEOUT_MS = 15000;
 
-async function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
   const url = `https://api.seatedapp.io/v1/search/map?city=2&size=50&page=${page}`;
-  const res = await fetchImpl(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`Seated API request failed (HTTP ${res.status})`);
-  }
-  return res.json();
+  return fetchJson(url, { fetchImpl, timeoutMs, label: 'Seated API' });
 }
 
 async function run() {

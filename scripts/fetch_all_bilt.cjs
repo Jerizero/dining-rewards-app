@@ -1,21 +1,19 @@
 const fs = require('fs');
 const path = require('path');
+const { getRawDir, fetchJson, FETCH_TIMEOUT_MS } = require('./catalogUtils.cjs');
 
-const RAW_DIR = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
+const RAW_DIR = getRawDir();
 const OUTPUT_FILE = path.join(RAW_DIR, 'bilt/all_bilt_nyc.json');
 const PAGE_SIZE = 50;
-const FETCH_TIMEOUT_MS = 15000;
 
-async function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+function fetchPage(page, { fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
   const url = `https://aadvantagedining.com/api/v2/Merchants/Search?location=New%20York%2C%20NY&pageNo=${page}&pageSize=${PAGE_SIZE}`;
-  const res = await fetchImpl(url, {
+  return fetchJson(url, {
     headers: { 'User-Agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(timeoutMs),
+    fetchImpl,
+    timeoutMs,
+    label: 'Bilt API',
   });
-  if (!res.ok) {
-    throw new Error(`Bilt API request failed (HTTP ${res.status})`);
-  }
-  return res.json();
 }
 
 async function main() {
