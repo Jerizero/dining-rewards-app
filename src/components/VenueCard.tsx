@@ -88,13 +88,19 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           desc: 'Open inKind when check arrives, enter check #, and pay balance',
           bg: 'bg-emerald-950/60 border-emerald-800/40 text-emerald-300',
         };
-      case 'Seated':
+      case 'Seated': {
+        const requiresBooking = venue.seated?.bookingRequired === true;
         return {
-          icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: 'Activate Monthly + Linked Card',
-          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
+          icon: requiresBooking
+            ? <CalendarCheck className="w-3 h-3 text-sky-400" aria-hidden="true" />
+            : <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
+          label: requiresBooking ? 'Book in Seated + Linked Card' : 'Activate Monthly + Linked Card',
+          desc: requiresBooking
+            ? 'Book through the Seated app and pay with a linked card — third-party booking links forfeit Seated rewards'
+            : 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
+      }
       case 'Bilt':
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
