@@ -626,6 +626,72 @@ describe('ImproveModal', () => {
     );
   });
 
+  it('shows plain diner context without raw telemetry IDs and renders an actionable fallback issue link on error', async () => {
+    const originalFetch = globalThis.fetch;
+    let submittedBody: Record<string, unknown> | null = null;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        submittedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return makeJsonResponse({ ok: false, error: 'Feedback API unavailable' }, 503);
+      }) as typeof fetch;
+
+      await act(async () =>
+        root.render(<ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="raw-item-id-99" itemLabel="Swagat" />)
+      );
+      const dialogText = document.querySelector('[role="dialog"]')?.textContent ?? '';
+      assert.match(dialogText, /Feedback for:\s*Swagat/);
+      assert.doesNotMatch(dialogText, /dining-rewards-app|venue-card|raw-item-id-99/);
+
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Hours changed to 10pm'));
+      await act(async () => (document.querySelector('button[type="submit"]') as HTMLButtonElement).click());
+
+      assert.equal(submittedBody?.app, 'dining-rewards-app');
+      assert.equal(submittedBody?.surface, 'venue-card');
+      assert.equal(submittedBody?.item_id, 'raw-item-id-99');
+
+      const issueLink = document.querySelector<HTMLAnchorElement>('[role="alert"] a[href*="github.com/Jerizero/dining-rewards-app/issues/new"]');
+      assert.ok(issueLink && issueLink.getAttribute('target') === '_blank');
+      assert.match(issueLink.textContent ?? '', /Open GitHub issue/);
+
+      // Hanging clipboard.writeText should time out and fall back to execCommand('copy')
+      const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      const origExecCommand = document.execCommand;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: () => new Promise<void>(() => {}) },
+      });
+      document.execCommand = (() => true) as typeof document.execCommand;
+      try {
+        const copyBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alert"] button')).find((b) =>
+          /Copy report/i.test(b.textContent ?? '')
+        )!;
+        await act(async () => {
+          copyBtn.click();
+          await new Promise((r) => setTimeout(r, 550));
+        });
+        assert.match(copyBtn.textContent ?? '', /Copied report/i);
+      } finally {
+        if (origClipboard) Object.defineProperty(navigator, 'clipboard', origClipboard);
+        else delete (navigator as unknown as Record<string, unknown>).clipboard;
+        document.execCommand = origExecCommand;
+      }
+
+      globalThis.fetch = (async () => makeJsonResponse({ ok: true, issue: { identifier: 'JER-555' } })) as typeof fetch;
+      await act(async () => (document.querySelector('button[type="submit"]') as HTMLButtonElement).click());
+
+      const successText = document.querySelector('[role="dialog"]')?.textContent ?? '';
+      assert.match(successText, /feedback for Swagat has been received/i);
+      assert.doesNotMatch(successText, /raw-item-id-99|venue-card/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', async () => {
     const originalFetch = globalThis.fetch;
     const container = document.createElement('div');

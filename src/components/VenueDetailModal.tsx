@@ -7,6 +7,7 @@ import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { formatWarningPrefix, normalizeDinerCopy } from '../utils/copy';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
@@ -52,7 +53,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
-  const editorialDesc = getEditorialDescription(venue.description);
+  const editorialDesc = normalizeDinerCopy(getEditorialDescription(venue.description));
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
   const termsLine = venueRewardTermsLine(venue, asOf, now);
@@ -152,7 +153,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="select-none p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -217,7 +218,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     {capWarnings.map((w, idx) => (
                       <p key={`${w.code}-${idx}`} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
                         <span className="font-semibold text-amber-300">
-                          {w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}
+                          {formatWarningPrefix(w.code)}
                         </span>
                         {w.detail}
                       </p>

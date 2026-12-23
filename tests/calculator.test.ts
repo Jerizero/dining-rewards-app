@@ -903,7 +903,7 @@ test('next actions cover each available program with its own number, directions 
   assert.equal(byProgram.Bilt.url, undefined);
   assert.match(byProgram.Bilt.action, /neighborhood partner/);
   assert.match(byProgram.Bilt.action, /5x/);
-  assert.match(byProgram.Blackbird.action, /50 \$FLY/);
+  assert.match(byProgram.Blackbird.action, /50 FLY points/);
   assert.equal(byProgram.Go.url, 'https://maps.test/v1');
   assert.equal(byProgram.Book.url, 'https://example.test/book');
 });
@@ -949,7 +949,11 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   assert.equal(stacked.rawPercentValue, 23); // 10% Seated base + 8% Amex + 5% Bilt
   assert.match(stacked.directive, /Activate in Seated monthly/i);
   assert.match(stacked.directive, /confirm Bilt in app/i);
-  assert.ok(stacked.details.some((d) => /unverified proxy/i.test(d)));
+  assert.ok(
+    stacked.details.some(
+      (d) => /unverified/i.test(d) && /confirm enrollment in the Bilt app/i.test(d) && !/proxy/i.test(d)
+    )
+  );
 
   const proxyBiltOnly: Venue = { ...baseVenue, bilt: proxyBilt };
   const biltStack = calculateBestStack(proxyBiltOnly, cards, false);
@@ -2707,8 +2711,8 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   assert.equal(amaliBest.primaryPlatform, 'Seated');
   assert.equal(amaliBest.rawPercentValue, 30);
   assert.equal(amaliBest.effectiveValue, '~30% back');
-  assert.match(amaliBest.directive, /tap Blackbird puck at arrival/i);
-  assert.ok(amaliBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+  assert.match(amaliBest.directive, /tap phone on Blackbird reader at arrival/i);
+  assert.ok(amaliBest.details.some((d) => d.includes('+200 FLY points') && d.includes('2%')));
 
   const amaliInKind = amaliRanked.find((r) => r.primaryPlatform === 'inKind');
   assert.ok(amaliInKind);
@@ -2730,9 +2734,9 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   assert.equal(dbtSeated.rawPercentValue, 28);
   assert.equal(dbtSeated.effectiveValue, '~28% back');
   assert.match(dbtSeated.directive, /linked in Bilt for \+3x/i);
-  assert.match(dbtSeated.directive, /tap Blackbird puck at arrival/i);
+  assert.match(dbtSeated.directive, /tap phone on Blackbird reader at arrival/i);
   assert.ok(dbtSeated.details.some((d) => d.includes('+3x Bilt Neighborhood Dining')));
-  assert.ok(dbtSeated.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+  assert.ok(dbtSeated.details.some((d) => d.includes('+200 FLY points') && d.includes('2%')));
 
   // Le Pavillon: Resy Rewards 8x MR (16%) + Blackbird 2% (200 $FLY) = 18%
   const lePavillon = byId.get('le-pavillon');
@@ -2740,9 +2744,9 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   const lePavillonBest = calculateBestStack(lePavillon, USER_CARDS, false);
   assert.equal(lePavillonBest.primaryPlatform, 'Resy Rewards');
   assert.equal(lePavillonBest.rawPercentValue, 18);
-  assert.equal(lePavillonBest.effectiveValue, '8x MR (~18%)');
-  assert.match(lePavillonBest.directive, /tap Blackbird puck at arrival/i);
-  assert.ok(lePavillonBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+  assert.equal(lePavillonBest.effectiveValue, '8x Amex points (~18%)');
+  assert.match(lePavillonBest.directive, /tap phone on Blackbird reader at arrival/i);
+  assert.ok(lePavillonBest.details.some((d) => d.includes('+200 FLY points') && d.includes('2%')));
 
   const lePavillonBlackbird = selectScopedStack(
     calculateRankedStacks(lePavillon, USER_CARDS, false),
@@ -2809,8 +2813,8 @@ test('Blackbird stacking controls: omits Blackbird when absent, unavailable, sta
   };
   const fractionalResyStack = calculateBestStack(fractionalResy, USER_CARDS, false);
   assert.equal(fractionalResyStack.rawPercentValue, 17.5);
-  assert.equal(fractionalResyStack.effectiveValue, '8x MR (~17.5%)');
-  assert.ok(fractionalResyStack.details.some((d) => d.includes('+150 $FLY') && d.includes('1.5%')));
+  assert.equal(fractionalResyStack.effectiveValue, '8x Amex points (~17.5%)');
+  assert.ok(fractionalResyStack.details.some((d) => d.includes('+150 FLY points') && d.includes('1.5%')));
 
   const fractionalSeated: Venue = {
     ...seatedVenue,
@@ -2832,8 +2836,8 @@ test('Blackbird stacking controls: omits Blackbird when absent, unavailable, sta
   const emptyRes = calculateBestStack(seatedBbBiltVenue, emptyWallet, false);
   assert.equal(emptyRes.primaryPlatform, 'Seated');
   assert.equal(emptyRes.rawPercentValue, 22); // 15% Seated + 5% Bilt + 2% Blackbird
-  assert.match(emptyRes.directive, /tap Blackbird puck at arrival/i);
-  assert.ok(emptyRes.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+  assert.match(emptyRes.directive, /tap phone on Blackbird reader at arrival/i);
+  assert.ok(emptyRes.details.some((d) => d.includes('+200 FLY points') && d.includes('2%')));
   assert.doesNotMatch([emptyRes.recommendedCard, emptyRes.directive, ...emptyRes.details].join(' '), leakedCard);
 });
 
@@ -3038,7 +3042,7 @@ test('getPointCpp and calculateRankedStacks resolve all five canonical pointType
   ];
   const [resyStack] = calculateRankedStacks(resyVenue, amexWallet, false);
   assert.equal(resyStack.primaryPlatform, 'Resy Rewards');
-  assert.match(resyStack.headline, /8x Amex MR via Resy Rewards/);
+  assert.match(resyStack.headline, /8x Amex points via Resy Rewards/);
   assert.equal(resyStack.rawPercentValue, 16); // (4 + 4) * 2.0
 });
 

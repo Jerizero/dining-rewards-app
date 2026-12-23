@@ -265,20 +265,33 @@ export function formatLinearIssueBody(payload: FeedbackPayload): string {
   return lines.join('\n');
 }
 
+export const FEEDBACK_ISSUE_BASE_URL =
+  'https://github.com/Jerizero/dining-rewards-app/issues/new';
+
 export function formatReportForCopy(payload: FeedbackPayload): string {
-  const lines = [
-    formatLinearIssueTitle(payload),
-    `app: ${payload.app}`,
-    `surface: ${payload.surface}`,
-    `item_id: ${payload.item_id}`,
-  ];
-  if (payload.item_name) {
-    lines.push(`item_name: ${payload.item_name}`);
-  }
-  lines.push(`timestamp: ${payload.timestamp}`);
+  const subject =
+    payload.surface === 'venue-card'
+      ? payload.item_name || 'Restaurant listing'
+      : 'Dining Arbitrage';
+  const lines = [`Dining Arbitrage Feedback — ${subject}`, '', payload.text];
   if (payload.url) {
-    lines.push(`url: ${payload.url}`);
+    lines.push('', `Page: ${payload.url}`);
   }
-  lines.push('', payload.text);
+  lines.push(
+    '',
+    `Ref: ${payload.app}/${payload.surface}/${payload.item_id} (${payload.timestamp})`
+  );
   return lines.join('\n');
+}
+
+export function buildFeedbackFallbackUrl(payload: FeedbackPayload): string {
+  const subject =
+    payload.surface === 'venue-card'
+      ? payload.item_name || 'Restaurant listing'
+      : 'Dining Arbitrage';
+  const params = new URLSearchParams({
+    title: `Feedback: ${subject}`,
+    body: formatReportForCopy(payload),
+  });
+  return `${FEEDBACK_ISSUE_BASE_URL}?${params.toString()}`;
 }

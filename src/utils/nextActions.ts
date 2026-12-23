@@ -10,6 +10,7 @@ import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../type
 import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltPointsCard, isRentDayBoosted, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
+import { formatFlyPoints } from './copy';
 
 export interface ProgramAction {
   program: string;
@@ -139,7 +140,7 @@ export function venueNextActions(
     const isProxy = venue.bilt.verified === false;
     const tilde = isProxy ? '~' : '';
     const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
-    const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
+    const leadIn = isProxy ? 'Confirm enrollment in the Bilt app, then pay' : 'Pay';
     let biltAction: string;
     if (!hasWallet || (bestCardEntry && isBiltPointsCard(bestCardEntry.card))) {
       const biltCardMult = bestCardEntry
@@ -172,7 +173,7 @@ export function venueNextActions(
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const amexLabel = !bestAmexEntry || bestAmexEntry.card.id === 'amex-gold' ? 'the Gold Card' : bestAmexEntry.card.name;
     const resyAction = !hasWallet || bestAmexEntry
-      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(bestAmexEntry?.multiplier ?? 4) + resyBonus}x total on ${amexLabel}).`
+      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra Amex points per dollar (up to ${(bestAmexEntry?.multiplier ?? 4) + resyBonus}x total on ${amexLabel}).`
       : `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for +${resyBonus}x bonus Membership Rewards on food & beverage.`;
     out.push({
       program: 'Resy Rewards',
@@ -186,7 +187,7 @@ export function venueNextActions(
     out.push({
       program: 'Blackbird',
       kind: 'program',
-      action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
+      action: `Check in on Blackbird when you arrive to earn ${formatFlyPoints(venue.blackbird.flyEarn)}.`,
       exclusivityGroup: 'card-linked',
     });
   }

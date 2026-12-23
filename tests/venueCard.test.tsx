@@ -3,7 +3,20 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { VenueCard } from '../src/components/VenueCard';
+import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { Header } from '../src/components/Header';
+import {
+  COPY,
+  formatAmexPointsMultiplier,
+  formatCheckedDate,
+  formatFeedbackTarget,
+  formatFlyPoints,
+  formatWarningPrefix,
+  normalizeDinerCopy,
+} from '../src/utils/copy';
 import type { CardProfile, Venue } from '../src/types';
 
 const baseVenue: Venue = {
@@ -216,6 +229,97 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
     } finally {
       await act(async () => singleRoot.unmount());
       singleContainer.remove();
+    }
+  });
+});
+
+describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
+  it('formats copy helpers and removes global user-select: none from src/index.css', () => {
+    assert.equal(formatFlyPoints(200), '200 FLY points');
+    assert.equal(normalizeDinerCopy('200 $FLY per visit'), '200 FLY points per visit');
+    assert.equal(normalizeDinerCopy('Earn 200 $FLY points'), 'Earn 200 FLY points');
+    assert.equal(formatAmexPointsMultiplier(4, '+'), '+4x Amex points');
+    assert.equal(formatCheckedDate('2026-12-06'), 'Checked 12/06');
+    assert.equal(formatCheckedDate('2026-12-06', true), 'Checked 12/06 · re-verify');
+    assert.equal(formatWarningPrefix('rent-day-cap'), 'Rent Day point limit: ');
+    assert.equal(formatWarningPrefix('other'), 'Cap Note: ');
+    assert.equal(formatFeedbackTarget('header'), 'Dining Arbitrage');
+    assert.equal(formatFeedbackTarget('venue-card', 'Swagat'), 'Swagat');
+    assert.equal(formatFeedbackTarget('venue-card'), 'this restaurant');
+    assert.equal(COPY.mobileRentDayLabel, 'Rent Day');
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    assert.doesNotMatch(css, /user-select:\s*none/i);
+  });
+
+  it('renders plain copy on VenueCard, VenueDetailModal, and Header with select-none on icon buttons', async () => {
+    const jargonVenue: Venue = {
+      ...baseVenue,
+      id: 'v-jargon-check',
+      description: 'Pay via Blackbird for 200 $FLY points and perks.',
+      seated: undefined,
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, source: 'rewards-network-proxy', verified: false },
+      blackbird: { available: true, flyEarn: 200, perkTitle: 'Priority Bar Access & 200 $FLY' },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    };
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <>
+            <Header
+              userLocation={null}
+              locationLoading={false}
+              onLocateMe={() => {}}
+              isRentDay={false}
+              onToggleRentDay={() => {}}
+              hiddenCount={0}
+              onOpenHiddenModal={() => {}}
+              onOpenWalletModal={() => {}}
+              onOpenImprove={() => {}}
+            />
+            <VenueCard
+              venue={jargonVenue}
+              userCards={sampleCards}
+              isRentDay
+              isOpen
+              onHideVenue={() => {}}
+              onFlagVenue={() => {}}
+              asOf="2026-12-06"
+              now={new Date('2026-12-11T12:00:00Z')}
+            />
+          </>
+        )
+      );
+      const mobileSpan = container.querySelector('header button[aria-pressed] span.sm\\:hidden');
+      assert.equal(mobileSpan?.textContent?.trim(), 'Rent Day');
+
+      const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+      assert.ok(expandBtn.className.includes('select-none'));
+      await act(async () => expandBtn.click());
+      assert.ok(container.querySelector('button[aria-label^="Flag "]')!.className.includes('select-none'));
+      assert.ok(container.querySelector('button[aria-label^="Hide "]')!.className.includes('select-none'));
+
+      const cardText = container.textContent ?? '';
+      assert.match(cardText, /Blackbird 200 FLY points/);
+      assert.match(cardText, /Resy Rewards \+4x Amex points/);
+      assert.match(cardText, /Checked 12\/06/);
+      assert.match(cardText, /Rent Day point limit:/);
+      assert.doesNotMatch(cardText, /proxy data|proxy listing|Cap & Crossover|NFC Puck Tap|\$FLY|\bTerms \d{2}\/\d{2}/i);
+
+      await act(async () =>
+        root.render(
+          <VenueDetailModal venue={jargonVenue} userCards={sampleCards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />
+        )
+      );
+      const modalText = container.textContent ?? '';
+      assert.match(modalText, /Rent Day point limit:/);
+      assert.doesNotMatch(modalText, /proxy data|proxy listing|Cap & Crossover|NFC Puck Tap|\$FLY/i);
+      assert.ok(container.querySelector('button[aria-label="Close details"]')!.className.includes('select-none'));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
