@@ -24,6 +24,7 @@ import {
   normalizeSearchText,
   tokenizeSearchQuery,
   buildVenueSearchText,
+  createVenueSearchIndex,
   matchesSearchTokens,
   matchesVenueSearch,
 } from '../src/utils/search';
@@ -3024,4 +3025,27 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
+});
+
+test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
+  const index = createVenueSearchIndex();
+  assert.equal(index.size(), 0);
+
+  const searchWithLazyIndex = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    if (tokens.length === 0) return VENUES;
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v), tokens));
+  };
+
+  // Browse-only empty query does not populate the search index
+  assert.equal(searchWithLazyIndex('').length, VENUES.length);
+  assert.equal(searchWithLazyIndex('   ').length, VENUES.length);
+  assert.equal(index.size(), 0);
+
+  // First non-empty query populates index and preserves diacritic, aliased, and boundary semantics
+  const rezdoraMatches = searchWithLazyIndex('rezdora');
+  assert.equal(index.size(), VENUES.length);
+  assert.ok(rezdoraMatches.some((v) => v.name === 'Rezdôra'));
+  assert.ok(searchWithLazyIndex('olio e piu').some((v) => v.name === 'OLIO E PIÙ'));
+  assert.ok(searchWithLazyIndex('spygold hudson yards').some((v) => v.id === 'spygold'));
 });

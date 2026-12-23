@@ -7,7 +7,7 @@ import {
   truncateSearchLabel,
   type VenueFilterCriteria,
 } from '../src/utils/emptyStateRecovery';
-import { buildVenueSearchText, tokenizeSearchQuery } from '../src/utils/search';
+import { buildVenueSearchText, createVenueSearchIndex, tokenizeSearchQuery } from '../src/utils/search';
 
 const ALL_DAY_OPEN = [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }];
 const DINNER_ONLY = [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 }];
@@ -206,5 +206,96 @@ describe('computeEmptyStateRecovery', () => {
       ),
       false
     );
+  });
+
+  it('uses lazy VenueSearchIndex only when search tokens are active and earlier filters pass', () => {
+    const frenchVenue = makeVenue({
+      id: 'lazy-1',
+      name: 'Café Cluny',
+      neighborhood: 'West Village',
+      cuisine: 'French',
+      inKind: { available: true, bonusPercentage: 20 },
+    });
+    const italianVenue = makeVenue({
+      id: 'lazy-2',
+      name: 'Rezdôra',
+      neighborhood: 'Flatiron',
+      cuisine: 'Italian',
+      inKind: { available: true, bonusPercentage: 20 },
+    });
+
+    const index = createVenueSearchIndex();
+    assert.equal(index.size(), 0);
+
+    // Empty search tokens should never populate the index
+    assert.equal(
+      matchesVenueStaticFilters(
+        frenchVenue,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'All',
+          selectedNeighborhood: 'All',
+          platformFilter: 'all',
+        },
+        [],
+        index
+      ),
+      true
+    );
+    assert.equal(index.size(), 0);
+
+    // Non-matching cuisine should short-circuit before indexing
+    assert.equal(
+      matchesVenueStaticFilters(
+        italianVenue,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'French',
+          selectedNeighborhood: 'All',
+          platformFilter: 'all',
+        },
+        tokenizeSearchQuery('rezdora'),
+        index
+      ),
+      false
+    );
+    assert.equal(index.size(), 0);
+
+    // Matching earlier filters + active search populates only that venue
+    assert.equal(
+      matchesVenueStaticFilters(
+        frenchVenue,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'French',
+          selectedNeighborhood: 'All',
+          platformFilter: 'all',
+        },
+        tokenizeSearchQuery('cafe cluny'),
+        index
+      ),
+      true
+    );
+    assert.equal(index.size(), 1);
+
+    // computeEmptyStateRecovery reuses and lazily populates VenueSearchIndex
+    const recovery = computeEmptyStateRecovery(
+      [frenchVenue, italianVenue],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: 'cafe cluny',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC,
+      index
+    );
+    assert.equal(index.size(), 2);
+    assert.deepEqual(recovery.actions, [
+      { kind: 'cuisine', label: 'All cuisines (1 spot)', count: 1 },
+      { kind: 'search', label: 'Clear "cafe cluny" (1 spot)', count: 1 },
+    ]);
   });
 });

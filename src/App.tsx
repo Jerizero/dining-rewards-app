@@ -17,7 +17,7 @@ import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/em
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
-import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
+import { createVenueSearchIndex, tokenizeSearchQuery } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
@@ -45,9 +45,7 @@ import { X } from 'lucide-react';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
-const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
-);
+const venueSearchIndex = createVenueSearchIndex();
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -568,7 +566,7 @@ export const App: React.FC = () => {
           venue,
           staticCriteria,
           searchTokens,
-          VENUE_SEARCH_TEXT.get(venue.id) ?? ''
+          venueSearchIndex
         )
       ) {
         continue;
@@ -623,7 +621,7 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      VENUE_SEARCH_TEXT
+      venueSearchIndex
     );
   }, [
     filteredVenues.length,

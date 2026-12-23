@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildVenueSearchText,
+  createVenueSearchIndex,
+  matchesSearchTokens,
   matchesVenueSearch,
   normalizeSearchQuery,
+  normalizeSearchText,
+  tokenizeSearchQuery,
   type SearchableVenue,
 } from '../src/utils/search';
 import { VENUES } from '../src/data/venues';
@@ -96,5 +100,61 @@ test('matchesVenueSearch preserves real catalog match counts under leading, trai
         `Expected ${JSON.stringify(variant)} to match the same ${baseline} venues as ${JSON.stringify(clean)}`
       );
     }
+  }
+});
+
+test('normalizeSearchText ASCII fast path preserves exact NFD folding for ASCII, accented, and combining-mark inputs', () => {
+  const samples = [
+    '',
+    'Via Carota',
+    'SOHO 123 !@#',
+    'Rezdôra',
+    'OLIO E PIÙ',
+    'Café Cluny',
+    '\u0301',
+    'e\u0301',
+    '  Mixed   Case\t\n ',
+  ];
+  for (const sample of samples) {
+    const expected = sample.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    assert.equal(normalizeSearchText(sample), expected, `Mismatch for ${JSON.stringify(sample)}`);
+  }
+});
+
+test('createVenueSearchIndex starts empty, caches lazily, and matches eager buildVenueSearchText across catalog', () => {
+  const lazyIndex = createVenueSearchIndex();
+  assert.equal(lazyIndex.size(), 0);
+
+  const firstVenue = VENUES[0];
+  const firstText = lazyIndex.get(firstVenue);
+  assert.equal(lazyIndex.size(), 1);
+  assert.equal(firstText, buildVenueSearchText(firstVenue));
+  // Repeated lookup hits cache without growing size
+  assert.equal(lazyIndex.get(firstVenue), firstText);
+  assert.equal(lazyIndex.size(), 1);
+
+  // Full catalog parity between lazy index and eager buildVenueSearchText
+  for (const venue of VENUES) {
+    assert.equal(lazyIndex.get(venue), buildVenueSearchText(venue), `Mismatch for venue ${venue.id}`);
+  }
+  assert.equal(lazyIndex.size(), VENUES.length);
+
+  // Query parity across diacritics, multi-token, aliased neighborhood, and single-char boundary
+  for (const query of [
+    'rezdora',
+    'Rezdôra',
+    'olio e piu',
+    'Olio e Più',
+    'cafe cluny',
+    'italian soho',
+    'soho italian',
+    'spygold hudson yards',
+    'italian w',
+    'italian s',
+  ]) {
+    const tokens = tokenizeSearchQuery(query);
+    const lazyMatches = VENUES.filter((v) => matchesSearchTokens(lazyIndex.get(v), tokens)).map((v) => v.id);
+    const eagerMatches = VENUES.filter((v) => matchesSearchTokens(buildVenueSearchText(v), tokens)).map((v) => v.id);
+    assert.deepEqual(lazyMatches, eagerMatches, `Query mismatch for ${JSON.stringify(query)}`);
   }
 });
