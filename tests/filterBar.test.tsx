@@ -5,6 +5,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import type { SortMode } from '../src/types';
+import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 
 function renderFilterBar(
   root: ReturnType<typeof createRoot>,
@@ -208,3 +209,62 @@ describe('FilterBar multi-program popover and Stackable (2+) toggle', () => {
   });
 });
 
+describe('FilterBar cuisine and rewards program options', () => {
+  it('renders all 19 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 3', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const cuisineSelect = container.querySelector('select[aria-label="Cuisine"]');
+      assert.ok(cuisineSelect, 'cuisine select renders');
+
+      const options = Array.from(cuisineSelect.querySelectorAll('option'));
+      const values = options.map((opt) => opt.value);
+      const labels = options.map((opt) => opt.textContent?.trim());
+
+      assert.equal(options.length, 19);
+      assert.deepEqual(values, [...VALID_CUISINES]);
+      assert.equal(values[2], 'Japanese');
+      assert.equal(values[3], 'Cocktails & Bar');
+      assert.equal(labels[0], 'All Cuisines');
+      assert.deepEqual(labels.slice(1), [...VALID_CUISINES].slice(1));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders all rewards program options from VALID_PLATFORMS with formatted labels in popover', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      assert.ok(trigger, 'rewards program popover trigger renders');
+      assert.equal(trigger.textContent?.trim(), 'All Programs');
+
+      await act(async () => trigger.click());
+      const dialog = container.querySelector('#program-filter-popover');
+      assert.ok(dialog, 'rewards program popover renders');
+
+      const labels = Array.from(dialog.querySelectorAll('label span')).map((el) => el.textContent?.trim());
+      assert.equal(labels.length, VALID_PLATFORMS.length - 1);
+      assert.deepEqual(labels, [
+        'inKind',
+        'Seated',
+        'Bilt Dining',
+        'Blackbird',
+        'Resy Rewards',
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

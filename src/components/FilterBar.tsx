@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, ChevronDown } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { getPlatformDisplayName, getSelectedProgramConflict } from '../utils/calculator';
-import type { PlatformMatchMode } from '../utils/storage';
+import { VALID_CUISINES, VALID_PLATFORMS, type PlatformMatchMode } from '../utils/storage';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -28,35 +28,10 @@ interface FilterBarProps {
   onResetFilters?: () => void;
 }
 
-const CUISINES: CuisineType[] = [
-  'All',
-  'Italian',
-  'Japanese',
-  'Cocktails & Bar',
-  'American',
-  'French',
-  'Mexican',
-  'Mediterranean',
-  'Korean',
-  'Indian',
-  'Thai',
-  'Chinese',
-  'Vietnamese',
-  'Steakhouse',
-  'Seafood',
-  'Greek',
-  'Spanish',
-  'Middle Eastern',
-  'Bakery & Coffee',
-];
-
-const PLATFORMS = [
-  { value: 'inKind', label: 'inKind' },
-  { value: 'Seated', label: 'Seated' },
-  { value: 'Bilt', label: 'Bilt Dining' },
-  { value: 'Blackbird', label: 'Blackbird' },
-  { value: 'Resy Rewards', label: 'Resy Rewards' },
-] as const;
+const PLATFORMS = VALID_PLATFORMS.filter((p) => p !== 'all').map((value) => ({
+  value,
+  label: getPlatformDisplayName(value),
+}));
 
 function formatProgramTriggerLabel(programs: readonly string[]): string {
   if (programs.length === 0) return 'All Programs';
@@ -64,7 +39,6 @@ function formatProgramTriggerLabel(programs: readonly string[]): string {
   const shortName = (p: string) => (p === 'Bilt' ? 'Bilt' : p);
   return programs.length === 2 ? `${shortName(programs[0])} + ${shortName(programs[1])}` : `${programs.length} Programs`;
 }
-
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
   onSearchChange,
@@ -249,7 +223,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] text-slate-200'
             }`}
           >
-            {CUISINES.map((c) => (
+            {VALID_CUISINES.map((c) => (
               <option key={c} value={c} className="bg-[#141923] text-slate-100">
                 {c === 'All' ? 'All Cuisines' : c}
               </option>

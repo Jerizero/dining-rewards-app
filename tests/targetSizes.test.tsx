@@ -25,8 +25,8 @@ const sampleVenue: Venue = {
 };
 
 const sampleCards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 function hasTokens(el: Element, tokens: string[]) {
@@ -121,6 +121,10 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
 
     const expandBtn = container.querySelector(`button[aria-label="Expand details for ${sampleVenue.name}"]`);
     assert.ok(expandBtn, 'expand details button renders');
+    assert.ok(
+      hasTokens(expandBtn, ['w-full', 'min-h-[44px]', 'min-w-[44px]']),
+      'directive bar toggle button applies at least 44x44px touch target'
+    );
     await act(async () => {
       expandBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
