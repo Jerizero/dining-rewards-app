@@ -13,6 +13,8 @@ import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
 import './walletOnboardingBanner.test';
+import './testHelpers.test';
+import './labelInName.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -149,8 +151,12 @@ describe('ImproveModal', () => {
       );
       assert.ok(pre.className.includes('select-all'), 'fallback <pre> preserves select-all');
       assert.ok(
-        pre.className.includes('focus-visible:outline-none'),
-        'fallback <pre> removes default outline on focus-visible'
+        pre.className.includes('wrap-break-word'),
+        'fallback <pre> uses canonical Tailwind v4 wrap-break-word utility'
+      );
+      assert.ok(
+        pre.className.includes('focus-visible:outline-hidden'),
+        'fallback <pre> uses focus-visible:outline-hidden to preserve forced-colors outline'
       );
       assert.ok(
         pre.className.includes('focus-visible:ring-2'),
@@ -836,6 +842,86 @@ describe('ImproveModal', () => {
       container.remove();
     }
   });
+
+  it('preserves typed note and selected chips on inside-to-backdrop drag while direct backdrop click closes and resets on reopen', async () => {
+    function Harness() {
+      const [isOpen, setIsOpen] = useState(true);
+      return (
+        <div>
+          <button type="button" data-reopen onClick={() => setIsOpen(true)}>
+            Reopen
+          </button>
+          <ImproveModal isOpen={isOpen} onClose={() => setIsOpen(false)} surface="header" itemId="global" />
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      assert.ok(dialog, 'ImproveModal renders open');
+
+      const chipBtn = dialog.querySelector<HTMLButtonElement>('fieldset button[aria-pressed]')!;
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      await act(async () => {
+        chipBtn.click();
+        typeInto(textarea, 'Keep this unsaved draft note');
+      });
+      assert.equal(chipBtn.getAttribute('aria-pressed'), 'true', 'quick chip is selected');
+      assert.equal(textarea.value, 'Keep this unsaved draft note', 'note text is entered');
+
+      // Drag from inside textarea onto the backdrop overlay
+      await act(async () => {
+        textarea.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
+
+      assert.ok(document.querySelector('[role="dialog"]'), 'ImproveModal remains open after backdrop drag');
+      assert.equal(
+        document.querySelector<HTMLTextAreaElement>('#improve-note-input')?.value,
+        'Keep this unsaved draft note',
+        'typed note is preserved after inside-to-backdrop drag'
+      );
+      assert.equal(
+        document.querySelectorAll('[role="dialog"] fieldset button[aria-pressed="true"]').length,
+        1,
+        'selected quick chip is preserved after inside-to-backdrop drag'
+      );
+
+      // Direct primary click on the backdrop overlay closes the modal
+      await act(async () => {
+        dialog.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        dialog.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
+      assert.equal(document.querySelector('[role="dialog"]'), null, 'direct backdrop click closes ImproveModal');
+
+      // Intentional reopen starts with a clean form
+      const reopenBtn = container.querySelector<HTMLButtonElement>('button[data-reopen]')!;
+      await act(async () => {
+        reopenBtn.click();
+      });
+      assert.equal(
+        document.querySelector<HTMLTextAreaElement>('#improve-note-input')?.value,
+        '',
+        'reopening after intentional close resets the note'
+      );
+      assert.equal(
+        document.querySelectorAll('[role="dialog"] fieldset button[aria-pressed="true"]').length,
+        0,
+        'reopening after intentional close clears selected chips'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {
@@ -856,6 +942,10 @@ describe('Landmarks, headings, and skip link', () => {
     assert.ok(firstChild.className.includes('sr-only'), 'skip link is visually hidden until focused');
     assert.ok(firstChild.className.includes('focus:not-sr-only'), 'skip link becomes visible on focus');
     assert.ok(firstChild.className.includes('focus:z-50'), 'skip link sits above sticky header z-40');
+    assert.ok(
+      firstChild.className.includes('focus:outline-hidden'),
+      'skip link uses focus:outline-hidden to preserve forced-colors outline'
+    );
 
     const main = container.querySelector('main#main-content');
     assert.ok(main, 'main landmark has id="main-content"');
@@ -1249,6 +1339,66 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
+    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+    assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
+
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal
+            isOpen
+            onClose={noop}
+            cards={USER_CARDS}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={noop}
+            onUpdateCardMultiplier={noop}
+            onAddCustomCard={noop}
+            onDeleteCustomCard={noop}
+            onUpdateValuations={noop}
+          />
+        )
+      );
+
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      );
+      assert.ok(addButton, 'Add Custom Card button renders');
+      await act(async () => addButton.click());
+
+      const pointSelect = container.querySelector('#custom-card-type');
+      assert.ok(pointSelect, 'custom card point ecosystem select renders');
+      const selectOptions = Array.from(pointSelect.querySelectorAll('option'));
+      assert.deepEqual(
+        selectOptions.map((opt) => opt.value),
+        expectedPointTypes
+      );
+      assert.deepEqual(
+        selectOptions.map((opt) => opt.textContent?.trim()),
+        expectedPointTypes
+      );
+
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement | null;
+      assert.ok(valuationsTab, 'Point Values tab renders');
+      await act(async () => valuationsTab.click());
+
+      const valuationPanel = container.querySelector('#wallet-panel-valuations');
+      assert.ok(valuationPanel, 'Point Values panel renders');
+      const valuationLabels = Array.from(valuationPanel.querySelectorAll('label')).map((el) =>
+        el.textContent?.trim()
+      );
+      assert.deepEqual(valuationLabels, expectedPointTypes);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
