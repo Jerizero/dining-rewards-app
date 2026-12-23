@@ -156,6 +156,13 @@ export interface ProgramConflict {
   detail: string;
 }
 
+export interface StackBreakdownLayer {
+  label: string;
+  formula: string;
+  percentValue: number;
+  kind: 'program' | 'card' | 'bonus';
+}
+
 export interface Recommendation {
   primaryPlatform: 'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards' | 'Direct Card';
   headline: string;
@@ -164,6 +171,10 @@ export interface Recommendation {
   rawPercentValue: number; // For sorting by highest yield
   recommendedCard: string;
   details: string[];
+  breakdown: StackBreakdownLayer[];
+  marginVsNextPct?: number;
+  runnerUpPlatform?: Recommendation['primaryPlatform'];
+  isExactTie?: boolean;
   warnings: RecommendationWarning[];
   conflicts: ProgramConflict[];
   freshness?: 'fresh' | 'muted' | 'hidden';
