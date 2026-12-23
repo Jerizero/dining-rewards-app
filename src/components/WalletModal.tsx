@@ -246,7 +246,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200"
               >
                 <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>All cards are off. Rankings fall back to all configured cards until you enable at least one.</span>
+                <span>All cards are off. Card earn is 0% (recommended card: None); program-only bonuses still appear until you enable a card.</span>
               </div>
             )}
 
