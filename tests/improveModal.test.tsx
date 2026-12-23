@@ -12,6 +12,7 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './mobileChromeAndPagination.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';

@@ -100,4 +100,99 @@ describe('useStickyChromeOffset', () => {
       (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     }
   });
+
+  it('sets --sticky-chrome-offset to 0px when computed position is static and sums only sticky/fixed elements', async () => {
+    const prevResizeObserver = globalThis.ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = undefined;
+
+    try {
+      let headerNode: HTMLDivElement | null = null;
+      let filterNode: HTMLDivElement | null = null;
+
+      function DualHost() {
+        const filterRef = useRef<HTMLDivElement>(null);
+        const headerRef = useRef<HTMLDivElement>(null);
+        useStickyChromeOffset(filterRef, headerRef);
+        return (
+          <>
+            <div
+              style={{ position: 'static' }}
+              ref={(node) => {
+                headerRef.current = node;
+                headerNode = node;
+                if (node) {
+                  node.getBoundingClientRect = () => ({ height: 56 } as DOMRect);
+                }
+              }}
+            >
+              Header
+            </div>
+            <div
+              style={{ position: 'static' }}
+              ref={(node) => {
+                filterRef.current = node;
+                filterNode = node;
+                if (node) {
+                  node.getBoundingClientRect = () => ({ height: 104 } as DOMRect);
+                }
+              }}
+            >
+              FilterBar
+            </div>
+          </>
+        );
+      }
+
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+
+      await act(async () => root.render(<DualHost />));
+
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '0px',
+        'resets --sticky-chrome-offset to 0px when observed elements are static'
+      );
+
+      // Mobile: FilterBar sticky, Header static
+      filterNode!.style.position = 'sticky';
+      await act(async () => {
+        window.dispatchEvent(new window.Event('resize'));
+      });
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '104px',
+        'uses only the sticky FilterBar height on mobile'
+      );
+
+      // Desktop: both Header and FilterBar sticky
+      headerNode!.style.position = 'sticky';
+      await act(async () => {
+        window.dispatchEvent(new window.Event('resize'));
+      });
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '160px',
+        'sums both sticky chrome elements on desktop'
+      );
+
+      // Fixed position is also counted
+      headerNode!.style.position = 'static';
+      filterNode!.style.position = 'fixed';
+      await act(async () => {
+        window.dispatchEvent(new window.Event('resize'));
+      });
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '104px',
+        'counts fixed elements in --sticky-chrome-offset'
+      );
+
+      await act(async () => root.unmount());
+      container.remove();
+    } finally {
+      (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
+    }
+  });
 });
