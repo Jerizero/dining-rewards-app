@@ -982,7 +982,7 @@ test('calculateBestStack fails closed when bilt.verified is undefined and keeps 
   // Bilt-only with verified: undefined matches verified: false across standard, Bilt-card, and empty wallets
   const biltUndefined = calculateBestStack({ ...baseVenue, bilt: unverifiedBilt }, cards, false);
   assert.equal(biltUndefined.rawPercentValue, 13);
-  assert.match(biltUndefined.headline, /~3x Bilt \+ 4x MR \(unverified\)/);
+  assert.match(biltUndefined.headline, /~3x Bilt \+ 4x Amex MR \(unverified\)/);
   assert.match(biltUndefined.directive, /confirm Bilt in app/i);
 
   const biltEmpty = calculateBestStack({ ...baseVenue, bilt: unverifiedBilt }, [], false);
@@ -993,7 +993,7 @@ test('calculateBestStack fails closed when bilt.verified is undefined and keeps 
   // verified: true keeps confirmed copy without tilde or unverified tag
   const biltConfirmed = calculateBestStack({ ...baseVenue, bilt: confirmedBilt }, cards, false);
   assert.equal(biltConfirmed.rawPercentValue, 13);
-  assert.equal(biltConfirmed.headline, '3x Bilt + 4x MR');
+  assert.equal(biltConfirmed.headline, '3x Bilt + 4x Amex MR');
   assert.doesNotMatch(biltConfirmed.directive, /confirm Bilt in app/i);
 });
 
@@ -2934,7 +2934,7 @@ test('getPointCpp and calculateRankedStacks resolve all five canonical pointType
   // Canonical 'Bilt Points' card combines with Bilt Dining bonus points (standard and Rent Day)
   const biltVenue: Venue = {
     ...baseVenue,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
   const biltWallet: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
