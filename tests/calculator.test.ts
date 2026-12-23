@@ -1831,16 +1831,15 @@ test('calculateBestStack excludes expired offers while keeping valid offers and 
   assert.equal(rec.conflicts.length, 0);
 });
 
-test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on all Rent Day recommendations', () => {
+test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on Bilt-recommended Rent Day stacks and omits it on Resy Rewards', () => {
   const now = new Date('2026-12-11T12:00:00Z');
-  const testVenues: Venue[] = [
+  const biltRecommendedVenues: Venue[] = [
     baseVenue,
     { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
     { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
     { ...baseVenue, seated: { available: true, rewardPercentage: 30, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
-    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
   ];
-  for (const v of testVenues) {
+  for (const v of biltRecommendedVenues) {
     const rec = calculateBestStack(v, cards, true, { asOf: '2026-12-06', now });
     const cap = rec.warnings.find((w) => w.code === 'rent-day-cap');
     assert.ok(cap, `expected rent-day-cap warning for ${rec.primaryPlatform}`);
@@ -1849,6 +1848,16 @@ test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and
     assert.match(cap.detail, /\$692\.31/);
     assert.match(cap.detail, /Amex Gold/);
   }
+
+  const resyRec = calculateBestStack(
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+    cards,
+    true,
+    { asOf: '2026-12-06', now }
+  );
+  assert.equal(resyRec.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyRec.recommendedCard, 'Amex Gold');
+  assert.equal(resyRec.warnings.some((w) => w.code === 'rent-day-cap'), false);
 });
 
 test('calculateBestStack surfaces per-offer capNote warnings', () => {
@@ -2694,6 +2703,176 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
   assert.ok(
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
+  );
+});
+
+test('Rent Day with USER_CARDS ranks all 6 catalog Resy Rewards venues first with Amex Gold and zero rent-day-cap warnings', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const expectedNames = ['Carne Mare', 'Hearth', 'Kiko', 'Le Crocodile', 'Le Pavillon', 'OPTO'];
+  const resyVenues = VENUES.filter((v) => v.resyRewards?.available);
+  assert.deepEqual(resyVenues.map((v) => v.name).sort(), expectedNames);
+
+  for (const venue of resyVenues) {
+    const ranked = calculateRankedStacks(venue, USER_CARDS, true, { asOf: '2026-12-06', now });
+    assert.equal(ranked[0].primaryPlatform, 'Resy Rewards', `expected Resy Rewards #1 for ${venue.name}`);
+    assert.equal(ranked[0].recommendedCard, 'American Express Gold');
+    assert.equal(
+      ranked[0].warnings.some((w) => w.code === 'rent-day-cap'),
+      false,
+      `unexpected rent-day-cap on Resy Rewards for ${venue.name}`
+    );
+  }
+});
+
+test('Rent Day with a 6x Amex MR custom card enabled alongside Bilt emits zero rent-day-cap warnings', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const customWallet: CardProfile[] = [
+    ...USER_CARDS,
+    { id: 'custom-6x-mr', name: 'Custom 6x MR', diningMultiplier: 6, pointType: 'Amex MR', enabled: true },
+  ];
+  const sampleVenues: Venue[] = [
+    baseVenue,
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+    { ...baseVenue, blackbird: { available: true, flyEarn: 500 } },
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+  ];
+  for (const venue of sampleVenues) {
+    const rec = calculateBestStack(venue, customWallet, true, { asOf: '2026-12-06', now });
+    assert.equal(rec.warnings.some((w) => w.code === 'rent-day-cap'), false);
+    if (rec.primaryPlatform !== 'Resy Rewards') {
+      assert.equal(rec.recommendedCard, 'Custom 6x MR');
+    }
+  }
+});
+
+test('Rent Day crossover text adapts dynamically to enabled runner-up cards and omits crossover when none beat Bilt base earn', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+
+  // Bilt (3x * 1.8 = 5.4) + CSR (3x * 2.0 = 6.0): crossover = 1800 / 0.6 = $3,000.00
+  const biltAndCsr = calculateBestStack(baseVenue, walletWithOnly(['bilt', 'csr']), true, opts);
+  const csrCap = biltAndCsr.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(csrCap);
+  assert.equal(csrCap.label, '1,000 pt cap ($333 max)');
+  assert.match(csrCap.detail, /\$333\.33/);
+  assert.match(csrCap.detail, /Chase Sapphire wins above \$3,000\.00/);
+  assert.doesNotMatch(csrCap.detail, /Amex Gold/);
+
+  // Bilt (5.4) + custom 5x Amex MR (10.0): crossover = 1800 / 4.6 = $391.30
+  const customWallet: CardProfile[] = [
+    ...walletWithOnly(['bilt']),
+    { id: 'custom-5x-mr', name: 'Dining 5x MR', diningMultiplier: 5, pointType: 'Amex MR', enabled: true },
+  ];
+  const biltAndCustom = calculateBestStack(baseVenue, customWallet, true, opts);
+  const customCap = biltAndCustom.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(customCap);
+  assert.match(customCap.detail, /Dining 5x MR wins above \$391\.30/);
+  assert.doesNotMatch(customCap.detail, /Amex Gold/);
+
+  // Bilt (5.4) + Robinhood Gold (3% = 3.0 < 5.4): no runner-up beats Bilt base earn
+  const biltAndRobinhood = calculateBestStack(baseVenue, walletWithOnly(['bilt', 'robinhood']), true, opts);
+  const noRunnerCap = biltAndRobinhood.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(noRunnerCap);
+  assert.match(noRunnerCap.detail, /1,000 bonus pts \(\$333\.33 spend\)\. Bonus earn drops after \$333\.33\.$/);
+  assert.doesNotMatch(noRunnerCap.detail, /wins above|Amex Gold|Robinhood/);
+});
+
+test('calculateRankedStacks creates distinct warnings arrays per candidate and scopes offer capNotes to stacks using them', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const multiVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, capNote: 'inKind $100 cap' },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, capNote: 'Seated $50 cap' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, capNote: 'Bilt dining cap' },
+    resyRewards: { available: true, bonusMultiplier: 4, capNote: 'Resy $250 cap' },
+    blackbird: { available: true, flyEarn: 500, capNote: 'Blackbird daily cap' },
+  };
+  const ranked = calculateRankedStacks(multiVenue, USER_CARDS, true, { asOf: '2026-12-06', now });
+  assert.equal(ranked.length, 5);
+
+  // Every candidate has a distinct warnings array reference
+  for (let i = 0; i < ranked.length; i++) {
+    for (let j = i + 1; j < ranked.length; j++) {
+      assert.notEqual(ranked[i].warnings, ranked[j].warnings);
+    }
+  }
+
+  const byPlatform = Object.fromEntries(ranked.map((r) => [r.primaryPlatform, r]));
+  assert.deepEqual(
+    byPlatform.inKind.warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:inKind $100 cap']
+  );
+  assert.deepEqual(
+    byPlatform.Seated.warnings.map((w) => `${w.code}:${w.label}`),
+    [
+      'rent-day-cap:1,000 pt cap ($333 max)',
+      'offer-cap:Seated $50 cap',
+      'offer-cap:Bilt dining cap',
+      'offer-cap:Blackbird daily cap',
+    ]
+  );
+  assert.deepEqual(
+    byPlatform['Resy Rewards'].warnings.map((w) => `${w.code}:${w.label}`),
+    ['offer-cap:Resy $250 cap', 'offer-cap:Bilt dining cap', 'offer-cap:Blackbird daily cap']
+  );
+  assert.deepEqual(
+    byPlatform.Bilt.warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:Bilt dining cap']
+  );
+  assert.deepEqual(
+    byPlatform.Blackbird.warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:Blackbird daily cap', 'offer-cap:Bilt dining cap']
+  );
+
+  // When Bilt bonus multiplier and Blackbird flyEarn are 0, Seated/Resy/Blackbird omit their non-stacking capNotes
+  const zeroBonusVenue: Venue = {
+    ...multiVenue,
+    bilt: { available: true, baseMultiplier: 0, isNeighborhoodPartner: false, capNote: 'Bilt zero cap' },
+    blackbird: { available: true, flyEarn: 0, capNote: 'Blackbird zero cap' },
+  };
+  const zeroRanked = Object.fromEntries(
+    calculateRankedStacks(zeroBonusVenue, USER_CARDS, false, { asOf: '2026-12-06', now }).map((r) => [r.primaryPlatform, r])
+  );
+  assert.deepEqual(zeroRanked.Seated.warnings.map((w) => w.label), ['Seated $50 cap']);
+  assert.deepEqual(zeroRanked['Resy Rewards'].warnings.map((w) => w.label), ['Resy $250 cap']);
+  assert.deepEqual(zeroRanked.Blackbird.warnings.map((w) => w.label), ['Blackbird zero cap']);
+  assert.deepEqual(zeroRanked.Bilt.warnings.map((w) => w.label), ['Bilt zero cap']);
+});
+
+test('detectVenueConflicts includes inKind vs Resy Rewards individually and alongside Bilt and Seated', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+
+  const inKindAndResy = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    },
+    opts
+  );
+  assert.deepEqual(inKindAndResy.map((c) => c.programs), [['inKind', 'Resy Rewards']]);
+  assert.equal(inKindAndResy[0].code, 'inkind-vs-card-linked');
+
+  const allCardLinked = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    },
+    opts
+  );
+  assert.deepEqual(
+    allCardLinked.map((c) => c.programs),
+    [
+      ['inKind', 'Bilt'],
+      ['inKind', 'Seated'],
+      ['inKind', 'Resy Rewards'],
+    ]
   );
 });
 

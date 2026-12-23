@@ -95,6 +95,7 @@ export function venueNextActions(
   const cardLinkedConflictsForInKind = [
     hasBilt ? 'Bilt' : null,
     hasSeated ? 'Seated' : null,
+    hasResy ? 'Resy Rewards' : null,
   ].filter((p): p is string => Boolean(p));
 
   if (hasInKind && venue.inKind) {
@@ -180,6 +181,12 @@ export function venueNextActions(
       action: resyAction,
       url: safeBookingUrl,
       exclusivityGroup: 'card-linked',
+      ...(hasInKind
+        ? {
+            conflictsWith: ['inKind'],
+            conflictNote: 'Forfeited if you pay in-app with inKind.',
+          }
+        : {}),
     });
   }
   if (hasBlackbird && venue.blackbird) {

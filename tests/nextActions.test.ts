@@ -423,6 +423,35 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   }
 });
 
+test('venueNextActions marks mutual inKind vs Resy Rewards conflicts alone and alongside Bilt and Seated', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const inKindAndResy = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
+    inKind: { available: true, bonusPercentage: 20 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(inKindAndResy, 'https://maps.example.com', { now });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Resy Rewards']);
+  assert.match(byProgram.inKind.conflictNote ?? '', /Resy Rewards/);
+  assert.deepEqual(byProgram['Resy Rewards'].conflictsWith, ['inKind']);
+  assert.match(byProgram['Resy Rewards'].conflictNote ?? '', /inKind/i);
+
+  const allThree = {
+    ...inKindAndResy,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+  } as unknown as Venue;
+  const allActions = Object.fromEntries(
+    venueNextActions(allThree, 'https://maps.example.com', { now }).map((a) => [a.program, a])
+  );
+  assert.deepEqual(allActions.inKind.conflictsWith, ['Bilt', 'Seated', 'Resy Rewards']);
+  assert.match(allActions.inKind.conflictNote ?? '', /Bilt & Seated & Resy Rewards/);
+  assert.deepEqual(allActions['Resy Rewards'].conflictsWith, ['inKind']);
+});
+
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
   const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3 }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
   const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
