@@ -10,6 +10,7 @@ import {
   formatDistance,
   calculateBestStack,
   calculateRankedStacks,
+  prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
   getBestEnabledAmexCard,
@@ -2873,6 +2874,109 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('prepareWalletContext + shared now produces identical calculateRankedStacks output across all catalog venues and wallet modes', () => {
+  const fixedNow = new Date('2026-12-10T12:00:00Z');
+  const customValuations = { ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 1.5, 'Bilt Points': 2.5 };
+  const noBiltNoAmex = USER_CARDS.map((c) =>
+    c.id === 'bilt' || c.id === 'amex-gold' ? { ...c, enabled: false } : c
+  );
+  const singleBilt = USER_CARDS.filter((c) => c.id === 'bilt');
+  const allDisabled = USER_CARDS.map((c) => ({ ...c, enabled: false }));
+
+  const scenarios: Array<{
+    name: string;
+    wallet: CardProfile[];
+    isRentDay: boolean;
+    valuations?: typeof DEFAULT_POINT_VALUATIONS;
+  }> = [
+    { name: 'default-regular', wallet: USER_CARDS, isRentDay: false },
+    { name: 'default-rentday', wallet: USER_CARDS, isRentDay: true },
+    { name: 'custom-valuations-regular', wallet: USER_CARDS, isRentDay: false, valuations: customValuations },
+    { name: 'custom-valuations-rentday', wallet: USER_CARDS, isRentDay: true, valuations: customValuations },
+    { name: 'no-bilt-no-amex', wallet: noBiltNoAmex, isRentDay: true },
+    { name: 'single-bilt', wallet: singleBilt, isRentDay: true },
+    { name: 'all-disabled', wallet: allDisabled, isRentDay: true },
+    { name: 'empty-wallet', wallet: [], isRentDay: false },
+  ];
+
+  assert.ok(VENUES.length >= 3200, `expected >= 3200 venues, got ${VENUES.length}`);
+
+  for (const { name, wallet, isRentDay, valuations } of scenarios) {
+    const resolvedValuations = valuations ?? DEFAULT_POINT_VALUATIONS;
+    const walletContext = prepareWalletContext(wallet, isRentDay, resolvedValuations);
+    const hoistedOptions = { now: fixedNow, walletContext };
+
+    for (const venue of VENUES) {
+      const expected = valuations
+        ? calculateRankedStacks(venue, wallet, isRentDay, valuations, { now: fixedNow })
+        : calculateRankedStacks(venue, wallet, isRentDay, { now: fixedNow });
+      const actual = valuations
+        ? calculateRankedStacks(venue, wallet, isRentDay, valuations, hoistedOptions)
+        : calculateRankedStacks(venue, wallet, isRentDay, hoistedOptions);
+      assert.deepEqual(actual, expected, `Mismatch in scenario=${name} venue=${venue.id}`);
+    }
+  }
+});
+
+test('catalogAgeDays and freshnessState cache string dates safely across invalid strings, mutated Dates, and >512 unique dates', () => {
+  const fixedNow = new Date('2026-12-10T12:00:00Z');
+
+  // Invalid date strings preserve exact NaN / hidden behavior on first and cached repeat calls
+  for (const invalid of ['not-a-date', '', '2026-99-99']) {
+    assert.ok(Number.isNaN(catalogAgeDays(invalid, fixedNow)));
+    assert.ok(Number.isNaN(catalogAgeDays(invalid, fixedNow)));
+    assert.equal(freshnessState(invalid, fixedNow), 'hidden');
+    assert.equal(freshnessState(invalid, fixedNow), 'hidden');
+  }
+
+  // Mutated Date instances are read live via getTime(), never cached
+  const mutableAsOf = new Date('2026-12-08T00:00:00Z');
+  assert.equal(catalogAgeDays(mutableAsOf, fixedNow), 2);
+  assert.equal(freshnessState(mutableAsOf, fixedNow), 'fresh');
+  mutableAsOf.setUTCDate(mutableAsOf.getUTCDate() - 60);
+  assert.equal(catalogAgeDays(mutableAsOf, fixedNow), 62);
+  assert.equal(freshnessState(mutableAsOf, fixedNow), 'hidden');
+
+  // Bounded cache (>512 unique strings) stays accurate after reaching capacity
+  const baseMs = Date.parse('2025-01-01T00:00:00Z');
+  for (let i = 0; i < 600; i++) {
+    const iso = new Date(baseMs + i * 86_400_000).toISOString().slice(0, 10);
+    const expectedDays = Math.max(0, Math.floor((fixedNow.getTime() - Date.parse(iso)) / 86_400_000));
+    assert.equal(catalogAgeDays(iso, fixedNow), expectedDays);
+  }
+});
+
+test('hoisted full-catalog ranking pass eliminates per-venue Date allocations', () => {
+  const RealDate = globalThis.Date;
+  let dateAllocs = 0;
+  const ProxyDate = new Proxy(RealDate, {
+    construct(target, args, newTarget) {
+      dateAllocs += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+
+  // Prime cache for CATALOG_AS_OF
+  const passNow = new RealDate('2026-12-10T12:00:00Z');
+  const walletContext = prepareWalletContext(USER_CARDS, false, DEFAULT_POINT_VALUATIONS);
+  calculateRankedStacks(VENUES[0], USER_CARDS, false, DEFAULT_POINT_VALUATIONS, {
+    now: passNow,
+    walletContext,
+  });
+
+  (globalThis as Record<string, unknown>).Date = ProxyDate;
+  try {
+    const options = { now: passNow, walletContext };
+    for (const venue of VENUES) {
+      calculateRankedStacks(venue, USER_CARDS, false, DEFAULT_POINT_VALUATIONS, options);
+    }
+  } finally {
+    (globalThis as Record<string, unknown>).Date = RealDate;
+  }
+
+  assert.equal(dateAllocs, 0, `Expected 0 Date allocations in hoisted pass, got ${dateAllocs}`);
 });
 
 test('getPointCpp and calculateRankedStacks resolve all five canonical pointType values and combine Bilt Points', () => {

@@ -12,7 +12,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -539,9 +539,12 @@ export const App: React.FC = () => {
   const hasAmexMrCard = useMemo(() => Boolean(getBestEnabledAmexCard(cards)), [cards]);
 
   const venueRankedStacks = useMemo(() => {
+    const passNow = new Date();
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const options = { now: passNow, walletContext };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations));
+      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
   }, [cards, isRentDay, valuations]);
