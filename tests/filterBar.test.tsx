@@ -5,6 +5,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import type { SortMode } from '../src/types';
+import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 
 function renderFilterBar(
   root: ReturnType<typeof createRoot>,
@@ -182,5 +183,65 @@ describe('FilterBar Saved filter pill', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+});
+
+describe('FilterBar cuisine and rewards program options', () => {
+  it('renders all 19 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 3', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const cuisineSelect = container.querySelector('select[aria-label="Cuisine"]');
+      assert.ok(cuisineSelect, 'cuisine select renders');
+
+      const options = Array.from(cuisineSelect.querySelectorAll('option'));
+      const values = options.map((opt) => opt.value);
+      const labels = options.map((opt) => opt.textContent?.trim());
+
+      assert.equal(options.length, 19);
+      assert.deepEqual(values, [...VALID_CUISINES]);
+      assert.equal(values[2], 'Japanese');
+      assert.equal(values[3], 'Cocktails & Bar');
+      assert.equal(labels[0], 'All Cuisines');
+      assert.deepEqual(labels.slice(1), [...VALID_CUISINES].slice(1));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const platformSelect = container.querySelector('select[aria-label="Rewards Program"]');
+      assert.ok(platformSelect, 'rewards program select renders');
+
+      const options = Array.from(platformSelect.querySelectorAll('option'));
+      const values = options.map((opt) => opt.value);
+      const labels = options.map((opt) => opt.textContent?.trim());
+
+      assert.equal(options.length, 6);
+      assert.deepEqual(values, [...VALID_PLATFORMS]);
+      assert.deepEqual(labels, [
+        'All Programs',
+        'inKind',
+        'Seated',
+        'Bilt Dining',
+        'Blackbird',
+        'Resy Rewards',
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

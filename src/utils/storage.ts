@@ -119,6 +119,7 @@ export const VALID_CUISINES: readonly CuisineType[] = [
   'All',
   'Italian',
   'Japanese',
+  'Cocktails & Bar',
   'American',
   'French',
   'Mexican',
@@ -133,7 +134,6 @@ export const VALID_CUISINES: readonly CuisineType[] = [
   'Greek',
   'Spanish',
   'Middle Eastern',
-  'Cocktails & Bar',
   'Bakery & Coffee',
 ];
 

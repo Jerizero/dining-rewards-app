@@ -1,6 +1,8 @@
 import React, { useRef } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, Bookmark } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
+import { getPlatformDisplayName } from '../utils/calculator';
+import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -22,37 +24,6 @@ interface FilterBarProps {
   locationLoading?: boolean;
   onResetFilters?: () => void;
 }
-
-const CUISINES: CuisineType[] = [
-  'All',
-  'Italian',
-  'Japanese',
-  'Cocktails & Bar',
-  'American',
-  'French',
-  'Mexican',
-  'Mediterranean',
-  'Korean',
-  'Indian',
-  'Thai',
-  'Chinese',
-  'Vietnamese',
-  'Steakhouse',
-  'Seafood',
-  'Greek',
-  'Spanish',
-  'Middle Eastern',
-  'Bakery & Coffee',
-];
-
-const PLATFORMS = [
-  { value: 'all', label: 'All Programs' },
-  { value: 'inKind', label: 'inKind' },
-  { value: 'Seated', label: 'Seated' },
-  { value: 'Bilt', label: 'Bilt Dining' },
-  { value: 'Blackbird', label: 'Blackbird' },
-  { value: 'Resy Rewards', label: 'Resy Rewards' },
-];
 
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
@@ -224,7 +195,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] text-slate-200'
             }`}
           >
-            {CUISINES.map((c) => (
+            {VALID_CUISINES.map((c) => (
               <option key={c} value={c} className="bg-[#141923] text-slate-100">
                 {c === 'All' ? 'All Cuisines' : c}
               </option>
@@ -241,9 +212,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] text-slate-200'
             }`}
           >
-            {PLATFORMS.map((p) => (
-              <option key={p.value} value={p.value} className="bg-[#141923] text-slate-100">
-                {p.label}
+            {VALID_PLATFORMS.map((p) => (
+              <option key={p} value={p} className="bg-[#141923] text-slate-100">
+                {p === 'all' ? 'All Programs' : getPlatformDisplayName(p)}
               </option>
             ))}
           </select>
