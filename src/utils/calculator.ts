@@ -543,12 +543,13 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
+    const biltPillUnverified = venue.bilt?.verified !== true;
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Seated ${rateDisplay}` }];
     if (stackBilt) {
       stackComponents.push({
         kind: 'bonus',
-        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
-        ...(biltIsProxy ? { unverified: true } : {}),
+        label: biltPillUnverified ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltPillUnverified ? { unverified: true } : {}),
       });
     }
     if (stackBlackbird) {
@@ -594,7 +595,7 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
       );
     }
-    const biltIsProxy = venue.bilt?.verified === false;
+    const biltIsProxy = venue.bilt?.verified !== true;
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Resy +${resyBonus}x MR` }];
     if (biltDiningBonusPts > 0) {
       stackComponents.push({
@@ -661,11 +662,12 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    const biltPillUnverified = venue.bilt.verified !== true;
     const stackComponents: StackComponent[] = [
       {
         kind: 'platform',
-        label: isProxy ? `~Bilt ${basePts}x` : `Bilt ${basePts}x`,
-        ...(isProxy ? { unverified: true } : {}),
+        label: biltPillUnverified ? `~Bilt ${basePts}x` : `Bilt ${basePts}x`,
+        ...(biltPillUnverified ? { unverified: true } : {}),
       },
     ];
     if (bestCardComponent) stackComponents.push(bestCardComponent);
@@ -702,7 +704,7 @@ export function calculateRankedStacks(
     if (stackBilt) {
       details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
     }
-    const biltIsProxy = venue.bilt?.verified === false;
+    const biltIsProxy = venue.bilt?.verified !== true;
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${fly} $FLY` }];
     if (stackBilt) {
       stackComponents.push({

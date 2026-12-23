@@ -146,6 +146,78 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       await withDistance.cleanup();
     }
   });
+
+  it('renders a one-click View details button when onShowDetails is provided and uses Details on single-program venues', async () => {
+    let openedVenue: Venue | null = null;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={baseVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={(v) => {
+              openedVenue = v;
+            }}
+          />
+        )
+      );
+
+      const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="View details for ${baseVenue.name}"]`
+      );
+      assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
+      assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
+      await act(async () => viewDetailsBtn.click());
+      assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    const singleProgramVenue: Venue = {
+      ...baseVenue,
+      id: 'v-single-program',
+      bilt: undefined,
+    };
+    const singleContainer = document.createElement('div');
+    document.body.appendChild(singleContainer);
+    const singleRoot = createRoot(singleContainer);
+    try {
+      await act(async () =>
+        singleRoot.render(
+          <VenueCard
+            venue={singleProgramVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={() => {}}
+          />
+        )
+      );
+
+      const toggle = singleContainer.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+      await act(async () => toggle.click());
+      const detailsBtn = Array.from(singleContainer.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Details'
+      );
+      assert.ok(detailsBtn, 'single-program venue shows Details button');
+      assert.equal(detailsBtn.getAttribute('aria-label'), `Details for ${singleProgramVenue.name}`);
+      assert.equal(
+        Array.from(singleContainer.querySelectorAll('button')).some((b) => b.textContent?.includes('All programs')),
+        false
+      );
+    } finally {
+      await act(async () => singleRoot.unmount());
+      singleContainer.remove();
+    }
+  });
 });
 
 describe('VenueCard', () => {
@@ -321,7 +393,7 @@ describe('VenueCard', () => {
 
   it('renders inline stack breakdown pills above the fold without expanding and hides them for stale hidden venues', async () => {
     const rendered = await renderVenueCard({
-      venue: swagatVenue,
+      venue: { ...swagatVenue, bilt: { ...swagatVenue.bilt!, verified: true } },
       userCards: defaultWallet,
       isRentDay: false,
       onHideVenue: () => {},
@@ -330,8 +402,20 @@ describe('VenueCard', () => {
     assert.ok(pills, 'inline stack pills render without expanding the card');
     assert.match(pills.textContent || '', /Seated 30%/);
     assert.match(pills.textContent || '', /Bilt 3x/);
+    assert.doesNotMatch(pills.textContent || '', /~Bilt 3x/);
     assert.match(pills.textContent || '', /Amex Gold 4x/);
     await rendered.unmount();
+
+    const unverifiedOmitted = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const unverifiedPills = unverifiedOmitted.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(unverifiedPills, 'inline stack pills fail closed when bilt.verified is omitted');
+    assert.match(unverifiedPills.textContent || '', /~Bilt 3x/);
+    await unverifiedOmitted.unmount();
 
     const rentDayProxy = await renderVenueCard({
       venue: {

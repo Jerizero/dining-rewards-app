@@ -8,6 +8,7 @@ import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { calculateBestStack } from '../src/utils/calculator';
 import type { CardProfile, SortMode, Venue, ViewMode } from '../src/types';
+import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 
 function renderFilterBar(
   root: ReturnType<typeof createRoot>,
@@ -149,6 +150,66 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
   });
 });
 
+describe('FilterBar cuisine and rewards program options', () => {
+  it('renders all 19 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 3', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const cuisineSelect = container.querySelector('select[aria-label="Cuisine"]');
+      assert.ok(cuisineSelect, 'cuisine select renders');
+
+      const options = Array.from(cuisineSelect.querySelectorAll('option'));
+      const values = options.map((opt) => opt.value);
+      const labels = options.map((opt) => opt.textContent?.trim());
+
+      assert.equal(options.length, 19);
+      assert.deepEqual(values, [...VALID_CUISINES]);
+      assert.equal(values[2], 'Japanese');
+      assert.equal(values[3], 'Cocktails & Bar');
+      assert.equal(labels[0], 'All Cuisines');
+      assert.deepEqual(labels.slice(1), [...VALID_CUISINES].slice(1));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const platformSelect = container.querySelector('select[aria-label="Rewards Program"]');
+      assert.ok(platformSelect, 'rewards program select renders');
+
+      const options = Array.from(platformSelect.querySelectorAll('option'));
+      const values = options.map((opt) => opt.value);
+      const labels = options.map((opt) => opt.textContent?.trim());
+
+      assert.equal(options.length, 6);
+      assert.deepEqual(values, [...VALID_PLATFORMS]);
+      assert.deepEqual(labels, [
+        'All Programs',
+        'inKind',
+        'Seated',
+        'Bilt Dining',
+        'Blackbird',
+        'Resy Rewards',
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
 describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardNav', () => {
   const cards: CardProfile[] = [
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
@@ -167,7 +228,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       description: 'Rustic Italian trattoria',
       hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
       seated: { available: true, rewardPercentage: 20, bookingRequired: false },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     },
     {
       id: 'v-table-2',
@@ -271,6 +332,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       const firstRowPills = rows[0].querySelector('[data-stack-pills="true"]');
       assert.ok(firstRowPills, 'renders inline stack breakdown pills in table row');
       assert.match(firstRowPills.textContent || '', /Seated 20%.*Bilt 3x.*Amex Gold 4x/);
+      assert.doesNotMatch(firstRowPills.textContent || '', /~Bilt 3x/);
 
       const detailsBtn = table.querySelector<HTMLButtonElement>('button[aria-label="All programs for Via Carota"]');
       const hideBtn = table.querySelector<HTMLButtonElement>('button[aria-label="Hide Cote"]');
@@ -282,6 +344,47 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       });
       assert.deepEqual(shown, ['v-table-1']);
       assert.deepEqual(hidden, ['v-table-2']);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('fails closed in VenueCompareTable for Bilt venues when verified is undefined or false, and confirms only when verified is true', async () => {
+    const baseBiltVenue: Venue = {
+      id: 'v-bilt-table',
+      name: 'Bilt Table Spot',
+      neighborhood: 'SoHo',
+      cuisine: 'American',
+      priceRange: '$$',
+      address: '100 Spring St, New York, NY 10012',
+      lat: 40.723,
+      lng: -74.0,
+      description: 'Neighborhood spot',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+    const biltCases: Array<{ verified: boolean | undefined; expectedMechanic: RegExp; expectedPill: RegExp }> = [
+      { verified: undefined, expectedMechanic: /Confirm in Bilt App \+ Linked Card/, expectedPill: /~Bilt 3x/ },
+      { verified: false, expectedMechanic: /Confirm in Bilt App \+ Linked Card/, expectedPill: /~Bilt 3x/ },
+      { verified: true, expectedMechanic: /Swipe Any Linked Card/, expectedPill: /^Bilt 3x/ },
+    ];
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      for (const tc of biltCases) {
+        const venue: Venue = { ...baseBiltVenue, bilt: { ...baseBiltVenue.bilt!, verified: tc.verified } };
+        const items = [{ venue, stack: calculateBestStack(venue, cards, false), isOpen: true }];
+        await act(async () =>
+          root.render(<VenueCompareTable items={items} onShowDetails={() => {}} onHideVenue={() => {}} />)
+        );
+        const row = container.querySelector('tbody tr')!;
+        assert.match(row.textContent || '', tc.expectedMechanic);
+        const pills = row.querySelector('[data-stack-pills="true"]')!;
+        assert.match(pills.textContent || '', tc.expectedPill);
+      }
     } finally {
       await act(async () => root.unmount());
       container.remove();

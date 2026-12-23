@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './search.test';
+import './emptyStateRecovery.test';
 import {
   isOpenNow,
   isNycRentDay,
@@ -2876,11 +2877,11 @@ test('calculateRankedStacks emits accurate stackComponents across all platform b
   const now = new Date('2026-12-11T12:00:00Z');
   const opts = { asOf: '2026-12-06', now };
 
-  // 1. Seated + Bilt + Amex Gold
+  // 1. Seated + Bilt (verified) + Amex Gold
   const seatedBiltVenue: Venue = {
     ...baseVenue,
     seated: { available: true, rewardPercentage: 20, bookingRequired: false },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
   const seatedStack = calculateRankedStacks(seatedBiltVenue, cards, false, opts).find(
     (s) => s.primaryPlatform === 'Seated'
@@ -2888,6 +2889,23 @@ test('calculateRankedStacks emits accurate stackComponents across all platform b
   assert.deepEqual(seatedStack.stackComponents, [
     { kind: 'platform', label: 'Seated 20%' },
     { kind: 'bonus', label: 'Bilt 3x' },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
+
+  // 1b. Seated + Bilt with verified omitted fails closed to unverified pill
+  const seatedUnverifiedBilt = calculateRankedStacks(
+    {
+      ...baseVenue,
+      seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    },
+    cards,
+    false,
+    opts
+  ).find((s) => s.primaryPlatform === 'Seated')!;
+  assert.deepEqual(seatedUnverifiedBilt.stackComponents, [
+    { kind: 'platform', label: 'Seated 20%' },
+    { kind: 'bonus', label: '~Bilt 3x', unverified: true },
     { kind: 'card', label: 'Amex Gold 4x' },
   ]);
 
@@ -2905,11 +2923,11 @@ test('calculateRankedStacks emits accurate stackComponents across all platform b
   const inKindNoCard = calculateRankedStacks(inKindVenue, disabledWallet, false, opts)[0];
   assert.deepEqual(inKindNoCard.stackComponents, [{ kind: 'platform', label: 'inKind 20%' }]);
 
-  // 3. Resy Rewards + Bilt + Amex Gold
+  // 3. Resy Rewards + Bilt (verified vs omitted) + Amex Gold
   const resyVenue: Venue = {
     ...baseVenue,
     resyRewards: { available: true, bonusMultiplier: 4 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
   const resyStack = calculateRankedStacks(resyVenue, cards, false, opts).find(
     (s) => s.primaryPlatform === 'Resy Rewards'
@@ -2919,8 +2937,23 @@ test('calculateRankedStacks emits accurate stackComponents across all platform b
     { kind: 'bonus', label: 'Bilt 3x' },
     { kind: 'card', label: 'Amex Gold 4x' },
   ]);
+  const resyUnverified = calculateRankedStacks(
+    {
+      ...baseVenue,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    },
+    cards,
+    false,
+    opts
+  ).find((s) => s.primaryPlatform === 'Resy Rewards')!;
+  assert.deepEqual(resyUnverified.stackComponents, [
+    { kind: 'platform', label: 'Resy +4x MR' },
+    { kind: 'bonus', label: '~Bilt 3x', unverified: true },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
 
-  // 4. Bilt proxy-unverified + Rent Day 2x
+  // 4. Bilt proxy-unverified (false and undefined) + Rent Day 2x
   const proxyBiltVenue: Venue = {
     ...baseVenue,
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
@@ -2930,12 +2963,21 @@ test('calculateRankedStacks emits accurate stackComponents across all platform b
     { kind: 'platform', label: '~Bilt 3x', unverified: true },
     { kind: 'card', label: 'Bilt Card 6x Rent Day', rentDay: true },
   ]);
+  const undefinedBiltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltUndefinedRentDay = calculateRankedStacks(undefinedBiltVenue, cards, true, opts)[0];
+  assert.deepEqual(biltUndefinedRentDay.stackComponents, [
+    { kind: 'platform', label: '~Bilt 3x', unverified: true },
+    { kind: 'card', label: 'Bilt Card 6x Rent Day', rentDay: true },
+  ]);
 
-  // 5. Blackbird + Bilt + Cash Back single card
+  // 5. Blackbird + Bilt (verified vs omitted) + Cash Back single card
   const blackbirdVenue: Venue = {
     ...baseVenue,
     blackbird: { available: true, flyEarn: 200 },
-    bilt: { available: true, baseMultiplier: 2, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 2, isNeighborhoodPartner: true, verified: true },
   };
   const cashBackOnly = USER_CARDS.map((c) => ({ ...c, enabled: c.pointType === 'Cash Back' }));
   const bbStack = calculateRankedStacks(blackbirdVenue, cashBackOnly, false, opts).find(
@@ -2944,6 +2986,21 @@ test('calculateRankedStacks emits accurate stackComponents across all platform b
   assert.deepEqual(bbStack.stackComponents, [
     { kind: 'platform', label: 'Blackbird 200 $FLY' },
     { kind: 'bonus', label: 'Bilt 2x' },
+    { kind: 'card', label: 'Robinhood Gold 3%' },
+  ]);
+  const bbUnverified = calculateRankedStacks(
+    {
+      ...baseVenue,
+      blackbird: { available: true, flyEarn: 200 },
+      bilt: { available: true, baseMultiplier: 2, isNeighborhoodPartner: true },
+    },
+    cashBackOnly,
+    false,
+    opts
+  ).find((s) => s.primaryPlatform === 'Blackbird')!;
+  assert.deepEqual(bbUnverified.stackComponents, [
+    { kind: 'platform', label: 'Blackbird 200 $FLY' },
+    { kind: 'bonus', label: '~Bilt 2x', unverified: true },
     { kind: 'card', label: 'Robinhood Gold 3%' },
   ]);
 

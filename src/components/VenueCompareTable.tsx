@@ -23,7 +23,7 @@ function getMechanicLabel(stack: Recommendation, venue: Venue): string {
     case 'Seated':
       return 'Activate Monthly + Linked Card';
     case 'Bilt':
-      return venue.bilt?.verified === false
+      return venue.bilt?.verified !== true
         ? 'Confirm in Bilt App + Linked Card'
         : 'Swipe Any Linked Card';
     case 'Blackbird':
