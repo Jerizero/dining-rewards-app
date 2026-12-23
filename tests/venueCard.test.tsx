@@ -37,8 +37,8 @@ const baseVenue: Venue = {
 };
 
 const sampleCards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 async function renderCard(venue: Venue, distance?: number) {
@@ -159,9 +159,81 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       await withDistance.cleanup();
     }
   });
+
+  it('renders a one-click View details button when onShowDetails is provided and uses Details on single-program venues', async () => {
+    let openedVenue: Venue | null = null;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={baseVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={(v) => {
+              openedVenue = v;
+            }}
+          />
+        )
+      );
+
+      const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="View details for ${baseVenue.name}"]`
+      );
+      assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
+      assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
+      await act(async () => viewDetailsBtn.click());
+      assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    const singleProgramVenue: Venue = {
+      ...baseVenue,
+      id: 'v-single-program',
+      bilt: undefined,
+    };
+    const singleContainer = document.createElement('div');
+    document.body.appendChild(singleContainer);
+    const singleRoot = createRoot(singleContainer);
+    try {
+      await act(async () =>
+        singleRoot.render(
+          <VenueCard
+            venue={singleProgramVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={() => {}}
+          />
+        )
+      );
+
+      const toggle = singleContainer.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+      await act(async () => toggle.click());
+      const detailsBtn = Array.from(singleContainer.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Details'
+      );
+      assert.ok(detailsBtn, 'single-program venue shows Details button');
+      assert.equal(detailsBtn.getAttribute('aria-label'), `Details for ${singleProgramVenue.name}`);
+      assert.equal(
+        Array.from(singleContainer.querySelectorAll('button')).some((b) => b.textContent?.includes('All programs')),
+        false
+      );
+    } finally {
+      await act(async () => singleRoot.unmount());
+      singleContainer.remove();
+    }
+  });
 });
 
-describe('Plain diner copy, mobile Rent 2x label, and text selection', () => {
+describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
   it('formats copy helpers and removes global user-select: none from src/index.css', () => {
     assert.equal(formatFlyPoints(200), '200 FLY points');
     assert.equal(normalizeDinerCopy('200 $FLY per visit'), '200 FLY points per visit');
@@ -174,7 +246,7 @@ describe('Plain diner copy, mobile Rent 2x label, and text selection', () => {
     assert.equal(formatFeedbackTarget('header'), 'Dining Arbitrage');
     assert.equal(formatFeedbackTarget('venue-card', 'Swagat'), 'Swagat');
     assert.equal(formatFeedbackTarget('venue-card'), 'this restaurant');
-    assert.equal(COPY.mobileRentDayLabel, 'Rent 2x');
+    assert.equal(COPY.mobileRentDayLabel, 'Rent Day');
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
     assert.doesNotMatch(css, /user-select:\s*none/i);
   });
@@ -221,7 +293,7 @@ describe('Plain diner copy, mobile Rent 2x label, and text selection', () => {
         )
       );
       const mobileSpan = container.querySelector('header button[aria-pressed] span.sm\\:hidden');
-      assert.equal(mobileSpan?.textContent?.trim(), 'Rent 2x');
+      assert.equal(mobileSpan?.textContent?.trim(), 'Rent Day');
 
       const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
       assert.ok(expandBtn.className.includes('select-none'));

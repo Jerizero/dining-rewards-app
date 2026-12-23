@@ -10,7 +10,7 @@ export const COPY = {
   blackbirdDirectivePrefix: 'Tap phone on Blackbird reader or pay in app',
   rentDayCapPrefix: 'Rent Day point limit: ',
   capNotePrefix: 'Cap Note: ',
-  mobileRentDayLabel: 'Rent 2x',
+  mobileRentDayLabel: 'Rent Day',
 } as const;
 
 export function formatFlyPoints(amount: number): string {
