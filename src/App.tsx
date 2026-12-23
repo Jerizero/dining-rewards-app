@@ -11,7 +11,7 @@ import { UndoToast } from './components/UndoToast';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
+import { CuisineType, Neighborhood, SortMode, CardProfile, DiningProgram, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -19,9 +19,11 @@ import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './ut
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
 import {
+  ALL_DINING_PROGRAMS,
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  PROGRAMS_STORAGE_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
@@ -37,6 +39,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  getSavedPrograms,
+  savePrograms,
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
@@ -121,6 +125,8 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [enabledPrograms, setEnabledPrograms] = useState<DiningProgram[]>(() => getSavedPrograms());
+  const enabledProgramSet = useMemo(() => new Set<DiningProgram>(enabledPrograms), [enabledPrograms]);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
@@ -256,6 +262,10 @@ export const App: React.FC = () => {
       } else if (e.key === VIEW_STATE_KEY) {
         applyViewStateFromStorage();
       }
+      if (e.key === PROGRAMS_STORAGE_KEY || e.key === null) {
+        setEnabledPrograms(getSavedPrograms());
+        setWalletConfirmed(isWalletConfirmed());
+      }
       if (
         e.key === null ||
         e.key === CARDS_STORAGE_KEY ||
@@ -324,6 +334,19 @@ export const App: React.FC = () => {
     setWalletConfirmed(true);
   };
 
+  // Save dining program memberships to storage
+  const handleToggleProgram = (program: DiningProgram) => {
+    setEnabledPrograms((prev) => {
+      const updated = prev.includes(program)
+        ? prev.filter((p) => p !== program)
+        : ALL_DINING_PROGRAMS.filter((p) => p === program || prev.includes(p));
+      savePrograms(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
   const handleToggleCard = (cardId: string) => {
     updateWalletCards((prev) =>
       prev.map((c) =>
@@ -350,7 +373,6 @@ export const App: React.FC = () => {
     setValuations(next);
     savePointValuations(next);
   };
-
   const handleConfirmWalletDefaults = useCallback(() => {
     markWalletConfirmed();
     setWalletConfirmed(true);
@@ -540,13 +562,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext };
+    const options = { now: passNow, walletContext, enabledPrograms: enabledProgramSet };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations]);
+  }, [cards, isRentDay, valuations, enabledProgramSet]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -899,6 +921,7 @@ export const App: React.FC = () => {
         valuations={valuations}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
+        enabledPrograms={enabledProgramSet}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal
@@ -917,6 +940,8 @@ export const App: React.FC = () => {
         cards={cards}
         valuations={valuations}
         onToggleCard={handleToggleCard}
+        enabledPrograms={enabledProgramSet}
+        onToggleProgram={handleToggleProgram}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}

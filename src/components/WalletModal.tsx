@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
-import { CardProfile, PointType, PointValuations } from '../types';
+import { X, Wallet, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
+import { CardProfile, DiningProgram, PointType, PointValuations } from '../types';
+import { ALL_DINING_PROGRAMS } from '../utils/storage';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
 
@@ -8,13 +9,18 @@ interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   cards: CardProfile[];
-  valuations: PointValuations;
+  valuations?: PointValuations;
   onToggleCard: (id: string) => void;
-  onUpdateCardMultiplier: (id: string, multiplier: number) => void;
-  onAddCustomCard: (card: CardProfile) => void;
-  onDeleteCustomCard: (id: string) => void;
-  onUpdateValuations: (valuations: PointValuations) => void;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
+  onToggleProgram?: (program: DiningProgram) => void;
+  onUpdateCardMultiplier?: (id: string, multiplier: number) => void;
+  onAddCustomCard?: (card: CardProfile) => void;
+  onDeleteCustomCard?: (id: string) => void;
+  onUpdateValuations?: (valuations: PointValuations) => void;
 }
+
+const DEFAULT_ENABLED_PROGRAMS: ReadonlySet<DiningProgram> = new Set<DiningProgram>(ALL_DINING_PROGRAMS);
+const NOOP = () => {};
 
 const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
 
@@ -31,20 +37,31 @@ function formatCpp(cpp: number): string {
   return Number.isInteger(cpp * 10) ? cpp.toFixed(1) : cpp.toFixed(2);
 }
 
+const DINING_PROGRAM_ITEMS: ReadonlyArray<{ id: DiningProgram; label: string; subtitle: string }> = [
+  { id: 'inKind', label: 'inKind', subtitle: 'In-app prepaid check payment · 20-25% back' },
+  { id: 'Seated', label: 'Seated', subtitle: 'Activate or book for dining rewards · up to 30% back' },
+  { id: 'Bilt', label: 'Bilt Dining', subtitle: 'Card-linked neighborhood dining · 3x-6x points' },
+  { id: 'Blackbird', label: 'Blackbird', subtitle: 'Table tap check-in · earn $FLY and perks' },
+  { id: 'Resy Rewards', label: 'Resy Rewards', subtitle: 'Amex card-linked Resy bonus · +4x points' },
+];
+
 export const WalletModal: React.FC<WalletModalProps> = ({
   isOpen,
   onClose,
   cards,
-  valuations,
+  valuations = DEFAULT_POINT_VALUATIONS,
   onToggleCard,
-  onUpdateCardMultiplier,
-  onAddCustomCard,
-  onDeleteCustomCard,
-  onUpdateValuations,
+  enabledPrograms = DEFAULT_ENABLED_PROGRAMS,
+  onToggleProgram = NOOP,
+  onUpdateCardMultiplier = NOOP,
+  onAddCustomCard = NOOP,
+  onDeleteCustomCard = NOOP,
+  onUpdateValuations = NOOP,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const [activeTab, setActiveTab] = useState<'cards' | 'valuations'>('cards');
+  const tabRefs = useRef<Record<'cards' | 'programs' | 'valuations', HTMLButtonElement | null>>({ cards: null, programs: null, valuations: null });
+  const [activeTab, setActiveTab] = useState<'cards' | 'programs' | 'valuations'>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
@@ -58,6 +75,27 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   if (!isOpen) return null;
 
   const activeCount = cards.filter((c) => c.enabled !== false).length;
+
+  const tabs: ReadonlyArray<{ id: 'cards' | 'programs' | 'valuations'; label: string }> = [
+    { id: 'cards', label: `Cards (${activeCount})` },
+    { id: 'programs', label: `Programs (${enabledPrograms.size})` },
+    { id: 'valuations', label: 'Point Values' },
+  ];
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const idx = tabs.findIndex((t) => t.id === activeTab);
+    const nextIdx =
+      e.key === 'ArrowRight' ? (idx + 1) % tabs.length
+      : e.key === 'ArrowLeft' ? (idx - 1 + tabs.length) % tabs.length
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? tabs.length - 1
+      : -1;
+    if (nextIdx === -1) return;
+    e.preventDefault();
+    const target = tabs[nextIdx].id;
+    setActiveTab(target);
+    tabRefs.current[target]?.focus();
+  };
 
   const commitMultiplierEdit = (cardId: string) => {
     const parsed = parseFloat(editingMultValue);
@@ -109,16 +147,16 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none overflow-hidden"
+        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-hidden overflow-hidden"
       >
         <div className="px-5 pt-4 pb-3 flex items-start justify-between gap-3">
           <div>
             <h2 id="wallet-modal-title" className="font-bold text-white text-base flex items-center gap-2 text-balance">
-              <CreditCard className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />
-              My Card Wallet
+              <Wallet className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />
+              My Wallet
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5 text-pretty">
-              Select the cards you carry to optimize dining multipliers
+              Customize your cards, dining programs, and point values
             </p>
           </div>
           <button
@@ -136,42 +174,71 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           <div
             role="tablist"
             aria-label="Wallet configuration views"
-            className="grid grid-cols-2 p-1 bg-zinc-950 border border-zinc-800 rounded-xl"
+            className="grid grid-cols-3 p-1 bg-zinc-950 border border-zinc-800 rounded-xl"
           >
-            <button
-              id="wallet-tab-cards"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'cards'}
-              aria-controls="wallet-panel-cards"
-              onClick={() => setActiveTab('cards')}
-              className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                activeTab === 'cards'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              My Cards
-            </button>
-            <button
-              id="wallet-tab-valuations"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'valuations'}
-              aria-controls="wallet-panel-valuations"
-              onClick={() => setActiveTab('valuations')}
-              className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                activeTab === 'valuations'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Point Values (cpp)
-            </button>
+            {tabs.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => { tabRefs.current[tab.id] = el; }}
+                  id={`wallet-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`wallet-panel-${tab.id}`}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setActiveTab(tab.id)}
+                  onKeyDown={handleTabKeyDown}
+                  className={`py-1.5 px-2 text-xs font-medium rounded-lg transition-colors duration-150 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    selected
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {activeTab === 'cards' ? (
+        {activeTab === 'programs' ? (
+          <div
+            id="wallet-panel-programs"
+            role="tabpanel"
+            aria-labelledby="wallet-tab-programs"
+            className="px-5 pb-4 space-y-2.5 overflow-y-auto flex-1"
+          >
+            {DINING_PROGRAM_ITEMS.map((program) => {
+              const isEnabled = enabledPrograms.has(program.id);
+              return (
+                <button
+                  key={program.id}
+                  type="button"
+                  aria-pressed={isEnabled}
+                  onClick={() => onToggleProgram(program.id)}
+                  className={`w-full flex items-center justify-between gap-3 p-3.5 rounded-xl control-toggle text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    isEnabled ? 'bg-zinc-950 border-blue-500/50 shadow-sm' : 'bg-zinc-900'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className={`block font-semibold text-sm ${isEnabled ? 'text-white' : 'text-zinc-300'}`}>{program.label}</span>
+                    <p className={`text-xs mt-0.5 text-pretty ${isEnabled ? 'text-zinc-400' : 'text-text-muted-neutral'}`}>{program.subtitle}</p>
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 control-checkbox ${
+                      isEnabled ? 'bg-blue-600 border-blue-500 text-white' : 'bg-zinc-800 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : activeTab === 'cards' ? (
           <div
             id="wallet-panel-cards"
             role="tabpanel"

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
-import type { CardProfile, Venue } from '../src/types';
+import { WalletModal } from '../src/components/WalletModal';
+import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import type { CardProfile, DiningProgram, Venue } from '../src/types';
 
 const baseVenue: Venue = {
   id: 'v-swagat',
@@ -216,6 +218,55 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
     } finally {
       await act(async () => singleRoot.unmount());
       singleContainer.remove();
+    }
+  });
+});
+
+describe('WalletModal dining programs tab and VenueDetailModal ranking', () => {
+  it('switches between Cards and Dining Programs tabs and toggles all 5 programs with aria-pressed', async () => {
+    const toggled: DiningProgram[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal isOpen={true} onClose={() => {}} cards={sampleCards} onToggleCard={() => {}} enabledPrograms={new Set<DiningProgram>(['inKind', 'Bilt', 'Blackbird'])} onToggleProgram={(p) => toggled.push(p)} />
+        )
+      );
+      const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      assert.deepEqual(tabs.map((t) => t.textContent?.trim()), ['Cards (2)', 'Programs (3)', 'Point Values']);
+      assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+      await act(async () => tabs[1].click());
+      assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+      const programButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button[aria-pressed]'));
+      assert.equal(programButtons.length, 5);
+      assert.equal(programButtons[0].getAttribute('aria-pressed'), 'true');
+      assert.equal(programButtons[1].getAttribute('aria-pressed'), 'false');
+      await act(async () => programButtons[1].click());
+      assert.deepEqual(toggled, ['Seated']);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('ranks only enabled programs as #1 Best in VenueDetailModal', async () => {
+    const multiVenue: Venue = { ...baseVenue, inKind: { available: true, bonusPercentage: 25 }, seated: { available: true, rewardPercentage: 20, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } };
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(<VenueDetailModal venue={multiVenue} userCards={sampleCards} isRentDay={false} enabledPrograms={new Set<DiningProgram>(['Bilt'])} onClose={() => {}} />)
+      );
+      const text = container.textContent ?? '';
+      assert.ok(text.includes('3x Bilt'), 'Bilt Dining renders as best way to pay');
+      assert.equal(text.includes('Save 25% upfront with inKind'), false, 'disabled inKind is not #1 Best');
+      assert.equal(text.includes('Get 20% back via Seated'), false, 'disabled Seated is not #1 Best');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });

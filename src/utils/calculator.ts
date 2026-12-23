@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
+import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 import { validateHttpUrl } from './nextActions';
@@ -24,6 +24,7 @@ export interface WalletContext {
 export interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
   valuations?: PointValuations;
   walletContext?: WalletContext;
 }
@@ -77,9 +78,16 @@ function buildVenueConflicts(
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const isProgramEnabled = (program: DiningProgram) =>
+    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
   const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  return buildVenueConflicts(venue, active(venue.inKind), active(venue.bilt), active(venue.seated));
+  return buildVenueConflicts(
+    venue,
+    isProgramEnabled('inKind') && active(venue.inKind),
+    isProgramEnabled('Bilt') && active(venue.bilt),
+    isProgramEnabled('Seated') && active(venue.seated)
+  );
 }
 
 /**
@@ -559,11 +567,14 @@ export function calculateRankedStacks(
     ];
   }
 
-  const inKindActive = inKindState !== undefined && inKindState !== 'hidden';
-  const seatedActive = seatedState !== undefined && seatedState !== 'hidden';
-  const biltActive = biltState !== undefined && biltState !== 'hidden';
-  const resyActive = resyState !== undefined && resyState !== 'hidden';
-  const blackbirdActive = blackbirdState !== undefined && blackbirdState !== 'hidden';
+  const isProgramEnabled = (program: DiningProgram) =>
+    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
+
+  const inKindActive = isProgramEnabled('inKind') && inKindState !== undefined && inKindState !== 'hidden';
+  const seatedActive = isProgramEnabled('Seated') && seatedState !== undefined && seatedState !== 'hidden';
+  const biltActive = isProgramEnabled('Bilt') && biltState !== undefined && biltState !== 'hidden';
+  const resyActive = isProgramEnabled('Resy Rewards') && resyState !== undefined && resyState !== 'hidden';
+  const blackbirdActive = isProgramEnabled('Blackbird') && blackbirdState !== undefined && blackbirdState !== 'hidden';
 
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
