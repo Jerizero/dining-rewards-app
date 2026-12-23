@@ -1,10 +1,11 @@
 import React from 'react';
-import { MapPin, Clock, Star, ExternalLink, ChevronRight, CreditCard } from 'lucide-react';
+import { MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName } from '../utils/calculator';
+import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
-import { ProgramAction, venueNextActions, visibleActions } from '../utils/nextActions';
+import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { ModalDialog } from './ModalDialog';
 
 interface VenueDetailModalProps {
@@ -42,7 +43,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
+  const editorialDesc = getEditorialDescription(venue.description);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
+  const programActions = actions.filter((a) => a.kind === 'program');
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
   const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
@@ -52,9 +56,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     (c) => c.code === 'seated-booking-vs-third-party'
   );
 
-  const cardLinkedActions = actions.filter((a) => a.exclusivityGroup === 'card-linked');
-  const inAppExclusiveActions = actions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
-  const venueUtilityActions = actions.filter((a) => a.exclusivityGroup === 'venue');
+  const cardLinkedActions = programActions.filter((a) => a.exclusivityGroup === 'card-linked');
+  const inAppExclusiveActions = programActions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
   const showGroupedActions =
     freshness !== 'hidden' &&
     inKindConflictTargets.length > 0 &&
@@ -62,28 +65,25 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     inAppExclusiveActions.length > 0;
 
   const renderActionItem = (a: ProgramAction) => {
+    const showRowConflictNote = Boolean(a.conflictNote) && !(showGroupedActions && a.program === 'inKind');
     const inner = (
       <>
         <div className="flex items-center gap-2">
-          <span className="shrink-0 w-16 font-bold text-zinc-400">{a.program}</span>
-          <span className="flex-1">{a.action}</span>
-          {a.url ? (
-            <ExternalLink className="w-3 h-3 text-zinc-500 shrink-0" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" aria-hidden="true" />
-          )}
+          <span className="shrink-0 w-16 font-semibold text-white">{a.program}</span>
+          <span className="flex-1 text-zinc-300">{a.action}</span>
+          {a.url && <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />}
         </div>
-        {a.conflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}
+        {showRowConflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}
       </>
     );
     return (
       <li key={a.program}>
         {a.url ? (
-          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-lg px-3 py-2 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex flex-col gap-1 text-xs text-zinc-200 hover:text-white bg-zinc-800/40 hover:bg-zinc-800 border border-zinc-800 rounded-xl px-3.5 py-2.5 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
             {inner}
           </a>
         ) : (
-          <div className="flex flex-col gap-1 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-lg px-3 py-2">
+          <div className="flex flex-col gap-1 text-xs text-zinc-200 bg-zinc-800/40 border border-zinc-800 rounded-xl px-3.5 py-2.5">
             {inner}
           </div>
         )}
@@ -105,10 +105,34 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
             <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
           </p>
+          <div className="flex items-center gap-2 flex-wrap pt-2">
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Directions to ${venue.name}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <span>Directions</span>
+              <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
+            </a>
+            {safeBookingUrl && (
+              <a
+                href={safeBookingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Book ${venue.name}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <span>Book</span>
+                <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
+              </a>
+            )}
+          </div>
         </>
       }
       closeLabel="Close details"
-      maxWidthClassName="sm:max-w-[560px]"
+      maxWidthClassName="sm:max-w-[680px]"
       headerAlign="start"
       closeButtonVariant="ghost"
     >
@@ -128,7 +152,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
 
-          {venue.description && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{venue.description}</p>}
+          {editorialDesc && <p className="text-xs text-zinc-300 leading-relaxed text-pretty">{editorialDesc}</p>}
 
           {/* Best stack (gated when freshness is hidden) */}
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
@@ -152,7 +176,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
                 </div>
-                {(capWarnings.length > 0 || stack.conflicts.length > 0) && (
+                {(capWarnings.length > 0 || Boolean(seatedBookingConflict)) && (
                   <div className="mt-2 pt-2 border-t border-zinc-700/60 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {capWarnings.map((w, idx) => (
@@ -163,11 +187,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           {w.label}
                         </span>
                       ))}
-                      {inKindConflictTargets.length > 0 && (
-                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                          Conflict: inKind forfeits {inKindConflictTargets.join(' & ')}
-                        </span>
-                      )}
                       {seatedBookingConflict && (
                         <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
                           {seatedBookingConflict.label}
@@ -182,12 +201,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         {w.detail}
                       </p>
                     ))}
-                    {inKindConflictTargets.length > 0 && (
-                      <p className="text-[11px] text-amber-200/90 leading-relaxed text-pretty">
-                        <span className="font-semibold text-amber-400">Conflict Warning: </span>
-                        Paying in-app with inKind forfeits card-linked {inKindConflictTargets.join(' & ')} rewards. Pay in-app with inKind OR swipe a linked card.
-                      </p>
-                    )}
                     {seatedBookingConflict && (
                       <p className="text-[11px] text-amber-200/90 leading-relaxed text-pretty">
                         <span className="font-semibold text-amber-400">Booking Warning: </span>
@@ -204,7 +217,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {rankedStacks.length >= 2 && freshness !== 'hidden' && (
             <section className="space-y-2" aria-label="Compare all programs">
               <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className={`grid grid-cols-1 ${rankedStacks.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
                 {rankedStacks.map((item, idx) => {
                   const isBest = idx === 0;
                   const isActive = activePlatformFilter !== 'all' && item.primaryPlatform === activePlatformFilter;
@@ -249,6 +262,13 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
             {showGroupedActions ? (
               <div className="space-y-3">
+                <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2 text-xs text-amber-300">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <span className="text-pretty">
+                    Choose one payment path: paying in-app with inKind forfeits card-linked {inKindConflictTargets.join(' & ')} rewards.
+                  </span>
+                </div>
+
                 <div>
                   <p className="text-[10px] font-semibold text-emerald-400/90 uppercase tracking-wider mb-1.5">
                     Stackable with card
@@ -258,34 +278,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                   </ul>
                 </div>
 
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-2.5 space-y-1.5">
-                  <p className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
+                <div>
+                  <p className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider mb-1.5">
                     Mutually exclusive — in-app payment
-                  </p>
-                  <p className="text-[11px] text-amber-200/90 leading-snug text-pretty">
-                    Paying in-app with inKind settles via app credit and forfeits card-linked {inKindConflictTargets.join(' & ')} rewards.
                   </p>
                   <ul className="space-y-1.5">
                     {inAppExclusiveActions.map(renderActionItem)}
                   </ul>
                 </div>
-
-                {venueUtilityActions.length > 0 && (
-                  <div>
-                    <p className="text-[10px] font-semibold text-text-muted-neutral uppercase tracking-wider mb-1.5">
-                      Venue
-                    </p>
-                    <ul className="space-y-1.5">
-                      {venueUtilityActions.map(renderActionItem)}
-                    </ul>
-                  </div>
-                )}
               </div>
-            ) : (
+            ) : programActions.length > 0 ? (
               <ul className="space-y-1.5">
-                {actions.map(renderActionItem)}
+                {programActions.map(renderActionItem)}
               </ul>
-            )}
+            ) : null}
             {freshness !== 'hidden' && (
               <p className={`text-[10px] mt-2 text-pretty ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted-neutral'}`}>
                 {termsLine}

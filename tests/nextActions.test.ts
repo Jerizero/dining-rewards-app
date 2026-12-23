@@ -164,10 +164,29 @@ test('venueNextActions flags inKind against Bilt & Seated and flags Seated booki
 
   assert.equal(byProgram.Bilt.exclusivityGroup, 'card-linked');
   assert.deepEqual(byProgram.Bilt.conflictsWith, ['inKind']);
+  assert.equal(byProgram.Bilt.conflictNote, undefined);
 
   assert.equal(byProgram.Book.exclusivityGroup, 'venue');
   assert.deepEqual(byProgram.Book.conflictsWith, ['Seated']);
   assert.match(byProgram.Book.conflictNote ?? '', /skips Seated/i);
+});
+
+test('venueNextActions omits duplicate inKind conflictNote on Seated when bookingRequired is false', () => {
+  const venue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(venue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+  assert.deepEqual(byProgram.Seated.conflictsWith, ['inKind']);
+  assert.equal(byProgram.Seated.conflictNote, undefined);
+  assert.deepEqual(byProgram.Bilt.conflictsWith, ['inKind']);
+  assert.equal(byProgram.Bilt.conflictNote, undefined);
 });
 
 test('venueNextActions omits expired offers', () => {
