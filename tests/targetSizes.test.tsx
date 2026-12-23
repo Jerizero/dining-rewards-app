@@ -1,7 +1,7 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useState } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
@@ -25,8 +25,8 @@ const sampleVenue: Venue = {
 };
 
 const sampleCards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 function hasTokens(el: Element, tokens: string[]) {
@@ -121,6 +121,10 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
 
     const expandBtn = container.querySelector(`button[aria-label="Expand details for ${sampleVenue.name}"]`);
     assert.ok(expandBtn, 'expand details button renders');
+    assert.ok(
+      hasTokens(expandBtn, ['w-full', 'min-h-[44px]', 'min-w-[44px]']),
+      'directive bar toggle button applies at least 44x44px touch target'
+    );
     await act(async () => {
       expandBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });

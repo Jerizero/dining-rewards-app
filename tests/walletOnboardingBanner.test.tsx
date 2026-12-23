@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { WalletOnboardingBanner } from '../src/components/WalletOnboardingBanner';
 import { USER_CARDS } from '../src/data/venues';
+import { CardProfile } from '../src/types';
 import { CARDS_STORAGE_KEY, CARDS_V2_KEY, WALLET_CONFIRMED_KEY, saveCards } from '../src/utils/storage';
 
 function mount(element: React.ReactElement) {
@@ -101,15 +102,43 @@ describe('WalletOnboardingBanner', () => {
       assert.equal(banner.parentElement, main, 'banner is a direct child of <main>');
       assert.equal(main.firstElementChild, banner, 'banner appears above the spot count line');
 
+      const headerWalletBtn = view.container.querySelector<HTMLButtonElement>(
+        'header button[aria-label^="Wallet "]'
+      );
+      assert.ok(headerWalletBtn, 'header Wallet button renders');
+      assert.equal(
+        headerWalletBtn.getAttribute('aria-label'),
+        `Wallet ${USER_CARDS.length} active ${USER_CARDS.length === 1 ? 'card' : 'cards'}`,
+        'header wallet aria-label matches active default card count'
+      );
+      assert.ok(
+        headerWalletBtn.textContent?.includes(String(USER_CARDS.length)),
+        'header Wallet badge displays the default card count'
+      );
+
       const heading = banner.querySelector('h2#wallet-onboarding-heading');
       assert.ok(heading, 'banner renders an h2 heading');
-      assert.equal(heading.textContent?.trim(), 'Using 4 default cards');
+      assert.equal(
+        heading.textContent?.trim(),
+        `Using ${USER_CARDS.length} default cards`,
+        'banner heading count matches header wallet badge on first visit'
+      );
 
-      const text = banner.textContent ?? '';
-      assert.ok(text.includes('Amex Gold'), 'copy lists Amex Gold');
-      assert.ok(text.includes('Bilt'), 'copy lists Bilt');
-      assert.ok(text.includes('Chase Sapphire Reserve'), 'copy lists Chase Sapphire Reserve');
-      assert.ok(text.includes('Robinhood Gold'), 'copy lists Robinhood Gold');
+      const summary = banner.querySelector('p');
+      assert.ok(summary, 'banner renders summary paragraph');
+      const text = summary.textContent ?? '';
+      assert.ok(text.includes(USER_CARDS[0].name), `copy lists first card (${USER_CARDS[0].name})`);
+      assert.ok(text.includes(USER_CARDS[1].name), `copy lists second card (${USER_CARDS[1].name})`);
+      assert.ok(text.includes(USER_CARDS[2].name), `copy lists third card (${USER_CARDS[2].name})`);
+      assert.ok(
+        text.includes(`and ${USER_CARDS.length - 3} more`),
+        'copy summarizes remaining cards cleanly'
+      );
+      assert.equal(
+        text.includes(USER_CARDS[3].name),
+        false,
+        'copy truncates after the first three active cards'
+      );
 
       const customizeBtn = findButtonByText(banner, 'Customize wallet');
       const looksRightBtn = findButtonByText(banner, 'Looks right');
@@ -426,6 +455,169 @@ describe('WalletOnboardingBanner', () => {
       );
     } finally {
       await appView.unmount();
+    }
+  });
+
+  it('formats heading and summary dynamically for 0, 1, 2, 3-4, 7, default fallback, and custom cards', async () => {
+    const noop = () => {};
+
+    // 0 active cards (empty array)
+    const emptyView = mount(
+      <WalletOnboardingBanner cards={[]} onCustomize={noop} onConfirmDefaults={noop} />
+    );
+    await emptyView.render();
+    try {
+      const heading = emptyView.container.querySelector('h2#wallet-onboarding-heading');
+      const summary = emptyView.container.querySelector('p');
+      assert.equal(heading?.textContent?.trim(), 'No active cards selected');
+      assert.match(summary?.textContent ?? '', /no cards are currently active/i);
+      assert.match(summary?.textContent ?? '', /customize your wallet/i);
+    } finally {
+      await emptyView.unmount();
+    }
+
+    // 0 active cards (all disabled)
+    const allDisabledCards: CardProfile[] = USER_CARDS.slice(0, 2).map((card) => ({
+      ...card,
+      enabled: false,
+    }));
+    const disabledView = mount(
+      <WalletOnboardingBanner cards={allDisabledCards} onCustomize={noop} onConfirmDefaults={noop} />
+    );
+    await disabledView.render();
+    try {
+      const heading = disabledView.container.querySelector('h2#wallet-onboarding-heading');
+      assert.equal(heading?.textContent?.trim(), 'No active cards selected');
+    } finally {
+      await disabledView.unmount();
+    }
+
+    // 1 active card (singular phrasing)
+    const oneCardView = mount(
+      <WalletOnboardingBanner cards={[USER_CARDS[0]]} onCustomize={noop} onConfirmDefaults={noop} />
+    );
+    await oneCardView.render();
+    try {
+      const heading = oneCardView.container.querySelector('h2#wallet-onboarding-heading');
+      const summary = oneCardView.container.querySelector('p');
+      assert.equal(heading?.textContent?.trim(), 'Using 1 default card');
+      assert.equal(
+        summary?.textContent?.trim(),
+        `Rewards assume ${USER_CARDS[0].name}. Pick the cards you carry for accurate returns.`
+      );
+    } finally {
+      await oneCardView.unmount();
+    }
+
+    // 2 active cards (joined with "and")
+    const twoCardsView = mount(
+      <WalletOnboardingBanner
+        cards={USER_CARDS.slice(0, 2)}
+        onCustomize={noop}
+        onConfirmDefaults={noop}
+      />
+    );
+    await twoCardsView.render();
+    try {
+      const heading = twoCardsView.container.querySelector('h2#wallet-onboarding-heading');
+      const summary = twoCardsView.container.querySelector('p');
+      assert.equal(heading?.textContent?.trim(), 'Using 2 default cards');
+      assert.equal(
+        summary?.textContent?.trim(),
+        `Rewards assume ${USER_CARDS[0].name} and ${USER_CARDS[1].name}. Pick the cards you carry for accurate returns.`
+      );
+    } finally {
+      await twoCardsView.unmount();
+    }
+
+    // 4 active cards (all listed with commas and "and")
+    const fourCardsView = mount(
+      <WalletOnboardingBanner
+        cards={USER_CARDS.slice(0, 4)}
+        onCustomize={noop}
+        onConfirmDefaults={noop}
+      />
+    );
+    await fourCardsView.render();
+    try {
+      const heading = fourCardsView.container.querySelector('h2#wallet-onboarding-heading');
+      const summary = fourCardsView.container.querySelector('p');
+      assert.equal(heading?.textContent?.trim(), 'Using 4 default cards');
+      assert.equal(
+        summary?.textContent?.trim(),
+        `Rewards assume ${USER_CARDS[0].name}, ${USER_CARDS[1].name}, ${USER_CARDS[2].name}, and ${USER_CARDS[3].name}. Pick the cards you carry for accurate returns.`
+      );
+    } finally {
+      await fourCardsView.unmount();
+    }
+
+    // Omitted cards prop safely falls back to USER_CARDS (7 default cards)
+    const fallbackView = mount(
+      <WalletOnboardingBanner onCustomize={noop} onConfirmDefaults={noop} />
+    );
+    await fallbackView.render();
+    try {
+      const heading = fallbackView.container.querySelector('h2#wallet-onboarding-heading');
+      const summary = fallbackView.container.querySelector('p');
+      assert.equal(heading?.textContent?.trim(), `Using ${USER_CARDS.length} default cards`);
+      assert.equal(
+        summary?.textContent?.trim(),
+        `Rewards assume ${USER_CARDS[0].name}, ${USER_CARDS[1].name}, ${USER_CARDS[2].name}, and ${USER_CARDS.length - 3} more. Pick the cards you carry for accurate returns.`
+      );
+    } finally {
+      await fallbackView.unmount();
+    }
+
+    // Custom cards with isCustom: true and a disabled card filtered out
+    const customCards: CardProfile[] = [
+      {
+        id: 'custom-citi',
+        name: 'Citi Custom Cash',
+        diningMultiplier: 5,
+        pointType: 'Cash Back',
+        enabled: true,
+        isCustom: true,
+      },
+      {
+        id: 'custom-disabled',
+        name: 'Disabled Custom Card',
+        diningMultiplier: 2,
+        pointType: 'Cash Back',
+        enabled: false,
+        isCustom: true,
+      },
+      {
+        id: 'custom-bofa',
+        name: 'BofA Customized Cash',
+        diningMultiplier: 3,
+        pointType: 'Cash Back',
+        enabled: true,
+        isCustom: true,
+      },
+      {
+        id: 'custom-wf',
+        name: 'Wells Fargo Autograph',
+        diningMultiplier: 3,
+        pointType: 'Cash Back',
+        enabled: true,
+        isCustom: true,
+      },
+    ];
+    const customView = mount(
+      <WalletOnboardingBanner cards={customCards} onCustomize={noop} onConfirmDefaults={noop} />
+    );
+    await customView.render();
+    try {
+      const heading = customView.container.querySelector('h2#wallet-onboarding-heading');
+      const summary = customView.container.querySelector('p');
+      assert.equal(heading?.textContent?.trim(), 'Using 3 default cards');
+      assert.equal(
+        summary?.textContent?.trim(),
+        'Rewards assume Citi Custom Cash, BofA Customized Cash, and Wells Fargo Autograph. Pick the cards you carry for accurate returns.'
+      );
+      assert.equal(summary?.textContent?.includes('Disabled Custom Card'), false);
+    } finally {
+      await customView.unmount();
     }
   });
 });
