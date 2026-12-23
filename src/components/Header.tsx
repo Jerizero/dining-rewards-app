@@ -52,10 +52,10 @@ export const Header: React.FC<HeaderProps> = ({
           aria-pressed={rentDayActive}
           aria-label={
             !hasBiltCard
-              ? 'Rent Day 2x unavailable without Bilt Mastercard'
+              ? 'Rent Day, unavailable without Bilt Mastercard'
               : rentDayActive
-                ? 'Bilt Rent Day 2x enabled'
-                : 'Enable Bilt Rent Day 2x'
+                ? 'Rent Day 2x, Bilt bonus enabled'
+                : 'Rent Day, enable Bilt 2x bonus'
           }
           className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             !hasBiltCard
@@ -77,18 +77,18 @@ export const Header: React.FC<HeaderProps> = ({
             aria-hidden="true"
           />
           <span className="hidden sm:inline whitespace-nowrap">{rentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
-          <span className="sm:hidden whitespace-nowrap">{hasBiltCard ? 'Rent Day 2x' : 'Rent Day'}</span>
+          <span className="sm:hidden whitespace-nowrap">Rent Day</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenWalletModal}
-          aria-label={`Open card wallet (${activeCardCount} active ${activeCardCount === 1 ? 'card' : 'cards'})`}
+          aria-label={`Wallet ${activeCardCount} active ${activeCardCount === 1 ? 'card' : 'cards'}`}
           className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg bg-[#151B26] sm:bg-slate-800/70 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           title="Configure cards and point valuations"
         >
           <CreditCard className="w-3.5 h-3.5 text-slate-300 shrink-0" aria-hidden="true" />
-          <span className="whitespace-nowrap">Wallet</span>
+          <span className="whitespace-nowrap">Wallet</span>{' '}
           <span className="tabular-nums text-[11px] font-semibold px-1.5 py-0.2 rounded bg-slate-700/80 text-slate-100">
             {activeCardCount}
           </span>
