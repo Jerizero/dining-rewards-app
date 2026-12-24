@@ -2822,14 +2822,14 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   assert.equal(amaliBlackbirdScoped.higherOverallStack?.rawPercentValue, 30);
 
   // David Burke Tavern: Seated 13% + Amex Gold 8% + Bilt 3x (5%) + Blackbird 2% (200 $FLY) = 28%
-  const rawDavidBurke = byId.get('david-burke-tavern');
-  assert.ok(rawDavidBurke, 'Expected David Burke Tavern in catalog');
-  const rawDbtSeated = calculateRankedStacks(rawDavidBurke, USER_CARDS, false).find((r) => r.primaryPlatform === 'Seated');
+  const davidBurke = byId.get('david-burke-tavern');
+  assert.ok(davidBurke, 'Expected David Burke Tavern in catalog');
+  const rawDbtSeated = calculateRankedStacks(davidBurke, USER_CARDS, false).find((r) => r.primaryPlatform === 'Seated');
   assert.ok(rawDbtSeated);
   assert.equal(rawDbtSeated.rawPercentValue, 28);
   assert.match(rawDbtSeated.directive, /confirm Bilt in app/i);
-  const davidBurke = { ...rawDavidBurke, bilt: rawDavidBurke.bilt ? { ...rawDavidBurke.bilt, verified: true } : undefined };
-  const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
+  const verifiedDavidBurke = { ...davidBurke, bilt: davidBurke.bilt ? { ...davidBurke.bilt, verified: true } : undefined };
+  const dbtRanked = calculateRankedStacks(verifiedDavidBurke, USER_CARDS, false);
   const dbtSeated = dbtRanked.find((r) => r.primaryPlatform === 'Seated');
   assert.ok(dbtSeated);
   assert.equal(dbtSeated.rawPercentValue, 28);
