@@ -756,21 +756,25 @@ export function calculateRankedStacks(
     });
   }
 
-  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
+  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card + Blackbird check-in)
   if (biltActive && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = venue.bilt.verified === false;
     const usingBilt = bestCardIsBilt;
     const totalPts = usingBilt ? basePts + bestCardMult : basePts;
-    const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
+    const stackBlackbird = blackbirdFlyPct > 0;
+    const rawVal = roundPercent(
+      biltDiningBonusPct + bestDiningCardPct + (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const proxyPrefix = isProxy ? '~' : '';
     const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const unverifiedTag = isProxy ? ' (unverified)' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const directive = !bestCard
-      ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}`
+      ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}${blackbirdSuffix}`
       : usingBilt
-        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}`
-        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}`;
+        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}${blackbirdSuffix}`
+        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}${blackbirdSuffix}`;
     const headline = usingBilt
       ? isRentDayWinner
         ? `Rent Day Peak: ${proxyPrefix}${totalPts}x Bilt Points${unverifiedTag}`
@@ -795,9 +799,15 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
+      );
+    }
     const breakdown: StackBreakdownLayer[] = [
       buildBiltBonusLayer('program'),
       ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     candidates.push({
       primaryPlatform: 'Bilt',
