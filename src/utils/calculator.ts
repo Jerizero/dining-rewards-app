@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 import { validateHttpUrl } from './nextActions';
@@ -72,6 +72,15 @@ function buildVenueConflicts(
     (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) ||
     (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
+}
+
+/**
+ * Returns true only when a venue's Bilt Neighborhood Dining offer is explicitly verified.
+ * Fails closed for missing (`undefined`) or `false` flags so unverified/proxy listings
+ * always render consistent app-confirmation cues across stack copy, badges, and actions.
+ */
+export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null): boolean {
+  return bilt?.verified === true;
 }
 
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
@@ -602,7 +611,7 @@ export function calculateRankedStacks(
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)
     : null;
-  const biltLayerIsProxy = venue.bilt?.verified !== true;
+  const biltLayerIsProxy = !isBiltOfferVerified(venue.bilt);
   const buildBiltBonusLayer = (kind: 'program' | 'bonus'): StackBreakdownLayer => ({
     label: kind === 'program' ? 'Bilt Dining' : 'Bilt',
     formula: `${biltLayerIsProxy ? '~' : ''}+${biltDiningBonusPts}x Bilt @ ${formatCpp(biltCpp)}¢`,
@@ -650,7 +659,7 @@ export function calculateRankedStacks(
     const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
     const stackBilt = biltDiningBonusPts > 0;
     const stackBlackbird = blackbirdFlyPct > 0;
-    const biltIsProxy = venue.bilt?.verified === false;
+    const biltIsProxy = biltLayerIsProxy;
     const rawVal = roundPercent(
       baseReward +
         bestDiningCardPct +
@@ -723,13 +732,25 @@ export function calculateRankedStacks(
         (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
         (stackBlackbird ? blackbirdFlyPct : 0)
     );
-    const biltClause = biltDiningBonusPts > 0 ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
+    const stackBilt = biltDiningBonusPts > 0;
+    const biltClause = stackBilt
+      ? biltLayerIsProxy
+        ? ' (confirm Bilt in app)'
+        : ` (+${biltDiningBonusPts}x Bilt if linked)`
+      : '';
     const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const amexShort = bestAmexShort;
     const details = [
       `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
       `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
     ];
+    if (stackBilt) {
+      details.push(
+        biltLayerIsProxy
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks when ${amexShort} is linked in Bilt Wallet`
+      );
+    }
     if (stackBlackbird) {
       details.push(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`
@@ -759,7 +780,7 @@ export function calculateRankedStacks(
   // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
   if (biltActive && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
-    const isProxy = venue.bilt.verified === false;
+    const isProxy = biltLayerIsProxy;
     const usingBilt = bestCardIsBilt;
     const totalPts = usingBilt ? basePts + bestCardMult : basePts;
     const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
@@ -821,16 +842,26 @@ export function calculateRankedStacks(
     const stackBilt = biltDiningBonusPts > 0;
     const rawVal = roundPercent(bestDiningCardPct + flyPct + (stackBilt ? biltDiningBonusPct : 0));
     const cardClause = stackBilt
-      ? `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
+      ? biltLayerIsProxy
+        ? `${bestDiningCardShort} (confirm Bilt in app)`
+        : `${bestDiningCardShort} (linked in Bilt for +${biltDiningBonusPts}x)`
       : bestDiningCardShort;
-    const biltSuffix = stackBilt ? ` (+${biltDiningBonusPts}x Bilt if linked)` : '';
+    const biltSuffix = stackBilt
+      ? biltLayerIsProxy
+        ? ' (confirm Bilt in app)'
+        : ` (+${biltDiningBonusPts}x Bilt if linked)`
+      : '';
     const details = [
       `Check in via Blackbird at table/counter to earn ${fly} $FLY (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
     details.push(venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks');
     if (stackBilt) {
-      details.push(`+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`);
+      details.push(
+        biltLayerIsProxy
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
+      );
     }
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
