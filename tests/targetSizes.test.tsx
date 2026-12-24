@@ -119,7 +119,7 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
       'neighborhood is no longer rendered as a redundant anchor target'
     );
 
-    const expandBtn = container.querySelector(`button[aria-label="Expand details for ${sampleVenue.name}"]`);
+    const expandBtn = container.querySelector('button[aria-expanded="false"]');
     assert.ok(expandBtn, 'expand details button renders');
     assert.ok(
       hasTokens(expandBtn, ['w-full', 'min-h-[44px]', 'min-w-[44px]']),
