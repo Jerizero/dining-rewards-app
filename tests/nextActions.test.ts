@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
 import { calculateRankedStacks } from '../src/utils/calculator';
-import { CardProfile, Venue } from '../src/types';
+import { CardProfile, DiningProgram, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 
 const base = {
@@ -474,4 +474,49 @@ test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card und
   }).find((a) => a.program === 'Bilt')!.action;
   assert.match(customBiltAction, /\+3x on Bilt Card = 6x total/);
   assert.doesNotMatch(customBiltAction, /American Express Gold/);
+});
+
+test('venueNextActions gates program rows and conflict copy by enabledPrograms while keeping Go and Book intact', () => {
+  const venue = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
+    inKind: { available: true, bonusPercentage: 25 },
+    seated: { available: true, bookingRequired: true, rewardPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 500 },
+  } as unknown as Venue;
+
+  // Disabling Bilt removes Bilt action and removes Bilt from inKind conflict note
+  const withoutBilt = venueNextActions(venue, 'https://maps.example.com', {
+    enabledPrograms: new Set<DiningProgram>(['inKind', 'Seated', 'Blackbird']),
+  });
+  assert.deepEqual(
+    withoutBilt.map((a) => a.program),
+    ['inKind', 'Seated', 'Blackbird', 'Go', 'Book']
+  );
+  const inKindAction = withoutBilt.find((a) => a.program === 'inKind')!;
+  assert.deepEqual(inKindAction.conflictsWith, ['Seated']);
+  assert.doesNotMatch(inKindAction.conflictNote ?? '', /Bilt/);
+  assert.match(inKindAction.conflictNote ?? '', /Seated/);
+
+  // Disabling Seated removes Seated action and removes Seated booking conflict from Book
+  const withoutSeated = venueNextActions(venue, 'https://maps.example.com', {
+    enabledPrograms: ['inKind', 'Bilt'],
+  });
+  assert.deepEqual(
+    withoutSeated.map((a) => a.program),
+    ['inKind', 'Bilt', 'Go', 'Book']
+  );
+  assert.deepEqual(withoutSeated.find((a) => a.program === 'inKind')?.conflictsWith, ['Bilt']);
+  assert.equal(withoutSeated.find((a) => a.program === 'Book')?.conflictsWith, undefined);
+  assert.equal(withoutSeated.find((a) => a.program === 'Book')?.conflictNote, undefined);
+
+  // Disabling all 5 programs keeps Go and Book venue actions intact
+  const noneEnabled = venueNextActions(venue, 'https://maps.example.com', {
+    enabledPrograms: [],
+  });
+  assert.deepEqual(
+    noneEnabled.map((a) => a.program),
+    ['Go', 'Book']
+  );
 });

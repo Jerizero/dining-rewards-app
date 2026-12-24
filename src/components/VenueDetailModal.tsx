@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, calculateRankedStacks, calculateUnenrolledUpside, getPlatformDisplayName, formatPercent, formatMarginLabel, type UnenrolledUpside } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -16,6 +16,8 @@ interface VenueDetailModalProps {
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   enabledPrograms?: ReadonlySet<DiningProgram>;
+  unenrolledUpside?: UnenrolledUpside;
+  onOpenPrograms?: () => void;
   onClose: () => void;
   asOf?: string | Date;
   now?: Date;
@@ -29,6 +31,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   enabledPrograms,
+  unenrolledUpside,
+  onOpenPrograms,
   onClose,
   asOf = CATALOG_AS_OF,
   now,
@@ -55,8 +59,13 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const editorialDesc = getEditorialDescription(venue.description);
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
+  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations, enabledPrograms }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
+  const effectiveUnenrolledUpside =
+    unenrolledUpside ??
+    (enabledPrograms
+      ? calculateUnenrolledUpside(venue, userCards, isRentDay, stack, { asOf, now, valuations, enabledPrograms })
+      : undefined);
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
   const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
@@ -228,6 +237,25 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
                 </div>
+                {effectiveUnenrolledUpside && (
+                  <div className="pt-2 border-t border-white/5 flex items-center justify-between gap-2 flex-wrap text-xs">
+                    <span className="text-zinc-300">
+                      Available if enrolled:{' '}
+                      <strong className="text-sky-300 font-semibold tabular-nums">
+                        +{formatPercent(effectiveUnenrolledUpside.deltaPct)}% with {getPlatformDisplayName(effectiveUnenrolledUpside.program)}
+                      </strong>
+                    </span>
+                    {onOpenPrograms && (
+                      <button
+                        type="button"
+                        onClick={onOpenPrograms}
+                        className="inline-flex items-center gap-1 font-semibold text-sky-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      >
+                        Manage programs
+                      </button>
+                    )}
+                  </div>
+                )}
                 {(capWarnings.length > 0 || Boolean(seatedBookingConflict)) && (
                   <div className="mt-2 pt-2 border-t border-zinc-700/60 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">

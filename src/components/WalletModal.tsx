@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Wallet, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, DiningProgram, PointType, PointValuations } from '../types';
 import { ALL_DINING_PROGRAMS } from '../utils/storage';
@@ -13,6 +13,7 @@ interface WalletModalProps {
   onToggleCard: (id: string) => void;
   enabledPrograms?: ReadonlySet<DiningProgram>;
   onToggleProgram?: (program: DiningProgram) => void;
+  initialTab?: 'cards' | 'programs' | 'valuations';
   onUpdateCardMultiplier?: (id: string, multiplier: number) => void;
   onAddCustomCard?: (card: CardProfile) => void;
   onDeleteCustomCard?: (id: string) => void;
@@ -53,6 +54,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onToggleCard,
   enabledPrograms = DEFAULT_ENABLED_PROGRAMS,
   onToggleProgram = NOOP,
+  initialTab = 'cards',
   onUpdateCardMultiplier = NOOP,
   onAddCustomCard = NOOP,
   onDeleteCustomCard = NOOP,
@@ -61,7 +63,14 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const tabRefs = useRef<Record<'cards' | 'programs' | 'valuations', HTMLButtonElement | null>>({ cards: null, programs: null, valuations: null });
-  const [activeTab, setActiveTab] = useState<'cards' | 'programs' | 'valuations'>('cards');
+  const [activeTab, setActiveTab] = useState<'cards' | 'programs' | 'valuations'>(initialTab);
+  const prevIsOpenRef = useRef(isOpen);
+  useEffect(() => {
+    if (isOpen && !prevIsOpenRef.current) {
+      setActiveTab(initialTab);
+    }
+    prevIsOpenRef.current = isOpen;
+  }, [isOpen, initialTab]);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});

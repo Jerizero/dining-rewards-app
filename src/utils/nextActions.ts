@@ -6,7 +6,7 @@
 // Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
-import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
+import { CardProfile, DiningProgram, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltPointsCard, isRentDayBoosted, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
@@ -25,12 +25,13 @@ export interface ProgramAction {
   exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
 }
 
-interface NextActionsOptions {
+export interface NextActionsOptions {
   asOf?: string | Date;
   now?: Date;
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
+  enabledPrograms?: ReadonlySet<DiningProgram> | readonly DiningProgram[];
 }
 
 export function validateHttpUrl(raw: unknown): string | undefined {
@@ -82,13 +83,21 @@ export function venueNextActions(
   const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
+  const enabledSet =
+    options?.enabledPrograms === undefined
+      ? undefined
+      : options.enabledPrograms instanceof Set
+        ? options.enabledPrograms
+        : new Set<DiningProgram>(options.enabledPrograms);
+  const isProgramEnabled = (program: DiningProgram) =>
+    enabledSet === undefined || enabledSet.has(program);
   const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  const hasInKind = isOfferVisible(venue.inKind);
-  const hasSeated = isOfferVisible(venue.seated);
-  const hasBilt = isOfferVisible(venue.bilt);
-  const hasResy = isOfferVisible(venue.resyRewards);
-  const hasBlackbird = isOfferVisible(venue.blackbird);
+  const hasInKind = isProgramEnabled('inKind') && isOfferVisible(venue.inKind);
+  const hasSeated = isProgramEnabled('Seated') && isOfferVisible(venue.seated);
+  const hasBilt = isProgramEnabled('Bilt') && isOfferVisible(venue.bilt);
+  const hasResy = isProgramEnabled('Resy Rewards') && isOfferVisible(venue.resyRewards);
+  const hasBlackbird = isProgramEnabled('Blackbird') && isOfferVisible(venue.blackbird);
   const hasBookingLink = Boolean(safeBookingUrl);
   const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
 

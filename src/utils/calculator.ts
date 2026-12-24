@@ -21,12 +21,35 @@ export interface WalletContext {
   amexCpp: number;
 }
 
+export type EnabledProgramsInput = ReadonlySet<DiningProgram> | readonly DiningProgram[];
+
 export interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
-  enabledPrograms?: ReadonlySet<DiningProgram>;
+  enabledPrograms?: EnabledProgramsInput;
   valuations?: PointValuations;
   walletContext?: WalletContext;
+}
+
+export interface UnenrolledUpside {
+  program: DiningProgram;
+  deltaPct: number;
+  stack: Recommendation;
+}
+
+const ALL_DINING_PROGRAMS_ORDER: readonly DiningProgram[] = [
+  'inKind',
+  'Seated',
+  'Bilt',
+  'Blackbird',
+  'Resy Rewards',
+];
+
+function normalizeEnabledPrograms(
+  enabledPrograms?: EnabledProgramsInput
+): ReadonlySet<DiningProgram> | undefined {
+  if (enabledPrograms === undefined) return undefined;
+  return enabledPrograms instanceof Set ? enabledPrograms : new Set<DiningProgram>(enabledPrograms);
 }
 
 const RENT_DAY_CAP_WARNING: RecommendationWarning = {
@@ -78,8 +101,9 @@ function buildVenueConflicts(
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const enabledSet = normalizeEnabledPrograms(options?.enabledPrograms);
   const isProgramEnabled = (program: DiningProgram) =>
-    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
+    enabledSet === undefined || enabledSet.has(program);
   const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
   return buildVenueConflicts(
@@ -567,8 +591,9 @@ export function calculateRankedStacks(
     ];
   }
 
+  const enabledSet = normalizeEnabledPrograms(options?.enabledPrograms);
   const isProgramEnabled = (program: DiningProgram) =>
-    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
+    enabledSet === undefined || enabledSet.has(program);
 
   const inKindActive = isProgramEnabled('inKind') && inKindState !== undefined && inKindState !== 'hidden';
   const seatedActive = isProgramEnabled('Seated') && seatedState !== undefined && seatedState !== 'hidden';
@@ -923,6 +948,51 @@ export function selectScopedStack(
       ? overallBest
       : undefined;
   return { stack, higherOverallStack };
+}
+
+export function calculateUnenrolledUpside(
+  venue: Venue,
+  cards: CardProfile[],
+  isRentDay: boolean,
+  enrolledTopStack: Recommendation | undefined,
+  options?: CalculateOptions
+): UnenrolledUpside | undefined {
+  const enabledSet = normalizeEnabledPrograms(options?.enabledPrograms);
+  if (!enabledSet || !enrolledTopStack || enrolledTopStack.freshness === 'hidden') {
+    return undefined;
+  }
+
+  const venueHasOffer = (program: DiningProgram): boolean => {
+    switch (program) {
+      case 'inKind':
+        return Boolean(venue.inKind?.available);
+      case 'Seated':
+        return Boolean(venue.seated?.available);
+      case 'Bilt':
+        return Boolean(venue.bilt?.available);
+      case 'Blackbird':
+        return Boolean(venue.blackbird?.available);
+      case 'Resy Rewards':
+        return Boolean(venue.resyRewards?.available);
+    }
+  };
+
+  let best: UnenrolledUpside | undefined;
+  for (const program of ALL_DINING_PROGRAMS_ORDER) {
+    if (enabledSet.has(program) || !venueHasOffer(program)) continue;
+    const withProgram = new Set<DiningProgram>(enabledSet);
+    withProgram.add(program);
+    const candidateTop = calculateRankedStacks(venue, cards, isRentDay, {
+      ...options,
+      enabledPrograms: withProgram,
+    })[0];
+    if (!candidateTop || candidateTop.freshness === 'hidden') continue;
+    const deltaPct = roundPercent(candidateTop.rawPercentValue - enrolledTopStack.rawPercentValue);
+    if (deltaPct > 0 && (!best || deltaPct > best.deltaPct)) {
+      best = { program, deltaPct, stack: candidateTop };
+    }
+  }
+  return best;
 }
 
 export function calculateBestStack(
