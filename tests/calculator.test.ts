@@ -14,6 +14,7 @@ import {
   selectScopedStack,
   getPlatformDisplayName,
   formatStackEquation,
+  getCardEffectivePercent,
   getPointCpp,
 } from '../src/utils/calculator';
 import {
@@ -3280,4 +3281,70 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
+});
+
+test('pins Cash Back to 1.0 cpp across getPointCpp, getCardEffectivePercent, and stack calculations', () => {
+  const robinhood: CardProfile = {
+    id: 'robinhood',
+    name: 'Robinhood Gold Card',
+    diningMultiplier: 3,
+    pointType: 'Cash Back',
+    enabled: true,
+  };
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+  };
+
+  for (const bogusCashBackCpp of [3.0, 0.5, 5.0]) {
+    const customValuations = {
+      ...DEFAULT_POINT_VALUATIONS,
+      'Cash Back': bogusCashBackCpp,
+    };
+
+    assert.equal(getPointCpp('Cash Back', customValuations), 1.0);
+    assert.equal(getCardEffectivePercent(robinhood, false, customValuations), 3.0);
+
+    // Direct card stack with Cash Back only stays at 3.0%
+    const directStack = calculateBestStack(baseVenue, [robinhood], false, customValuations);
+    assert.equal(directStack.primaryPlatform, 'Direct Card');
+    assert.equal(directStack.recommendedCard, 'Robinhood Gold Card');
+    assert.equal(directStack.rawPercentValue, 3.0);
+
+    // Bilt 5x (9%) + 3% Cash Back = 12%, never inflated to 18%
+    const biltCashBackStack = calculateBestStack(biltVenue, [robinhood], false, customValuations);
+    assert.equal(biltCashBackStack.primaryPlatform, 'Bilt');
+    assert.equal(biltCashBackStack.headline, '5x Bilt + 3% Cash Back');
+    assert.equal(biltCashBackStack.rawPercentValue, 12.0);
+    assert.equal(biltCashBackStack.effectiveValue, '~12% back');
+
+    // Amex Gold (4x * 2.0¢ = 8.0%) still beats 3% Cash Back (3.0%) even when Cash Back is passed as 3.0¢
+    const multiCardStack = calculateBestStack(biltVenue, [robinhood, amexGold], false, customValuations);
+    assert.equal(multiCardStack.recommendedCard, 'American Express Gold');
+    assert.equal(multiCardStack.rawPercentValue, 17.0); // 9% Bilt + 8% Amex Gold
+  }
+
+  // Disabled Cash Back card is skipped completely
+  const disabledRobinhood: CardProfile = { ...robinhood, enabled: false };
+  const disabledDirect = calculateBestStack(baseVenue, [disabledRobinhood], false, {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Cash Back': 3.0,
+  });
+  assert.equal(disabledDirect.recommendedCard, 'None');
+  assert.equal(disabledDirect.rawPercentValue, 0);
+
+  const disabledBilt = calculateBestStack(biltVenue, [disabledRobinhood], false, {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Cash Back': 3.0,
+  });
+  assert.equal(disabledBilt.primaryPlatform, 'Bilt');
+  assert.equal(disabledBilt.recommendedCard, 'None');
+  assert.equal(disabledBilt.rawPercentValue, 9.0);
 });

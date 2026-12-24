@@ -125,6 +125,7 @@ export function getPointCpp(
   pointType: string,
   valuations: PointValuations = DEFAULT_POINT_VALUATIONS
 ): number {
+  if (pointType === 'Cash Back') return 1.0;
   if (pointType in valuations) {
     return clampValuation(valuations[pointType as PointType], DEFAULT_POINT_VALUATIONS[pointType as PointType] ?? 1.0);
   }

@@ -89,11 +89,19 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   };
 
   const commitCppEdit = (pt: PointType) => {
+    if (pt === 'Cash Back') {
+      clearCppDraft(pt);
+      return;
+    }
     const raw = cppDrafts[pt];
     if (raw === undefined) return;
     const parsed = parseFloat(raw);
     if (Number.isFinite(parsed)) {
-      onUpdateValuations({ ...valuations, [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]) });
+      onUpdateValuations({
+        ...valuations,
+        [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]),
+        'Cash Back': 1.0,
+      });
     }
     clearCppDraft(pt);
   };
@@ -398,38 +406,55 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
             <div className="space-y-2">
               {POINT_TYPES.map((pt) => {
+                const isFixedCashBack = pt === 'Cash Back';
                 const inputId = `cpp-${pt.toLowerCase().replace(/\s+/g, '-')}`;
                 return (
                   <div
                     key={pt}
+                    data-point-type={pt}
                     className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800"
                   >
                     <div>
-                      <label htmlFor={inputId} className="text-sm font-medium text-white">
-                        {pt}
-                      </label>
+                      {isFixedCashBack ? (
+                        <p className="text-sm font-medium text-white">{pt}</p>
+                      ) : (
+                        <label htmlFor={inputId} className="text-sm font-medium text-white">
+                          {pt}
+                        </label>
+                      )}
                       <p className="text-[11px] text-text-muted-neutral tabular-nums">
-                        Default {formatCpp(DEFAULT_POINT_VALUATIONS[pt])}¢/pt
+                        {isFixedCashBack
+                          ? 'Fixed at face value'
+                          : `Default ${formatCpp(DEFAULT_POINT_VALUATIONS[pt])}¢/pt`}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        id={inputId}
-                        type="text"
-                        inputMode="decimal"
-                        value={cppDrafts[pt] ?? String(valuations[pt])}
-                        onChange={(e) =>
-                          setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
-                        }
-                        onBlur={() => commitCppEdit(pt)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') commitCppEdit(pt);
-                          if (e.key === 'Escape') clearCppDraft(pt);
-                        }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                      />
-                      <span className="text-xs text-zinc-400 w-8">¢/pt</span>
-                    </div>
+                    {isFixedCashBack ? (
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900/60 border border-zinc-800 text-sm text-right text-zinc-300 tabular-nums">
+                          1.0
+                        </span>
+                        <span className="text-xs text-zinc-400 w-8">¢/pt</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id={inputId}
+                          type="text"
+                          inputMode="decimal"
+                          value={cppDrafts[pt] ?? String(valuations[pt])}
+                          onChange={(e) =>
+                            setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
+                          }
+                          onBlur={() => commitCppEdit(pt)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitCppEdit(pt);
+                            if (e.key === 'Escape') clearCppDraft(pt);
+                          }}
+                          className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                        />
+                        <span className="text-xs text-zinc-400 w-8">¢/pt</span>
+                      </div>
+                    )}
                   </div>
                 );
               })}

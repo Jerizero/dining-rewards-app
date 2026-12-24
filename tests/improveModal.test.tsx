@@ -28,7 +28,7 @@ import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
 import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
-import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
+import { HIDDEN_KEY, VALUATIONS_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -1432,11 +1432,174 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
 
       const valuationPanel = container.querySelector('#wallet-panel-valuations');
       assert.ok(valuationPanel, 'Point Values panel renders');
+      const valuationRows = Array.from(valuationPanel.querySelectorAll('[data-point-type]')).map((el) =>
+        el.getAttribute('data-point-type')
+      );
+      assert.deepEqual(valuationRows, expectedPointTypes);
       const valuationLabels = Array.from(valuationPanel.querySelectorAll('label')).map((el) =>
         el.textContent?.trim()
       );
-      assert.deepEqual(valuationLabels, expectedPointTypes);
+      assert.deepEqual(valuationLabels, ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles']);
     } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders Cash Back as read-only 1.0 cpp in Point Values while keeping transferable inputs and custom Cash Back card creation', async () => {
+    const addedCards: Array<{ name: string; pointType: string; diningMultiplier: number }> = [];
+    const valuationUpdates: Array<Record<string, number>> = [];
+    const noop = () => {};
+
+    function Harness() {
+      const [valuations, setValuations] = useState({
+        ...DEFAULT_POINT_VALUATIONS,
+        'Cash Back': 3.0,
+      });
+      return (
+        <WalletModal
+          isOpen
+          onClose={noop}
+          cards={USER_CARDS}
+          valuations={valuations}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={(card) => {
+            addedCards.push({
+              name: card.name,
+              pointType: card.pointType,
+              diningMultiplier: card.diningMultiplier,
+            });
+          }}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => {
+            valuationUpdates.push({ ...next });
+            setValuations(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      // Verify Cash Back remains selectable and submittable in Add Custom Card form
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      )!;
+      await act(async () => addButton.click());
+      const nameInput = container.querySelector<HTMLInputElement>('#custom-card-name')!;
+      const typeSelect = container.querySelector<HTMLSelectElement>('#custom-card-type')!;
+      assert.equal(typeSelect.value, 'Cash Back');
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(
+          nameInput,
+          'Custom 4% Cash'
+        );
+        nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      const form = container.querySelector('form')!;
+      await act(async () => {
+        form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(addedCards.length, 1);
+      assert.deepEqual(addedCards[0], {
+        name: 'Custom 4% Cash',
+        pointType: 'Cash Back',
+        diningMultiplier: 3,
+      });
+
+      // Switch to Point Values tab
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement;
+      await act(async () => valuationsTab.click());
+
+      const panel = container.querySelector('#wallet-panel-valuations')!;
+      assert.equal(panel.querySelector('#cpp-cash-back'), null, 'renders no input for Cash Back');
+      const inputs = Array.from(panel.querySelectorAll('input'));
+      assert.deepEqual(
+        inputs.map((i) => i.id),
+        ['cpp-amex-mr', 'cpp-bilt-points', 'cpp-chase-ur', 'cpp-capone-miles']
+      );
+
+      const cashBackRow = panel.querySelector('[data-point-type="Cash Back"]')!;
+      assert.ok(cashBackRow, 'renders Cash Back row');
+      assert.equal(cashBackRow.querySelector('label'), null, 'uses plain text instead of orphaned label');
+      assert.equal(cashBackRow.querySelector('input'), null, 'renders no input inside Cash Back row');
+      assert.match(cashBackRow.textContent ?? '', /Fixed at face value/);
+      assert.match(cashBackRow.textContent ?? '', /1\.0/);
+      assert.doesNotMatch(cashBackRow.textContent ?? '', /3\.0/);
+
+      // Escape reverts draft without committing; Enter commits transferable input and pins Cash Back to 1.0
+      const chaseInput = panel.querySelector<HTMLInputElement>('#cpp-chase-ur')!;
+      const setInputVal = (input: HTMLInputElement, val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+      await act(async () => setInputVal(chaseInput, '4.5'));
+      assert.equal(chaseInput.value, '4.5');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(chaseInput.value, '2');
+      assert.equal(valuationUpdates.length, 0);
+
+      await act(async () => setInputVal(chaseInput, '2.5'));
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(valuationUpdates.length, 1);
+      assert.equal(valuationUpdates[0]['Chase UR'], 2.5);
+      assert.equal(valuationUpdates[0]['Cash Back'], 1.0);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('sanitizes non-1.0 Cash Back valuation on cross-tab VALUATIONS_KEY storage event', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Simulate another tab writing a legacy/tampered non-1.0 Cash Back valuation alongside a custom Amex MR value
+      localStorage.setItem(
+        VALUATIONS_KEY,
+        JSON.stringify({
+          ...DEFAULT_POINT_VALUATIONS,
+          'Amex MR': 2.5,
+          'Cash Back': 3.0,
+        })
+      );
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: VALUATIONS_KEY }));
+      });
+
+      const walletBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Wallet"], header button[aria-label*="cards"]')
+        ?? Array.from(container.querySelectorAll<HTMLButtonElement>('header button')).find((b) =>
+          /wallet|cards/i.test(b.textContent ?? '')
+        );
+      assert.ok(walletBtn, 'header wallet button renders');
+      await act(async () => walletBtn.click());
+
+      const valuationsTab = document.getElementById('wallet-tab-valuations') as HTMLButtonElement;
+      assert.ok(valuationsTab, 'Point Values tab renders');
+      await act(async () => valuationsTab.click());
+
+      const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+      assert.equal(amexInput.value, '2.5', 'preserves custom transferable valuation from cross-tab sync');
+      assert.equal(document.getElementById('cpp-cash-back'), null, 'Cash Back remains read-only');
+      const cashBackRow = document.querySelector('[data-point-type="Cash Back"]')!;
+      assert.match(cashBackRow.textContent ?? '', /1\.0/);
+    } finally {
+      localStorage.clear();
       await act(async () => root.unmount());
       container.remove();
     }
