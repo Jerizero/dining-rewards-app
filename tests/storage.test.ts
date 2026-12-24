@@ -3,16 +3,22 @@ import assert from 'node:assert/strict';
 import {
   CARDS_STORAGE_KEY,
   HIDDEN_KEY,
+  MAX_RECENT_SEARCHES,
+  RECENT_SEARCHES_KEY,
   VALID_CUISINES,
   VALID_PLATFORMS,
   VIEW_STATE_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
+  clearRecentSearches,
   getHiddenVenueIds,
   hideVenue,
   isWalletConfirmed,
+  loadRecentSearches,
   loadViewState,
   markWalletConfirmed,
+  recordRecentSearch,
+  removeRecentSearch,
   resetHiddenVenues,
   saveCards,
   unhideVenue,
@@ -322,5 +328,99 @@ describe('storage view state option validation', () => {
     const loaded = loadViewState(['All']);
     assert.equal(loaded.selectedCuisine, 'All');
     assert.equal(loaded.platformFilter, 'all');
+  });
+});
+
+describe('storage recent searches helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('persists, deduplicates case-insensitively, moves repeats to top, caps at 5, removes, and clears', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(MAX_RECENT_SEARCHES, 5);
+    assert.deepEqual(loadRecentSearches(), []);
+
+    assert.deepEqual(recordRecentSearch('  West   Village '), ['West Village']);
+    assert.deepEqual(recordRecentSearch('Omakase'), ['Omakase', 'West Village']);
+    assert.deepEqual(recordRecentSearch('west village'), ['west village', 'Omakase']);
+
+    recordRecentSearch('Carbone');
+    recordRecentSearch('Ramen');
+    recordRecentSearch('SoHo');
+    const capped = recordRecentSearch('Steakhouse');
+    assert.equal(capped.length, 5);
+    assert.deepEqual(capped, ['Steakhouse', 'SoHo', 'Ramen', 'Carbone', 'west village']);
+    assert.deepEqual(loadRecentSearches(), capped);
+
+    const afterRemove = removeRecentSearch('RAMEN');
+    assert.deepEqual(afterRemove, ['Steakhouse', 'SoHo', 'Carbone', 'west village']);
+
+    assert.deepEqual(clearRecentSearches(), []);
+    assert.equal(storage.getItem(RECENT_SEARCHES_KEY), null);
+  });
+
+  it('clears RECENT_SEARCHES_KEY inside clearAppStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    recordRecentSearch('Via Carota');
+    assert.equal(loadRecentSearches().length, 1);
+
+    clearAppStorage();
+    assert.equal(storage.getItem(RECENT_SEARCHES_KEY), null);
+    assert.deepEqual(loadRecentSearches(), []);
+  });
+
+  it('degrades safely on corrupt JSON, blocked reads, and QuotaExceededError writes', () => {
+    const corruptStorage = createMemoryStorage();
+    corruptStorage.setItem(RECENT_SEARCHES_KEY, '{not-valid-json');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: corruptStorage,
+      configurable: true,
+      writable: true,
+    });
+    assert.deepEqual(loadRecentSearches(), []);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true, throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(loadRecentSearches(), []);
+    const first = recordRecentSearch('Carbone', []);
+    assert.deepEqual(first, ['Carbone']);
+    const second = recordRecentSearch('SoHo', first);
+    assert.deepEqual(second, ['SoHo', 'Carbone']);
+    const afterRemove = removeRecentSearch('carbone', second);
+    assert.deepEqual(afterRemove, ['SoHo']);
+    assert.deepEqual(clearRecentSearches(), []);
   });
 });

@@ -1,8 +1,35 @@
-import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
-import { CuisineType, Neighborhood, SortMode } from '../types';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Search,
+  X,
+  Clock,
+  ArrowDownUp,
+  RotateCcw,
+  LoaderCircle,
+  MapPin,
+  Utensils,
+  Tag,
+  ChevronRight,
+  History,
+} from 'lucide-react';
+import { CuisineType, Neighborhood, SortMode, Venue } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
+import {
+  EMPTY_GROUPED_SUGGESTIONS,
+  type CuisineSuggestion,
+  type GroupedSearchSuggestions,
+  type NeighborhoodSuggestion,
+  type TagSuggestion,
+  type VenueSuggestion,
+} from '../utils/search';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
+
+type ComboboxOption =
+  | { kind: 'recent'; id: string; term: string }
+  | { kind: 'venue'; id: string; suggestion: VenueSuggestion }
+  | { kind: 'neighborhood'; id: string; suggestion: NeighborhoodSuggestion }
+  | { kind: 'cuisine'; id: string; suggestion: CuisineSuggestion }
+  | { kind: 'tag'; id: string; suggestion: TagSuggestion };
 
 interface FilterBarProps {
   searchQuery: string;
@@ -20,6 +47,16 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
+  suggestions?: GroupedSearchSuggestions;
+  recentSearches?: readonly string[];
+  onSelectVenueSuggestion?: (venue: Venue) => void;
+  onSelectNeighborhoodSuggestion?: (neighborhood: Neighborhood) => void;
+  onSelectCuisineSuggestion?: (cuisine: CuisineType) => void;
+  onSelectTagSuggestion?: (tag: string) => void;
+  onSelectRecentSearch?: (term: string) => void;
+  onRemoveRecentSearch?: (term: string) => void;
+  onClearRecentSearches?: () => void;
+  onSubmitSearch?: (query: string) => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -38,10 +75,182 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   locationLoading = false,
   onResetFilters,
+  suggestions = EMPTY_GROUPED_SUGGESTIONS,
+  recentSearches = [],
+  onSelectVenueSuggestion,
+  onSelectNeighborhoodSuggestion,
+  onSelectCuisineSuggestion,
+  onSelectTagSuggestion,
+  onSelectRecentSearch,
+  onRemoveRecentSearch,
+  onClearRecentSearches,
+  onSubmitSearch,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+
+  const trimmedQuery = searchQuery.trim();
+  const hasQuery = trimmedQuery.length > 0;
+
+  const flatOptions = useMemo<ComboboxOption[]>(() => {
+    if (!hasQuery) {
+      return recentSearches.slice(0, 5).map((term, i) => ({
+        kind: 'recent',
+        id: `${listboxId}-recent-${i}`,
+        term,
+      }));
+    }
+    const items: ComboboxOption[] = [];
+    for (const suggestion of suggestions.venues) {
+      items.push({ kind: 'venue', id: `${listboxId}-venue-${suggestion.id}`, suggestion });
+    }
+    for (let i = 0; i < suggestions.neighborhoods.length; i++) {
+      items.push({
+        kind: 'neighborhood',
+        id: `${listboxId}-area-${i}`,
+        suggestion: suggestions.neighborhoods[i],
+      });
+    }
+    for (let i = 0; i < suggestions.cuisines.length; i++) {
+      items.push({
+        kind: 'cuisine',
+        id: `${listboxId}-cuisine-${i}`,
+        suggestion: suggestions.cuisines[i],
+      });
+    }
+    for (let i = 0; i < suggestions.tags.length; i++) {
+      items.push({
+        kind: 'tag',
+        id: `${listboxId}-tag-${i}`,
+        suggestion: suggestions.tags[i],
+      });
+    }
+    return items;
+  }, [hasQuery, recentSearches, suggestions, listboxId]);
+
+  const optionIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    flatOptions.forEach((opt, idx) => map.set(opt.id, idx));
+    return map;
+  }, [flatOptions]);
+
+  const isPopoverVisible = isOpen && (hasQuery || recentSearches.length > 0);
+  const safeActiveIndex =
+    isPopoverVisible && activeIndex >= 0 && activeIndex < flatOptions.length ? activeIndex : -1;
+  const activeOptionId = safeActiveIndex >= 0 ? flatOptions[safeActiveIndex].id : undefined;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+        setActiveIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [isOpen]);
+
+  const closePopover = () => {
+    setIsOpen(false);
+    setActiveIndex(-1);
+  };
+
+  const handleSelectOption = (option: ComboboxOption) => {
+    closePopover();
+    switch (option.kind) {
+      case 'recent':
+        if (onSelectRecentSearch) {
+          onSelectRecentSearch(option.term);
+        } else {
+          onSearchChange(option.term);
+        }
+        break;
+      case 'venue':
+        onSelectVenueSuggestion?.(option.suggestion.venue);
+        break;
+      case 'neighborhood':
+        if (onSelectNeighborhoodSuggestion) {
+          onSelectNeighborhoodSuggestion(option.suggestion.value);
+        } else {
+          onNeighborhoodChange(option.suggestion.value);
+          onSearchChange('');
+        }
+        break;
+      case 'cuisine':
+        if (onSelectCuisineSuggestion) {
+          onSelectCuisineSuggestion(option.suggestion.value);
+        } else {
+          onCuisineChange(option.suggestion.value);
+          onSearchChange('');
+        }
+        break;
+      case 'tag':
+        if (onSelectTagSuggestion) {
+          onSelectTagSuggestion(option.suggestion.value);
+        } else {
+          onSearchChange(option.suggestion.value);
+        }
+        break;
+    }
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      if (hasQuery || recentSearches.length > 0) {
+        e.preventDefault();
+        if (!isOpen) {
+          setIsOpen(true);
+          setActiveIndex(flatOptions.length > 0 ? 0 : -1);
+        } else if (flatOptions.length > 0) {
+          setActiveIndex((prev) => (prev < 0 || prev >= flatOptions.length - 1 ? 0 : prev + 1));
+        }
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      if (hasQuery || recentSearches.length > 0) {
+        e.preventDefault();
+        if (!isOpen) {
+          setIsOpen(true);
+          setActiveIndex(flatOptions.length > 0 ? flatOptions.length - 1 : -1);
+        } else if (flatOptions.length > 0) {
+          setActiveIndex((prev) => (prev <= 0 ? flatOptions.length - 1 : prev - 1));
+        }
+      }
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      if (isPopoverVisible && safeActiveIndex >= 0) {
+        e.preventDefault();
+        handleSelectOption(flatOptions[safeActiveIndex]);
+      } else if (hasQuery) {
+        onSubmitSearch?.(trimmedQuery);
+        closePopover();
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (isPopoverVisible) {
+        e.preventDefault();
+        closePopover();
+      }
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      closePopover();
+    }
+  };
 
   const handleReset = () => {
+    closePopover();
     searchInputRef.current?.focus();
     if (onResetFilters) {
       onResetFilters();
@@ -65,6 +274,12 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   const selectBase =
     'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
 
+  const hasAnySuggestions =
+    suggestions.venues.length > 0 ||
+    suggestions.neighborhoods.length > 0 ||
+    suggestions.cuisines.length > 0 ||
+    suggestions.tags.length > 0;
+
   return (
     <search
       aria-label="Search and filter spots"
@@ -73,16 +288,44 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       <div className="max-w-2xl mx-auto space-y-2">
         {/* Row 1: Search + Open Now + Sort */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[140px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
+          <div
+            ref={searchContainerRef}
+            className="relative flex-1 min-w-[140px]"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                closePopover();
+              }
+            }}
+          >
+            <Search
+              className={`absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none transition-colors ${
+                isPopoverVisible ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+              aria-hidden="true"
+            />
             <input
               ref={searchInputRef}
               type="text"
+              role="combobox"
               aria-label="Search spot, dish, or neighborhood"
+              aria-expanded={isPopoverVisible}
+              aria-controls={listboxId}
+              aria-activedescendant={activeOptionId}
+              aria-autocomplete="list"
+              autoComplete="off"
               value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
+              onFocus={() => setIsOpen(true)}
+              onClick={() => setIsOpen(true)}
+              onChange={(e) => {
+                onSearchChange(e.target.value);
+                setIsOpen(true);
+                setActiveIndex(-1);
+              }}
+              onKeyDown={handleInputKeyDown}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className={`w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-400 ${
+                isPopoverVisible ? 'border-emerald-500/80' : ''
+              }`}
             />
             {searchQuery && (
               <button
@@ -90,12 +333,291 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 onClick={() => {
                   searchInputRef.current?.focus();
                   onSearchChange('');
+                  setActiveIndex(-1);
                 }}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-6 min-h-6 inline-flex items-center justify-center text-slate-400 hover:text-white p-0.5 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+            )}
+
+            {isPopoverVisible && (
+              <div
+                id={listboxId}
+                role="listbox"
+                aria-label="Search suggestions"
+                className="absolute left-0 top-full z-50 mt-2 w-[calc(100vw-2rem)] sm:w-full max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-700/80 bg-[#111827] shadow-2xl shadow-black/80"
+              >
+                <div className="max-h-[min(65vh,26rem)] overflow-y-auto divide-y divide-slate-800/90">
+                  {!hasQuery ? (
+                    <div className="py-2">
+                      <div className="mb-1.5 flex items-center justify-between px-3.5">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Recent Searches
+                        </span>
+                        {onClearRecentSearches && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              onClearRecentSearches();
+                              closePopover();
+                            }}
+                            className="text-[11px] font-medium text-slate-400 transition hover:text-slate-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded px-1"
+                          >
+                            Clear all
+                          </button>
+                        )}
+                      </div>
+                      <div>
+                        {flatOptions.map((option) => {
+                          if (option.kind !== 'recent') return null;
+                          const idx = optionIndexById.get(option.id) ?? -1;
+                          const isActive = idx === safeActiveIndex;
+                          return (
+                            <div
+                              key={option.id}
+                              className={`flex items-center justify-between gap-2 border-l-2 pr-2 transition ${
+                                isActive
+                                  ? 'border-emerald-400 bg-slate-800/75'
+                                  : 'border-transparent hover:bg-slate-800/50'
+                              }`}
+                            >
+                              <button
+                                id={option.id}
+                                role="option"
+                                aria-selected={isActive}
+                                type="button"
+                                tabIndex={-1}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(idx)}
+                                onClick={() => handleSelectOption(option)}
+                                className="flex min-w-0 flex-1 items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-200 cursor-pointer"
+                              >
+                                <History className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                <span className="truncate">{option.term}</span>
+                              </button>
+                              {onRemoveRecentSearch && (
+                                <button
+                                  type="button"
+                                  tabIndex={-1}
+                                  aria-label={`Remove ${option.term} from recent searches`}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => {
+                                    onRemoveRecentSearch(option.term);
+                                    setActiveIndex(-1);
+                                  }}
+                                  className="min-w-6 min-h-6 inline-flex shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700/70 hover:text-slate-200 transition cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : hasAnySuggestions ? (
+                    <>
+                      {suggestions.venues.length > 0 && (
+                        <div className="py-2">
+                          <div className="px-3.5 pb-1.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Top Matching Venues
+                            </span>
+                          </div>
+                          {suggestions.venues.map((venueSuggestion) => {
+                            const optId = `${listboxId}-venue-${venueSuggestion.id}`;
+                            const idx = optionIndexById.get(optId) ?? -1;
+                            const isActive = idx === safeActiveIndex;
+                            const option = flatOptions[idx];
+                            return (
+                              <button
+                                key={optId}
+                                id={optId}
+                                role="option"
+                                aria-selected={isActive}
+                                type="button"
+                                tabIndex={-1}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(idx)}
+                                onClick={() => option && handleSelectOption(option)}
+                                className={`flex w-full items-center justify-between gap-2.5 border-l-2 px-3.5 py-2 text-left transition cursor-pointer ${
+                                  isActive
+                                    ? 'border-emerald-400 bg-slate-800/75'
+                                    : 'border-transparent hover:bg-slate-800/50'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className={`font-display text-lg leading-tight truncate ${
+                                      isActive ? 'text-white' : 'text-slate-100'
+                                    }`}
+                                  >
+                                    {venueSuggestion.venue.name}
+                                  </div>
+                                  <div className="mt-0.5 text-xs text-slate-400 truncate">
+                                    {venueSuggestion.neighborhood} · {venueSuggestion.cuisine}
+                                    {venueSuggestion.venue.priceRange
+                                      ? ` · ${venueSuggestion.venue.priceRange}`
+                                      : ''}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {venueSuggestion.rewardLabel && (
+                                    <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300 tabular-nums whitespace-nowrap">
+                                      {venueSuggestion.rewardLabel}
+                                    </span>
+                                  )}
+                                  <ChevronRight
+                                    className={`h-4 w-4 shrink-0 transition-opacity ${
+                                      isActive ? 'text-slate-300 opacity-100' : 'text-slate-500 opacity-60'
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {suggestions.neighborhoods.length > 0 && (
+                        <div className="py-2">
+                          <div className="px-3.5 pb-1.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Neighborhoods
+                            </span>
+                          </div>
+                          {suggestions.neighborhoods.map((areaSuggestion, i) => {
+                            const optId = `${listboxId}-area-${i}`;
+                            const idx = optionIndexById.get(optId) ?? -1;
+                            const isActive = idx === safeActiveIndex;
+                            const option = flatOptions[idx];
+                            return (
+                              <button
+                                key={optId}
+                                id={optId}
+                                role="option"
+                                aria-selected={isActive}
+                                type="button"
+                                tabIndex={-1}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(idx)}
+                                onClick={() => option && handleSelectOption(option)}
+                                className={`flex w-full items-center justify-between gap-2 border-l-2 px-3.5 py-1.5 text-left text-xs transition cursor-pointer ${
+                                  isActive
+                                    ? 'border-emerald-400 bg-slate-800/75'
+                                    : 'border-transparent hover:bg-slate-800/50'
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-2 font-medium text-slate-200">
+                                  <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                  <span className="truncate">{areaSuggestion.label}</span>
+                                </span>
+                                <span className="shrink-0 text-[11px] text-slate-400">Filter area</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {suggestions.cuisines.length > 0 && (
+                        <div className="py-2">
+                          <div className="px-3.5 pb-1.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Cuisines
+                            </span>
+                          </div>
+                          {suggestions.cuisines.map((cuisineSuggestion, i) => {
+                            const optId = `${listboxId}-cuisine-${i}`;
+                            const idx = optionIndexById.get(optId) ?? -1;
+                            const isActive = idx === safeActiveIndex;
+                            const option = flatOptions[idx];
+                            return (
+                              <button
+                                key={optId}
+                                id={optId}
+                                role="option"
+                                aria-selected={isActive}
+                                type="button"
+                                tabIndex={-1}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(idx)}
+                                onClick={() => option && handleSelectOption(option)}
+                                className={`flex w-full items-center justify-between gap-2 border-l-2 px-3.5 py-1.5 text-left text-xs transition cursor-pointer ${
+                                  isActive
+                                    ? 'border-emerald-400 bg-slate-800/75'
+                                    : 'border-transparent hover:bg-slate-800/50'
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-2 font-medium text-slate-200">
+                                  <Utensils className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                  <span className="truncate">{cuisineSuggestion.label}</span>
+                                </span>
+                                <span className="shrink-0 text-[11px] text-slate-400">Filter cuisine</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {suggestions.tags.length > 0 && (
+                        <div className="py-2">
+                          <div className="px-3.5 pb-1.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Tags
+                            </span>
+                          </div>
+                          {suggestions.tags.map((tagSuggestion, i) => {
+                            const optId = `${listboxId}-tag-${i}`;
+                            const idx = optionIndexById.get(optId) ?? -1;
+                            const isActive = idx === safeActiveIndex;
+                            const option = flatOptions[idx];
+                            return (
+                              <button
+                                key={optId}
+                                id={optId}
+                                role="option"
+                                aria-selected={isActive}
+                                type="button"
+                                tabIndex={-1}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(idx)}
+                                onClick={() => option && handleSelectOption(option)}
+                                className={`flex w-full items-center justify-between gap-2 border-l-2 px-3.5 py-1.5 text-left text-xs transition cursor-pointer ${
+                                  isActive
+                                    ? 'border-emerald-400 bg-slate-800/75'
+                                    : 'border-transparent hover:bg-slate-800/50'
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-2 font-medium text-slate-200">
+                                  <Tag className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                  <span className="truncate">{tagSuggestion.label}</span>
+                                </span>
+                                <span className="shrink-0 text-[11px] text-slate-400">Search tag</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="px-3.5 py-4 text-center">
+                      <p className="text-xs font-medium text-slate-200 truncate">
+                        No matches for &ldquo;{trimmedQuery}&rdquo;
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Try a different restaurant name, neighborhood, cuisine, or tag.
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <div className="border-t border-slate-800/90 bg-[#0d131f] px-3.5 py-1.5 text-[11px] text-slate-400">
+                  ↑↓ Navigate · Enter Select · Esc Close
+                </div>
+              </div>
             )}
           </div>
 
