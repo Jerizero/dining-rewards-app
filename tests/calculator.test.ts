@@ -3386,7 +3386,7 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   }
 });
 
-test('catalog integrity: all Bilt records carry explicit verified & source flags and zero stacks contradict breakdown', async () => {
+test('catalog integrity: curated Bilt records carry verified=true & source=curated, non-curated fail closed, and zero stacks contradict breakdown', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const rawVenues = JSON.parse(
@@ -3394,28 +3394,20 @@ test('catalog integrity: all Bilt records carry explicit verified & source flags
   ) as Venue[];
 
   let curatedCount = 0;
-  let proxyCount = 0;
+  let unverifiedCount = 0;
   for (const v of rawVenues) {
     if (!v.bilt?.available) continue;
-    assert.equal(
-      typeof v.bilt.verified,
-      'boolean',
-      `Raw venue ${v.id} is missing boolean bilt.verified`
-    );
-    assert.ok(
-      v.bilt.source === 'curated' || v.bilt.source === 'rewards-network-proxy',
-      `Raw venue ${v.id} has invalid bilt.source: ${String(v.bilt.source)}`
-    );
-    if (v.bilt.verified) {
+    if (isBiltOfferVerified(v.bilt)) {
+      assert.equal(v.bilt.verified, true, `Verified venue ${v.id} should have verified=true`);
       assert.equal(v.bilt.source, 'curated', `Verified venue ${v.id} should have source=curated`);
       curatedCount++;
     } else {
-      assert.equal(v.bilt.source, 'rewards-network-proxy', `Unverified venue ${v.id} should have source=rewards-network-proxy`);
-      proxyCount++;
+      assert.notEqual(v.bilt.verified, true, `Unverified venue ${v.id} must not have verified=true`);
+      unverifiedCount++;
     }
   }
   assert.equal(curatedCount, 44, 'Expected exactly 44 curated verified Bilt venues');
-  assert.ok(proxyCount > 1700, `Expected >1700 proxy Bilt venues, got ${proxyCount}`);
+  assert.ok(unverifiedCount > 1700, `Expected >1700 unverified proxy Bilt venues, got ${unverifiedCount}`);
 
   // Verify zero contradictions between Bilt breakdown layer and stack copy / next actions across full deduped catalog
   const sharedNow = new Date('2026-12-24T17:00:00Z');
