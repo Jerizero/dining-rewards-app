@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
-import type { SortMode } from '../src/types';
-import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
+import type { DiningProgram, SortMode } from '../src/types';
+import { ALL_DINING_PROGRAMS, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 
 function renderFilterBar(
   root: ReturnType<typeof createRoot>,
@@ -200,6 +200,97 @@ describe('FilterBar cuisine and rewards program options', () => {
         'Blackbird',
         'Resy Rewards',
       ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('toggles dining programs via Programs (M/5) popover without resetting filters and keeps Reset scoped to feed filters', async () => {
+    let openedModal = 0;
+    function Wrapper() {
+      const [search, setSearch] = useState('pasta');
+      const [programs, setPrograms] = useState<DiningProgram[]>([...ALL_DINING_PROGRAMS]);
+      return (
+        <FilterBar
+          searchQuery={search}
+          onSearchChange={setSearch}
+          selectedCuisine="All"
+          onCuisineChange={() => {}}
+          selectedNeighborhood="All"
+          onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
+          openNowOnly={false}
+          onToggleOpenNow={() => {}}
+          platformFilter="all"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+          enabledPrograms={new Set<DiningProgram>(programs)}
+          onToggleProgram={(program) =>
+            setPrograms((prev) =>
+              prev.includes(program) ? prev.filter((p) => p !== program) : [...prev, program]
+            )
+          }
+          onOpenProgramsModal={() => {
+            openedModal += 1;
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Wrapper />));
+
+      const trigger = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Programs (5/5)')
+      );
+      assert.ok(trigger, 'Programs (5/5) quick-toggle trigger renders');
+      assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+      await act(async () => trigger.click());
+      assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+      const popover = container.querySelector('#filterbar-programs-popover');
+      assert.ok(popover, 'programs popover renders');
+
+      const toggles = Array.from(popover.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'));
+      assert.equal(toggles.length, 5);
+      await act(async () => toggles[0].click());
+      assert.equal(toggles[0].getAttribute('aria-pressed'), 'false');
+      assert.ok(trigger.textContent?.includes('Programs (4/5)'), 'count updates live to 4/5');
+      assert.equal(
+        container.querySelector<HTMLInputElement>('input[type="text"]')?.value,
+        'pasta',
+        'toggling a program preserves active search query'
+      );
+
+      // Escape closes popover and restores focus to trigger
+      await act(async () => {
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(container.querySelector('#filterbar-programs-popover'), null);
+      assert.equal(document.activeElement, trigger);
+
+      // Reset clears search filter without wiping saved dining programs
+      const resetBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Reset')
+      );
+      assert.ok(resetBtn, 'Reset button renders when search is active');
+      await act(async () => resetBtn.click());
+      assert.equal(container.querySelector<HTMLInputElement>('input[type="text"]')?.value, '');
+      assert.ok(trigger.textContent?.includes('Programs (4/5)'), 'Reset never wipes saved program memberships');
+
+      // Reopen popover and jump to Wallet Programs tab
+      await act(async () => trigger.click());
+      const manageBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('#filterbar-programs-popover button')
+      ).find((b) => b.textContent?.includes('Manage in Wallet'));
+      assert.ok(manageBtn, 'Manage in Wallet link renders');
+      await act(async () => manageBtn.click());
+      assert.equal(openedModal, 1);
     } finally {
       await act(async () => root.unmount());
       container.remove();

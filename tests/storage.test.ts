@@ -14,10 +14,12 @@ import {
   getSavedPrograms,
   hideVenue,
   isWalletConfirmed,
+  loadEnabledPrograms,
   loadViewState,
   markWalletConfirmed,
   resetHiddenVenues,
   saveCards,
+  saveEnabledPrograms,
   savePrograms,
   unhideVenue,
 } from '../src/utils/storage';
@@ -142,8 +144,13 @@ describe('storage hidden venue helpers', () => {
     }
 
     savePrograms(['Bilt']);
+    assert.equal(isWalletConfirmed(), true);
+    assert.deepEqual(loadEnabledPrograms(), ['Bilt']);
+    saveEnabledPrograms(['Seated', 'Blackbird']);
+    assert.deepEqual(loadEnabledPrograms(), ['Seated', 'Blackbird']);
     clearAppStorage();
     assert.equal(mem.getItem(PROGRAMS_STORAGE_KEY), null);
+    assert.equal(isWalletConfirmed(), false);
     assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
 
     Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage({ throwOnSet: true }), configurable: true, writable: true });

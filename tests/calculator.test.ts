@@ -10,6 +10,7 @@ import {
   formatDistance,
   calculateBestStack,
   calculateRankedStacks,
+  calculateUnenrolledUpside,
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
@@ -2760,6 +2761,70 @@ test('calculateRankedStacks gates programs by enabledPrograms, suppresses Bilt &
   assert.equal(noneEnabledRentDay[0].primaryPlatform, 'Direct Card');
   assert.equal(noneEnabledRentDay[0].recommendedCard, 'Bilt');
   assert.equal(noneEnabledRentDay[0].rawPercentValue, 10.8);
+});
+
+test('calculateRankedStacks array enabledPrograms and calculateUnenrolledUpside concrete math', () => {
+  const venue: Venue = {
+    ...baseVenue,
+    id: 'v-upside-math',
+    inKind: { available: true, bonusPercentage: 25 },
+    seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+
+  // Disabling inKind ranks Seated #1 (20% + 8% + 5% Bilt = 33%)
+  const withoutInKind = calculateRankedStacks(venue, cards, false, {
+    enabledPrograms: ['Seated', 'Bilt'],
+  });
+  assert.equal(withoutInKind[0].primaryPlatform, 'Seated');
+  assert.equal(withoutInKind[0].rawPercentValue, 33);
+
+  // Disabling Bilt drops Seated to 28% (20% + 8%) with zero Bilt bonus layer in breakdown & details
+  const seatedOnly = calculateRankedStacks(venue, cards, false, {
+    enabledPrograms: ['Seated'],
+  });
+  assert.equal(seatedOnly[0].primaryPlatform, 'Seated');
+  assert.equal(seatedOnly[0].rawPercentValue, 28);
+  assert.equal(seatedOnly[0].breakdown?.some((l) => l.label.includes('Bilt')), false);
+  assert.equal(seatedOnly[0].details.some((d) => d.includes('Bilt')), false);
+
+  // Unenrolled upside: inKind 25% (33%) vs Seated 20% (28% without Bilt) -> +5% with inKind
+  const upside = calculateUnenrolledUpside(venue, cards, false, seatedOnly[0], {
+    enabledPrograms: ['Seated'],
+  });
+  assert.ok(upside, 'expected unenrolled upside when inKind beats enrolled Seated');
+  assert.equal(upside.program, 'inKind');
+  assert.equal(upside.deltaPct, 5);
+  assert.equal(upside.stack.rawPercentValue, 33);
+
+  // Blackbird 500 $FLY (5%) + Bilt 3x (5% rounded) + Amex Gold (8%) = 18%, disabled Bilt = 13%
+  const bbVenue: Venue = {
+    ...baseVenue,
+    id: 'v-bb-bilt',
+    blackbird: { available: true, flyEarn: 500 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const bbWithBilt = calculateRankedStacks(bbVenue, cards, false, {
+    enabledPrograms: ['Blackbird', 'Bilt'],
+  });
+  assert.equal(bbWithBilt[0].primaryPlatform, 'Blackbird');
+  assert.equal(bbWithBilt[0].rawPercentValue, 18);
+  const bbNoBilt = calculateRankedStacks(bbVenue, cards, false, {
+    enabledPrograms: ['Blackbird'],
+  });
+  assert.equal(bbNoBilt[0].primaryPlatform, 'Blackbird');
+  assert.equal(bbNoBilt[0].rawPercentValue, 13);
+  const bbUpside = calculateUnenrolledUpside(bbVenue, cards, false, bbNoBilt[0], {
+    enabledPrograms: ['Blackbird'],
+  });
+  assert.equal(bbUpside?.program, 'Bilt');
+  assert.equal(bbUpside?.deltaPct, 5);
+
+  // All enabled -> undefined upside
+  assert.equal(
+    calculateUnenrolledUpside(venue, cards, false, calculateRankedStacks(venue, cards, false)[0]),
+    undefined
+  );
 });
 
 test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {

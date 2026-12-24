@@ -12,7 +12,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, DiningProgram, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, calculateUnenrolledUpside, prepareWalletContext, selectScopedStack, getPlatformDisplayName, type UnenrolledUpside } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -128,6 +128,7 @@ export const App: React.FC = () => {
   const [enabledPrograms, setEnabledPrograms] = useState<DiningProgram[]>(() => getSavedPrograms());
   const enabledProgramSet = useMemo(() => new Set<DiningProgram>(enabledPrograms), [enabledPrograms]);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletInitialTab, setWalletInitialTab] = useState<'cards' | 'programs' | 'valuations'>('cards');
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
   const activeCards = useMemo(
@@ -559,15 +560,33 @@ export const App: React.FC = () => {
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
-  const venueRankedStacks = useMemo(() => {
+  const handleOpenWalletModal = useCallback(() => {
+    setWalletInitialTab('cards');
+    setIsWalletOpen(true);
+  }, []);
+
+  const handleOpenProgramsModal = useCallback(() => {
+    setDetailVenue(null);
+    setWalletInitialTab('programs');
+    setIsWalletOpen(true);
+  }, []);
+
+  const { venueRankedStacks, venueUnenrolledUpsides } = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
     const options = { now: passNow, walletContext, enabledPrograms: enabledProgramSet };
     const stacks = new Map<string, Recommendation[]>();
+    const upsides = new Map<string, UnenrolledUpside>();
+    const checkUpside = enabledProgramSet.size < ALL_DINING_PROGRAMS.length;
     for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
+      const ranked = calculateRankedStacks(venue, cards, isRentDay, valuations, options);
+      stacks.set(venue.id, ranked);
+      if (checkUpside) {
+        const upside = calculateUnenrolledUpside(venue, cards, isRentDay, ranked[0], options);
+        if (upside) upsides.set(venue.id, upside);
+      }
     }
-    return stacks;
+    return { venueRankedStacks: stacks, venueUnenrolledUpsides: upsides };
   }, [cards, isRentDay, valuations, enabledProgramSet]);
 
   // Filtered & Sorted Venues
@@ -746,7 +765,7 @@ export const App: React.FC = () => {
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => setIsModalOpen(true)}
-          onOpenWalletModal={() => setIsWalletOpen(true)}
+          onOpenWalletModal={handleOpenWalletModal}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
           activeCardCount={activeCardCount}
           hasBiltCard={hasBiltCard}
@@ -770,6 +789,9 @@ export const App: React.FC = () => {
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          enabledPrograms={enabledProgramSet}
+          onToggleProgram={handleToggleProgram}
+          onOpenProgramsModal={handleOpenProgramsModal}
         />
       </div>
 
@@ -783,7 +805,7 @@ export const App: React.FC = () => {
         {!walletConfirmed && (
           <WalletOnboardingBanner
             cards={activeCards}
-            onCustomize={() => setIsWalletOpen(true)}
+            onCustomize={handleOpenWalletModal}
             onConfirmDefaults={handleConfirmWalletDefaults}
           />
         )}
@@ -872,10 +894,12 @@ export const App: React.FC = () => {
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
+                unenrolledUpside={venueUnenrolledUpsides.get(venue.id)}
                 isOpen={isOpen}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
+                onOpenPrograms={handleOpenProgramsModal}
               />
             ))}
 
@@ -922,6 +946,8 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         enabledPrograms={enabledProgramSet}
+        unenrolledUpside={detailVenue ? venueUnenrolledUpsides.get(detailVenue.id) : undefined}
+        onOpenPrograms={handleOpenProgramsModal}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal
@@ -942,6 +968,7 @@ export const App: React.FC = () => {
         onToggleCard={handleToggleCard}
         enabledPrograms={enabledProgramSet}
         onToggleProgram={handleToggleProgram}
+        initialTab={walletInitialTab}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}

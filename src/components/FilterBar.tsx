@@ -1,8 +1,8 @@
-import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
-import { CuisineType, Neighborhood, SortMode } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, Check, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { CuisineType, DiningProgram, Neighborhood, SortMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
-import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
+import { ALL_DINING_PROGRAMS, VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 
 interface FilterBarProps {
   searchQuery: string;
@@ -20,6 +20,9 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
+  onToggleProgram?: (program: DiningProgram) => void;
+  onOpenProgramsModal?: () => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -38,8 +41,40 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   locationLoading = false,
   onResetFilters,
+  enabledPrograms,
+  onToggleProgram,
+  onOpenProgramsModal,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const programsContainerRef = useRef<HTMLDivElement>(null);
+  const programsTriggerRef = useRef<HTMLButtonElement>(null);
+  const [programsOpen, setProgramsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!programsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setProgramsOpen(false);
+        programsTriggerRef.current?.focus();
+      }
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        programsContainerRef.current &&
+        e.target instanceof Node &&
+        !programsContainerRef.current.contains(e.target)
+      ) {
+        setProgramsOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [programsOpen]);
 
   const handleReset = () => {
     searchInputRef.current?.focus();
@@ -191,6 +226,87 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
+
+          {enabledPrograms && onToggleProgram && (
+            <div ref={programsContainerRef} className="relative w-full sm:w-auto">
+              <button
+                ref={programsTriggerRef}
+                type="button"
+                aria-expanded={programsOpen}
+                aria-haspopup="true"
+                aria-controls="filterbar-programs-popover"
+                onClick={() => setProgramsOpen((prev) => !prev)}
+                className={`w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  enabledPrograms.size < ALL_DINING_PROGRAMS.length
+                    ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                    : 'bg-[#141923] text-slate-200 hover:text-white'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <span>Programs ({enabledPrograms.size}/{ALL_DINING_PROGRAMS.length})</span>
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${programsOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {programsOpen && (
+                <div
+                  id="filterbar-programs-popover"
+                  role="region"
+                  aria-label="Enrolled dining programs"
+                  className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 z-50 w-60 max-w-[calc(100vw-2rem)] rounded-xl bg-zinc-900 border border-slate-700/90 shadow-2xl p-2 space-y-1"
+                >
+                  <p className="px-2 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    My dining programs
+                  </p>
+                  {ALL_DINING_PROGRAMS.map((program) => {
+                    const isEnabled = enabledPrograms.has(program);
+                    return (
+                      <button
+                        key={program}
+                        type="button"
+                        aria-pressed={isEnabled}
+                        onClick={() => onToggleProgram(program)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                          isEnabled
+                            ? 'bg-zinc-800/90 text-white hover:bg-zinc-800'
+                            : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+                        }`}
+                      >
+                        <span>{getPlatformDisplayName(program)}</span>
+                        <span
+                          aria-hidden="true"
+                          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                            isEnabled
+                              ? 'bg-blue-600 border-blue-500 text-white'
+                              : 'bg-zinc-950 border-zinc-700 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {onOpenProgramsModal && (
+                    <div className="pt-1 mt-1 border-t border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProgramsOpen(false);
+                          onOpenProgramsModal();
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-sky-300 hover:text-sky-200 hover:bg-zinc-800/70 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      >
+                        Manage in Wallet...
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {hasActiveFilters && (
             <button

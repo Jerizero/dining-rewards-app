@@ -269,6 +269,111 @@ describe('WalletModal dining programs tab and VenueDetailModal ranking', () => {
       container.remove();
     }
   });
+
+  it('supports WalletModal initialTab="programs" and arrow-key tab navigation', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal isOpen={true} initialTab="programs" onClose={() => {}} cards={sampleCards} onToggleCard={() => {}} enabledPrograms={new Set<DiningProgram>(['Seated', 'Bilt'])} onToggleProgram={() => {}} />
+        )
+      );
+      const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      assert.equal(tabs[1].getAttribute('aria-selected'), 'true', 'opens directly on Programs tab');
+      await act(async () => {
+        tabs[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      });
+      assert.equal(tabs[2].getAttribute('aria-selected'), 'true', 'ArrowRight moves to Point Values tab');
+      await act(async () => {
+        tabs[2].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      });
+      assert.equal(tabs[1].getAttribute('aria-selected'), 'true', 'ArrowLeft returns to Programs tab');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders VenueCard and VenueDetailModal unenrolled upside cues and omits disabled program actions', async () => {
+    const multiVenue: Venue = {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 25 },
+      seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+    let openProgramsCalls = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={multiVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            unenrolledUpside={{
+              program: 'inKind',
+              deltaPct: 5,
+              stack: {
+                primaryPlatform: 'inKind',
+                headline: 'Save 25% upfront with inKind',
+                directive: 'Pay in-app with inKind',
+                effectiveValue: '~33% back',
+                rawPercentValue: 33,
+                recommendedCard: 'Amex Gold',
+                details: [],
+                warnings: [],
+                conflicts: [],
+                freshness: 'fresh',
+              },
+            }}
+            onHideVenue={() => {}}
+            onOpenPrograms={() => {
+              openProgramsCalls += 1;
+            }}
+          />
+        )
+      );
+      assert.match(container.textContent ?? '', /Unlock \+5% with inKind/);
+      const cardProgramsBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Programs'
+      );
+      assert.ok(cardProgramsBtn, 'VenueCard Programs quick link renders');
+      await act(async () => cardProgramsBtn.click());
+      assert.equal(openProgramsCalls, 1);
+
+      await act(async () =>
+        root.render(
+          <VenueDetailModal
+            venue={multiVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            enabledPrograms={new Set<DiningProgram>(['Seated'])}
+            onOpenPrograms={() => {
+              openProgramsCalls += 1;
+            }}
+            onClose={() => {}}
+          />
+        )
+      );
+      const detailText = container.textContent ?? '';
+      assert.match(detailText, /Available if enrolled:\s*\+5% with inKind/);
+      assert.equal(detailText.includes('Pay with the inKind app'), false, 'disabled inKind action omitted');
+      assert.equal(detailText.includes('Bilt Dining bonus'), false, 'disabled Bilt action omitted');
+      const manageBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Manage programs'
+      );
+      assert.ok(manageBtn, 'VenueDetailModal Manage programs button renders');
+      await act(async () => manageBtn.click());
+      assert.equal(openProgramsCalls, 2);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('VenueCard', () => {

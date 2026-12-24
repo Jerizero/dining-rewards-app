@@ -485,6 +485,9 @@ export function savePrograms(programs: readonly DiningProgram[]): void {
   }
 }
 
+export const loadEnabledPrograms = getSavedPrograms;
+export const saveEnabledPrograms = savePrograms;
+
 export function isWalletConfirmed(): boolean {
   try {
     return (

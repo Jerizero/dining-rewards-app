@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, type UnenrolledUpside } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -26,10 +26,12 @@ interface VenueCardProps {
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
+  unenrolledUpside?: UnenrolledUpside;
   isOpen?: boolean;
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
+  onOpenPrograms?: () => void;
   asOf?: string | Date;
   now?: Date;
 }
@@ -42,10 +44,12 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   distance,
   stack: precomputedStack,
   higherOverallStack,
+  unenrolledUpside,
   isOpen,
   onHideVenue,
   onFlagVenue,
   onShowDetails,
+  onOpenPrograms,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -280,6 +284,31 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {detailsButtonLabel}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Compact unenrolled upside cue when a disabled program beats the enrolled #1 stack */}
+        {unenrolledUpside && freshness !== 'hidden' && (
+          <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap text-[11px]">
+            <span className="text-slate-400">
+              Unlock{' '}
+              <strong className="text-sky-300 font-semibold tabular-nums">
+                +{formatPercent(unenrolledUpside.deltaPct)}%
+              </strong>{' '}
+              with{' '}
+              <strong className="text-slate-200 font-semibold">
+                {getPlatformDisplayName(unenrolledUpside.program)}
+              </strong>
+            </span>
+            {onOpenPrograms && (
+              <button
+                type="button"
+                onClick={onOpenPrograms}
+                className="inline-flex items-center gap-1 font-semibold text-sky-200 hover:text-white min-h-6 min-w-6 px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                Programs
               </button>
             )}
           </div>
