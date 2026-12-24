@@ -131,9 +131,7 @@ export function venueNextActions(
     out.push({
       program: 'Seated',
       kind: 'program',
-      action: seatedRequiresBooking
-        ? `Book through the Seated app and pay with a linked card to earn ${rateText} back on the check.`
-        : `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
+      action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
       exclusivityGroup: 'card-linked',
       ...(conflicts.length > 0 ? { conflictsWith: conflicts } : {}),
       ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}),

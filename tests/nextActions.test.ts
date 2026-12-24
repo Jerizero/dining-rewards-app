@@ -477,7 +477,7 @@ test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card und
   assert.doesNotMatch(customBiltAction, /American Express Gold/);
 });
 
-test('venueNextActions emits Seated booking copy and conflictNote without bookingUrl while keeping Book out of conflictsWith', () => {
+test('venueNextActions emits Seated booking conflictNote without bookingUrl while keeping Book out of conflictsWith', () => {
   const now = new Date(`${CATALOG_AS_OF}T12:00:00Z`);
   const opts = { asOf: CATALOG_AS_OF, now };
 
@@ -488,8 +488,7 @@ test('venueNextActions emits Seated booking copy and conflictNote without bookin
   } as unknown as Venue;
   const seatedOnlyActions = venueNextActions(seatedOnlyBooking, 'https://maps.example.com', opts);
   const seatedOnly = seatedOnlyActions.find((a) => a.program === 'Seated')!;
-  assert.match(seatedOnly.action, /Book through the Seated app and pay with a linked card to earn 15% back/i);
-  assert.doesNotMatch(seatedOnly.action, /activate this restaurant for the month/i);
+  assert.match(seatedOnly.action, /activate this restaurant for the month in Seated/i);
   assert.equal(seatedOnly.conflictsWith, undefined);
   assert.match(seatedOnly.conflictNote ?? '', /Must book inside Seated/i);
   assert.equal(seatedOnlyActions.find((a) => a.program === 'Book'), undefined);
@@ -501,8 +500,7 @@ test('venueNextActions emits Seated booking copy and conflictNote without bookin
     const actions = venueNextActions(venue, 'https://maps.example.com', opts);
     const seatedAction = actions.find((a) => a.program === 'Seated');
     assert.ok(seatedAction, `${venue.name} should include a Seated action`);
-    assert.match(seatedAction.action, /Book through the Seated app and pay with a linked card/i);
-    assert.doesNotMatch(seatedAction.action, /activate this restaurant for the month/i);
+    assert.match(seatedAction.action, /activate this restaurant for the month in Seated/i);
     assert.deepEqual(seatedAction.conflictsWith, ['inKind']);
     assert.match(seatedAction.conflictNote ?? '', /Must book inside Seated/i);
     assert.equal(actions.find((a) => a.program === 'Book'), undefined);
