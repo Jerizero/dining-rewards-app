@@ -12,7 +12,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, calculateScopedRewardScore, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -537,16 +537,31 @@ export const App: React.FC = () => {
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
-  const venueRankedStacks = useMemo(() => {
+  const stackContext = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext };
-    const stacks = new Map<string, Recommendation[]>();
-    for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
-    }
-    return stacks;
+    return {
+      options: { now: passNow, walletContext },
+      rankedStacksCache: new Map<string, Recommendation[]>(),
+    };
   }, [cards, isRentDay, valuations]);
+
+  const getRankedStacks = useCallback(
+    (venue: Venue): Recommendation[] => {
+      const cached = stackContext.rankedStacksCache.get(venue.id);
+      if (cached) return cached;
+      const computed = calculateRankedStacks(
+        venue,
+        cards,
+        isRentDay,
+        valuations,
+        stackContext.options
+      );
+      stackContext.rankedStacksCache.set(venue.id, computed);
+      return computed;
+    },
+    [stackContext, cards, isRentDay, valuations]
+  );
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -560,8 +575,7 @@ export const App: React.FC = () => {
     const result: Array<{
       venue: Venue;
       distance: number | undefined;
-      stack: Recommendation;
-      higherOverallStack?: Recommendation;
+      score: number;
       isOpen: boolean;
     }> = [];
 
@@ -584,9 +598,15 @@ export const App: React.FC = () => {
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
         : undefined;
-      const rankedStacks = venueRankedStacks.get(venue.id)!;
-      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
-      result.push({ venue, distance, stack, higherOverallStack, isOpen });
+      const score = calculateScopedRewardScore(
+        venue,
+        cards,
+        isRentDay,
+        platformFilter,
+        valuations,
+        stackContext.options
+      );
+      result.push({ venue, distance, score, isOpen });
     }
 
     // Sorting
@@ -596,7 +616,7 @@ export const App: React.FC = () => {
           return a.distance - b.distance;
         }
       }
-      return b.stack.rawPercentValue - a.stack.rawPercentValue;
+      return b.score - a.score;
     });
 
     return result;
@@ -608,7 +628,10 @@ export const App: React.FC = () => {
     platformFilter,
     deferredSearchQuery,
     userLocation,
-    venueRankedStacks,
+    stackContext,
+    cards,
+    isRentDay,
+    valuations,
     effectiveSortMode,
     now,
   ]);
@@ -640,8 +663,15 @@ export const App: React.FC = () => {
   ]);
 
   const visibleVenues = useMemo(
-    () => filteredVenues.slice(0, visibleCount),
-    [filteredVenues, visibleCount]
+    () =>
+      filteredVenues.slice(0, visibleCount).map(({ venue, distance, isOpen }) => {
+        const { stack, higherOverallStack } = selectScopedStack(
+          getRankedStacks(venue),
+          platformFilter
+        );
+        return { venue, distance, stack, higherOverallStack, isOpen };
+      }),
+    [filteredVenues, visibleCount, getRankedStacks, platformFilter]
   );
   visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
 
@@ -697,8 +727,8 @@ export const App: React.FC = () => {
 
   const detailRankedStacks = useMemo(() => {
     if (!detailVenue) return undefined;
-    return venueRankedStacks.get(detailVenue.id);
-  }, [detailVenue, venueRankedStacks]);
+    return getRankedStacks(detailVenue);
+  }, [detailVenue, getRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const stickyChromeRef = useRef<HTMLDivElement>(null);
