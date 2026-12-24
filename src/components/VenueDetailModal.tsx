@@ -6,7 +6,9 @@ import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
@@ -57,12 +59,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const programActions = actions.filter((a) => a.kind === 'program');
   const termsLine = venueRewardTermsLine(venue, asOf, now);
 
-  const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = (stack?.conflicts ?? []).filter((c) => c.code === 'inkind-vs-card-linked');
-  const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = (stack?.conflicts ?? []).find(
-    (c) => c.code === 'seated-booking-vs-third-party'
-  );
+  const baseAlerts = extractRewardAlerts(stack);
+  const { inKindConflictTargets } = baseAlerts;
 
   const cardLinkedActions = programActions.filter((a) => a.exclusivityGroup === 'card-linked');
   const inAppExclusiveActions = programActions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
@@ -71,6 +69,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     inKindConflictTargets.length > 0 &&
     cardLinkedActions.length > 0 &&
     inAppExclusiveActions.length > 0;
+  const bestStackAlerts = showGroupedActions
+    ? extractRewardAlerts(stack, { includeInKindConflict: false })
+    : baseAlerts;
 
   const renderActionItem = (a: ProgramAction) => {
     const showRowConflictNote = Boolean(a.conflictNote) && !(showGroupedActions && a.program === 'inKind');
@@ -226,37 +227,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
                 </div>
-                {(capWarnings.length > 0 || Boolean(seatedBookingConflict)) && (
+                {bestStackAlerts.hasAlerts && (
                   <div className="mt-2 pt-2 border-t border-zinc-700/60 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {capWarnings.map((w, idx) => (
-                        <span
-                          key={`${w.code}-${idx}`}
-                          className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300"
-                        >
-                          {w.label}
-                        </span>
-                      ))}
-                      {seatedBookingConflict && (
-                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                          {seatedBookingConflict.label}
-                        </span>
-                      )}
-                    </div>
-                    {capWarnings.map((w, idx) => (
-                      <p key={`${w.code}-${idx}`} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
-                        <span className="font-semibold text-amber-300">
-                          {w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}
-                        </span>
-                        {w.detail}
-                      </p>
-                    ))}
-                    {seatedBookingConflict && (
-                      <p className="text-[11px] text-amber-200/90 leading-relaxed text-pretty">
-                        <span className="font-semibold text-amber-400">Booking Warning: </span>
-                        {seatedBookingConflict.detail}
-                      </p>
-                    )}
+                    <RewardAlertPills pills={bestStackAlerts.pills} />
+                    <RewardAlertDetails details={bestStackAlerts.details} variant="compact" />
                   </div>
                 )}
               </>

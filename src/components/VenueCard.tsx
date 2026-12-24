@@ -16,7 +16,9 @@ import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { CATALOG_AS_OF } from '../data/venues';
+import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueCardProps {
   venue: Venue;
@@ -154,25 +156,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
 
-  const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
-  const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = stack.conflicts.find(
-    (c) => c.code === 'seated-booking-vs-third-party'
-  );
-  const conflictPills: string[] = [];
-  if (inKindConflictTargets.length > 0) {
-    conflictPills.push(`Conflict: inKind forfeits ${inKindConflictTargets.join(' & ')}`);
-  }
-  if (seatedBookingConflict) {
-    conflictPills.push(seatedBookingConflict.label);
-  }
-  const conflictWarningSummary =
-    inKindConflictTargets.length === 2
-      ? 'Pay in-app with inKind OR swipe a linked card for Seated + Bilt.'
-      : inKindConflictTargets.length === 1
-        ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
-        : null;
+  const alerts = extractRewardAlerts(stack);
   const breakdown = stack.breakdown ?? [];
   const stackEquation = formatStackEquation(stack);
   const expandedMarginSummary =
@@ -243,18 +227,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   {stackEquation}
                 </span>
               )}
-              {(capWarnings.length > 0 || conflictPills.length > 0) && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
-                    ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
-                  ].map(({ key, label }) => (
-                    <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                      {label}
-                    </span>
-                  ))}
-                </div>
-              )}
+              <RewardAlertPills pills={alerts.pills} />
             </div>
 
             <span className="text-zinc-400 p-1 shrink-0" aria-hidden="true">
@@ -295,24 +268,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               </span>
             </div>
 
-            {capWarnings.map((w, idx) => (
-              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
-                {w.detail}
-              </p>
-            ))}
-            {conflictWarningSummary && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Conflict Warning: </span>
-                {conflictWarningSummary}
-              </p>
-            )}
-            {seatedBookingConflict && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Booking Warning: </span>
-                {seatedBookingConflict.detail}
-              </p>
-            )}
+            <RewardAlertDetails details={alerts.details} variant="card" />
 
             <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
               {mechanic.desc}
