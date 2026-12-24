@@ -206,7 +206,6 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             type="button"
             onClick={() => setExpanded(!expanded)}
             aria-expanded={expanded}
-            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
             className="w-full min-h-[44px] min-w-[44px] -m-1.5 p-1.5 rounded-lg flex items-start justify-between gap-2.5 text-left hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
@@ -220,42 +219,57 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 >
                   {stack.effectiveValue}
                 </span>
+                {' '}
                 <span className="text-[11px] text-slate-400 font-medium">
                   {mechanic.label}
                 </span>
                 {marginCueLabel && (
-                  <span
-                    className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium tabular-nums ${
-                      stack.isExactTie
-                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                        : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                    }`}
-                  >
-                    {marginCueLabel}
-                  </span>
+                  <>
+                    {' '}
+                    <span
+                      className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+                        stack.isExactTie
+                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                          : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                      }`}
+                    >
+                      {marginCueLabel}
+                    </span>
+                  </>
                 )}
               </div>
+              {' '}
               <span className="text-xs font-semibold text-slate-50 leading-snug">
                 {stack.directive}
               </span>
               {stackEquation && (
-                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug break-words">
-                  {stackEquation}
-                </span>
+                <>
+                  {' '}
+                  <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug break-words">
+                    {stackEquation}
+                  </span>
+                </>
               )}
               {(capWarnings.length > 0 || conflictPills.length > 0) && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
-                    ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
-                  ].map(({ key, label }) => (
-                    <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                      {label}
-                    </span>
-                  ))}
-                </div>
+                <>
+                  {' '}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
+                      ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
+                    ].map(({ key, label }, idx) => (
+                      <React.Fragment key={key}>
+                        {idx > 0 ? ' ' : null}
+                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                          {label}
+                        </span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
+            <span className="sr-only">{`, ${venue.name} reward details`}</span>
 
             <span className="text-zinc-400 p-1 shrink-0" aria-hidden="true">
               {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
