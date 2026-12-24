@@ -5,7 +5,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
-import type { CardProfile, Venue } from '../src/types';
+import { extractRewardAlerts } from '../src/utils/rewardAlerts';
+import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 
 const cards: CardProfile[] = [
@@ -237,6 +238,132 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom Amex Dining/);
         assert.match(text, /up to 9x total on Custom Amex Dining/);
+      }
+    );
+  });
+
+  it('extractRewardAlerts formats single/multi-target conflicts, booking warnings, and filters stale-terms or unknown codes', () => {
+    const empty = extractRewardAlerts(undefined);
+    assert.equal(empty.hasAlerts, false);
+    assert.deepEqual(empty.pills, []);
+    assert.deepEqual(empty.details, []);
+
+    const mkStack = (warnings: Recommendation['warnings'], conflicts: ProgramConflict[]): Recommendation => ({
+      primaryPlatform: 'inKind', headline: 'Pay with inKind', directive: 'Pay in-app',
+      effectiveValue: '20% back', rawPercentValue: 20, recommendedCard: 'American Express Gold',
+      details: [], breakdown: [], warnings, conflicts,
+    });
+    const inKindConflict = (target: string): ProgramConflict => ({
+      code: 'inkind-vs-card-linked', programs: ['inKind', target],
+      label: `Conflict: inKind forfeits ${target}`, detail: `Forfeits ${target}.`,
+    });
+    const bookingConflict: ProgramConflict = {
+      code: 'seated-booking-vs-third-party', programs: ['Seated', 'Book'],
+      label: 'Conflict: Seated requires in-app booking', detail: 'Seated requires booking through the Seated app.',
+    };
+
+    const single = extractRewardAlerts(
+      mkStack(
+        [{ code: 'stale-terms', label: 'Stale', detail: 'Ignored' }, { code: 'offer-cap', label: 'Max $50', detail: 'Cap $50.' }],
+        [inKindConflict('Bilt')]
+      )
+    );
+    assert.equal(single.hasAlerts, true);
+    assert.deepEqual(single.inKindConflictTargets, ['Bilt']);
+    assert.deepEqual(single.pills.map((p) => p.label), ['Max $50', 'Conflict: inKind forfeits Bilt']);
+    assert.equal(single.details[0].label, 'Cap Note: ');
+    assert.equal(single.details[1].label, 'Conflict Warning: ');
+    assert.equal(single.details[1].text, 'Paying in-app with inKind forfeits card-linked Bilt rewards. Pay in-app with inKind OR swipe a linked card.');
+
+    const multi = extractRewardAlerts(mkStack([], [inKindConflict('Bilt'), inKindConflict('Seated'), inKindConflict('Resy'), bookingConflict]));
+    assert.deepEqual(multi.pills.map((p) => p.label), ['Conflict: inKind forfeits Bilt & Seated & Resy', bookingConflict.label]);
+    assert.equal(multi.details[0].text, 'Paying in-app with inKind forfeits card-linked Bilt & Seated & Resy rewards. Pay in-app with inKind OR swipe a linked card.');
+    assert.equal(multi.details[1].label, 'Booking Warning: ');
+
+    const noInKind = extractRewardAlerts(mkStack([], [inKindConflict('Bilt')]), { includeInKindConflict: false });
+    assert.deepEqual(noInKind.inKindConflictTargets, ['Bilt']);
+    assert.equal(noInKind.hasAlerts, false);
+
+    const unknown = extractRewardAlerts(
+      mkStack([{ code: 'stale-terms', label: 'Stale', detail: 'Ignored' }], [{ code: 'unknown-conflict' as ProgramConflict['code'], programs: ['A', 'B'], label: 'Unknown', detail: 'Unknown' }])
+    );
+    assert.equal(unknown.hasAlerts, false);
+  });
+
+  it('renders unified single/multi-target Conflict Warning, Booking Warning, and empty-alert gating in VenueCard and VenueDetailModal', async () => {
+    const mkStack = (warnings: Recommendation['warnings'], conflicts: ProgramConflict[]): Recommendation => ({
+      primaryPlatform: 'inKind', headline: 'Pay with inKind', directive: 'Pay in-app',
+      effectiveValue: '20% back', rawPercentValue: 20, recommendedCard: 'American Express Gold',
+      details: [], breakdown: [], warnings, conflicts,
+    });
+    const inKindConflict = (target: string): ProgramConflict => ({
+      code: 'inkind-vs-card-linked', programs: ['inKind', target],
+      label: `Conflict: inKind forfeits ${target}`, detail: `Forfeits ${target}.`,
+    });
+    const bookingConflict: ProgramConflict = {
+      code: 'seated-booking-vs-third-party', programs: ['Seated', 'Book'],
+      label: 'Conflict: Seated requires in-app booking', detail: 'Seated requires booking through the Seated app.',
+    };
+    const unknownStack = mkStack(
+      [{ code: 'stale-terms', label: 'Stale', detail: 'Ignored' }],
+      [{ code: 'unknown-conflict' as ProgramConflict['code'], programs: ['A', 'B'], label: 'Unknown conflict', detail: 'Should not render' }]
+    );
+    const singleTargetVenue: Venue = { ...swagatVenue, seated: undefined, bookingUrl: undefined };
+    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bookingUrl: undefined };
+
+    await withMounted(
+      <VenueCard venue={singleTargetVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        assert.match(container.textContent ?? '', /Conflict: inKind forfeits Bilt/);
+        await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
+        assert.match(container.textContent ?? '', /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt rewards\. Pay in-app with inKind OR swipe a linked card\./);
+      }
+    );
+
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt & Seated rewards\. Pay in-app with inKind OR swipe a linked card\./);
+        assert.match(text, /Conflict: Seated requires in-app booking/);
+        assert.match(text, /Booking Warning:\s*Seated requires booking through the Seated app/);
+      }
+    );
+
+    await withMounted(
+      <VenueCard venue={biltOnlyVenue} userCards={cards} isRentDay={false} stack={unknownStack} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Conflict Warning:|Booking Warning:|Unknown conflict/);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[mkStack([], [inKindConflict('Bilt'), bookingConflict])]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict: inKind forfeits Bilt/);
+        assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt rewards\. Pay in-app with inKind OR swipe a linked card\./);
+        assert.match(text, /Conflict: Seated requires in-app booking/);
+        assert.match(text, /Booking Warning:\s*Seated requires booking through the Seated app\./);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[mkStack([], [inKindConflict('Bilt'), inKindConflict('Seated')])]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict: inKind forfeits Bilt & Seated/);
+        assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt & Seated rewards\. Pay in-app with inKind OR swipe a linked card\./);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[unknownStack]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        assert.equal(container.querySelector('.border-t.border-zinc-700\\/60'), null, 'modal must not render an empty alert divider when no renderable alerts exist');
       }
     );
   });
