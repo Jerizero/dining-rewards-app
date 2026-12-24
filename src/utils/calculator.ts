@@ -914,6 +914,148 @@ export function selectScopedStack(
   return { stack, higherOverallStack };
 }
 
+export function calculateScopedRewardScore(
+  venue: Venue,
+  cards: CardProfile[],
+  isRentDay: boolean,
+  platformFilter: string,
+  valuationsOrOptions?: PointValuations | CalculateOptions,
+  maybeOptions?: CalculateOptions
+): number {
+  const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
+  const asOf = options?.asOf ?? CATALOG_AS_OF;
+  const now = options?.now ?? new Date();
+  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations);
+  const { bestCard, bestDiningCardPct, bestAmex, bestAmexMult, biltCpp, amexCpp } = wallet;
+
+  const inKindState = venue.inKind?.available
+    ? offerFreshnessState(venue.inKind, asOf, now)
+    : undefined;
+  const seatedState = venue.seated?.available
+    ? offerFreshnessState(venue.seated, asOf, now)
+    : undefined;
+  const biltState = venue.bilt?.available
+    ? offerFreshnessState(venue.bilt, asOf, now)
+    : undefined;
+  const resyState = venue.resyRewards?.available
+    ? offerFreshnessState(venue.resyRewards, asOf, now)
+    : undefined;
+  const blackbirdState = venue.blackbird?.available
+    ? offerFreshnessState(venue.blackbird, asOf, now)
+    : undefined;
+
+  let availableCount = 0;
+  let visibleCount = 0;
+  if (inKindState !== undefined) {
+    availableCount += 1;
+    if (inKindState !== 'hidden') visibleCount += 1;
+  }
+  if (seatedState !== undefined) {
+    availableCount += 1;
+    if (seatedState !== 'hidden') visibleCount += 1;
+  }
+  if (biltState !== undefined) {
+    availableCount += 1;
+    if (biltState !== 'hidden') visibleCount += 1;
+  }
+  if (resyState !== undefined) {
+    availableCount += 1;
+    if (resyState !== 'hidden') visibleCount += 1;
+  }
+  if (blackbirdState !== undefined) {
+    availableCount += 1;
+    if (blackbirdState !== 'hidden') visibleCount += 1;
+  }
+
+  const isHidden =
+    availableCount === 0
+      ? freshnessState(asOf, now) === 'hidden'
+      : visibleCount === 0;
+  if (isHidden) {
+    return 0;
+  }
+
+  const inKindActive = inKindState !== undefined && inKindState !== 'hidden';
+  const seatedActive = seatedState !== undefined && seatedState !== 'hidden';
+  const biltActive = biltState !== undefined && biltState !== 'hidden';
+  const resyActive = resyState !== undefined && resyState !== 'hidden';
+  const blackbirdActive = blackbirdState !== undefined && blackbirdState !== 'hidden';
+
+  const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
+  const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const blackbirdFly =
+    blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
+      ? venue.blackbird.flyEarn
+      : 0;
+  const blackbirdFlyPct =
+    blackbirdFly > 0
+      ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / REFERENCE_CHECK_DOLLARS)
+      : 0;
+
+  let maxScore = -Infinity;
+  let hasCandidate = false;
+
+  let inKindScore: number | undefined;
+  if (inKindActive && venue.inKind) {
+    const bonus = venue.inKind.bonusPercentage;
+    inKindScore = bestCard ? roundPercent(bonus + bestDiningCardPct) : bonus;
+    hasCandidate = true;
+    if (inKindScore > maxScore) maxScore = inKindScore;
+  }
+
+  let seatedScore: number | undefined;
+  if (seatedActive && venue.seated) {
+    const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
+    seatedScore = roundPercent(
+      baseReward +
+        bestDiningCardPct +
+        (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
+        (blackbirdFlyPct > 0 ? blackbirdFlyPct : 0)
+    );
+    hasCandidate = true;
+    if (seatedScore > maxScore) maxScore = seatedScore;
+  }
+
+  let resyScore: number | undefined;
+  if (resyActive && venue.resyRewards && bestAmex) {
+    const resyBonus = venue.resyRewards.bonusMultiplier || 4;
+    const totalMrPct = roundPercent((bestAmexMult + resyBonus) * amexCpp);
+    resyScore = roundPercent(
+      totalMrPct +
+        (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0) +
+        (blackbirdFlyPct > 0 ? blackbirdFlyPct : 0)
+    );
+    hasCandidate = true;
+    if (resyScore > maxScore) maxScore = resyScore;
+  }
+
+  let biltScore: number | undefined;
+  if (biltActive && venue.bilt) {
+    biltScore = roundPercent(biltDiningBonusPct + bestDiningCardPct);
+    hasCandidate = true;
+    if (biltScore > maxScore) maxScore = biltScore;
+  }
+
+  let blackbirdScore: number | undefined;
+  if (blackbirdActive && venue.blackbird) {
+    blackbirdScore = roundPercent(
+      bestDiningCardPct +
+        blackbirdFlyPct +
+        (biltDiningBonusPts > 0 ? biltDiningBonusPct : 0)
+    );
+    hasCandidate = true;
+    if (blackbirdScore > maxScore) maxScore = blackbirdScore;
+  }
+
+  if (platformFilter === 'inKind' && inKindScore !== undefined) return inKindScore;
+  if (platformFilter === 'Seated' && seatedScore !== undefined) return seatedScore;
+  if (platformFilter === 'Resy Rewards' && resyScore !== undefined) return resyScore;
+  if (platformFilter === 'Bilt' && biltScore !== undefined) return biltScore;
+  if (platformFilter === 'Blackbird' && blackbirdScore !== undefined) return blackbirdScore;
+
+  return hasCandidate ? maxScore : bestDiningCardPct;
+}
+
 export function calculateBestStack(
   venue: Venue,
   cards: CardProfile[],

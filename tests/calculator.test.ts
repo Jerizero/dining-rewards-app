@@ -10,6 +10,7 @@ import {
   formatDistance,
   calculateBestStack,
   calculateRankedStacks,
+  calculateScopedRewardScore,
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
@@ -3279,5 +3280,189 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
     assert.equal(formatCalls, callsAfterInvalid, 'Expected valid cached entry to remain intact after invalid Date');
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
+
+test('calculateScopedRewardScore returns concrete numeric scores matching every platform branch and edge case', () => {
+  const platformFilters = ['all', 'inKind', 'Seated', 'Bilt', 'Blackbird', 'Resy Rewards'] as const;
+  const fixedNow = new Date('2026-06-01T12:00:00Z');
+  const freshAsOf = '2026-05-25';
+
+  // Multi-platform venue exercising inKind, Seated, Resy Rewards, Bilt, and Blackbird simultaneously
+  const multiVenue: Venue = {
+    ...baseVenue,
+    id: 'multi-1',
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: freshAsOf },
+    seated: { available: true, rewardPercentage: 15, baseRewardPercentage: 12, maxRewardPercentage: 25, bookingRequired: false, verifiedAt: freshAsOf },
+    resyRewards: { available: true, bonusMultiplier: 4, verifiedAt: freshAsOf },
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: freshAsOf },
+    blackbird: { available: true, flyEarn: 250, verifiedAt: freshAsOf },
+  };
+
+  // Concrete numeric checks (non-Rent Day: Amex Gold 4x @ 2.0cpp = 8%, Bilt bonus 5x @ 1.8cpp = Math.round(9) = 9%, Blackbird 250 $FLY = 2.5%)
+  // inKind: 20 + 8 = 28
+  // Seated: 12 + 8 + 9 + 2.5 = 31.5
+  // Resy Rewards: (4 + 4) * 2.0 = 16 + 9 + 2.5 = 27.5
+  // Bilt: 9 + 8 = 17
+  // Blackbird: 8 + 2.5 + 9 = 19.5
+  // all (max): 31.5
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 28);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, false, 'Seated', { asOf: freshAsOf, now: fixedNow }), 31.5);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, false, 'Resy Rewards', { asOf: freshAsOf, now: fixedNow }), 27.5);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, false, 'Bilt', { asOf: freshAsOf, now: fixedNow }), 17);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, false, 'Blackbird', { asOf: freshAsOf, now: fixedNow }), 19.5);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, false, 'all', { asOf: freshAsOf, now: fixedNow }), 31.5);
+
+  // Rent Day: Bilt 6x @ 1.8cpp = 10.8% beats Amex Gold 8%
+  // inKind: 20 + 10.8 = 30.8
+  // Seated: 12 + 10.8 + 9 + 2.5 = 34.3
+  // Resy Rewards: still uses Amex Gold 4x + 4x = 16 + 9 + 2.5 = 27.5
+  // Bilt: 9 + 10.8 = 19.8
+  // Blackbird: 10.8 + 2.5 + 9 = 22.3
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, true, 'inKind', { asOf: freshAsOf, now: fixedNow }), 30.8);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, true, 'Seated', { asOf: freshAsOf, now: fixedNow }), 34.3);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, true, 'Resy Rewards', { asOf: freshAsOf, now: fixedNow }), 27.5);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, true, 'Bilt', { asOf: freshAsOf, now: fixedNow }), 19.8);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, true, 'Blackbird', { asOf: freshAsOf, now: fixedNow }), 22.3);
+  assert.equal(calculateScopedRewardScore(multiVenue, cards, true, 'all', { asOf: freshAsOf, now: fixedNow }), 34.3);
+
+  // Direct Card fallback (no platforms)
+  assert.equal(calculateScopedRewardScore(baseVenue, cards, false, 'all', { asOf: freshAsOf, now: fixedNow }), 8);
+  assert.equal(calculateScopedRewardScore(baseVenue, cards, true, 'all', { asOf: freshAsOf, now: fixedNow }), 10.8);
+
+  // Empty wallet (cards = [] and all cards disabled)
+  const disabledCards = cards.map((c) => ({ ...c, enabled: false }));
+  assert.equal(calculateScopedRewardScore(baseVenue, [], false, 'all', { asOf: freshAsOf, now: fixedNow }), 0);
+  assert.equal(calculateScopedRewardScore(baseVenue, disabledCards, true, 'all', { asOf: freshAsOf, now: fixedNow }), 0);
+  assert.equal(calculateScopedRewardScore(multiVenue, [], false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 20);
+  assert.equal(calculateScopedRewardScore(multiVenue, disabledCards, false, 'Seated', { asOf: freshAsOf, now: fixedNow }), 23.5);
+  assert.equal(calculateScopedRewardScore(multiVenue, disabledCards, false, 'Bilt', { asOf: freshAsOf, now: fixedNow }), 9);
+  assert.equal(calculateScopedRewardScore(multiVenue, disabledCards, false, 'Blackbird', { asOf: freshAsOf, now: fixedNow }), 11.5);
+  // Resy Rewards unavailable when no enabled Amex MR card -> falls back to overall max (Seated 23.5)
+  assert.equal(calculateScopedRewardScore(multiVenue, disabledCards, false, 'Resy Rewards', { asOf: freshAsOf, now: fixedNow }), 23.5);
+
+  // Resy Rewards only venue with no enabled Amex MR card -> falls back to Direct Card (Bilt 3x @ 1.8 = 5.4)
+  const noAmexCards: CardProfile[] = [
+    { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: false },
+    { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const resyOnlyVenue: Venue = {
+    ...baseVenue,
+    id: 'resy-only',
+    resyRewards: { available: true, bonusMultiplier: 4, verifiedAt: freshAsOf },
+  };
+  assert.equal(calculateScopedRewardScore(resyOnlyVenue, noAmexCards, false, 'Resy Rewards', { asOf: freshAsOf, now: fixedNow }), 5.4);
+  assert.equal(calculateScopedRewardScore(resyOnlyVenue, noAmexCards, true, 'Resy Rewards', { asOf: freshAsOf, now: fixedNow }), 10.8);
+
+  // Expired offer (expiresAt in the past) -> hidden if only offer, skipped if other fresh offer exists
+  const expiredOnlyVenue: Venue = {
+    ...baseVenue,
+    id: 'expired-only',
+    inKind: { available: true, bonusPercentage: 25, verifiedAt: freshAsOf, expiresAt: '2026-05-01T00:00:00Z' },
+  };
+  const expiredPlusFreshVenue: Venue = {
+    ...baseVenue,
+    id: 'expired-plus-fresh',
+    inKind: { available: true, bonusPercentage: 25, verifiedAt: freshAsOf, expiresAt: '2026-05-01T00:00:00Z' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true, verifiedAt: freshAsOf },
+  };
+  // Stale / hidden venue (> 90 days old)
+  const staleVenue: Venue = {
+    ...baseVenue,
+    id: 'stale-venue',
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2025-01-01' },
+  };
+  // Unverified Bilt proxy offer (verified: false) still scores numerically
+  const unverifiedBiltVenue: Venue = {
+    ...baseVenue,
+    id: 'unverified-bilt',
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false, verifiedAt: freshAsOf },
+  };
+  assert.equal(calculateScopedRewardScore(expiredOnlyVenue, cards, false, 'all', { asOf: freshAsOf, now: fixedNow }), 0);
+  assert.equal(calculateScopedRewardScore(staleVenue, cards, false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 0);
+  assert.equal(calculateScopedRewardScore(expiredPlusFreshVenue, cards, false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 13);
+  assert.equal(calculateScopedRewardScore(unverifiedBiltVenue, cards, false, 'Bilt', { asOf: freshAsOf, now: fixedNow }), 13);
+
+  // Verify exact parity with selectScopedStack(calculateRankedStacks(...), filter).stack.rawPercentValue
+  const edgeVenues = [
+    baseVenue,
+    multiVenue,
+    resyOnlyVenue,
+    expiredOnlyVenue,
+    expiredPlusFreshVenue,
+    staleVenue,
+    unverifiedBiltVenue,
+  ];
+  const wallets: CardProfile[][] = [cards, noAmexCards, disabledCards, []];
+  for (const venue of edgeVenues) {
+    for (const walletCards of wallets) {
+      for (const isRentDay of [false, true]) {
+        const walletContext = prepareWalletContext(walletCards, isRentDay);
+        const opts = { asOf: freshAsOf, now: fixedNow, walletContext };
+        const ranked = calculateRankedStacks(venue, walletCards, isRentDay, opts);
+        for (const filter of platformFilters) {
+          const expected = selectScopedStack(ranked, filter).stack.rawPercentValue;
+          const actual = calculateScopedRewardScore(venue, walletCards, isRentDay, filter, opts);
+          assert.equal(
+            actual,
+            expected,
+            `mismatch for venue=${venue.id} rentDay=${isRentDay} filter=${filter}`
+          );
+        }
+      }
+    }
+  }
+});
+
+test('calculateScopedRewardScore has zero score or sort-order mismatches across full catalog and all platform filters', () => {
+  const platformFilters = ['all', 'inKind', 'Seated', 'Bilt', 'Blackbird', 'Resy Rewards'] as const;
+  const fixedNow = new Date();
+  const fullWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
+
+  for (const isRentDay of [false, true]) {
+    const walletContext = prepareWalletContext(fullWallet, isRentDay);
+    const opts = { now: fixedNow, walletContext };
+    const rankedByVenue = VENUES.map((venue) => ({
+      venue,
+      ranked: calculateRankedStacks(venue, fullWallet, isRentDay, opts),
+    }));
+
+    for (const filter of platformFilters) {
+      let mismatches = 0;
+      const eagerList = rankedByVenue.map(({ venue, ranked }) => ({
+        id: venue.id,
+        score: selectScopedStack(ranked, filter).stack.rawPercentValue,
+      }));
+      const scopedList = VENUES.map((venue) => ({
+        id: venue.id,
+        score: calculateScopedRewardScore(venue, fullWallet, isRentDay, filter, opts),
+      }));
+
+      for (let i = 0; i < VENUES.length; i++) {
+        if (eagerList[i].score !== scopedList[i].score) {
+          mismatches += 1;
+        }
+      }
+      assert.equal(
+        mismatches,
+        0,
+        `expected 0 score mismatches for rentDay=${isRentDay} filter=${filter}, got ${mismatches}`
+      );
+
+      eagerList.sort((a, b) => b.score - a.score);
+      scopedList.sort((a, b) => b.score - a.score);
+      for (let i = 0; i < VENUES.length; i++) {
+        assert.equal(
+          scopedList[i].id,
+          eagerList[i].id,
+          `sort-order mismatch at index ${i} for rentDay=${isRentDay} filter=${filter}`
+        );
+      }
+    }
   }
 });
