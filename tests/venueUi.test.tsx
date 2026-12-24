@@ -240,4 +240,135 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('renders identical 3-way semantic margin colors and itemized StackMathBreakdown across VenueCard and VenueDetailModal', async () => {
+    const tieVenue: Venue = {
+      ...swagatVenue,
+      id: 'tie-venue',
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+      bilt: undefined,
+    };
+    const closeVenue: Venue = {
+      ...swagatVenue,
+      id: 'close-venue',
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 22, bookingRequired: false },
+      bilt: undefined,
+    };
+    const leadVenue: Venue = {
+      ...swagatVenue,
+      id: 'lead-venue',
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 30, bookingRequired: false },
+      bilt: undefined,
+    };
+
+    const cases: Array<{
+      name: string;
+      venue: Venue;
+      expectedHeaderLabel: string;
+      expectedHeaderClass: string;
+      expectedComparisonBestClass: string;
+      expectedRunnerUpClass: string;
+      expectedCollapsedPill: string | null;
+    }> = [
+      {
+        name: 'exact tie (0pp)',
+        venue: tieVenue,
+        expectedHeaderLabel: 'Tied with inKind (0pp)',
+        expectedHeaderClass: 'text-sky-300',
+        expectedComparisonBestClass: 'text-sky-300',
+        expectedRunnerUpClass: 'text-sky-300',
+        expectedCollapsedPill: 'Tied with inKind (0pp)',
+      },
+      {
+        name: 'close margin boundary (2pp)',
+        venue: closeVenue,
+        expectedHeaderLabel: '+2pp vs inKind',
+        expectedHeaderClass: 'text-amber-300',
+        expectedComparisonBestClass: 'text-amber-300',
+        expectedRunnerUpClass: 'text-zinc-400',
+        expectedCollapsedPill: 'Close call · +2pp vs inKind',
+      },
+      {
+        name: 'clear lead (> 2pp)',
+        venue: leadVenue,
+        expectedHeaderLabel: '+10pp vs inKind',
+        expectedHeaderClass: 'text-emerald-300',
+        expectedComparisonBestClass: 'text-emerald-400',
+        expectedRunnerUpClass: 'text-zinc-400',
+        expectedCollapsedPill: null,
+      },
+    ];
+
+    for (const c of cases) {
+      await withMounted(
+        <VenueCard venue={c.venue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+        async (container) => {
+          const collapsedText = container.textContent ?? '';
+          if (c.expectedCollapsedPill) {
+            assert.ok(collapsedText.includes(c.expectedCollapsedPill), `${c.name}: collapsed pill renders "${c.expectedCollapsedPill}"`);
+          } else {
+            assert.doesNotMatch(collapsedText, /Close call|Tied with/, `${c.name}: no close-margin pill for clear lead`);
+          }
+
+          const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+          await act(async () => expandBtn.click());
+
+          const spans = Array.from(container.querySelectorAll('span'));
+          const marginSpan = spans.find(
+            (s) => s.textContent?.trim() === c.expectedHeaderLabel && s.className.includes('normal-case')
+          );
+          assert.ok(marginSpan, `${c.name}: VenueCard expanded Stack math header shows "${c.expectedHeaderLabel}"`);
+          assert.ok(
+            marginSpan.className.includes(c.expectedHeaderClass),
+            `${c.name}: VenueCard expanded margin uses ${c.expectedHeaderClass}, got "${marginSpan.className}"`
+          );
+          assert.match(container.textContent ?? '', /Stack math/);
+          assert.match(container.textContent ?? '', /Total estimated return/);
+        }
+      );
+
+      await withMounted(
+        <VenueDetailModal venue={c.venue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+        (container) => {
+          const spans = Array.from(container.querySelectorAll('span'));
+          const bestHeaderMargin = spans.find(
+            (s) => s.textContent?.trim() === c.expectedHeaderLabel && s.className.includes('normal-case')
+          );
+          assert.ok(bestHeaderMargin, `${c.name}: VenueDetailModal Best stack header shows "${c.expectedHeaderLabel}"`);
+          assert.ok(
+            bestHeaderMargin.className.includes(c.expectedHeaderClass),
+            `${c.name}: VenueDetailModal Best stack header uses ${c.expectedHeaderClass}, got "${bestHeaderMargin.className}"`
+          );
+
+          const compareSection = container.querySelector('section[aria-label="Compare all programs"]');
+          assert.ok(compareSection, `${c.name}: Compare all programs section renders`);
+          const compareCards = Array.from(compareSection.querySelectorAll('article'));
+          assert.equal(compareCards.length, 2, `${c.name}: Compare all programs renders 2 cards`);
+
+          const bestCardMargin = Array.from(compareCards[0].querySelectorAll('span')).find(
+            (s) => s.textContent?.trim() === c.expectedHeaderLabel
+          );
+          assert.ok(bestCardMargin, `${c.name}: #1 Best comparison card shows "${c.expectedHeaderLabel}"`);
+          assert.ok(
+            bestCardMargin.className.includes(c.expectedComparisonBestClass),
+            `${c.name}: #1 Best comparison card uses ${c.expectedComparisonBestClass}, got "${bestCardMargin.className}"`
+          );
+          assert.ok(compareCards[0].querySelector('ul li'), `${c.name}: #1 Best comparison card renders compact StackMathBreakdown`);
+
+          const runnerUpMargin = Array.from(compareCards[1].querySelectorAll('span')).find(
+            (s) => s.textContent?.includes('vs #1') || s.textContent?.includes('Tied with #1')
+          );
+          assert.ok(runnerUpMargin, `${c.name}: runner-up comparison card shows margin vs #1`);
+          assert.ok(
+            runnerUpMargin.className.includes(c.expectedRunnerUpClass),
+            `${c.name}: runner-up comparison card uses ${c.expectedRunnerUpClass}, got "${runnerUpMargin.className}"`
+          );
+          assert.ok(compareCards[1].querySelector('ul li'), `${c.name}: runner-up comparison card renders compact StackMathBreakdown`);
+        }
+      );
+    }
+  });
 });

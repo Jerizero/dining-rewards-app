@@ -228,6 +228,10 @@ export function formatStackEquation(stack: Recommendation): string {
   return `${layers.map((l) => `${formatPercent(l.percentValue)}% ${l.label}`).join(' + ')} = ~${formatPercent(stack.rawPercentValue)}%`;
 }
 
+export const CLOSE_MARGIN_THRESHOLD_PP = 2;
+
+export type MarginTone = 'tie' | 'close' | 'lead' | 'trailing';
+
 export function formatMarginLabel(stack: Recommendation, isLeader = true): string | null {
   if (stack.marginVsNextPct === undefined) return null;
   if (isLeader && stack.runnerUpPlatform && stack.marginVsNextPct >= 0) {
@@ -235,6 +239,48 @@ export function formatMarginLabel(stack: Recommendation, isLeader = true): strin
     return stack.isExactTie ? `Tied with ${opp} (0pp)` : `+${formatPercent(stack.marginVsNextPct)}pp vs ${opp}`;
   }
   return stack.isExactTie ? 'Tied with #1 (0pp)' : `${formatPercent(stack.marginVsNextPct)}pp vs #1`;
+}
+
+export function getMarginTone(stack: Recommendation, isLeader = true): MarginTone | null {
+  if (stack.marginVsNextPct === undefined) return null;
+  if (stack.isExactTie || stack.marginVsNextPct === 0) return 'tie';
+  if (!isLeader || stack.marginVsNextPct < 0) return 'trailing';
+  return stack.marginVsNextPct <= CLOSE_MARGIN_THRESHOLD_PP ? 'close' : 'lead';
+}
+
+export function getMarginToneClass(
+  tone: MarginTone | null,
+  variant: 'header' | 'comparison' = 'header'
+): string {
+  switch (tone) {
+    case 'tie':
+      return 'text-sky-300';
+    case 'close':
+      return 'text-amber-300';
+    case 'lead':
+      return variant === 'comparison' ? 'text-emerald-400' : 'text-emerald-300';
+    case 'trailing':
+      return 'text-zinc-400';
+    default:
+      return '';
+  }
+}
+
+export function formatCloseMarginCue(
+  stack: Recommendation,
+  hasHigherOverallStack = false
+): string | null {
+  if (hasHigherOverallStack) return null;
+  const tone = getMarginTone(stack, true);
+  if (tone !== 'tie' && tone !== 'close') return null;
+  const summary =
+    stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
+      ? formatMarginLabel(stack, true)
+      : null;
+  if (tone === 'tie') {
+    return summary ?? 'Tied for best (0pp)';
+  }
+  return summary ? `Close call · ${summary}` : null;
 }
 
 const TIE_BREAK_PRIORITY: Record<Recommendation['primaryPlatform'], number> = {
