@@ -28,6 +28,9 @@ import {
   buildVenueSearchText,
   matchesSearchTokens,
   matchesVenueSearch,
+  getVenueSearchRelevanceTier,
+  compareSearchRankedVenues,
+  SEARCH_RELEVANCE_TIER,
 } from '../src/utils/search';
 import type { CardProfile, PointType, Recommendation, Venue } from '../src/types';
 
@@ -2695,6 +2698,31 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
+});
+
+test('tiered search ranking puts exact names first, indexes venue.address, and strips boilerplate descriptions', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const exactTier = getVenueSearchRelevanceTier(
+    { name: 'The Modern', cuisine: 'American', neighborhood: 'Midtown', address: '9 W 53rd St, New York, NY 10019', tags: [], description: 'Fine dining at MoMA.' },
+    'the modern'
+  );
+  const descTier = getVenueSearchRelevanceTier(
+    { name: 'Other Bistro', cuisine: 'French', neighborhood: 'SoHo', address: '100 Spring St, New York, NY 10012', tags: [], description: 'Inspired by the modern art movement.' },
+    'the modern'
+  );
+  assert.equal(exactTier, SEARCH_RELEVANCE_TIER.EXACT_NAME);
+  assert.equal(descTier, SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION);
+  assert.ok(compareSearchRankedVenues({ relevanceTier: exactTier, distance: 2, stack: { rawPercentValue: 10 } }, { relevanceTier: descTier, distance: 0.2, stack: { rawPercentValue: 35 } }, 'top-reward', true) < 0);
+
+  const brooklynMatches = VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokenizeSearchQuery('Brooklyn')));
+  assert.ok(brooklynMatches.some((v) => v.name === 'Lilia'));
+  assert.ok(brooklynMatches.some((v) => v.name === 'Misi'));
+
+  const boilerplateSearchText = buildVenueSearchText({
+    name: 'Demo Spot', cuisine: 'Italian', neighborhood: 'SoHo', address: '100 Spring St, New York, NY 10012', tags: [], description: 'Demo Spot in SoHo offering signature Italian fare. Rated 4.5 stars.',
+  });
+  assert.equal(matchesSearchTokens(boilerplateSearchText, tokenizeSearchQuery('offering signature')), false);
+  assert.equal(matchesSearchTokens(boilerplateSearchText, tokenizeSearchQuery('10012')), true);
 });
 
 test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
