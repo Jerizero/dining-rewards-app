@@ -158,7 +158,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           </button>
         </div>
 
-        <div className="overflow-y-auto p-4 space-y-4">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={`${venue.name} reward details`}
+          className="overflow-y-auto p-4 space-y-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+        >
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
             <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
