@@ -10,6 +10,8 @@ export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
+export const RECENT_SEARCHES_KEY = 'dining_arbitrage_recent_searches_v1';
+export const MAX_RECENT_SEARCHES = 5;
 
 const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
 
@@ -476,6 +478,86 @@ export function markWalletConfirmed(): void {
   }
 }
 
+function cleanRecentSearchTerm(query: string): string {
+  return (query ?? '').trim().replace(/\s+/g, ' ');
+}
+
+function sanitizeRecentSearches(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = cleanRecentSearchTerm(item);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= MAX_RECENT_SEARCHES) break;
+  }
+  return result;
+}
+
+export function loadRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizeRecentSearches(parsed);
+  } catch (e) {
+    console.error('Failed to read recent searches from localStorage', e);
+    return [];
+  }
+}
+
+function mergeRecordedSearch(list: readonly string[], cleaned: string): string[] {
+  const key = cleaned.toLowerCase();
+  const filtered = list.filter((item) => item.toLowerCase() !== key);
+  return [cleaned, ...filtered].slice(0, MAX_RECENT_SEARCHES);
+}
+
+export function recordRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+  const cleaned = cleanRecentSearchTerm(query);
+  if (!cleaned) {
+    return currentSearches ? sanitizeRecentSearches([...currentSearches]) : loadRecentSearches();
+  }
+  const stored = loadRecentSearches();
+  const updated = mergeRecordedSearch(stored, cleaned);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to save recent searches to localStorage', e);
+    return mergeRecordedSearch(currentSearches ?? stored, cleaned);
+  }
+}
+
+export function removeRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+  const key = cleanRecentSearchTerm(query).toLowerCase();
+  const stored = loadRecentSearches();
+  const filterOut = (list: readonly string[]) =>
+    key ? list.filter((item) => item.toLowerCase() !== key) : [...list];
+  const updated = filterOut(stored);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to remove recent search from localStorage', e);
+    return filterOut(currentSearches ?? stored);
+  }
+}
+
+export function clearRecentSearches(): string[] {
+  try {
+    localStorage.removeItem(RECENT_SEARCHES_KEY);
+    return [];
+  } catch (e) {
+    console.error('Failed to clear recent searches from localStorage', e);
+    return [];
+  }
+}
+
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
@@ -485,6 +567,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(VALUATIONS_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
+    localStorage.removeItem(RECENT_SEARCHES_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

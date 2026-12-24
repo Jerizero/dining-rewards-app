@@ -17,7 +17,12 @@ import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/em
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
-import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
+import {
+  buildVenueSearchText,
+  createSearchSuggestionIndex,
+  getGroupedSearchSuggestions,
+  tokenizeSearchQuery,
+} from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
@@ -25,6 +30,8 @@ import {
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
+  RECENT_SEARCHES_KEY,
+  VALID_CUISINES,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -39,6 +46,10 @@ import {
   savePointValuations,
   isWalletConfirmed,
   markWalletConfirmed,
+  loadRecentSearches,
+  recordRecentSearch,
+  removeRecentSearch,
+  clearRecentSearches,
 } from './utils/storage';
 import { X } from 'lucide-react';
 
@@ -47,6 +58,12 @@ const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const VENUE_SEARCH_TEXT = new Map<string, string>(
   VENUES.map((v) => [v.id, buildVenueSearchText(v)])
+);
+
+const SEARCH_SUGGESTION_INDEX = createSearchSuggestionIndex(
+  VENUES,
+  NEIGHBORHOOD_OPTIONS,
+  VALID_CUISINES
 );
 
 type ViewStateField = keyof PersistedViewState;
@@ -84,6 +101,7 @@ export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
   const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
     initialViewState.selectedCuisine
   );
@@ -268,6 +286,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === RECENT_SEARCHES_KEY) {
+        setRecentSearches(loadRecentSearches());
+      }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
@@ -289,6 +310,45 @@ export const App: React.FC = () => {
 
   const handleSearchChange = (value: string) => {
     updateViewField('searchQuery', setSearchQuery, value);
+  };
+
+  const handleRecordRecentSearch = useCallback((term: string) => {
+    setRecentSearches((prev) => recordRecentSearch(term, prev));
+  }, []);
+
+  const handleRemoveRecentSearch = useCallback((term: string) => {
+    setRecentSearches((prev) => removeRecentSearch(term, prev));
+  }, []);
+
+  const handleClearRecentSearches = useCallback(() => {
+    setRecentSearches(clearRecentSearches());
+  }, []);
+
+  const handleSelectNeighborhoodSuggestion = (neighborhood: Neighborhood) => {
+    handleRecordRecentSearch(neighborhood);
+    syncStaleViewStateBeforeWrite(['selectedNeighborhood', 'searchQuery']);
+    setSelectedNeighborhood(neighborhood);
+    setSearchQuery('');
+    persistViewDelta(['selectedNeighborhood', 'searchQuery'], {
+      selectedNeighborhood: neighborhood,
+      searchQuery: '',
+    });
+  };
+
+  const handleSelectCuisineSuggestion = (cuisine: CuisineType) => {
+    handleRecordRecentSearch(cuisine);
+    syncStaleViewStateBeforeWrite(['selectedCuisine', 'searchQuery']);
+    setSelectedCuisine(cuisine);
+    setSearchQuery('');
+    persistViewDelta(['selectedCuisine', 'searchQuery'], {
+      selectedCuisine: cuisine,
+      searchQuery: '',
+    });
+  };
+
+  const handleSelectTagOrRecentSearch = (term: string) => {
+    handleRecordRecentSearch(term);
+    handleSearchChange(term);
   };
 
   const handleCuisineChange = (value: CuisineType) => {
@@ -506,6 +566,14 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
+  const handleSelectVenueSuggestion = useCallback(
+    (venue: Venue) => {
+      handleRecordRecentSearch(venue.name);
+      handleShowDetails(venue);
+    },
+    [handleRecordRecentSearch, handleShowDetails]
+  );
+
   // Undo hide action (LIFO)
   const handleUndoHide = () => {
     const top = undoStack[undoStack.length - 1];
@@ -547,6 +615,21 @@ export const App: React.FC = () => {
     }
     return stacks;
   }, [cards, isRentDay, valuations]);
+
+  const searchSuggestions = useMemo(() => {
+    return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, searchQuery, {
+      hiddenIdSet,
+      getVenueReward: (venueId) => {
+        const ranked = venueRankedStacks.get(venueId);
+        if (!ranked) return undefined;
+        const { stack } = selectScopedStack(ranked, platformFilter);
+        return {
+          effectiveValue: stack.effectiveValue,
+          rawPercentValue: stack.rawPercentValue,
+        };
+      },
+    });
+  }, [searchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -748,6 +831,16 @@ export const App: React.FC = () => {
           onSortModeChange={handleSortModeChange}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          suggestions={searchSuggestions}
+          recentSearches={recentSearches}
+          onSelectVenueSuggestion={handleSelectVenueSuggestion}
+          onSelectNeighborhoodSuggestion={handleSelectNeighborhoodSuggestion}
+          onSelectCuisineSuggestion={handleSelectCuisineSuggestion}
+          onSelectTagSuggestion={handleSelectTagOrRecentSearch}
+          onSelectRecentSearch={handleSelectTagOrRecentSearch}
+          onRemoveRecentSearch={handleRemoveRecentSearch}
+          onClearRecentSearches={handleClearRecentSearches}
+          onSubmitSearch={handleRecordRecentSearch}
         />
       </div>
 
