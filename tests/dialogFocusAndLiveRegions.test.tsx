@@ -1019,4 +1019,120 @@ describe('Fallback focus restoration and persistent live regions', () => {
       }
     }
   });
+
+  it('makes VenueDetailModal scrollable body keyboard focusable with region semantics, inset focus ring, Tab-trap inclusion, and Escape restoration', async () => {
+    const venueWithBooking = VENUES.find((v) => Boolean(v.bookingUrl)) ?? VENUES[0];
+
+    function Harness() {
+      const [isOpen, setIsOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" data-open-venue onClick={() => setIsOpen(true)}>
+            Open venue details
+          </button>
+          <VenueDetailModal
+            venue={isOpen ? venueWithBooking : null}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            onClose={() => setIsOpen(false)}
+          />
+        </div>
+      );
+    }
+
+    const originalRaf = window.requestAnimationFrame;
+    let rafCallback: FrameRequestCallback | null = null;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafCallback = cb;
+      return 1;
+    }) as typeof window.requestAnimationFrame;
+
+    const view = mount(<Harness />);
+    await view.render();
+
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>('button[data-open-venue]')!;
+      trigger.focus();
+
+      await act(async () => {
+        trigger.click();
+      });
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      assert.ok(dialog, 'VenueDetailModal opens');
+
+      const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close details"]')!;
+      const directionsLink = dialog.querySelector<HTMLAnchorElement>(`a[aria-label="Directions to ${venueWithBooking.name}"]`)!;
+      const bookLink = dialog.querySelector<HTMLAnchorElement>(`a[aria-label="Book ${venueWithBooking.name}"]`);
+      const scrollRegion = dialog.querySelector<HTMLDivElement>(
+        `div[role="region"][aria-label="${venueWithBooking.name} reward details"]`
+      )!;
+
+      assert.ok(closeBtn, 'Close details button renders');
+      assert.ok(directionsLink, 'Directions header link renders');
+      assert.ok(scrollRegion, 'scrollable body renders with role="region" and venue-specific aria-label');
+      assert.equal(scrollRegion.getAttribute('tabindex'), '0', 'scrollable body has tabIndex={0}');
+      assert.equal(scrollRegion.tabIndex, 0, 'scrollable body tabIndex property is 0');
+      assert.ok(scrollRegion.classList.contains('overflow-y-auto'), 'scrollable body keeps overflow-y-auto');
+      assert.ok(scrollRegion.classList.contains('focus-visible:outline-hidden'), 'scrollable body sets focus-visible:outline-hidden');
+      assert.ok(scrollRegion.classList.contains('focus-visible:ring-2'), 'scrollable body sets focus-visible:ring-2');
+      assert.ok(scrollRegion.classList.contains('focus-visible:ring-inset'), 'scrollable body sets focus-visible:ring-inset');
+      assert.ok(scrollRegion.classList.contains('focus-visible:ring-emerald-400'), 'scrollable body sets focus-visible:ring-emerald-400');
+
+      // Initial focus still lands on Close details
+      assert.ok(rafCallback, 'useDialogA11y scheduled initial focus animation frame');
+      await act(async () => {
+        rafCallback!(0);
+      });
+      assert.equal(document.activeElement, closeBtn, 'initial focus lands on Close details');
+
+      // Verify focusable DOM order includes header links, close button, and scroll region
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      const expectedOrder: HTMLElement[] = bookLink
+        ? [directionsLink, bookLink, closeBtn, scrollRegion]
+        : [directionsLink, closeBtn, scrollRegion];
+      assert.deepEqual(
+        focusables,
+        expectedOrder,
+        'Tab order cycles through header links, Close details, and scrollable reward details region'
+      );
+
+      // Shift+Tab from first focusable (Directions) wraps to scroll region
+      directionsLink.focus();
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      });
+      assert.equal(
+        document.activeElement,
+        scrollRegion,
+        'Shift+Tab from Directions link wraps focus to the scrollable body region'
+      );
+
+      // Tab from scroll region (last focusable) wraps back to Directions
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      assert.equal(
+        document.activeElement,
+        directionsLink,
+        'Tab from scrollable body region wraps focus back to Directions link'
+      );
+
+      // Escape while focused on the scroll region closes the modal and restores trigger focus
+      scrollRegion.focus();
+      assert.equal(document.activeElement, scrollRegion, 'scroll region can receive programmatic focus');
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.querySelector('[role="dialog"]'), null, 'Escape closes VenueDetailModal from scroll region');
+      assert.equal(document.activeElement, trigger, 'Escape restores focus to the trigger button');
+    } finally {
+      window.requestAnimationFrame = originalRaf;
+      await view.unmount();
+    }
+  });
 });
