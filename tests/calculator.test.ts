@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import './search.test';
 import './emptyStateRecovery.test';
 import {
@@ -3416,16 +3420,48 @@ test('saveViewState and loadViewState persist includeUnverifiedBilt and fail clo
   });
 });
 
-test('catalog audit: every Bilt-available venue in src/data/venues.json has explicit verified boolean and source provenance', () => {
+test('catalog audit: curated Bilt venues are verified in venues.json, proxy rows fail closed, and generator backfill tags all Bilt rows', () => {
   const biltVenues = VENUES.filter((v) => v.bilt?.available);
   assert.ok(biltVenues.length > 0, 'Expected Bilt venues in catalog');
 
-  const missingVerified = biltVenues.filter((v) => typeof v.bilt?.verified !== 'boolean');
-  const missingSource = biltVenues.filter(
-    (v) => typeof v.bilt?.source !== 'string' || v.bilt.source.trim().length === 0
-  );
+  const verifiedVenues = biltVenues.filter((v) => isVerifiedBilt(v.bilt));
+  assert.ok(verifiedVenues.length > 0, 'Expected curated verified Bilt venues in catalog');
+  for (const v of verifiedVenues) {
+    assert.equal(v.bilt?.verified, true);
+    assert.equal(v.bilt?.source, 'curated');
+  }
 
-  assert.equal(missingVerified.length, 0, 'All Bilt venues must have explicit boolean bilt.verified');
-  assert.equal(missingSource.length, 0, 'All Bilt venues must have explicit non-empty bilt.source');
+  const unverifiedVenues = biltVenues.filter((v) => !isVerifiedBilt(v.bilt));
+  assert.ok(unverifiedVenues.length > 0, 'Expected unverified proxy Bilt venues to fail closed');
+  for (const v of unverifiedVenues) {
+    assert.notEqual(v.bilt?.verified, true);
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bilt-backfill-audit-'));
+  const tmpOut = path.join(tmpDir, 'venues.json');
+  try {
+    execFileSync(process.execPath, ['scripts/generate_full_catalog.cjs'], {
+      cwd: process.cwd(),
+      env: { ...process.env, DINING_RAW_DIR: tmpDir, DINING_OUTPUT_PATH: tmpOut },
+      stdio: 'pipe',
+    });
+    const rawVenues = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'src/data/venues.json'), 'utf8')) as Venue[];
+    const rawBiltCount = rawVenues.filter((v) => v.bilt?.available).length;
+    const backfilled = JSON.parse(fs.readFileSync(tmpOut, 'utf8')) as Venue[];
+    const backfilledBilt = backfilled.filter((v) => v.bilt?.available);
+    assert.equal(backfilledBilt.length, rawBiltCount);
+    assert.equal(
+      backfilledBilt.filter((v) => typeof v.bilt?.verified !== 'boolean').length,
+      0,
+      'Generator backfill must tag every Bilt venue with an explicit boolean verified flag'
+    );
+    assert.equal(
+      backfilledBilt.filter((v) => typeof v.bilt?.source !== 'string' || v.bilt.source.trim().length === 0).length,
+      0,
+      'Generator backfill must tag every Bilt venue with a non-empty source'
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
