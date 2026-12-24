@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isBiltOfferVerified } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -101,15 +101,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       }
-      case 'Bilt':
+      case 'Bilt': {
+        const biltIsProxy = !isBiltOfferVerified(venue.bilt);
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: venue.bilt?.verified === false
+          label: biltIsProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: biltIsProxy
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
+      }
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
@@ -497,7 +499,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           })()}
 
           {biltVisible && venue.bilt && (() => {
-            const isProxy = venue.bilt.verified === false;
+            const isProxy = !isBiltOfferVerified(venue.bilt);
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard
