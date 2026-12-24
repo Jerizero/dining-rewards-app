@@ -1442,6 +1442,140 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     }
   });
 
+  it('applies control-field and emerald focus-visible rings to all 8 WalletModal form controls while preserving Enter and Escape behavior', async () => {
+    const updates: Array<Record<string, number>> = [];
+    const addedCards: Array<{ name: string; diningMultiplier: number; pointType: string }> = [];
+    let closeCalls = 0;
+    const noop = () => {};
+
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => {
+            closeCalls += 1;
+          }}
+          cards={USER_CARDS}
+          valuations={valuations}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={(card) => {
+            addedCards.push({
+              name: card.name,
+              diningMultiplier: card.diningMultiplier,
+              pointType: card.pointType,
+            });
+          }}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => {
+            updates.push({ ...next });
+            setValuations(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const assertControlFieldClasses = (el: Element | null, label: string) => {
+      assert.ok(el, `${label} renders`);
+      const classes = el.className.split(/\s+/);
+      assert.ok(classes.includes('control-field'), `${label} includes control-field`);
+      assert.ok(
+        classes.includes('focus-visible:outline-hidden'),
+        `${label} includes focus-visible:outline-hidden`
+      );
+      assert.ok(
+        classes.includes('focus-visible:ring-2'),
+        `${label} includes focus-visible:ring-2`
+      );
+      assert.ok(
+        classes.includes('focus-visible:ring-emerald-400'),
+        `${label} includes focus-visible:ring-emerald-400`
+      );
+      assert.ok(!classes.includes('border-zinc-700'), `${label} omits border-zinc-700`);
+      assert.ok(!classes.includes('border'), `${label} omits standalone border utility`);
+      assert.ok(!classes.includes('focus:ring-blue-500'), `${label} omits focus:ring-blue-500`);
+    };
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      );
+      assert.ok(addButton, 'Add Custom Card button renders');
+      await act(async () => addButton.click());
+
+      const nameInput = container.querySelector('#custom-card-name') as HTMLInputElement | null;
+      const multInput = container.querySelector('#custom-card-mult') as HTMLInputElement | null;
+      const typeSelect = container.querySelector('#custom-card-type') as HTMLSelectElement | null;
+
+      assertControlFieldClasses(nameInput, '#custom-card-name');
+      assertControlFieldClasses(multInput, '#custom-card-mult');
+      assertControlFieldClasses(typeSelect, '#custom-card-type');
+
+      // Verify Add Custom Card form submission still works
+      const inputSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => {
+        inputSetter.call(nameInput!, 'Citi Custom Cash');
+        nameInput!.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        nameInput!.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(addedCards.length, 1, 'Add Custom Card submits normally');
+      assert.equal(addedCards[0].name, 'Citi Custom Cash');
+
+      // Switch to Point Values tab and verify all 5 cpp-* inputs
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement;
+      await act(async () => valuationsTab.click());
+
+      const expectedCppIds = [
+        'cpp-amex-mr',
+        'cpp-bilt-points',
+        'cpp-chase-ur',
+        'cpp-capone-miles',
+        'cpp-cash-back',
+      ];
+      for (const id of expectedCppIds) {
+        const input = container.querySelector(`#${id}`) as HTMLInputElement | null;
+        assertControlFieldClasses(input, `#${id}`);
+      }
+
+      // Verify Enter commits and Escape clears draft + closes modal
+      const chaseInput = container.querySelector('#cpp-chase-ur') as HTMLInputElement;
+      await act(async () => {
+        inputSetter.call(chaseInput, '1.8');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(updates.length, 1, 'Enter commits cpp draft');
+      assert.equal(updates[0]['Chase UR'], 1.8);
+      assert.equal(chaseInput.value, '1.8');
+
+      await act(async () => {
+        inputSetter.call(chaseInput, '4.2');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(chaseInput.value, '4.2');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(updates.length, 1, 'Escape does not commit draft');
+      assert.equal(chaseInput.value, '1.8', 'Escape reverts uncommitted cpp draft');
+      assert.equal(closeCalls, 1, 'Escape still closes WalletModal via dialog handler');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
     const noop = () => {};
     const container = document.createElement('div');

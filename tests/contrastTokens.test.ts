@@ -60,6 +60,7 @@ const WCAG_AA_NON_TEXT_RATIO = 3.0;
 const CONTROL_BORDER_SURFACES: Record<string, string> = {
   'header / recessed control (#0B0E14)': '#0B0E14',
   'filter fill / improve modal (#141923)': '#141923',
+  'wallet modal zinc-950 (#09090B)': '#09090B',
   'wallet modal zinc-900 (#18181B)': '#18181B',
   'wallet checkbox zinc-800 (#27272A)': '#27272A',
 };
