@@ -14,8 +14,10 @@ import {
   loadViewState,
   markWalletConfirmed,
   resetHiddenVenues,
+  restoreHiddenVenues,
   saveCards,
   unhideVenue,
+  unhideVenues,
 } from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
 
@@ -189,6 +191,39 @@ describe('storage hidden venue helpers', () => {
     const validIds = new Set(['v1', 'v2']);
     const reconciled = getHiddenVenueIds(validIds);
     assert.deepEqual(reconciled, ['v1']);
+  });
+
+  it('batch unhides and restores hidden venue IDs in localStorage with deduplication', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    storage.setItem(HIDDEN_KEY, JSON.stringify(['v1', 'v2', 'v3', 'v4']));
+
+    const afterBatchUnhide = unhideVenues(['v2', 'v4']);
+    assert.deepEqual(afterBatchUnhide, ['v1', 'v3']);
+    assert.equal(storage.getItem(HIDDEN_KEY), JSON.stringify(['v1', 'v3']));
+
+    const afterRestore = restoreHiddenVenues(['v2', 'v3', 'v4', 'v2', '']);
+    assert.deepEqual(afterRestore, ['v1', 'v3', 'v2', 'v4']);
+    assert.equal(storage.getItem(HIDDEN_KEY), JSON.stringify(['v1', 'v3', 'v2', 'v4']));
+  });
+
+  it('falls back to in-memory state for unhideVenues and restoreHiddenVenues on QuotaExceededError or blocked storage', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    const afterUnhide = unhideVenues(['v2'], ['v1', 'v2', 'v3']);
+    assert.deepEqual(afterUnhide, ['v1', 'v3']);
+
+    const afterRestore = restoreHiddenVenues(['v2', 'v4'], afterUnhide);
+    assert.deepEqual(afterRestore, ['v1', 'v3', 'v2', 'v4']);
   });
 });
 

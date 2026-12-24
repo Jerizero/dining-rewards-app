@@ -116,10 +116,83 @@ describe('computeEmptyStateRecovery', () => {
 
     const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
     assert.equal(result.hiddenMatchCount, 2);
+    assert.deepEqual(result.hiddenMatchIds, ['h1', 'h2']);
+    assert.equal(result.hasFilterConstraint, false);
     assert.deepEqual(result.actions, [
       { kind: 'hidden', label: 'View 2 hidden matches', count: 2 },
     ]);
     assert.match(result.diagnostic, /All 2 matching spots are currently hidden/i);
+  });
+
+  it('emits singular grammar and exact hiddenMatchIds for a single filtered hidden match', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'carbone-1', name: 'Carbone', neighborhood: 'Greenwich Village', cuisine: 'Italian' }),
+      makeVenue({ id: 'other-hidden', name: 'Balthazar', neighborhood: 'SoHo', cuisine: 'French' }),
+      makeVenue({ id: 'visible-other', name: 'Via Carota', neighborhood: 'West Village', cuisine: 'Italian' }),
+    ];
+
+    const criteria: VenueFilterCriteria = {
+      hiddenIdSet: new Set(['carbone-1', 'other-hidden']),
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      platformFilter: 'all',
+      searchQuery: 'Carbone',
+      openNowOnly: false,
+    };
+
+    const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
+    assert.equal(result.hiddenMatchCount, 1);
+    assert.deepEqual(result.hiddenMatchIds, ['carbone-1']);
+    assert.equal(result.hasFilterConstraint, true);
+    assert.equal(
+      result.diagnostic,
+      '1 spot matching "Carbone" is currently hidden. Unhide it to see it.'
+    );
+  });
+
+  it('emits plural grammar for multiple filtered hidden matches and singular grammar for 1 unfiltered hidden match', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'c1', name: 'Carbone', neighborhood: 'West Village', cuisine: 'Italian' }),
+      makeVenue({ id: 'c2', name: 'Carbone Bar', neighborhood: 'West Village', cuisine: 'Italian' }),
+    ];
+
+    const filteredPlural = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['c1', 'c2']),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: 'Carbone',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(filteredPlural.hiddenMatchIds, ['c1', 'c2']);
+    assert.equal(filteredPlural.hasFilterConstraint, true);
+    assert.equal(
+      filteredPlural.diagnostic,
+      '2 Italian spots matching "Carbone" are currently hidden. Unhide them to see them.'
+    );
+
+    const unfilteredSingular = computeEmptyStateRecovery(
+      [venues[0]],
+      {
+        hiddenIdSet: new Set(['c1']),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(unfilteredSingular.hiddenMatchIds, ['c1']);
+    assert.equal(unfilteredSingular.hasFilterConstraint, false);
+    assert.equal(
+      unfilteredSingular.diagnostic,
+      'All 1 matching spot is currently hidden. Unhide it to restore your list.'
+    );
   });
 
   it('omits empty relaxation chips on multi-constraint dead ends', () => {

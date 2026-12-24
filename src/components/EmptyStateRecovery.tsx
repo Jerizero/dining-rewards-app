@@ -7,23 +7,34 @@ export type RelaxableFilterKind = Exclude<RecoveryActionKind, 'hidden'>;
 interface EmptyStateRecoveryProps {
   recovery: EmptyStateRecoveryResult;
   onRelaxFilter: (kind: RelaxableFilterKind) => void;
-  onOpenHiddenModal: () => void;
+  onUnhideMatching: (ids: string[]) => void;
+  onOpenHiddenModal: (matchingIds?: string[]) => void;
   onResetAllFilters: () => void;
+  primaryActionButtonRef?: RefObject<HTMLButtonElement | null>;
   resetFiltersButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
   recovery,
   onRelaxFilter,
+  onUnhideMatching,
   onOpenHiddenModal,
   onResetAllFilters,
+  primaryActionButtonRef,
   resetFiltersButtonRef,
 }) => {
-  const hasActions = recovery.actions.length > 0;
+  const hasHiddenMatches = recovery.hiddenMatchIds.length > 0;
+  const hiddenCount = recovery.hiddenMatchIds.length;
+  const relaxActions = recovery.actions.filter(
+    (action): action is typeof action & { kind: RelaxableFilterKind } => action.kind !== 'hidden'
+  );
+  const hasActions = hasHiddenMatches || relaxActions.length > 0;
 
   return (
     <div className="text-center py-12 px-5 sm:px-8 sm:py-14 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
-      <Utensils className="w-8 h-8 text-zinc-600 mx-auto mb-3.5" aria-hidden="true" />
+      <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto mb-3.5">
+        <Utensils className="w-5 h-5 text-zinc-400" aria-hidden="true" />
+      </div>
       <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight text-balance">
         {recovery.heading}
       </h2>
@@ -36,43 +47,59 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
           className="flex flex-wrap items-center justify-center gap-2.5 mt-6"
           data-empty-state-actions
         >
-          {recovery.actions.map((action) => (
+          {hasHiddenMatches && (
+            <>
+              <button
+                ref={primaryActionButtonRef}
+                type="button"
+                onClick={() => onUnhideMatching(recovery.hiddenMatchIds)}
+                className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-100 transition-colors duration-150 tabular-nums cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <Eye className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span className="break-words">
+                  Unhide {hiddenCount} matching {hiddenCount === 1 ? 'spot' : 'spots'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenHiddenModal(recovery.hiddenMatchIds)}
+                className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/80 text-zinc-100 transition-colors duration-150 cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <span className="break-words">Review in Hidden Places</span>
+              </button>
+            </>
+          )}
+          {relaxActions.map((action, index) => (
             <button
               key={action.kind}
+              ref={!hasHiddenMatches && index === 0 ? primaryActionButtonRef : undefined}
               type="button"
-              onClick={() => {
-                if (action.kind === 'hidden') {
-                  onOpenHiddenModal();
-                } else {
-                  onRelaxFilter(action.kind);
-                }
-              }}
+              onClick={() => onRelaxFilter(action.kind)}
               className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/40 text-emerald-100 transition-colors duration-150 tabular-nums cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
-              {action.kind === 'hidden' && (
-                <Eye className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
-              )}
               <span className="break-words">{action.label}</span>
             </button>
           ))}
         </div>
       )}
 
-      <div className={hasActions ? 'mt-6 flex justify-center' : 'mt-5 flex justify-center'}>
-        <button
-          ref={resetFiltersButtonRef}
-          type="button"
-          onClick={onResetAllFilters}
-          className={
-            hasActions
-              ? 'min-h-9 px-4 py-2 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/70 text-xs font-semibold text-zinc-200 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
-              : 'min-h-9 px-4 py-2 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-xs font-semibold text-emerald-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
-          }
-        >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-          Reset All Filters
-        </button>
-      </div>
+      {recovery.hasFilterConstraint && (
+        <div className={hasActions ? 'mt-5 flex justify-center' : 'mt-5 flex justify-center'}>
+          <button
+            ref={resetFiltersButtonRef}
+            type="button"
+            onClick={onResetAllFilters}
+            className={
+              hasActions
+                ? 'min-h-9 px-3.5 py-1.5 bg-transparent hover:bg-zinc-800/80 text-xs font-medium text-zinc-400 hover:text-zinc-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
+                : 'min-h-9 px-4 py-2 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-xs font-semibold text-emerald-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
+            }
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            Reset All Filters
+          </button>
+        </div>
+      )}
     </div>
   );
 };

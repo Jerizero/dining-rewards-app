@@ -399,6 +399,49 @@ export function unhideVenue(
   );
 }
 
+function mergeHiddenIds(base: readonly string[], toAdd: readonly string[]): string[] {
+  const seen = new Set<string>(base);
+  const next = [...base];
+  for (const id of toAdd) {
+    if (typeof id !== 'string' || id.trim().length === 0) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    next.push(id);
+  }
+  return next;
+}
+
+export function unhideVenues(
+  venueIds: readonly string[],
+  currentIds?: readonly string[]
+): string[] {
+  const removeSet = new Set(venueIds);
+  const stored = getHiddenVenueIds();
+  const updated = stored.filter((id) => !removeSet.has(id));
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to unhide venues', e);
+    return (currentIds ?? stored).filter((id) => !removeSet.has(id));
+  }
+}
+
+export function restoreHiddenVenues(
+  venueIds: readonly string[],
+  currentIds?: readonly string[]
+): string[] {
+  const stored = getHiddenVenueIds();
+  const updated = mergeHiddenIds(stored, venueIds);
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to restore hidden venues', e);
+    return mergeHiddenIds(currentIds ?? stored, venueIds);
+  }
+}
+
 export function resetHiddenVenues(): string[] {
   try {
     localStorage.removeItem(HIDDEN_KEY);
