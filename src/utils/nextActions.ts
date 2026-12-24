@@ -19,7 +19,7 @@ export interface ProgramAction {
   kind: 'program' | 'venue';
   /** Programs or venue actions mutually exclusive with this action. */
   conflictsWith?: string[];
-  /** Human-readable exclusivity warning when conflictsWith is non-empty. */
+  /** Human-readable exclusivity or booking warning for this action. */
   conflictNote?: string;
   /** Grouping hint for the detail view: stackable card-linked vs mutually exclusive in-app vs venue utility. */
   exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
@@ -90,7 +90,8 @@ export function venueNextActions(
   const hasResy = isOfferVisible(venue.resyRewards);
   const hasBlackbird = isOfferVisible(venue.blackbird);
   const hasBookingLink = Boolean(safeBookingUrl);
-  const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
+  const seatedRequiresBooking = hasSeated && venue.seated?.bookingRequired === true;
+  const seatedBookingLinkConflict = seatedRequiresBooking && hasBookingLink;
 
   const cardLinkedConflictsForInKind = [
     hasBilt ? 'Bilt' : null,
@@ -121,8 +122,10 @@ export function venueNextActions(
     if (hasInKind) {
       conflicts.push('inKind');
     }
-    if (seatedBookingConflict) {
+    if (seatedBookingLinkConflict) {
       conflicts.push('Book');
+    }
+    if (seatedRequiresBooking) {
       notes.push('Must book inside Seated — third-party booking links forfeit Seated rewards.');
     }
     out.push({
@@ -130,9 +133,8 @@ export function venueNextActions(
       kind: 'program',
       action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
       exclusivityGroup: 'card-linked',
-      ...(conflicts.length > 0
-        ? { conflictsWith: conflicts, ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}) }
-        : {}),
+      ...(conflicts.length > 0 ? { conflictsWith: conflicts } : {}),
+      ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}),
     });
   }
   if (hasBilt && venue.bilt) {
@@ -205,7 +207,7 @@ export function venueNextActions(
       url: safeBookingUrl,
       kind: 'venue',
       exclusivityGroup: 'venue',
-      ...(seatedBookingConflict
+      ...(seatedBookingLinkConflict
         ? {
             conflictsWith: ['Seated'],
             conflictNote:

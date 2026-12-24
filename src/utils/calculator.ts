@@ -1,7 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
-import { validateHttpUrl } from './nextActions';
 
 export interface WalletContext {
   activeCards: CardProfile[];
@@ -64,8 +63,7 @@ function buildVenueConflicts(
   hasSeated: boolean
 ): ProgramConflict[] {
   if (!hasInKind && !hasSeated) return [];
-  const hasSeatedBookingConflict =
-    hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
+  const hasSeatedBookingConflict = hasSeated && venue.seated?.bookingRequired === true;
 
   return PROGRAM_EXCLUSIVITY.filter(({ programs: [a, b] }) =>
     (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) ||
