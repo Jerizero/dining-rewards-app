@@ -1,7 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
-import { validateHttpUrl } from './nextActions';
 
 export interface WalletContext {
   activeCards: CardProfile[];
@@ -64,8 +63,7 @@ function buildVenueConflicts(
   hasSeated: boolean
 ): ProgramConflict[] {
   if (!hasInKind && !hasSeated) return [];
-  const hasSeatedBookingConflict =
-    hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
+  const hasSeatedBookingConflict = hasSeated && venue.seated?.bookingRequired === true;
 
   return PROGRAM_EXCLUSIVITY.filter(({ programs: [a, b] }) =>
     (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) ||
@@ -667,12 +665,19 @@ export function calculateRankedStacks(
         ? ' (confirm Bilt in app)'
         : ` (+${biltDiningBonusPts}x Bilt if linked)`
       : '';
+    const requiresBooking = venue.seated.bookingRequired === true;
     const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
-    const directive = bestCard
-      ? `Activate in Seated monthly, pay with ${cardClause}${blackbirdSuffix}`
-      : `Activate in Seated monthly and pay with a linked card${biltSuffix}${blackbirdSuffix}`;
+    const directive = requiresBooking
+      ? bestCard
+        ? `Book in Seated, pay with ${cardClause}${blackbirdSuffix}`
+        : `Book in Seated and pay with a linked card${biltSuffix}${blackbirdSuffix}`
+      : bestCard
+        ? `Activate in Seated monthly, pay with ${cardClause}${blackbirdSuffix}`
+        : `Activate in Seated monthly and pay with a linked card${biltSuffix}${blackbirdSuffix}`;
     const details = [
-      `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
+      requiresBooking
+        ? `${rateDisplay} back via Seated in brand gift cards — book through the Seated app and pay with a linked card (third-party booking links forfeit Seated rewards)`
+        : `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
     if (stackBilt) {

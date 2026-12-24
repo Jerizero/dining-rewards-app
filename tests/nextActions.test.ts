@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { venueNextActions } from '../src/utils/nextActions';
 import { calculateRankedStacks } from '../src/utils/calculator';
+import { VENUES, CATALOG_AS_OF } from '../src/data/venues';
 import { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 
@@ -475,3 +476,77 @@ test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card und
   assert.match(customBiltAction, /\+3x on Bilt Card = 6x total/);
   assert.doesNotMatch(customBiltAction, /American Express Gold/);
 });
+
+test('venueNextActions emits Seated booking copy and conflictNote without bookingUrl while keeping Book out of conflictsWith', () => {
+  const now = new Date(`${CATALOG_AS_OF}T12:00:00Z`);
+  const opts = { asOf: CATALOG_AS_OF, now };
+
+  // Seated-only bookingRequired venue with NO bookingUrl: conflictNote present, conflictsWith omitted (no 'Book')
+  const seatedOnlyBooking = {
+    ...base,
+    seated: { available: true, bookingRequired: true, rewardPercentage: 15 },
+  } as unknown as Venue;
+  const seatedOnlyActions = venueNextActions(seatedOnlyBooking, 'https://maps.example.com', opts);
+  const seatedOnly = seatedOnlyActions.find((a) => a.program === 'Seated')!;
+  assert.match(seatedOnly.action, /Book through the Seated app and pay with a linked card to earn 15% back/i);
+  assert.doesNotMatch(seatedOnly.action, /activate this restaurant for the month/i);
+  assert.equal(seatedOnly.conflictsWith, undefined);
+  assert.match(seatedOnly.conflictNote ?? '', /Must book inside Seated/i);
+  assert.equal(seatedOnlyActions.find((a) => a.program === 'Book'), undefined);
+
+  // Catalog booking-required venues (Quality Bistro, STK Steakhouse Midtown, Delmonico's) have inKind + Seated, no bookingUrl
+  for (const venueId of ['quality-bistro', 'stk-midtown', 'delmonicos']) {
+    const venue = VENUES.find((v) => v.id === venueId);
+    assert.ok(venue, `Expected catalog venue ${venueId}`);
+    const actions = venueNextActions(venue, 'https://maps.example.com', opts);
+    const seatedAction = actions.find((a) => a.program === 'Seated');
+    assert.ok(seatedAction, `${venue.name} should include a Seated action`);
+    assert.match(seatedAction.action, /Book through the Seated app and pay with a linked card/i);
+    assert.doesNotMatch(seatedAction.action, /activate this restaurant for the month/i);
+    assert.deepEqual(seatedAction.conflictsWith, ['inKind']);
+    assert.match(seatedAction.conflictNote ?? '', /Must book inside Seated/i);
+    assert.equal(actions.find((a) => a.program === 'Book'), undefined);
+  }
+
+  // Walk-in Seated venue (bookingRequired: false) with bookingUrl keeps monthly activation copy and no booking conflict
+  const walkInWithBookingUrl = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/walk-in',
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+  } as unknown as Venue;
+  const walkInActions = venueNextActions(walkInWithBookingUrl, 'https://maps.example.com', opts);
+  const walkInSeated = walkInActions.find((a) => a.program === 'Seated')!;
+  const walkInBook = walkInActions.find((a) => a.program === 'Book')!;
+  assert.match(walkInSeated.action, /activate this restaurant for the month in Seated/i);
+  assert.equal(walkInSeated.conflictsWith, undefined);
+  assert.equal(walkInSeated.conflictNote, undefined);
+  assert.equal(walkInBook.conflictsWith, undefined);
+  assert.equal(walkInBook.conflictNote, undefined);
+
+  // Inactive or hidden Seated offer with bookingRequired: true and bookingUrl omits Seated and leaves Book unconflicted
+  const inactiveSeatedWithBookingUrl = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/inactive',
+    seated: { available: false, bookingRequired: true, rewardPercentage: 15 },
+  } as unknown as Venue;
+  const inactiveActions = venueNextActions(inactiveSeatedWithBookingUrl, 'https://maps.example.com', opts);
+  assert.equal(inactiveActions.find((a) => a.program === 'Seated'), undefined);
+  const inactiveBook = inactiveActions.find((a) => a.program === 'Book')!;
+  assert.equal(inactiveBook.conflictsWith, undefined);
+  assert.equal(inactiveBook.conflictNote, undefined);
+
+  const staleSeatedWithBookingUrl = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/stale',
+    seated: { available: true, bookingRequired: true, rewardPercentage: 15, verifiedAt: '2026-09-01' },
+  } as unknown as Venue;
+  const staleActions = venueNextActions(staleSeatedWithBookingUrl, 'https://maps.example.com', {
+    asOf: '2026-12-06',
+    now: new Date('2026-12-12T12:00:00Z'),
+  });
+  assert.equal(staleActions.find((a) => a.program === 'Seated'), undefined);
+  const staleBook = staleActions.find((a) => a.program === 'Book')!;
+  assert.equal(staleBook.conflictsWith, undefined);
+  assert.equal(staleBook.conflictNote, undefined);
+});
+

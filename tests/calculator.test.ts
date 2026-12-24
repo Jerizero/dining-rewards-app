@@ -897,7 +897,7 @@ test('next actions cover each available program with its own number, directions 
   const acts = venueNextActions(venue, 'https://maps.test/v1');
   const byProgram = Object.fromEntries(acts.map(a => [a.program, a]));
   assert.match(byProgram.inKind.action, /20%/);
-  assert.match(byProgram.Seated.action, /activate this restaurant for the month in Seated/i);
+  assert.match(byProgram.Seated.action, /Book through the Seated app and pay with a linked card/i);
   assert.match(byProgram.Seated.action, /15%/);
   // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
   assert.equal(byProgram.Seated.url, undefined);
@@ -933,9 +933,11 @@ test('calculateBestStack ranks Seated by baseline rate, shows range, and never m
   assert.doesNotMatch(seatedStack.directive, /upload receipt/i);
   assert.ok(seatedStack.details.some((d) => /10% to 30%/.test(d) && /no receipt upload/i.test(d)));
 
-  const legacyBookingStack = calculateBestStack({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: true } }, cards, false);
-  assert.match(legacyBookingStack.directive, /Activate in Seated monthly/i);
-  assert.ok(legacyBookingStack.details.some((d) => /activate restaurant monthly in Seated/i.test(d) && /no receipt upload/i.test(d)));
+  const bookingRequiredStack = calculateBestStack({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: true } }, cards, false);
+  assert.match(bookingRequiredStack.directive, /Book in Seated, pay with/i);
+  assert.doesNotMatch(bookingRequiredStack.directive, /Activate in Seated monthly/i);
+  assert.ok(bookingRequiredStack.details.some((d) => /book through the Seated app/i.test(d) && /third-party booking links forfeit Seated rewards/i.test(d)));
+  assert.ok(bookingRequiredStack.conflicts.some((c) => c.code === 'seated-booking-vs-third-party'));
 });
 
 test('calculateBestStack labels unverified Bilt proxy venues with app-confirmation copy', () => {
@@ -3280,4 +3282,80 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
+});
+
+test('bookingRequired Seated venues emit conflict and in-app booking copy without bookingUrl across catalog, empty wallet, walk-in, and inactive states', () => {
+  const freshOpts = { asOf: CATALOG_AS_OF, now: new Date(`${CATALOG_AS_OF}T12:00:00Z`) };
+
+  // 1. All 3 booking-required catalog venues lack bookingUrl yet must emit seated-booking-vs-third-party and booking directives
+  for (const venueId of ['quality-bistro', 'stk-midtown', 'delmonicos']) {
+    const venue = VENUES.find((v) => v.id === venueId);
+    assert.ok(venue, `Expected catalog venue ${venueId} to exist`);
+    assert.equal(venue.bookingUrl, undefined, `${venue.name} has no third-party bookingUrl`);
+    assert.equal(venue.seated?.bookingRequired, true, `${venue.name} requires Seated booking`);
+
+    const conflicts = detectVenueConflicts(venue, freshOpts);
+    assert.ok(
+      conflicts.some((c) => c.code === 'seated-booking-vs-third-party'),
+      `${venue.name} should emit seated-booking-vs-third-party conflict`
+    );
+
+    const stacks = calculateRankedStacks(venue, cards, false, freshOpts);
+    const seatedStack = stacks.find((s) => s.primaryPlatform === 'Seated');
+    assert.ok(seatedStack, `${venue.name} should include a Seated stack`);
+    assert.match(seatedStack.directive, /^Book in Seated, pay with Amex Gold/);
+    assert.doesNotMatch(seatedStack.directive, /Activate in Seated monthly/i);
+    assert.match(seatedStack.details[0], /book through the Seated app and pay with a linked card/i);
+    assert.ok(
+      seatedStack.conflicts.some((c) => c.code === 'seated-booking-vs-third-party'),
+      `${venue.name} Seated stack should carry seated-booking-vs-third-party conflict`
+    );
+  }
+
+  // 2. Empty wallet directives branch on bookingRequired
+  const bookingVenueNoUrl: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    blackbird: { available: true, flyEarn: 50 },
+  };
+  const emptyWalletBooking = calculateBestStack(bookingVenueNoUrl, [], false, freshOpts);
+  assert.equal(emptyWalletBooking.primaryPlatform, 'Seated');
+  assert.equal(
+    emptyWalletBooking.directive,
+    'Book in Seated and pay with a linked card (+3x Bilt if linked); tap Blackbird puck at arrival'
+  );
+  assert.ok(emptyWalletBooking.conflicts.some((c) => c.code === 'seated-booking-vs-third-party'));
+
+  const walkInVenueWithUrl: Venue = {
+    ...baseVenue,
+    bookingUrl: 'https://resy.com/cities/ny/walk-in-test',
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const emptyWalletWalkIn = calculateBestStack(walkInVenueWithUrl, [], false, freshOpts);
+  assert.equal(emptyWalletWalkIn.primaryPlatform, 'Seated');
+  assert.equal(emptyWalletWalkIn.directive, 'Activate in Seated monthly and pay with a linked card');
+  assert.match(emptyWalletWalkIn.details[0], /activate restaurant monthly in Seated/i);
+  assert.deepEqual(emptyWalletWalkIn.conflicts, []);
+  assert.deepEqual(detectVenueConflicts(walkInVenueWithUrl, freshOpts), []);
+
+  // 3. Inactive, expired, or stale/hidden Seated offers must not emit seated-booking-vs-third-party
+  const unavailableSeated: Venue = {
+    ...baseVenue,
+    bookingUrl: 'https://resy.com/cities/ny/unavailable',
+    seated: { available: false, rewardPercentage: 15, bookingRequired: true },
+  };
+  assert.deepEqual(detectVenueConflicts(unavailableSeated, freshOpts), []);
+
+  const expiredSeated: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: true, expiresAt: '2026-11-01' },
+  };
+  assert.deepEqual(detectVenueConflicts(expiredSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
+
+  const staleSeated: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: true, verifiedAt: '2026-09-01' },
+  };
+  assert.deepEqual(detectVenueConflicts(staleSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
 });
