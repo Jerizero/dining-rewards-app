@@ -160,6 +160,7 @@ export interface PersistedViewState {
   platformFilter: string;
   sortMode: SortMode;
   isRentDay: boolean;
+  includeUnverifiedBilt: boolean;
 }
 
 export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
@@ -183,6 +184,7 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
     platformFilter: 'all',
     sortMode: 'top-reward',
     isRentDay: defaultIsRentDay,
+    includeUnverifiedBilt: false,
   };
 }
 
@@ -269,6 +271,10 @@ export function loadViewState(
           ? (obj.sortMode as SortMode)
           : defaults.sortMode,
       isRentDay: hasTodayRentDayOverride ? (obj.isRentDay as boolean) : defaults.isRentDay,
+      includeUnverifiedBilt:
+        typeof obj.includeUnverifiedBilt === 'boolean'
+          ? obj.includeUnverifiedBilt
+          : defaults.includeUnverifiedBilt,
     };
   } catch (e) {
     console.error('Failed to parse view state from localStorage', e);
@@ -310,6 +316,9 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
       ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
       ...(typeof state.isRentDay === 'boolean'
         ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }
+        : {}),
+      ...(typeof state.includeUnverifiedBilt === 'boolean'
+        ? { includeUnverifiedBilt: state.includeUnverifiedBilt }
         : {}),
     };
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));

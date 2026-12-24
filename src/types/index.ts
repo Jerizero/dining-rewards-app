@@ -144,7 +144,7 @@ export interface CardProfile {
 }
 
 export interface RecommendationWarning {
-  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms';
+  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms' | 'unverified-proxy';
   label: string;
   detail: string;
 }

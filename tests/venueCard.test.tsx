@@ -240,7 +240,7 @@ describe('VenueCard', () => {
     description: 'Classic Upper West Side Indian dining room.',
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
     seated: { available: true, rewardPercentage: 30, bookingRequired: false },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
 
   const resyVenue: Venue = {
@@ -431,5 +431,44 @@ describe('VenueCard', () => {
     assert.match(monthlyText, /Activate Monthly \+ Linked Card/);
     assert.doesNotMatch(monthlyText, /Book in Seated \+ Linked Card/);
     await monthlyCard.unmount();
+  });
+
+  it('fails closed on missing or false bilt.verified and shows Proxy Listing warning only when includeUnverifiedBilt is enabled', async () => {
+    const missingVerifiedBiltVenue: Venue = {
+      ...swagatVenue,
+      id: 'proxy-bilt-venue',
+      name: 'Proxy Bilt Bistro',
+      seated: { available: true, rewardPercentage: 18, bookingRequired: false },
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    // Default (includeUnverifiedBilt: false): inKind (28%) wins, Bilt chip shows ~3x Bilt · Unverified, no Proxy Listing warning
+    const defaultCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: false,
+      onHideVenue: () => {},
+    });
+    const defaultText = defaultCard.container.textContent || '';
+    assert.match(defaultText, /Bilt ~6x · Unverified/);
+    assert.match(defaultText, /28%/);
+    assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
+    await defaultCard.unmount();
+
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31%) wins and displays Proxy Listing warning
+    const optInCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: true,
+      onHideVenue: () => {},
+    });
+    const optInText = optInCard.container.textContent || '';
+    assert.match(optInText, /Bilt ~6x · Unverified/);
+    assert.match(optInText, /31%/);
+    assert.match(optInText, /Unverified Bilt proxy/);
+    await optInCard.unmount();
   });
 });
