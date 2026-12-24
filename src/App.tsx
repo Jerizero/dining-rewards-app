@@ -99,7 +99,10 @@ export const App: React.FC = () => {
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
+  const undoStackRef = useRef(undoStack);
+  undoStackRef.current = undoStack;
   const undoActionIdRef = useRef(0);
+  const lastUndoneActionIdRef = useRef<number | null>(null);
   const [feedStatus, setFeedStatus] = useState<{ text: string; seq: number }>({
     text: '',
     seq: 0,
@@ -248,7 +251,20 @@ export const App: React.FC = () => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
-        setHiddenIds(getHiddenVenueIds(KNOWN_VENUE_IDS));
+        const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
+        const nextHiddenIdSet = new Set(nextHiddenIds);
+        setHiddenIds(nextHiddenIds);
+        const currentUndoStack = undoStackRef.current;
+        const prevTop = currentUndoStack[currentUndoStack.length - 1];
+        const prunedTopOrEmptied =
+          prevTop !== undefined && !nextHiddenIdSet.has(prevTop.id);
+        setUndoStack((prev) => {
+          const next = prev.filter((entry) => nextHiddenIdSet.has(entry.id));
+          return next.length === prev.length ? prev : next;
+        });
+        if (prunedTopOrEmptied) {
+          setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+        }
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -509,7 +525,16 @@ export const App: React.FC = () => {
   // Undo hide action (LIFO)
   const handleUndoHide = () => {
     const top = undoStack[undoStack.length - 1];
-    if (!top) return;
+    if (!top || lastUndoneActionIdRef.current === top.actionId) return;
+    if (!hiddenIdSet.has(top.id)) {
+      setUndoStack((prev) => {
+        const next = prev.filter((entry) => hiddenIdSet.has(entry.id));
+        return next.length === prev.length ? prev : next;
+      });
+      setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+      return;
+    }
+    lastUndoneActionIdRef.current = top.actionId;
     setHiddenIds((prev) => unhideVenue(top.id, prev));
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
     announceFeedStatus(`Restored "${top.name}"`);
