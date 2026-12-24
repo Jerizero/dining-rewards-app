@@ -52,7 +52,7 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
               {action.kind === 'hidden' && (
                 <Eye className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
               )}
-              <span className="break-words">{action.label}</span>
+              <span className="wrap-break-word">{action.label}</span>
             </button>
           ))}
         </div>

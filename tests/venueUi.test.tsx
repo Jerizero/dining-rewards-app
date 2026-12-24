@@ -5,6 +5,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { EmptyStateRecovery } from '../src/components/EmptyStateRecovery';
 import type { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 
@@ -237,6 +238,59 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom Amex Dining/);
         assert.match(text, /up to 9x total on Custom Amex Dining/);
+      }
+    );
+  });
+
+  it('uses canonical wrap-break-word utilities across VenueCard, VenueDetailModal, and EmptyStateRecovery', async () => {
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+        assert.ok(expandBtn, 'expand button exists');
+        await act(async () => expandBtn.click());
+
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueCard does not use legacy break-words');
+        assert.ok(
+          container.querySelectorAll('.wrap-break-word').length >= 2,
+          'VenueCard uses canonical wrap-break-word on stackEquation and breakdown rows'
+        );
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueDetailModal does not use legacy break-words');
+        assert.ok(
+          container.querySelectorAll('.wrap-break-word').length >= 2,
+          'VenueDetailModal uses canonical wrap-break-word on primary and comparison breakdown rows'
+        );
+        const warningIcon = container.querySelector('svg.lucide-triangle-alert');
+        assert.ok(warningIcon, 'VenueDetailModal renders canonical TriangleAlert icon in exclusivity banner');
+        assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'TriangleAlert icon preserves aria-hidden="true"');
+      }
+    );
+
+    await withMounted(
+      <EmptyStateRecovery
+        recovery={{
+          heading: 'No spots match your filters',
+          diagnostic: 'Try relaxing a filter.',
+          hiddenMatchCount: 0,
+          actions: [{ kind: 'platform', label: 'All programs (12 spots)', count: 12 }],
+        }}
+        onRelaxFilter={() => {}}
+        onOpenHiddenModal={() => {}}
+        onResetAllFilters={() => {}}
+      />,
+      (container) => {
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'EmptyStateRecovery does not use legacy break-words');
+        assert.equal(
+          container.querySelectorAll('.wrap-break-word').length,
+          1,
+          'EmptyStateRecovery uses canonical wrap-break-word on recovery action label'
+        );
       }
     );
   });
