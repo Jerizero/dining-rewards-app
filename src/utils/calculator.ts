@@ -566,7 +566,7 @@ export function calculateRankedStacks(
   const blackbirdActive = blackbirdState !== undefined && blackbirdState !== 'hidden';
 
   const biltDiningBonusPts = biltActive && venue.bilt ? venue.bilt.baseMultiplier : 0;
-  const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const biltDiningBonusPct = roundPercent(biltDiningBonusPts * biltCpp);
   const blackbirdFly =
     blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
       ? venue.blackbird.flyEarn
