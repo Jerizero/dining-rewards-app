@@ -8,6 +8,7 @@ import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
+import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
@@ -701,8 +702,39 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
+  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);
   const stickyChromeRef = useRef<HTMLDivElement>(null);
+  const locationNoticeRef = useRef<HTMLDivElement>(null);
+  const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
+
+  const handleLocationNoticeFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    const prevTarget = e.relatedTarget as HTMLElement | null;
+    if (
+      prevTarget &&
+      typeof prevTarget.focus === 'function' &&
+      !e.currentTarget.contains(prevTarget)
+    ) {
+      locationNoticePrevFocusRef.current = prevTarget;
+    }
+  };
+
+  const handleDismissLocationNotice = () => {
+    const noticeEl = locationNoticeRef.current;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const wasFocusedInside = Boolean(noticeEl && activeEl && noticeEl.contains(activeEl));
+    const prevFocus = locationNoticePrevFocusRef.current;
+    locationNoticePrevFocusRef.current = null;
+    setLocationNotice(null);
+
+    if (wasFocusedInside) {
+      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+        prevFocus.focus({ preventScroll: true });
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus({ preventScroll: true });
+      }
+    }
+  };
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -713,7 +745,7 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
+      <div ref={stickyChromeRef} data-sticky-chrome className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
           userLocation={userLocation}
@@ -749,6 +781,41 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
         />
+
+        {locationNotice && (
+          <div className="px-4 py-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90">
+            <div
+              ref={locationNoticeRef}
+              role="status"
+              aria-live="polite"
+              onFocus={handleLocationNoticeFocus}
+              className="max-w-2xl mx-auto w-full text-xs text-amber-200/95 bg-amber-950/35 border border-amber-700/40 rounded-lg px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
+            >
+              <span className="min-w-0 leading-snug text-pretty">{locationNotice.message}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {locationNotice.canRetry && (
+                  <button
+                    type="button"
+                    onClick={handleLocateMe}
+                    disabled={locationLoading}
+                    aria-busy={locationLoading}
+                    className="shrink-0 whitespace-nowrap font-bold text-amber-200 hover:text-amber-100 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    Try again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDismissLocationNotice}
+                  aria-label="Dismiss location notice"
+                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-100 hover:bg-amber-900/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Feed */}
@@ -793,36 +860,6 @@ export const App: React.FC = () => {
                   Open Now
                 </span>
               )}
-            </div>
-          )}
-          {locationNotice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
-            >
-              <span className="min-w-0 text-pretty">{locationNotice.message}</span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {locationNotice.canRetry && (
-                  <button
-                    type="button"
-                    onClick={handleLocateMe}
-                    disabled={locationLoading}
-                    aria-busy={locationLoading}
-                    className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    Try again
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setLocationNotice(null)}
-                  aria-label="Dismiss location notice"
-                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-200 hover:bg-amber-900/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
             </div>
           )}
         </div>
@@ -878,6 +915,13 @@ export const App: React.FC = () => {
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {feedStatus.text ? <span key={feedStatus.seq}>{feedStatus.text}</span> : null}
       </div>
+
+      {/* Floating Back to top */}
+      <BackToTopButton
+        hasUndoToast={activeUndo !== null}
+        hidden={isAnyModalOpen}
+        focusTargetRef={mainRef}
+      />
 
       {/* Undo Toast */}
       {activeUndo && (
