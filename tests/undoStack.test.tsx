@@ -69,6 +69,10 @@ describe('App LIFO undo stack and storage fallback', () => {
     return container.querySelector<HTMLButtonElement>('button[aria-label^="Manage "]');
   }
 
+  function getFeedStatusText(): string {
+    return container.querySelector<HTMLElement>('div.sr-only[role="status"]')?.textContent ?? '';
+  }
+
   it('restores multiple hidden venues in LIFO order', async () => {
     const root = createRoot(container);
     await act(async () => root.render(<App />));
@@ -378,5 +382,242 @@ describe('App LIFO undo stack and storage fallback', () => {
     );
 
     await act(async () => root.unmount());
+  });
+
+  it('prunes undoStack on cross-tab single unhide, falls back to still-hidden venue, and clears stale feedStatus', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    const firstBtn = getHideButtons()[0];
+    const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    const firstVenue = VENUES.find((v) => v.name === firstName)!;
+    await act(async () => firstBtn.click());
+
+    const secondBtn = getHideButtons()[0];
+    const secondName = secondBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    await act(async () => secondBtn.click());
+
+    assert.ok(container.textContent?.includes(`Hidden "${secondName}"`), 'toast shows second venue');
+    assert.equal(getFeedStatusText(), `Hidden "${secondName}"`);
+
+    // Simulate another tab unhiding the most recently hidden venue (secondName), leaving only firstVenue hidden.
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify([firstVenue.id])
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+      );
+    });
+
+    assert.ok(
+      container.textContent?.includes(`Hidden "${firstName}"`),
+      'toast falls back to still-hidden first venue'
+    );
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(
+      getFeedStatusText(),
+      '',
+      'clears stale feedStatus text without announcing restoration in background tab'
+    );
+
+    // Clicking Undo now restores firstName and dismisses toast cleanly.
+    await act(async () => getUndoButton()!.click());
+    assert.equal(getUndoButton(), null, 'toast dismisses after restoring remaining hidden venue');
+    assert.equal(getHiddenTrigger(), null, 'header badge clears after restoring remaining hidden venue');
+    assert.equal(getFeedStatusText(), `Restored "${firstName}"`);
+
+    await act(async () => root.unmount());
+  });
+
+  it('dismisses UndoToast and clears feedStatus on cross-tab Unhide All and e.key === null storage clear', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    // 1. Cross-tab Unhide All (removes HIDDEN_KEY, matching resetHiddenVenues)
+    await act(async () => getHideButtons()[0].click());
+    await act(async () => getHideButtons()[0].click());
+    assert.ok(getUndoButton(), 'toast is visible after hiding two venues');
+    assert.notEqual(getFeedStatusText(), '');
+
+    globalThis.localStorage.removeItem('dining_arbitrage_hidden_venues_v1');
+    await act(async () => {
+      window.dispatchEvent(
+        new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+      );
+    });
+
+    assert.equal(getUndoButton(), null, 'toast dismisses on cross-tab Unhide All');
+    assert.equal(getHiddenTrigger(), null, 'header badge unmounts on cross-tab Unhide All');
+    assert.equal(getFeedStatusText(), '', 'feedStatus is empty after cross-tab Unhide All');
+
+    // 2. Cross-tab localStorage.clear() (e.key === null)
+    await act(async () => getHideButtons()[0].click());
+    await act(async () => getHideButtons()[0].click());
+    assert.ok(getUndoButton(), 'toast is visible again after hiding two venues');
+
+    globalThis.localStorage.clear();
+    await act(async () => {
+      window.dispatchEvent(new window.StorageEvent('storage', { key: null }));
+    });
+
+    assert.equal(getUndoButton(), null, 'toast dismisses on e.key === null storage clear');
+    assert.equal(getHiddenTrigger(), null, 'header badge unmounts on storage clear');
+    assert.equal(getFeedStatusText(), '', 'feedStatus is empty after e.key === null storage clear');
+
+    await act(async () => root.unmount());
+  });
+
+  it('ignores non-localStorage storageArea events and preserves undoStack', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    const firstBtn = getHideButtons()[0];
+    const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    await act(async () => firstBtn.click());
+
+    assert.ok(container.textContent?.includes(`Hidden "${firstName}"`));
+
+    // Dispatch a storage event from sessionStorage; App must ignore it.
+    await act(async () => {
+      window.dispatchEvent(
+        new window.StorageEvent('storage', {
+          key: 'dining_arbitrage_hidden_venues_v1',
+          storageArea: window.sessionStorage,
+        })
+      );
+    });
+
+    assert.ok(container.textContent?.includes(`Hidden "${firstName}"`), 'toast remains visible');
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+
+    await act(async () => root.unmount());
+  });
+
+  it('guards rapid repeat Undo clicks against duplicate restoration announcements', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    const firstBtn = getHideButtons()[0];
+    const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    await act(async () => firstBtn.click());
+
+    const secondBtn = getHideButtons()[0];
+    const secondName = secondBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    await act(async () => secondBtn.click());
+
+    const liveRegion = container.querySelector<HTMLElement>('div.sr-only[role="status"]')!;
+    let statusMutations = 0;
+    const observer = new window.MutationObserver(() => {
+      statusMutations += 1;
+    });
+    observer.observe(liveRegion, { childList: true, subtree: true, characterData: true });
+
+    // Trigger two rapid Undo clicks in the same act() before React re-renders.
+    const undoBtn = getUndoButton()!;
+    await act(async () => {
+      undoBtn.click();
+      undoBtn.click();
+    });
+
+    observer.disconnect();
+
+    assert.equal(statusMutations, 1, 'rapid repeat clicks emit only a single status update');
+    assert.equal(getFeedStatusText(), `Restored "${secondName}"`);
+    assert.ok(
+      container.textContent?.includes(`Hidden "${firstName}"`),
+      'older hidden venue remains on the undo stack'
+    );
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+
+    // Rapid double-click on the final Undo entry also restores once and dismisses cleanly.
+    const finalUndoBtn = getUndoButton()!;
+    await act(async () => {
+      finalUndoBtn.click();
+      finalUndoBtn.click();
+    });
+
+    assert.equal(getUndoButton(), null, 'toast dismisses cleanly');
+    assert.equal(getHiddenTrigger(), null, 'no hidden venues remain');
+    assert.equal(getFeedStatusText(), `Restored "${firstName}"`);
+
+    await act(async () => root.unmount());
+  });
+
+  it('restores focus when UndoToast unmounts via cross-tab sync while focused, and preserves outside focus when unfocused', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+    try {
+      const searchInput = container.querySelector<HTMLInputElement>('input')!;
+      assert.ok(searchInput, 'search input exists as outside focus target');
+
+      // 1. Focused inside UndoToast with a prior outside focus element -> restores to prior element.
+      await act(async () => getHideButtons()[0].click());
+      searchInput.focus();
+      await act(async () => {
+        getUndoButton()!.focus();
+      });
+      assert.equal(document.activeElement, getUndoButton(), 'Undo button holds focus before sync');
+
+      globalThis.localStorage.removeItem('dining_arbitrage_hidden_venues_v1');
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+        );
+      });
+
+      assert.equal(getUndoButton(), null, 'toast unmounted after cross-tab clear');
+      assert.equal(
+        document.activeElement,
+        searchInput,
+        'focus restores to prior outside element when UndoToast unmounts while focused'
+      );
+
+      // 2. Focused inside UndoToast with no prior outside element -> falls back to main#main-content.
+      await act(async () => getHideButtons()[0].click());
+      (document.activeElement as HTMLElement | null)?.blur();
+      await act(async () => {
+        getUndoButton()!.focus();
+      });
+      assert.equal(document.activeElement, getUndoButton(), 'Undo button holds focus directly');
+
+      globalThis.localStorage.removeItem('dining_arbitrage_hidden_venues_v1');
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+        );
+      });
+
+      assert.equal(getUndoButton(), null, 'toast unmounted after cross-tab clear');
+      assert.equal(
+        document.activeElement?.id,
+        'main-content',
+        'focus falls back to main#main-content when no prior outside element exists'
+      );
+
+      // 3. Focused outside UndoToast -> cross-tab unmount leaves outside focus untouched.
+      await act(async () => getHideButtons()[0].click());
+      await act(async () => {
+        searchInput.focus();
+      });
+      assert.equal(document.activeElement, searchInput, 'search input holds focus');
+
+      globalThis.localStorage.removeItem('dining_arbitrage_hidden_venues_v1');
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+        );
+      });
+
+      assert.equal(getUndoButton(), null, 'toast unmounted after cross-tab clear');
+      assert.equal(
+        document.activeElement,
+        searchInput,
+        'outside focus is preserved when UndoToast unmounts while unfocused'
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 });
