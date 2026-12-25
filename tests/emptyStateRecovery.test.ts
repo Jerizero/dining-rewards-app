@@ -280,4 +280,25 @@ describe('computeEmptyStateRecovery', () => {
       false
     );
   });
+
+  it('reflects address indexing and boilerplate description exclusion in counterfactual recovery counts', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'williamsburg-italian', name: 'Lilia', neighborhood: 'Williamsburg', address: '567 Union Ave, Brooklyn, NY 11222', cuisine: 'Italian', description: 'Wood-fired seafood and handmade pasta.' }),
+      makeVenue({ id: 'boilerplate-spot', name: 'Plain Bistro', neighborhood: 'SoHo', address: '200 Spring St, New York, NY 10012', cuisine: 'French', description: 'Plain Bistro in SoHo offering signature Modern Italian fare. Rated 4.5 stars.' }),
+    ];
+
+    const brooklynRecovery = computeEmptyStateRecovery(
+      venues,
+      { hiddenIdSet: new Set(), selectedCuisine: 'Japanese', selectedNeighborhood: 'All', platformFilter: 'all', searchQuery: 'Brooklyn', openNowOnly: false },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(brooklynRecovery.actions, [{ kind: 'cuisine', label: 'All cuisines (1 spot)', count: 1 }]);
+
+    const boilerplateRecovery = computeEmptyStateRecovery(
+      venues,
+      { hiddenIdSet: new Set(), selectedCuisine: 'All', selectedNeighborhood: 'All', platformFilter: 'all', searchQuery: 'offering signature', openNowOnly: false },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(boilerplateRecovery.actions, [{ kind: 'search', label: 'Clear "offering signature" (2 spots)', count: 2 }]);
+  });
 });

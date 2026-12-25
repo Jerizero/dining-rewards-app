@@ -18,7 +18,13 @@ import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/em
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
-import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
+import {
+  buildVenueSearchText,
+  compareSearchRankedVenues,
+  getVenueSearchRelevanceTier,
+  normalizeSearchQuery,
+  tokenizeSearchQuery,
+} from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
@@ -642,6 +648,8 @@ export const App: React.FC = () => {
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const hasSearchQuery = searchTokens.length > 0;
+    const normalizedSearchQuery = hasSearchQuery ? normalizeSearchQuery(deferredSearchQuery) : '';
     const staticCriteria = {
       hiddenIdSet,
       selectedCuisine,
@@ -654,6 +662,7 @@ export const App: React.FC = () => {
       stack: Recommendation;
       higherOverallStack?: Recommendation;
       isOpen: boolean;
+      relevanceTier: number;
     }> = [];
 
     for (const venue of VENUES) {
@@ -677,18 +686,14 @@ export const App: React.FC = () => {
         : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
-      result.push({ venue, distance, stack, higherOverallStack, isOpen });
+      const relevanceTier = hasSearchQuery
+        ? getVenueSearchRelevanceTier(venue, normalizedSearchQuery, searchTokens)
+        : 0;
+      result.push({ venue, distance, stack, higherOverallStack, isOpen, relevanceTier });
     }
 
     // Sorting
-    result.sort((a, b) => {
-      if (effectiveSortMode === 'closest') {
-        if (a.distance !== undefined && b.distance !== undefined) {
-          return a.distance - b.distance;
-        }
-      }
-      return b.stack.rawPercentValue - a.stack.rawPercentValue;
-    });
+    result.sort((a, b) => compareSearchRankedVenues(a, b, effectiveSortMode, hasSearchQuery));
 
     return result;
   }, [
