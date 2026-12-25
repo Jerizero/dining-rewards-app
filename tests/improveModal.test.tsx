@@ -923,6 +923,131 @@ describe('ImproveModal', () => {
       container.remove();
     }
   });
+
+  it('renders venue-scoped title, metadata, placeholder, and detail chips for surface="venue-detail"', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal
+            isOpen
+            onClose={() => {}}
+            surface="venue-detail"
+            itemId="swagat"
+            itemLabel="Swagat"
+            itemMeta="Upper West Side · Indian"
+          />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      assert.ok(dialog, 'ImproveModal dialog renders');
+      assert.equal(dialog.querySelector('#improve-modal-title')?.textContent?.trim(), 'Flag Swagat');
+      assert.ok(dialog.textContent?.includes('Upper West Side · Indian'), 'displays venue metadata subtitle');
+      assert.ok(dialog.textContent?.includes('venue-detail · swagat'), 'displays venue-detail surface metadata');
+
+      const chipLabels = Array.from(dialog.querySelectorAll<HTMLButtonElement>('fieldset button[aria-pressed]')).map(
+        (b) => b.textContent?.trim()
+      );
+      assert.deepEqual(chipLabels, ['Stale rate', 'Broken link', 'Wrong cuisine', 'Wrong area', 'Closed']);
+
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      assert.match(textarea.placeholder, /Bilt dropped to 3x/i, 'uses venue-scoped placeholder');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('hands off cleanly from VenueDetailModal footer to ImproveModal with single-dialog a11y, overflow lock, and focus restoration', async () => {
+    localStorage.clear();
+    document.body.style.overflow = '';
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Expand the first venue card and open VenueDetailModal via its "All programs" button
+      const firstCard = container.querySelector<HTMLElement>('main article')!;
+      const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const expandBtn = firstCard.querySelector<HTMLButtonElement>(`button[aria-label="Expand details for ${venueName}"]`)!;
+      assert.ok(expandBtn, 'first card expand button renders');
+      await act(async () => {
+        expandBtn.click();
+      });
+
+      const detailsTrigger = firstCard.querySelector<HTMLButtonElement>(
+        `button[aria-label="All programs for ${venueName}"]`
+      )!;
+      assert.ok(detailsTrigger, 'All programs trigger button renders');
+      detailsTrigger.focus();
+      assert.equal(document.activeElement, detailsTrigger);
+
+      await act(async () => {
+        detailsTrigger.click();
+      });
+
+      assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, 'only VenueDetailModal is open');
+      assert.equal(document.body.style.overflow, 'hidden', 'body scroll locked while VenueDetailModal is open');
+
+      const flagIssueBtn = document.querySelector<HTMLButtonElement>(
+        `[role="dialog"] button[aria-label="Flag ${venueName}"]`
+      )!;
+      assert.ok(flagIssueBtn, 'Flag issue button renders in VenueDetailModal footer');
+      flagIssueBtn.focus();
+
+      // Click Flag issue to hand off from VenueDetailModal to ImproveModal in one transition
+      await act(async () => {
+        flagIssueBtn.click();
+      });
+
+      const dialogsAfterHandoff = document.querySelectorAll('[role="dialog"]');
+      assert.equal(dialogsAfterHandoff.length, 1, 'only ImproveModal dialog is mounted after handoff');
+      const improveDialog = dialogsAfterHandoff[0] as HTMLElement;
+      assert.equal(improveDialog.getAttribute('aria-labelledby'), 'improve-modal-title');
+      assert.equal(
+        improveDialog.querySelector('#improve-modal-title')?.textContent?.trim(),
+        `Flag ${venueName}`
+      );
+      assert.ok(improveDialog.textContent?.includes('venue-detail'), 'ImproveModal uses venue-detail surface');
+      assert.ok(improveDialog.textContent?.includes('Broken link'), 'ImproveModal shows venue-detail quick chips');
+      assert.equal(document.body.style.overflow, 'hidden', 'body scroll remains locked while ImproveModal is open');
+
+      // Verify Tab focus trapping inside ImproveModal
+      const submitBtn = improveDialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitBtn.focus();
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+      });
+      assert.ok(
+        improveDialog.contains(document.activeElement),
+        'Tab keeps focus trapped within ImproveModal'
+      );
+
+      // Press Escape to close ImproveModal -> overflow resets and focus returns to connected feed trigger
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+
+      assert.equal(document.querySelectorAll('[role="dialog"]').length, 0, 'Escape closes ImproveModal');
+      assert.equal(document.body.style.overflow, '', 'body scroll unlocks after ImproveModal closes');
+      assert.equal(
+        document.activeElement,
+        detailsTrigger,
+        'closing ImproveModal restores focus to the connected feed trigger button'
+      );
+    } finally {
+      document.body.style.overflow = '';
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {

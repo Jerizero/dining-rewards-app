@@ -186,6 +186,7 @@ export const App: React.FC = () => {
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
+    | { surface: 'venue-detail'; venue: Venue }
     | null
   >(null);
 
@@ -552,6 +553,11 @@ export const App: React.FC = () => {
 
   const handleFlagVenue = useCallback((venue: Venue) => {
     setFeedbackTarget({ surface: 'venue-card', venue });
+  }, []);
+
+  const handleFlagVenueFromDetail = useCallback((venue: Venue) => {
+    setDetailVenue(null);
+    setFeedbackTarget({ surface: 'venue-detail', venue });
   }, []);
 
   const handleShowDetails = useCallback((venue: Venue) => {
@@ -1052,6 +1058,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        onFlagVenue={handleFlagVenueFromDetail}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
@@ -1083,15 +1090,17 @@ export const App: React.FC = () => {
         app={FEEDBACK_APP_ID}
         surface={feedbackTarget?.surface ?? 'header'}
         itemId={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? feedbackTarget.venue.id || feedbackTarget.venue.name
             : 'global'
         }
         itemLabel={
-          feedbackTarget?.surface === 'venue-card' ? feedbackTarget.venue.name : undefined
+          feedbackTarget && feedbackTarget.surface !== 'header'
+            ? feedbackTarget.venue.name
+            : undefined
         }
         itemMeta={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? `${feedbackTarget.venue.neighborhood} · ${feedbackTarget.venue.cuisine}`
             : undefined
         }
