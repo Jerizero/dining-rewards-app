@@ -30,6 +30,8 @@ import {
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
+  unhideVenues,
+  restoreHiddenVenues,
   resetHiddenVenues,
   loadViewState,
   saveViewState,
@@ -51,6 +53,24 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
 );
 
 type ViewStateField = keyof PersistedViewState;
+
+type UndoEntry =
+  | {
+      kind: 'hide';
+      id: string;
+      name: string;
+      actionId: number;
+    }
+  | {
+      kind: 'unhide-batch';
+      ids: string[];
+      source: 'empty-state' | 'restore-all';
+      actionId: number;
+    };
+
+function formatRestoredPlacesMessage(count: number): string {
+  return `Restored ${count} hidden ${count === 1 ? 'place' : 'places'}`;
+}
 
 const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'searchQuery',
@@ -103,7 +123,8 @@ export const App: React.FC = () => {
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
+  const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const undoActionIdRef = useRef(0);
   const [feedStatus, setFeedStatus] = useState<{ text: string; seq: number }>({
     text: '',
@@ -119,6 +140,7 @@ export const App: React.FC = () => {
   >(null);
 
   const mainRef = useRef<HTMLElement>(null);
+  const primaryRecoveryActionRef = useRef<HTMLButtonElement>(null);
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
@@ -257,7 +279,12 @@ export const App: React.FC = () => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
-        setHiddenIds(getHiddenVenueIds(KNOWN_VENUE_IDS));
+        const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
+        const nextHiddenSet = new Set(nextHiddenIds);
+        setHiddenIds(nextHiddenIds);
+        setUndoStack((prev) =>
+          prev.filter((entry) => entry.kind === 'hide' && nextHiddenSet.has(entry.id))
+        );
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -510,8 +537,8 @@ export const App: React.FC = () => {
       undoActionIdRef.current += 1;
       const actionId = undoActionIdRef.current;
       setUndoStack((prev) => [
-        ...prev.filter((entry) => entry.id !== id),
-        { id, name: venue.name, actionId },
+        ...prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)),
+        { kind: 'hide', id, name: venue.name, actionId },
       ]);
       announceFeedStatus(`Hidden "${venue.name}"`);
     }
@@ -525,14 +552,22 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
-  // Undo hide action (LIFO)
-  const handleUndoHide = () => {
+  // Undo action (LIFO for single-venue hides and batch unhides)
+  const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
     if (!top) return;
-    setHiddenIds((prev) => unhideVenue(top.id, prev));
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
-    announceFeedStatus(`Restored "${top.name}"`);
-    setPendingFeedFocus({ type: 'venue', id: top.id });
+    if (top.kind === 'hide') {
+      setHiddenIds((prev) => unhideVenue(top.id, prev));
+      announceFeedStatus(`Restored "${top.name}"`);
+      setPendingFeedFocus({ type: 'venue', id: top.id });
+    } else {
+      setHiddenIds((prev) => restoreHiddenVenues(top.ids, prev));
+      announceFeedStatus(
+        `Re-hid ${top.ids.length} ${top.ids.length === 1 ? 'place' : 'places'}`
+      );
+      setPendingFeedFocus({ type: 'index', index: 0 });
+    }
   };
 
   const handleDismissUndo = useCallback(() => {
@@ -543,15 +578,52 @@ export const App: React.FC = () => {
   // Unhide action
   const handleUnhideVenue = (id: string) => {
     setHiddenIds((prev) => unhideVenue(id, prev));
-    setUndoStack((prev) => prev.filter((entry) => entry.id !== id));
+    setUndoStack((prev) => prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)));
   };
 
-  // Restore all hidden action
+  const handleUnhideMatchingVenues = (ids: string[]) => {
+    const idsToUnhide = ids.filter((id) => hiddenIdSet.has(id));
+    if (idsToUnhide.length === 0) return;
+    const unhideSet = new Set(idsToUnhide);
+    setHiddenIds((prev) => unhideVenues(idsToUnhide, prev));
+    undoActionIdRef.current += 1;
+    const actionId = undoActionIdRef.current;
+    setUndoStack((prev) => [
+      ...prev.filter((entry) => !(entry.kind === 'hide' && unhideSet.has(entry.id))),
+      { kind: 'unhide-batch', ids: idsToUnhide, source: 'empty-state', actionId },
+    ]);
+    announceFeedStatus(formatRestoredPlacesMessage(idsToUnhide.length));
+    setPendingFeedFocus({ type: 'venue', id: idsToUnhide[0] });
+  };
+
+  const handleOpenHiddenModal = (matchingIds?: string[]) => {
+    setHiddenModalMatchingIds(matchingIds && matchingIds.length > 0 ? matchingIds : undefined);
+    setIsModalOpen(true);
+  };
+
+  const handleCloseHiddenModal = () => {
+    setIsModalOpen(false);
+    setHiddenModalMatchingIds(undefined);
+  };
+
+  // Restore all hidden action (undoable via UndoToast)
   const handleRestoreAll = () => {
+    const idsToRestore = hiddenIds.filter((id) => KNOWN_VENUE_IDS.has(id));
     const updated = resetHiddenVenues();
     setHiddenIds(updated);
-    setUndoStack([]);
     setIsModalOpen(false);
+    setHiddenModalMatchingIds(undefined);
+    if (idsToRestore.length > 0) {
+      undoActionIdRef.current += 1;
+      const actionId = undoActionIdRef.current;
+      setUndoStack((prev) => [
+        ...prev.filter((entry) => entry.kind !== 'hide'),
+        { kind: 'unhide-batch', ids: idsToRestore, source: 'restore-all', actionId },
+      ]);
+      announceFeedStatus(formatRestoredPlacesMessage(idsToRestore.length));
+    } else {
+      setUndoStack([]);
+    }
   };
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
@@ -691,7 +763,9 @@ export const App: React.FC = () => {
 
     const currentVisibleIds = visibleVenueIdsRef.current;
     if (currentVisibleIds.length === 0) {
-      if (resetFiltersButtonRef.current?.isConnected) {
+      if (primaryRecoveryActionRef.current?.isConnected) {
+        primaryRecoveryActionRef.current.focus();
+      } else if (resetFiltersButtonRef.current?.isConnected) {
         resetFiltersButtonRef.current.focus();
       } else if (mainRef.current?.isConnected) {
         mainRef.current.focus();
@@ -773,7 +847,7 @@ export const App: React.FC = () => {
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenVenuesList.length}
-          onOpenHiddenModal={() => setIsModalOpen(true)}
+          onOpenHiddenModal={() => handleOpenHiddenModal()}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
           activeCardCount={activeCardCount}
@@ -888,11 +962,13 @@ export const App: React.FC = () => {
           <EmptyStateRecovery
             recovery={emptyStateRecovery}
             onRelaxFilter={handleRelaxFilter}
-            onOpenHiddenModal={() => setIsModalOpen(true)}
+            onUnhideMatching={handleUnhideMatchingVenues}
+            onOpenHiddenModal={handleOpenHiddenModal}
             onResetAllFilters={() => {
               mainRef.current?.focus();
               handleResetFilters();
             }}
+            primaryActionButtonRef={primaryRecoveryActionRef}
             resetFiltersButtonRef={resetFiltersButtonRef}
           />
         ) : (
@@ -947,8 +1023,13 @@ export const App: React.FC = () => {
       {/* Undo Toast */}
       {activeUndo && (
         <UndoToast
-          message={`Hidden "${activeUndo.name}"`}
-          onUndo={handleUndoHide}
+          message={
+            activeUndo.kind === 'hide'
+              ? `Hidden "${activeUndo.name}"`
+              : formatRestoredPlacesMessage(activeUndo.ids.length)
+          }
+          variant={activeUndo.kind === 'hide' ? 'hide' : 'restore'}
+          onUndo={handleUndo}
           onDismiss={handleDismissUndo}
           resetKey={activeUndo.actionId}
           announce={false}
@@ -969,8 +1050,9 @@ export const App: React.FC = () => {
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={handleCloseHiddenModal}
         hiddenVenues={hiddenVenuesList}
+        matchingIds={hiddenModalMatchingIds}
         onUnhide={handleUnhideVenue}
         onRestoreAll={handleRestoreAll}
         fallbackFocusRef={improveButtonRef}
