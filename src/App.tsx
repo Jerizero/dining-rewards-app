@@ -58,6 +58,7 @@ const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'openNowOnly',
   'platformFilter',
   'sortMode',
+  'includeUnverifiedBilt',
 ];
 
 function readRawViewState(): string | null {
@@ -94,6 +95,9 @@ export const App: React.FC = () => {
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+  const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
+    initialViewState.includeUnverifiedBilt
+  );
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
@@ -187,6 +191,7 @@ export const App: React.FC = () => {
     platformFilter,
     effectiveSortMode,
     isRentDay,
+    includeUnverifiedBilt,
   ]);
 
   // Track mount status to avoid state updates after unmount
@@ -213,6 +218,9 @@ export const App: React.FC = () => {
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
       if (shouldApply('sortMode')) setSortMode(synced.sortMode);
       if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
+      if (shouldApply('includeUnverifiedBilt')) {
+        setIncludeUnverifiedBilt(synced.includeUnverifiedBilt);
+      }
 
       lastKnownViewStateRawRef.current = readRawViewState();
     },
@@ -311,6 +319,14 @@ export const App: React.FC = () => {
     updateViewField('isRentDay', setIsRentDay, !isRentDay, {
       rentDayDate: getLocalDateKey(),
     });
+  };
+
+  const handleToggleIncludeUnverifiedBilt = () => {
+    updateViewField(
+      'includeUnverifiedBilt',
+      setIncludeUnverifiedBilt,
+      !includeUnverifiedBilt
+    );
   };
 
   // Save cards to storage
@@ -445,6 +461,7 @@ export const App: React.FC = () => {
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
+    setIncludeUnverifiedBilt(false);
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
       searchQuery: '',
@@ -453,6 +470,7 @@ export const App: React.FC = () => {
       openNowOnly: false,
       platformFilter: 'all',
       sortMode: 'top-reward',
+      includeUnverifiedBilt: false,
     });
   };
 
@@ -540,13 +558,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -746,6 +764,8 @@ export const App: React.FC = () => {
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
+          includeUnverifiedBilt={includeUnverifiedBilt}
+          onToggleIncludeUnverifiedBilt={handleToggleIncludeUnverifiedBilt}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
         />
@@ -846,6 +866,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                includeUnverifiedBilt={includeUnverifiedBilt}
                 valuations={valuations}
                 distance={distance}
                 stack={stack}
@@ -896,6 +917,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}

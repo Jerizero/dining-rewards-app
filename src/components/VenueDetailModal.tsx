@@ -12,6 +12,7 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
@@ -24,6 +25,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -48,7 +50,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
+      : calculateRankedStacks(venue, userCards, isRentDay, {
+          asOf,
+          now,
+          valuations,
+          includeUnverifiedBilt,
+        });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
@@ -246,7 +253,11 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     {capWarnings.map((w, idx) => (
                       <p key={`${w.code}-${idx}`} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
                         <span className="font-semibold text-amber-300">
-                          {w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}
+                          {w.code === 'rent-day-cap'
+                            ? 'Cap & Crossover: '
+                            : w.code === 'unverified-proxy'
+                              ? 'Proxy Listing: '
+                              : 'Cap Note: '}
                         </span>
                         {w.detail}
                       </p>
@@ -320,6 +331,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         <div className="text-[11px] text-zinc-400">
                           Card: <span className="text-zinc-200 font-medium">{item.recommendedCard}</span>
                         </div>
+                        {item.warnings.some((w) => w.code === 'unverified-proxy') && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {item.warnings
+                              .filter((w) => w.code === 'unverified-proxy')
+                              .map((w, warnIdx) => (
+                                <span
+                                  key={`${w.code}-${warnIdx}`}
+                                  className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                                >
+                                  {w.label}
+                                </span>
+                              ))}
+                          </div>
+                        )}
                       </div>
                       <p className="text-[11px] leading-relaxed text-zinc-300 pt-1.5 border-t border-white/5 text-pretty">{item.directive}</p>
                     </article>

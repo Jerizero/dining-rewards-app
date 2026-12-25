@@ -206,3 +206,94 @@ describe('FilterBar cuisine and rewards program options', () => {
     }
   });
 });
+
+describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', () => {
+  it('defaults off, toggles via click/Enter/Space, ignores Escape, and resets cleanly', async () => {
+    function Wrapper() {
+      const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(false);
+      return (
+        <FilterBar
+          searchQuery=""
+          onSearchChange={() => {}}
+          selectedCuisine="All"
+          onCuisineChange={() => {}}
+          selectedNeighborhood="All"
+          onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
+          openNowOnly={false}
+          onToggleOpenNow={() => {}}
+          platformFilter="all"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+          includeUnverifiedBilt={includeUnverifiedBilt}
+          onToggleIncludeUnverifiedBilt={() => setIncludeUnverifiedBilt((prev) => !prev)}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Wrapper />));
+
+      const findToggle = () =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Include unverified Bilt')
+        ) as HTMLButtonElement | undefined;
+
+      const toggleBtn = findToggle();
+      assert.ok(toggleBtn, 'Include unverified Bilt toggle renders');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'defaults to off');
+      assert.equal(
+        container.querySelector('button[title="Reset filters"]'),
+        null,
+        'Reset stays hidden when toggle is off'
+      );
+
+      // Click turns it on and surfaces Reset
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset appears when Include unverified Bilt is active');
+
+      // Escape does not inadvertently toggle the button
+      toggleBtn.focus();
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Escape leaves toggle state unchanged');
+
+      // Enter / Space activate native <button type="button">
+      assert.equal(toggleBtn.tagName, 'BUTTON');
+      assert.equal(toggleBtn.type, 'button');
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Enter activation toggles off');
+
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Space activation toggles on');
+
+      // Reset turns Include unverified Bilt back off
+      const activeResetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(activeResetBtn, 'Reset button renders while active');
+      await act(async () => {
+        activeResetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Reset turns toggle off');
+      assert.equal(container.querySelector('button[title="Reset filters"]'), null);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

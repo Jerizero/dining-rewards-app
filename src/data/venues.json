@@ -35,7 +35,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "blackbird": {
       "available": true,
@@ -78,7 +80,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Tuscan",
@@ -120,7 +124,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Martinis",
@@ -234,7 +240,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Roast Chicken",
@@ -271,7 +279,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Hip-Hop",
@@ -309,7 +319,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 3,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Wood-Fired Pizza",
@@ -393,7 +405,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Brasserie",
@@ -430,7 +444,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Tie-Dye Pizza",
@@ -473,7 +489,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Thai",
@@ -510,7 +528,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Michelin",
@@ -589,7 +609,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Bagels",
@@ -626,7 +648,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 8,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "blackbird": {
       "available": true,
@@ -667,7 +691,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Top 50 Bar",
@@ -739,7 +765,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Natural Wine",
@@ -894,7 +922,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 10,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Michelin",
@@ -977,7 +1007,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Fine Dining",
@@ -1021,7 +1053,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Michelin",
@@ -1057,7 +1091,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 8,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Handmade Spaghetti",
@@ -1108,7 +1144,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "seated": {
       "available": true,
@@ -1189,7 +1227,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Frena Bread",
@@ -1322,7 +1362,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Dim Sum",
@@ -1358,7 +1400,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Temaki",
@@ -1474,7 +1518,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Rooftop",
@@ -1511,7 +1557,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Agnolotti",
@@ -1548,7 +1596,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Handmade Pasta",
@@ -1730,7 +1780,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Michelin",
@@ -1767,7 +1819,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Michelin",
@@ -1809,7 +1863,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Irish Pub",
@@ -1845,7 +1901,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Skyline Views",
@@ -1960,7 +2018,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Gilded Age",
@@ -2071,7 +2131,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 8,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Opera House",
@@ -2107,7 +2169,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Best Pizza in NYC",
@@ -2144,7 +2208,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "In-House Milled Flour",
@@ -2180,7 +2246,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Pepperoni Cups",
@@ -2216,7 +2284,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Greenwich Village Classic",
@@ -2252,7 +2322,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Absinthe Drip",
@@ -2288,7 +2360,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Pastrami on Rye",
@@ -2324,7 +2398,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Appetizing Heritage",
@@ -2361,7 +2437,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Fish & Chips",
@@ -2398,7 +2476,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 8,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Duck Carnitas",
@@ -2441,7 +2521,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Banchan",
@@ -2477,7 +2559,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Red Sauce Tavern",
@@ -2513,7 +2597,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 5,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Hellboy Pizza",
@@ -2622,7 +2708,9 @@
     "bilt": {
       "available": true,
       "baseMultiplier": 6,
-      "isNeighborhoodPartner": true
+      "isNeighborhoodPartner": true,
+      "source": "curated",
+      "verified": true
     },
     "tags": [
       "Whipped Feta",

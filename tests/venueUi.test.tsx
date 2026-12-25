@@ -215,7 +215,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   });
 
   it('aligns Best way to pay and Next actions under custom valuations and custom cards', async () => {
-    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3 } };
+    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3, verified: true } };
     const resyVenue: Venue = { ...biltOnlyVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
     const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
     const cashWallet: CardProfile[] = [
