@@ -103,6 +103,7 @@ export const POINT_TYPE_CENTS_PER_POINT: PointValuations = {
   'Bilt Points': 1.8,
   'Chase UR': 2.0,
   'CapOne Miles': 1.8,
+  'Citi TYP': 1.8,
   'Cash Back': 1.0,
 };
 

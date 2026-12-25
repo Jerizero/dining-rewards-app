@@ -1384,7 +1384,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
   });
 
   it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
-    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Citi TYP', 'Cash Back'];
     assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
 
     const noop = () => {};

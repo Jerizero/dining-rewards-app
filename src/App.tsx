@@ -389,7 +389,11 @@ export const App: React.FC = () => {
   };
 
   const handleAddCustomCard = (card: CardProfile) => {
-    updateWalletCards((prev) => [...prev, card]);
+    updateWalletCards((prev) =>
+      prev.some((c) => c.id === card.id)
+        ? prev.map((c) => (c.id === card.id ? { ...c, enabled: true } : c))
+        : [...prev, card]
+    );
   };
 
   const handleDeleteCustomCard = (cardId: string) => {
