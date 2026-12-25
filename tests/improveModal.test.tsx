@@ -3,6 +3,7 @@ import './venueUi.test';
 import './filterFocusSuite.test';
 import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
+import './stickyLocationNoticeAndBackToTop.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './storage.test';
@@ -1138,7 +1139,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      const notice = container.querySelector('main div[role="status"]');
+      const notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice, 'location notice banner renders after denied geolocation');
       assert.ok(notice.textContent?.includes('Location is off'), 'notice shows location-off copy');
 
@@ -1154,7 +1155,7 @@ describe('Location notice dismiss control and retry guard', () => {
         dismissBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner is dismissed on click');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'banner is dismissed on click');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by highest reward'),
         'sort order remains intact after dismissing banner'
@@ -1167,7 +1168,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner stays hidden after granted lookup');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'banner stays hidden after granted lookup');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'granted lookup after dismiss switches to proximity sort'
@@ -1215,7 +1216,7 @@ describe('Location notice dismiss control and retry guard', () => {
       assert.equal(callCount, 1);
 
       const getTryAgain = () =>
-        Array.from(container.querySelectorAll('main div[role="status"] button')).find(
+        Array.from(container.querySelectorAll('[data-sticky-chrome] div[role="status"] button')).find(
           (btn) => btn.textContent?.trim() === 'Try again'
         ) as HTMLButtonElement | undefined;
 
@@ -1249,7 +1250,7 @@ describe('Location notice dismiss control and retry guard', () => {
         pending[0].err({ code: 3, PERMISSION_DENIED: 1 });
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'stale error does not reopen location notice');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'stale error does not reopen location notice');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'proximity sort stays active after granted retry'
