@@ -1020,3 +1020,163 @@ describe('Fallback focus restoration and persistent live regions', () => {
     }
   });
 });
+
+describe('WalletModal Escape guards, focus restoration, close reset, presets, and clamping feedback', () => {
+  const pressKey = (el: HTMLElement, key: string) =>
+    el.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  function WalletHarness() {
+    const [isOpen, setIsOpen] = useState(false);
+    const [cards, setCards] = useState(() => USER_CARDS.map((c) => ({ ...c })));
+    const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+    return (
+      <div>
+        <button type="button" aria-label="Open wallet" onClick={() => setIsOpen(true)}>Wallet</button>
+        <WalletModal
+          isOpen={isOpen}
+          onClose={() => setIsOpen(false)}
+          cards={cards}
+          valuations={valuations}
+          onToggleCard={(id) => setCards((p) => p.map((c) => (c.id === id ? { ...c, enabled: c.enabled === false } : c)))}
+          onUpdateCardMultiplier={(id, diningMultiplier) => setCards((p) => p.map((c) => (c.id === id ? { ...c, diningMultiplier } : c)))}
+          onAddCustomCard={(card) => setCards((p) => [...p, card])}
+          onDeleteCustomCard={(id) => setCards((p) => p.filter((c) => c.id !== id))}
+          onUpdateValuations={setValuations}
+        />
+      </div>
+    );
+  }
+
+  it('cancels inline multiplier edit and custom card form on Escape without closing WalletModal and restores focus', async () => {
+    const view = mount(<WalletHarness />);
+    await view.render();
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="Open wallet"]')!;
+      trigger.focus();
+      await act(async () => trigger.click());
+
+      const firstCard = USER_CARDS[0];
+      const editBtn = () => view.container.querySelector<HTMLButtonElement>(`button[aria-label$="edit ${firstCard.name} dining multiplier"]`);
+      await act(async () => editBtn()!.click());
+      const multInput = view.container.querySelector<HTMLInputElement>(`input[aria-label="Dining multiplier for ${firstCard.name}"]`)!;
+      assert.ok(view.container.textContent?.includes('0.5x-20x'), 'inline multiplier range hint renders');
+
+      await act(async () => setInputValue(multInput, '9'));
+      await act(async () => { pressKey(multInput, 'Escape'); });
+      assert.ok(view.container.querySelector('[role="dialog"]'), 'Escape in inline edit keeps WalletModal open');
+      assert.equal(editBtn()!.textContent?.trim(), `${firstCard.diningMultiplier}x`, 'Escape preserves saved multiplier');
+      assert.equal(document.activeElement, editBtn(), 'Escape restores focus to card multiplier button');
+
+      // Enter commits and clamps out-of-range value, announces status, and restores focus to trigger button
+      await act(async () => editBtn()!.click());
+      const multInput2 = view.container.querySelector<HTMLInputElement>(`input[aria-label="Dining multiplier for ${firstCard.name}"]`)!;
+      await act(async () => setInputValue(multInput2, '99'));
+      await act(async () => { pressKey(multInput2, 'Enter'); });
+      assert.equal(editBtn()!.textContent?.trim(), '20x', 'out-of-range multiplier clamps to 20x');
+      assert.equal(document.activeElement, editBtn(), 'Enter restores focus to card multiplier button');
+      const statusRegion = view.container.querySelector('[role="dialog"] [role="status"][aria-live="polite"]')!;
+      assert.ok(statusRegion.textContent?.includes('20x'), 'clamped multiplier is announced in status region');
+
+      // Custom card form Escape closes form, clears draft, keeps modal open, restores focus to + Add Custom Card
+      const addCardBtn = () =>
+        Array.from(view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === '+ Add Custom Card');
+      await act(async () => addCardBtn()!.click());
+      const nameInput = view.container.querySelector<HTMLInputElement>('#custom-card-name')!;
+      await act(async () => setInputValue(nameInput, 'Citi Custom Cash'));
+      await act(async () => { pressKey(nameInput, 'Escape'); });
+      assert.ok(view.container.querySelector('[role="dialog"]'), 'Escape in custom card form keeps WalletModal open');
+      assert.equal(view.container.querySelector('#custom-card-name'), null, 'Escape closes custom card form');
+      assert.equal(document.activeElement, addCardBtn(), 'Escape restores focus to + Add Custom Card');
+
+      // Reopen form to confirm draft cleared, then submit and verify focus returns to + Add Custom Card
+      await act(async () => addCardBtn()!.click());
+      const nameInput2 = view.container.querySelector<HTMLInputElement>('#custom-card-name')!;
+      assert.equal(nameInput2.value, '', 'custom card name was cleared on Escape');
+      await act(async () => setInputValue(nameInput2, 'Citi Custom Cash'));
+      await act(async () => { nameInput2.closest('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); });
+      assert.ok(view.container.textContent?.includes('Citi Custom Cash'), 'submitted custom card is added');
+      assert.equal(document.activeElement, addCardBtn(), 'submit restores focus to + Add Custom Card');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('reverts Point Values draft on first Escape, closes modal on second Escape, shows preset aria-pressed, and announces clamping', async () => {
+    const view = mount(<WalletHarness />);
+    await view.render();
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="Open wallet"]')!;
+      trigger.focus();
+      await act(async () => trigger.click());
+      await act(async () => { (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click(); });
+
+      const presetBtn = (label: string) =>
+        Array.from(view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === label)!;
+      assert.equal(presetBtn('Cash 1.0¢').getAttribute('aria-pressed'), 'false');
+      assert.equal(presetBtn('Balanced 1.5¢').getAttribute('aria-pressed'), 'false');
+      assert.equal(presetBtn('Transfer Max').getAttribute('aria-pressed'), 'false');
+      assert.ok(view.container.textContent?.includes('Default'), 'shows Default indicator when default valuations active');
+      assert.ok(view.container.textContent?.includes('0.5¢-5.0¢'), 'shows Point Values range hint');
+
+      await act(async () => presetBtn('Balanced 1.5¢').click());
+      assert.equal(presetBtn('Balanced 1.5¢').getAttribute('aria-pressed'), 'true', 'matching preset sets aria-pressed=true');
+
+      const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+      await act(async () => setInputValue(amexInput, '9.5'));
+      await act(async () => { pressKey(amexInput, 'Enter'); });
+      const statusRegion = view.container.querySelector('[role="dialog"] [role="status"][aria-live="polite"]')!;
+      assert.ok(statusRegion.textContent?.includes('5.0¢'), 'clamped cpp value announced in status region');
+      assert.equal(presetBtn('Balanced 1.5¢').getAttribute('aria-pressed'), 'false', 'custom edit clears active preset');
+      assert.ok(view.container.textContent?.includes('Custom'), 'shows Custom indicator when no preset matches');
+
+      await act(async () => setInputValue(amexInput, 'abc'));
+      await act(async () => { pressKey(amexInput, 'Enter'); });
+      assert.equal(amexInput.value, '5', 'non-numeric cpp reverts to saved value');
+      assert.ok(statusRegion.textContent?.includes('reverted'), 'reverted cpp announced in status region');
+
+      // Dirty draft: first Escape reverts draft and keeps modal open; second Escape closes modal and restores trigger focus
+      amexInput.focus();
+      await act(async () => setInputValue(amexInput, '3.2'));
+      await act(async () => { pressKey(amexInput, 'Escape'); });
+      assert.ok(view.container.querySelector('[role="dialog"]'), 'first Escape on dirty draft keeps WalletModal open');
+      assert.equal(amexInput.value, '5', 'first Escape reverts dirty cpp draft');
+      await act(async () => { pressKey(amexInput, 'Escape'); });
+      assert.equal(view.container.querySelector('[role="dialog"]'), null, 'second Escape with no draft closes WalletModal');
+      assert.equal(document.activeElement, trigger, 'closing WalletModal restores focus to trigger');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('resets local draft state on close so reopening WalletModal lands on My Cards with focus on closeButtonRef', async () => {
+    const view = mount(<WalletHarness />);
+    await view.render();
+    const originalRaf = window.requestAnimationFrame;
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="Open wallet"]')!;
+      trigger.focus();
+      await act(async () => trigger.click());
+
+      const firstCard = USER_CARDS[0];
+      const editBtn = view.container.querySelector<HTMLButtonElement>(`button[aria-label$="edit ${firstCard.name} dining multiplier"]`)!;
+      await act(async () => editBtn.click());
+      await act(async () => { (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click(); });
+      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="Close card wallet dialog"]')!.click());
+      assert.equal(view.container.querySelector('[role="dialog"]'), null, 'WalletModal closed');
+
+      let rafCallback: FrameRequestCallback | null = null;
+      window.requestAnimationFrame = ((cb: FrameRequestCallback) => { rafCallback = cb; return 1; }) as typeof window.requestAnimationFrame;
+      trigger.focus();
+      await act(async () => trigger.click());
+
+      assert.equal(document.getElementById('wallet-tab-cards')?.getAttribute('aria-selected'), 'true', 'reopening lands on My Cards tab');
+      assert.equal(view.container.querySelector(`input[aria-label="Dining multiplier for ${firstCard.name}"]`), null, 'stale inline input cleared');
+      assert.ok(rafCallback, 'useDialogA11y scheduled initial focus frame');
+      await act(async () => { rafCallback!(0); });
+      assert.equal(document.activeElement, view.container.querySelector('button[aria-label="Close card wallet dialog"]'), 'reopening focuses closeButtonRef');
+    } finally {
+      window.requestAnimationFrame = originalRaf;
+      await view.unmount();
+    }
+  });
+});
