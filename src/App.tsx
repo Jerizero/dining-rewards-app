@@ -16,7 +16,7 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import { locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
   buildVenueSearchText,
@@ -48,6 +48,9 @@ import {
   savePointValuations,
   isWalletConfirmed,
   markWalletConfirmed,
+  loadSessionLocation,
+  saveSessionLocation,
+  clearSessionLocation,
 } from './utils/storage';
 import { X } from 'lucide-react';
 
@@ -174,7 +177,11 @@ export const App: React.FC = () => {
   }, [hasBiltCard, isRentDay]);
 
   // Geolocation
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(() =>
+    initialViewState.sortMode === 'closest' ? loadSessionLocation() : null
+  );
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
   const isMountedRef = useRef(true);
@@ -245,13 +252,19 @@ export const App: React.FC = () => {
       if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
-      if (shouldApply('sortMode')) setSortMode(synced.sortMode);
+      if (shouldApply('sortMode')) {
+        setSortMode(synced.sortMode);
+        if (synced.sortMode !== 'closest') {
+          locationRequestIdRef.current += 1;
+        }
+      }
       if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
       if (shouldApply('includeUnverifiedBilt')) {
         setIncludeUnverifiedBilt(synced.includeUnverifiedBilt);
       }
 
       lastKnownViewStateRawRef.current = readRawViewState();
+      return { synced, appliedSortMode: shouldApply('sortMode') };
     },
     []
   );
@@ -280,6 +293,60 @@ export const App: React.FC = () => {
     []
   );
 
+  const reconcileSortModeToTopReward = useCallback(() => {
+    syncStaleViewStateBeforeWrite(['sortMode']);
+    setSortMode('top-reward');
+    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+  }, [syncStaleViewStateBeforeWrite, persistViewDelta]);
+
+  const resumeClosestLocation = useCallback(
+    async (hasCachedLocation: boolean) => {
+      const requestId = ++locationRequestIdRef.current;
+      const clearEpoch = clearLocationEpochRef.current;
+      const isStale = () =>
+        !isMountedRef.current || requestId !== locationRequestIdRef.current || clearEpoch !== clearLocationEpochRef.current;
+      const clearAndReconcile = () => {
+        clearSessionLocation();
+        userLocationRef.current = null;
+        setUserLocation(null);
+        reconcileSortModeToTopReward();
+      };
+
+      const permission = await queryGeolocationPermission();
+      if (isStale()) return;
+      if (permission === 'denied') return clearAndReconcile();
+      if (permission !== 'granted') {
+        if (!hasCachedLocation) reconcileSortModeToTopReward();
+        return;
+      }
+
+      const result = await requestLocation(navigator.geolocation);
+      if (isStale()) return;
+      if (result.kind === 'granted') {
+        const coords = { lat: result.lat, lng: result.lng };
+        userLocationRef.current = coords;
+        setUserLocation(coords);
+        saveSessionLocation(coords);
+        setSortMode('closest');
+        setLocationNotice(null);
+      } else if (result.kind === 'denied' || result.kind === 'unavailable') {
+        clearAndReconcile();
+      } else if (!hasCachedLocation) {
+        reconcileSortModeToTopReward();
+      }
+    },
+    [reconcileSortModeToTopReward]
+  );
+
+  // Auto-resume granted geolocation or reconcile persisted closest sort on mount
+  useEffect(() => {
+    if (initialViewState.sortMode !== 'closest') return;
+    void resumeClosestLocation(userLocationRef.current !== null);
+    return () => {
+      locationRequestIdRef.current += 1;
+    };
+  }, [initialViewState.sortMode, resumeClosestLocation]);
+
   // Sync hidden venues, view state, and wallet state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -296,7 +363,15 @@ export const App: React.FC = () => {
         dirtyViewFieldsRef.current.clear();
         applyViewStateFromStorage({ forceAll: true });
       } else if (e.key === VIEW_STATE_KEY) {
-        applyViewStateFromStorage();
+        const { synced, appliedSortMode } = applyViewStateFromStorage();
+        if (appliedSortMode && synced.sortMode === 'closest' && userLocationRef.current === null) {
+          const cached = loadSessionLocation();
+          if (cached) {
+            userLocationRef.current = cached;
+            setUserLocation(cached);
+          }
+          void resumeClosestLocation(cached !== null);
+        }
       }
       if (
         e.key === null ||
@@ -313,7 +388,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage]);
+  }, [applyViewStateFromStorage, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -431,7 +506,9 @@ export const App: React.FC = () => {
       const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
         if (!wasCleared) {
+          userLocationRef.current = outcome.userLocation;
           setUserLocation(outcome.userLocation);
+          saveSessionLocation(outcome.userLocation);
         }
         if (isCurrent) {
           updateViewField('sortMode', setSortMode, 'closest');
@@ -439,6 +516,8 @@ export const App: React.FC = () => {
         }
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
+          clearSessionLocation();
+          userLocationRef.current = null;
           setUserLocation(null);
           updateViewField('sortMode', setSortMode, 'top-reward');
         }
@@ -457,6 +536,8 @@ export const App: React.FC = () => {
   const handleClearLocation = () => {
     locationRequestIdRef.current += 1;
     clearLocationEpochRef.current += 1;
+    clearSessionLocation();
+    userLocationRef.current = null;
     setUserLocation(null);
     updateViewField('sortMode', setSortMode, 'top-reward');
     setLocationNotice(null);
@@ -482,6 +563,8 @@ export const App: React.FC = () => {
     }
     if (nextMode === 'closest') {
       setLocationNotice(null);
+    } else {
+      locationRequestIdRef.current += 1;
     }
     updateViewField('sortMode', setSortMode, nextMode);
   };
