@@ -305,7 +305,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
 
       // Apply filters to reach empty state, then use empty-state Reset All Filters
-      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, street, or neighborhood"]')!;
       const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
       const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
@@ -345,7 +345,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, street, or neighborhood"]')!;
       await act(async () => {
         setInputValue(searchInput, 'sushi');
       });
@@ -376,7 +376,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, street, or neighborhood"]')!;
       await act(async () => {
         setInputValue(searchInput, 'sushi');
       });
@@ -424,7 +424,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, street, or neighborhood"]')!;
       await act(async () => {
         setInputValue(searchInput, 'sushi');
       });

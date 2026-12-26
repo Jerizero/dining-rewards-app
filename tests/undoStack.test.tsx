@@ -402,7 +402,7 @@ describe('App LIFO undo stack and storage fallback', () => {
     await act(async () => root.render(<App />));
 
     const searchInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Search spot, dish, or neighborhood"]'
+      'input[aria-label="Search spot, dish, street, or neighborhood"]'
     )!;
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => {

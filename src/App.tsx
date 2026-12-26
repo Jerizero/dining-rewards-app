@@ -13,7 +13,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -21,9 +21,12 @@ import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
   buildVenueSearchText,
   compareSearchRankedVenues,
+  formatFeedStatusSortPhrase,
+  getVenueSearchMatchContext,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
+  type VenueSearchMatchContext,
 } from './utils/search';
 import {
   CARDS_STORAGE_KEY,
@@ -663,6 +666,7 @@ export const App: React.FC = () => {
       higherOverallStack?: Recommendation;
       isOpen: boolean;
       relevanceTier: number;
+      searchMatchContext: VenueSearchMatchContext | null;
     }> = [];
 
     for (const venue of VENUES) {
@@ -689,7 +693,10 @@ export const App: React.FC = () => {
       const relevanceTier = hasSearchQuery
         ? getVenueSearchRelevanceTier(venue, normalizedSearchQuery, searchTokens)
         : 0;
-      result.push({ venue, distance, stack, higherOverallStack, isOpen, relevanceTier });
+      const searchMatchContext = hasSearchQuery
+        ? getVenueSearchMatchContext(venue, normalizedSearchQuery, searchTokens)
+        : null;
+      result.push({ venue, distance, stack, higherOverallStack, isOpen, relevanceTier, searchMatchContext });
     }
 
     // Sorting
@@ -739,6 +746,7 @@ export const App: React.FC = () => {
     () => filteredVenues.slice(0, visibleCount),
     [filteredVenues, visibleCount]
   );
+  const hasActiveSearch = tokenizeSearchQuery(deferredSearchQuery).length > 0;
   visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
 
   useEffect(() => {
@@ -934,12 +942,8 @@ export const App: React.FC = () => {
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
-            {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
+            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots{' '}
+            {formatFeedStatusSortPhrase(effectiveSortMode, platformFilter, hasActiveSearch)}
           </span>
           {(userLocation || openNowOnly) && (
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -978,7 +982,7 @@ export const App: React.FC = () => {
           />
         ) : (
           <div className="space-y-3.5">
-            {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
+            {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen, searchMatchContext }) => (
               <VenueCard
                 key={venue.id}
                 venue={venue}
@@ -990,6 +994,7 @@ export const App: React.FC = () => {
                 stack={stack}
                 higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
+                searchMatchContext={searchMatchContext}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}

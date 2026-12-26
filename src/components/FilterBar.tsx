@@ -86,10 +86,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <input
               ref={searchInputRef}
               type="text"
-              aria-label="Search spot, dish, or neighborhood"
+              aria-label="Search spot, dish, street, or neighborhood"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search spot, dish, or area..."
+              placeholder="Search spot, dish, street, or area..."
               className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (

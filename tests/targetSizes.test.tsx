@@ -66,7 +66,7 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
     const root = createRoot(container);
     await act(async () => root.render(<Wrapper />));
 
-    const searchInput = container.querySelector('input[aria-label="Search spot, dish, or neighborhood"]');
+    const searchInput = container.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"]');
     assert.ok(searchInput, 'search input renders');
     assert.ok(hasTokens(searchInput, ['pr-9']), 'search input uses pr-9 right padding');
 
