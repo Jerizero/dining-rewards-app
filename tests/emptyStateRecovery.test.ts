@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Venue } from '../src/types';
 import {
   computeEmptyStateRecovery,
+  matchesPlatformFilter,
   matchesVenueStaticFilters,
   truncateSearchLabel,
   type VenueFilterCriteria,
@@ -300,5 +301,150 @@ describe('computeEmptyStateRecovery', () => {
       WEDNESDAY_1PM_NYC
     );
     assert.deepEqual(boilerplateRecovery.actions, [{ kind: 'search', label: 'Clear "offering signature" (2 spots)', count: 2 }]);
+  });
+
+  it('gates Bilt platform filtering on verified status unless includeUnverifiedBilt is true', () => {
+    const verifiedBilt = makeVenue({
+      id: 'bilt-verified',
+      name: 'Verified Bilt Spot',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    });
+    const unverifiedFalse = makeVenue({
+      id: 'bilt-unverified-false',
+      name: 'Unverified False Bilt Spot',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+    });
+    const unverifiedMissing = makeVenue({
+      id: 'bilt-unverified-missing',
+      name: 'Unverified Missing Bilt Spot',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    });
+
+    assert.equal(matchesPlatformFilter(verifiedBilt, 'Bilt', false), true);
+    assert.equal(matchesPlatformFilter(unverifiedFalse, 'Bilt', false), false);
+    assert.equal(matchesPlatformFilter(unverifiedMissing, 'Bilt', false), false);
+
+    assert.equal(matchesPlatformFilter(verifiedBilt, 'Bilt', true), true);
+    assert.equal(matchesPlatformFilter(unverifiedFalse, 'Bilt', true), true);
+    assert.equal(matchesPlatformFilter(unverifiedMissing, 'Bilt', true), true);
+
+    assert.equal(
+      matchesVenueStaticFilters(
+        unverifiedMissing,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'All',
+          selectedNeighborhood: 'All',
+          platformFilter: 'Bilt',
+          includeUnverifiedBilt: false,
+        },
+        [],
+        ''
+      ),
+      false
+    );
+    assert.equal(
+      matchesVenueStaticFilters(
+        unverifiedMissing,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'All',
+          selectedNeighborhood: 'All',
+          platformFilter: 'Bilt',
+          includeUnverifiedBilt: true,
+        },
+        [],
+        ''
+      ),
+      true
+    );
+  });
+
+  it('offers unverifiedBilt recovery action with exact counterfactual count for Bilt-filtered empty states', () => {
+    const venues: Venue[] = [
+      // Unverified Bilt spots in West Village (open at 1pm) -> count for unverifiedBilt AND platform
+      makeVenue({
+        id: 'uv-open-1',
+        name: 'Proxy Pasta 1',
+        neighborhood: 'West Village',
+        cuisine: 'Italian',
+        hours: ALL_DAY_OPEN,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+      }),
+      makeVenue({
+        id: 'uv-open-2',
+        name: 'Proxy Pasta 2',
+        neighborhood: 'West Village',
+        cuisine: 'Italian',
+        hours: ALL_DAY_OPEN,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      }),
+      // Unverified Bilt spot closed at 1pm -> excluded when openNowOnly is true
+      makeVenue({
+        id: 'uv-closed',
+        name: 'Proxy Dinner',
+        neighborhood: 'West Village',
+        cuisine: 'Italian',
+        hours: DINNER_ONLY,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+      }),
+      // Non-Bilt spot in West Village -> counts for platform relaxation only, NOT unverifiedBilt
+      makeVenue({
+        id: 'inkind-only',
+        name: 'inKind Spot',
+        neighborhood: 'West Village',
+        cuisine: 'Italian',
+        hours: ALL_DAY_OPEN,
+        inKind: { available: true, bonusPercentage: 20 },
+      }),
+      // Verified Bilt spot in SoHo -> counts for neighborhood relaxation only
+      makeVenue({
+        id: 'verified-soho',
+        name: 'Verified SoHo Bilt',
+        neighborhood: 'SoHo',
+        cuisine: 'Italian',
+        hours: ALL_DAY_OPEN,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+      }),
+    ];
+
+    const openNowResult = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'Bilt',
+        searchQuery: '',
+        openNowOnly: true,
+        includeUnverifiedBilt: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.match(openNowResult.diagnostic, /on verified Bilt Dining/);
+    assert.deepEqual(openNowResult.actions, [
+      { kind: 'platform', label: 'All programs (3 spots)', count: 3 },
+      { kind: 'unverifiedBilt', label: 'Include unverified Bilt (2 spots)', count: 2 },
+      { kind: 'neighborhood', label: 'All areas (1 spot)', count: 1 },
+    ]);
+
+    const anyHourResult = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'Bilt',
+        searchQuery: '',
+        openNowOnly: false,
+        includeUnverifiedBilt: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(anyHourResult.actions, [
+      { kind: 'platform', label: 'All programs (4 spots)', count: 4 },
+      { kind: 'unverifiedBilt', label: 'Include unverified Bilt (3 spots)', count: 3 },
+      { kind: 'neighborhood', label: 'All areas (1 spot)', count: 1 },
+    ]);
   });
 });

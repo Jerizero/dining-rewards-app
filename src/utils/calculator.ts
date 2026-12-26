@@ -619,7 +619,7 @@ export function calculateRankedStacks(
       ? [...warnings, UNVERIFIED_BILT_PROXY_WARNING]
       : warnings;
 
-  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive);
+  const conflicts = buildVenueConflicts(venue, inKindActive, biltEligibleForScoring, seatedActive);
   const candidates: Recommendation[] = [];
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)

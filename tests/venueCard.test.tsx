@@ -443,7 +443,7 @@ describe('VenueCard', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
     };
 
-    // Default (includeUnverifiedBilt: false): inKind (28%) wins, Bilt chip shows ~3x Bilt · Unverified, no Proxy Listing warning
+    // Default (includeUnverifiedBilt: false): inKind (28%) wins, unverified Bilt footer pill, Bilt conflict, and Proxy Listing warning are hidden
     const defaultCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -452,12 +452,13 @@ describe('VenueCard', () => {
       onHideVenue: () => {},
     });
     const defaultText = defaultCard.container.textContent || '';
-    assert.match(defaultText, /Bilt ~6x · Unverified/);
+    assert.doesNotMatch(defaultText, /Bilt ~6x · Unverified/);
+    assert.doesNotMatch(defaultText, /Conflict: inKind forfeits Bilt/);
     assert.match(defaultText, /28%/);
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31%) wins and displays Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31%) wins and displays footer Bilt pill, Bilt conflict, and Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -467,6 +468,7 @@ describe('VenueCard', () => {
     });
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~6x · Unverified/);
+    assert.match(optInText, /Conflict: inKind forfeits Bilt/);
     assert.match(optInText, /31%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
