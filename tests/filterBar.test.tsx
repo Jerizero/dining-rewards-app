@@ -297,3 +297,28 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
     }
   });
 });
+
+describe('FilterBar search input copy', () => {
+  it('advertises street search in both placeholder and aria-label', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await renderFilterBar(root, 'top-reward');
+
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
+      );
+      assert.ok(searchInput, 'search input renders with street-inclusive aria-label');
+      assert.equal(
+        searchInput.getAttribute('placeholder'),
+        'Search spot, dish, street, or area...',
+        'search input placeholder advertises street search'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

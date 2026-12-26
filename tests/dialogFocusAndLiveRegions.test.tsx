@@ -797,7 +797,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       // Search filtering: narrows to matching venue(s)
       const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
       const searchInput = view.container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       )!;
       assert.ok(searchInput, 'search input renders');
       await act(async () => {
@@ -807,7 +807,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.ok(matchedCount >= 1 && matchedCount < totalCount, 'search narrows visible venue cards');
       assert.equal(
         summary.textContent?.trim(),
-        `Showing ${matchedCount} of ${matchedCount} spots sorted by highest reward`,
+        `Showing ${matchedCount} of ${matchedCount} spots ranked by relevance, then highest reward`,
         'search filter updates full summary text'
       );
 
@@ -817,8 +817,18 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
       assert.equal(
         summary.textContent?.trim(),
-        'Showing 0 of 0 spots sorted by highest reward',
+        'Showing 0 of 0 spots ranked by relevance, then highest reward',
         'zero-result search updates full summary text to 0 of 0 spots'
+      );
+
+      // Clearing search restores default browsing status phrase
+      await act(async () => {
+        setInputValue(searchInput, '');
+      });
+      assert.equal(
+        summary.textContent?.trim(),
+        `Showing ${initialVisible} of ${totalCount} spots sorted by highest reward`,
+        'clearing search restores sorted by highest reward'
       );
     } finally {
       await view.unmount();

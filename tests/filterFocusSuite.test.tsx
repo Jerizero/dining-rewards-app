@@ -54,7 +54,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       await act(async () => root.render(<Wrapper />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       );
       const clearBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]');
       assert.ok(searchInput, 'search input renders');
@@ -120,7 +120,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       await act(async () => root.render(<Wrapper />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       );
       const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
       assert.ok(searchInput, 'search input renders');
@@ -160,7 +160,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       await act(async () => root.render(<App />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       );
       const main = container.querySelector<HTMLElement>('main#main-content');
       assert.ok(searchInput, 'search input renders in App');
@@ -220,7 +220,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
 
       // Apply a search filter while all venues are hidden -> Reset All Filters renders and focuses main on click.
       const searchInput = container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       )!;
       await act(async () => {
         typeIntoInput(searchInput, 'pizza');
@@ -258,7 +258,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       await act(async () => root.render(<App />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       );
       const main = container.querySelector<HTMLElement>('main#main-content');
       assert.ok(searchInput, 'search input renders in App');

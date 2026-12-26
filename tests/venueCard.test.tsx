@@ -471,4 +471,60 @@ describe('VenueCard', () => {
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
+
+  it('renders a compact inline Address match or Tag match cue before editorial description only when searchMatchContext is provided', async () => {
+    const venueWithDesc: Venue = {
+      ...swagatVenue,
+      id: 'grotta-azzurra-test',
+      name: 'Grotta Azzurra',
+      neighborhood: 'Chinatown & Little Italy',
+      address: '177 Mulberry St, New York, NY 10013',
+      description: 'Historic Little Italy institution serving homemade pastas.',
+    };
+
+    // Omitted searchMatchContext renders no cue row
+    const noCueCard = await renderVenueCard({
+      venue: venueWithDesc,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    assert.equal(noCueCard.container.querySelector('[data-search-match-cue]'), null, 'omits cue when searchMatchContext is absent');
+    await noCueCard.unmount();
+
+    // Address match cue renders cleanly before editorial description with wrapping classes and no fixed height
+    const addressCueCard = await renderVenueCard({
+      venue: venueWithDesc,
+      userCards: defaultWallet,
+      isRentDay: false,
+      searchMatchContext: { kind: 'address', label: 'Address match', value: '177 Mulberry St' },
+      onHideVenue: () => {},
+    });
+    const addressCue = addressCueCard.container.querySelector<HTMLElement>('[data-search-match-cue="address"]');
+    assert.ok(addressCue, 'renders address match cue container');
+    assert.equal(addressCue.textContent?.trim(), 'Address match · 177 Mulberry St');
+    const descEl = Array.from(addressCueCard.container.querySelectorAll('p')).find((p) =>
+      p.textContent?.includes('Historic Little Italy institution')
+    );
+    assert.ok(descEl, 'editorial description renders');
+    assert.ok(
+      Boolean(addressCue.compareDocumentPosition(descEl) & window.Node.DOCUMENT_POSITION_FOLLOWING),
+      'match cue appears before the editorial description'
+    );
+    assert.ok(addressCue.innerHTML.includes('break-words'), 'long street addresses allow word wrapping');
+    await addressCueCard.unmount();
+
+    // Tag match cue renders Tag match label and value
+    const tagCueCard = await renderVenueCard({
+      venue: venueWithDesc,
+      userCards: defaultWallet,
+      isRentDay: false,
+      searchMatchContext: { kind: 'tag', label: 'Tag match', value: 'Pizza' },
+      onHideVenue: () => {},
+    });
+    const tagCue = tagCueCard.container.querySelector<HTMLElement>('[data-search-match-cue="tag"]');
+    assert.ok(tagCue, 'renders tag match cue container');
+    assert.equal(tagCue.textContent?.trim(), 'Tag match · Pizza');
+    await tagCueCard.unmount();
+  });
 });
