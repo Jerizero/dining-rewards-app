@@ -160,14 +160,37 @@ export function getVenueSearchRelevanceTier(
 }
 
 /**
+ * Sorts matched venues by relevance tier when a search query is active,
+ * falling back to the active sort mode (closest distance or highest reward yield)
+ * as the tie-breaker within each tier or when search is empty.
+ */
+export function compareSearchRankedVenues(
+  a: SearchRankComparable,
+  b: SearchRankComparable,
+  sortMode: SortMode,
+  hasActiveSearch: boolean
+): number {
+  if (hasActiveSearch && a.relevanceTier !== b.relevanceTier) {
+    return a.relevanceTier - b.relevanceTier;
+  }
+  if (sortMode === 'closest') {
+    if (a.distance !== undefined && b.distance !== undefined) {
+      return a.distance - b.distance;
+    }
+  }
+  return b.stack.rawPercentValue - a.stack.rawPercentValue;
+}
+
+/**
  * Sorts matched venues according to the active sort mode:
  * - In `closest` mode, sorts by distance ascending first (venues with a defined
  *   distance ahead of those without), breaking ties by search relevance tier
  *   ascending (when a search query is active) and then highest reward yield.
- * - In `top-reward` mode, sorts by search relevance tier ascending first when a
- *   search query is active, then by highest reward yield descending.
+ * - In `top-reward` mode, delegates to `compareSearchRankedVenues` (search
+ *   relevance tier ascending when a search query is active, then highest reward
+ *   yield descending).
  */
-export function compareSearchRankedVenues(
+export function compareVenuesForSortMode(
   a: SearchRankComparable,
   b: SearchRankComparable,
   sortMode: SortMode,
@@ -183,11 +206,9 @@ export function compareSearchRankedVenues(
     } else if (b.distance !== undefined) {
       return 1;
     }
+    return compareSearchRankedVenues(a, b, 'top-reward', hasActiveSearch);
   }
-  if (hasActiveSearch && a.relevanceTier !== b.relevanceTier) {
-    return a.relevanceTier - b.relevanceTier;
-  }
-  return b.stack.rawPercentValue - a.stack.rawPercentValue;
+  return compareSearchRankedVenues(a, b, sortMode, hasActiveSearch);
 }
 
 /**

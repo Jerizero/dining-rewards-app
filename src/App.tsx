@@ -20,7 +20,7 @@ import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './ut
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
   buildVenueSearchText,
-  compareSearchRankedVenues,
+  compareVenuesForSortMode,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
@@ -693,7 +693,7 @@ export const App: React.FC = () => {
     }
 
     // Sorting
-    result.sort((a, b) => compareSearchRankedVenues(a, b, effectiveSortMode, hasSearchQuery));
+    result.sort((a, b) => compareVenuesForSortMode(a, b, effectiveSortMode, hasSearchQuery));
 
     return result;
   }, [
