@@ -182,6 +182,36 @@ export function compareSearchRankedVenues(
 }
 
 /**
+ * Sorts matched venues according to the active sort mode:
+ * - In `closest` mode, sorts by distance ascending first (venues with a defined
+ *   distance ahead of those without), breaking ties by search relevance tier
+ *   ascending (when a search query is active) and then highest reward yield.
+ * - In `top-reward` mode, delegates to `compareSearchRankedVenues` (search
+ *   relevance tier ascending when a search query is active, then highest reward
+ *   yield descending).
+ */
+export function compareVenuesForSortMode(
+  a: SearchRankComparable,
+  b: SearchRankComparable,
+  sortMode: SortMode,
+  hasActiveSearch: boolean
+): number {
+  if (sortMode === 'closest') {
+    if (a.distance !== undefined && b.distance !== undefined) {
+      if (a.distance !== b.distance) {
+        return a.distance - b.distance;
+      }
+    } else if (a.distance !== undefined) {
+      return -1;
+    } else if (b.distance !== undefined) {
+      return 1;
+    }
+    return compareSearchRankedVenues(a, b, 'top-reward', hasActiveSearch);
+  }
+  return compareSearchRankedVenues(a, b, sortMode, hasActiveSearch);
+}
+
+/**
  * Returns true if the venue matches the given search query across name, cuisine,
  * neighborhood, address, tags, or editorial description using case-, whitespace-,
  * and diacritic-folded phrase matching (via normalizeSearchQuery and buildVenueSearchText).
