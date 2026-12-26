@@ -13,7 +13,7 @@ import {
 } from '../src/utils/search';
 import { isTemplateEchoDescription } from '../src/utils/description';
 import { VENUES, USER_CARDS } from '../src/data/venues';
-import { calculateBestStack } from '../src/utils/calculator';
+import { calculateBestStack, calculateDistance } from '../src/utils/calculator';
 
 const sampleVenue: SearchableVenue = {
   name: 'Via Carota',
@@ -149,7 +149,7 @@ test('exact name queries outrank description-only and partial matches in the rea
   }
 });
 
-test('compareSearchRankedVenues sorts by rawPercentValue in top-reward mode and by distance in closest mode within the same tier', () => {
+test('compareSearchRankedVenues sorts by distance first in closest mode and by relevanceTier then rawPercentValue in top-reward mode', () => {
   const items = [
     { id: 'exact-low-far', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 3.5, stack: { rawPercentValue: 10 } },
     { id: 'exact-high-near', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 1.2, stack: { rawPercentValue: 25 } },
@@ -161,7 +161,7 @@ test('compareSearchRankedVenues sorts by rawPercentValue in top-reward mode and 
     [...list].sort((a, b) => compareSearchRankedVenues(a, b, mode, active)).map((x) => x.id);
 
   assert.deepEqual(sortIds(items, 'top-reward', true), ['exact-high-near', 'exact-low-far', 'struct-mid-b', 'struct-mid-a', 'desc-highest-nearest']);
-  assert.deepEqual(sortIds(items, 'closest', true), ['exact-high-near', 'exact-low-far', 'struct-mid-b', 'struct-mid-a', 'desc-highest-nearest']);
+  assert.deepEqual(sortIds(items, 'closest', true), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
 
   const sameTier = [
     { id: 'higher-reward-farther', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 4.0, stack: { rawPercentValue: 32 } },
@@ -173,6 +173,107 @@ test('compareSearchRankedVenues sorts by rawPercentValue in top-reward mode and 
   // Empty search (hasActiveSearch = false) preserves raw sortMode order without tier reordering
   assert.deepEqual(sortIds(items, 'top-reward', false), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
   assert.deepEqual(sortIds(items, 'closest', false), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
+});
+
+test('compareSearchRankedVenues breaks equal-distance ties by relevanceTier then rawPercentValue in closest mode', () => {
+  const equalDistanceItems = [
+    { id: 'desc-high-reward', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0.5, stack: { rawPercentValue: 35 } },
+    { id: 'struct-low-reward', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.5, stack: { rawPercentValue: 15 } },
+    { id: 'struct-high-reward', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.5, stack: { rawPercentValue: 28 } },
+    { id: 'exact-low-reward', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 0.5, stack: { rawPercentValue: 10 } },
+    { id: 'closer-desc', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0.1, stack: { rawPercentValue: 5 } },
+  ];
+
+  const activeOrder = [...equalDistanceItems]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', true))
+    .map((x) => x.id);
+  assert.deepEqual(activeOrder, [
+    'closer-desc',
+    'exact-low-reward',
+    'struct-high-reward',
+    'struct-low-reward',
+    'desc-high-reward',
+  ]);
+
+  // When search is inactive, equal-distance ties break directly by rawPercentValue descending
+  const inactiveOrder = [...equalDistanceItems]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', false))
+    .map((x) => x.id);
+  assert.deepEqual(inactiveOrder, [
+    'closer-desc',
+    'desc-high-reward',
+    'struct-high-reward',
+    'struct-low-reward',
+    'exact-low-reward',
+  ]);
+});
+
+test('compareSearchRankedVenues ranks defined distances ahead of undefined in closest mode and preserves top-reward tier precedence', () => {
+  const mixedDistances = [
+    { id: 'undef-exact-high', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: undefined, stack: { rawPercentValue: 40 } },
+    { id: 'far-desc-low', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 5.0, stack: { rawPercentValue: 8 } },
+    { id: 'undef-struct-higher', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: undefined, stack: { rawPercentValue: 30 } },
+    { id: 'undef-struct-lower', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: undefined, stack: { rawPercentValue: 12 } },
+    { id: 'zero-dist-desc', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0, stack: { rawPercentValue: 5 } },
+  ];
+
+  const closestActive = [...mixedDistances]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', true))
+    .map((x) => x.id);
+  assert.deepEqual(closestActive, [
+    'zero-dist-desc',
+    'far-desc-low',
+    'undef-exact-high',
+    'undef-struct-higher',
+    'undef-struct-lower',
+  ]);
+
+  // top-reward ignores distance and preserves relevanceTier precedence even when distances are defined
+  const topRewardActive = [...mixedDistances]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'top-reward', true))
+    .map((x) => x.id);
+  assert.deepEqual(topRewardActive, [
+    'undef-exact-high',
+    'undef-struct-higher',
+    'undef-struct-lower',
+    'far-desc-low',
+    'zero-dist-desc',
+  ]);
+});
+
+test('real catalog Closest search queries sort strictly by distance ascending from Bryant Park', () => {
+  const bryantPark = { lat: 40.7536, lng: -73.9832 };
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const stackById = new Map(VENUES.map((v) => [v.id, calculateBestStack(v, USER_CARDS, false)]));
+
+  for (const query of ['italian', 'sushi', 'tacos', 'midtown']) {
+    const tokens = tokenizeSearchQuery(query);
+    const normalizedQuery = normalizeSearchQuery(query);
+    const ranked = VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens))
+      .map((venue) => ({
+        venue,
+        distance: calculateDistance(bryantPark.lat, bryantPark.lng, venue.lat, venue.lng),
+        stack: stackById.get(venue.id)!,
+        relevanceTier: getVenueSearchRelevanceTier(venue, normalizedQuery, tokens),
+      }))
+      .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', true));
+
+    assert.ok(ranked.length > 5, `Expected multiple catalog matches for ${JSON.stringify(query)}`);
+
+    // Every result must be in monotonic non-decreasing distance order
+    for (let i = 1; i < ranked.length; i++) {
+      assert.ok(
+        ranked[i].distance >= ranked[i - 1].distance,
+        `Expected ${JSON.stringify(query)} result #${i} (${ranked[i].venue.name}, ${ranked[i].distance.toFixed(2)} mi) >= #${i - 1} (${ranked[i - 1].venue.name}, ${ranked[i - 1].distance.toFixed(2)} mi)`
+      );
+    }
+
+    // Closest match must be within 0.5 miles of Bryant Park, never buried behind distant name matches
+    assert.ok(
+      ranked[0].distance < 0.5,
+      `Expected closest ${JSON.stringify(query)} result to be < 0.5 mi from Bryant Park, got ${ranked[0].venue.name} at ${ranked[0].distance.toFixed(2)} mi`
+    );
+  }
 });
 
 test('venue.address is indexed so Brooklyn, Broadway, and 10012 match every catalog venue with those terms in address', () => {
