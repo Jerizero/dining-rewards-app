@@ -1,5 +1,6 @@
 import type { SortMode, Venue } from '../types';
 import { getEditorialDescription } from './description';
+import { compareClosestVenues } from './location';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export type SearchableVenue = Pick<
@@ -174,9 +175,7 @@ export function compareSearchRankedVenues(
     return a.relevanceTier - b.relevanceTier;
   }
   if (sortMode === 'closest') {
-    if (a.distance !== undefined && b.distance !== undefined) {
-      return a.distance - b.distance;
-    }
+    return compareClosestVenues(a, b);
   }
   return b.stack.rawPercentValue - a.stack.rawPercentValue;
 }
