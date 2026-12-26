@@ -2,13 +2,14 @@ import React, { useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
+import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getEffectiveCardMultiplier, getPointCpp } from '../utils/calculator';
 
 interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   cards: CardProfile[];
   valuations: PointValuations;
+  isRentDay?: boolean;
   onToggleCard: (id: string) => void;
   onUpdateCardMultiplier: (id: string, multiplier: number) => void;
   onAddCustomCard: (card: CardProfile) => void;
@@ -36,6 +37,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onClose,
   cards,
   valuations,
+  isRentDay = false,
   onToggleCard,
   onUpdateCardMultiplier,
   onAddCustomCard,
@@ -190,8 +192,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
             {cards.map((card) => {
               const isEnabled = card.enabled !== false;
+              const effectiveMult = getEffectiveCardMultiplier(card, isRentDay);
               const cpp = getPointCpp(card.pointType, valuations);
-              const effectivePct = (card.diningMultiplier * cpp).toFixed(1);
+              const effectivePct = (effectiveMult * cpp).toFixed(1);
               const isEditing = editingCardId === card.id;
 
               return (
@@ -216,7 +219,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     </div>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                       <span className={`text-xs tabular-nums ${isEnabled ? 'text-zinc-400' : 'text-text-muted-neutral'}`}>
-                        {card.diningMultiplier}x {card.pointType} · ~{effectivePct}% at {formatCpp(cpp)}¢
+                        {effectiveMult}x {card.pointType} · ~{effectivePct}% at {formatCpp(cpp)}¢
                       </span>
                       {isEditing ? (
                         <input

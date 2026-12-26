@@ -2918,6 +2918,59 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   }
 });
 
+test('derived Bilt Rent Day multipliers compute exact returns, copy, and spend caps across 2x, 3x, 4x, 6x, 7x, and clamped 15x', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const cases = [
+    { dining: 2, rentDay: 4, offPct: 3.6, onPct: 7.2, cap: 500 },
+    { dining: 3, rentDay: 6, offPct: 5.4, onPct: 10.8, cap: 333 },
+    { dining: 4, rentDay: 8, offPct: 7.2, onPct: 14.4, cap: 250 },
+    { dining: 6, rentDay: 12, offPct: 10.8, onPct: 21.6, cap: 167 },
+    { dining: 7, rentDay: 14, offPct: 12.6, onPct: 25.2, cap: 143 },
+  ];
+  for (const { dining, rentDay, offPct, onPct, cap } of cases) {
+    const biltOnly: CardProfile[] = [
+      { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: dining, rentDayMultiplier: clampMultiplier(dining * 2), pointType: 'Bilt Points', enabled: true },
+    ];
+    const offRec = calculateBestStack(baseVenue, biltOnly, false, { now });
+    const onRec = calculateBestStack(baseVenue, biltOnly, true, { now });
+    assert.equal(offRec.rawPercentValue, offPct, `${dining}x off Rent Day`);
+    assert.equal(onRec.rawPercentValue, onPct, `${dining}x on Rent Day`);
+    assert.match(onRec.directive, new RegExp(`${rentDay}x Bilt Points \\(Rent Day 2x, 1k pt cap\\)`));
+    const capWarn = onRec.warnings.find((w) => w.code === 'rent-day-cap');
+    assert.ok(capWarn, `expected rent-day-cap warning at ${dining}x`);
+    assert.equal(capWarn.label, `1,000 pt cap ($${cap} max)`);
+    const biltOn = calculateBestStack(biltVenue, biltOnly, true, { now });
+    assert.match(biltOn.details.join(' '), new RegExp(`~\\$${cap} spend`));
+  }
+
+  // Clamped at MAX_MULTIPLIER (15x -> 20x) uses actual effective multiplier label instead of "Rent Day 2x"
+  const clampedBilt: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 15, rentDayMultiplier: clampMultiplier(15 * 2), pointType: 'Bilt Points', enabled: true },
+  ];
+  const clampedRec = calculateBestStack(biltVenue, clampedBilt, true, { now });
+  assert.match(clampedRec.directive, /Rent Day 20x, 1k bonus pt cap/);
+  assert.doesNotMatch(clampedRec.directive, /Rent Day 2x/);
+  assert.equal(clampedRec.warnings.find((w) => w.code === 'rent-day-cap')?.label, '1,000 pt cap ($200 max)');
+});
+
+test('disabled Bilt Mastercard and MAX_MULTIPLIER (20x) disable Rent Day boosts and produce zero Rent Day badges or cap warnings', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const maxBilt: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 20, rentDayMultiplier: clampMultiplier(20 * 2), pointType: 'Bilt Points', enabled: true },
+  ];
+  const disabledBilt: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+  for (const wallet of [maxBilt, disabledBilt]) {
+    for (const venue of [baseVenue, biltVenue]) {
+      const rec = calculateBestStack(venue, wallet, true, { now });
+      assert.equal(rec.warnings.some((w) => w.code === 'rent-day-cap'), false);
+      assert.doesNotMatch(rec.headline + ' ' + rec.directive, /Rent Day/i);
+    }
+  }
+});
+
 test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {
   const fullWallet: CardProfile[] = [
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },

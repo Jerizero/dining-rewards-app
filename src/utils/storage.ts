@@ -31,7 +31,11 @@ function sanitizeCard(raw: unknown): CardProfile | null {
     enabled: c.enabled !== false,
   };
   if (typeof c.rentDayMultiplier === 'number' && Number.isFinite(c.rentDayMultiplier)) {
-    card.rentDayMultiplier = clampMultiplier(c.rentDayMultiplier, 6);
+    const expectedRentDay = clampMultiplier(card.diningMultiplier * 2);
+    card.rentDayMultiplier =
+      c.id === 'bilt' && c.rentDayMultiplier !== expectedRentDay
+        ? expectedRentDay
+        : clampMultiplier(c.rentDayMultiplier, expectedRentDay);
   }
   if (c.isCustom === true) {
     card.isCustom = true;
