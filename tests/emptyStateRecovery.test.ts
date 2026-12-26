@@ -115,6 +115,7 @@ describe('computeEmptyStateRecovery', () => {
     };
 
     const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
+    assert.equal(result.heading, 'All spots are hidden');
     assert.equal(result.hiddenMatchCount, 2);
     assert.deepEqual(result.hiddenMatchIds, ['h1', 'h2']);
     assert.equal(result.hasFilterConstraint, false);
@@ -141,6 +142,7 @@ describe('computeEmptyStateRecovery', () => {
     };
 
     const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
+    assert.equal(result.heading, '1 matching spot is hidden');
     assert.equal(result.hiddenMatchCount, 1);
     assert.deepEqual(result.hiddenMatchIds, ['carbone-1']);
     assert.equal(result.hasFilterConstraint, true);
@@ -168,6 +170,7 @@ describe('computeEmptyStateRecovery', () => {
       },
       WEDNESDAY_1PM_NYC
     );
+    assert.equal(filteredPlural.heading, '2 matching spots are hidden');
     assert.deepEqual(filteredPlural.hiddenMatchIds, ['c1', 'c2']);
     assert.equal(filteredPlural.hasFilterConstraint, true);
     assert.equal(
@@ -187,6 +190,7 @@ describe('computeEmptyStateRecovery', () => {
       },
       WEDNESDAY_1PM_NYC
     );
+    assert.equal(unfilteredSingular.heading, 'All spots are hidden');
     assert.deepEqual(unfilteredSingular.hiddenMatchIds, ['c1']);
     assert.equal(unfilteredSingular.hasFilterConstraint, false);
     assert.equal(
@@ -300,5 +304,87 @@ describe('computeEmptyStateRecovery', () => {
       WEDNESDAY_1PM_NYC
     );
     assert.deepEqual(boilerplateRecovery.actions, [{ kind: 'search', label: 'Clear "offering signature" (2 spots)', count: 2 }]);
+  });
+
+  it('returns accurate context-aware headings across all four hiddenMatchCount and hasFilterConstraint combinations', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'v1', name: 'Via Carota', neighborhood: 'West Village', cuisine: 'Italian' }),
+      makeVenue({ id: 'v2', name: 'I Sodi', neighborhood: 'West Village', cuisine: 'Italian' }),
+    ];
+
+    // 1. hiddenMatchCount > 0, hasFilterConstraint = false -> "All spots are hidden"
+    const allHidden = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['v1', 'v2']),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(allHidden.heading, 'All spots are hidden');
+
+    // 2. hiddenMatchCount > 0, hasFilterConstraint = true (singular & plural)
+    const oneFilteredHidden = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['v1']),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: 'Via Carota',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(oneFilteredHidden.heading, '1 matching spot is hidden');
+
+    const multiFilteredHidden = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['v1', 'v2']),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(multiFilteredHidden.heading, '2 matching spots are hidden');
+
+    // 3. hiddenMatchCount === 0, hasFilterConstraint = false -> "No spots available"
+    const noSpotsAvailable = computeEmptyStateRecovery(
+      [],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(noSpotsAvailable.heading, 'No spots available');
+    assert.equal(noSpotsAvailable.diagnostic, 'No spots are available right now.');
+
+    // 4. hiddenMatchCount === 0, hasFilterConstraint = true -> "No spots match your filters"
+    const noSpotsMatch = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Japanese',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(noSpotsMatch.heading, 'No spots match your filters');
   });
 });
