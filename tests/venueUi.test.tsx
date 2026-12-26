@@ -26,7 +26,7 @@ const swagatVenue: Venue = {
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
   inKind: { available: true, bonusPercentage: 20 },
   seated: { available: true, rewardPercentage: 30, bookingRequired: true },
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   bookingUrl: 'https://resy.com/cities/ny/swagat',
 };
 

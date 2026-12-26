@@ -513,7 +513,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             );
           })()}
 
-          {biltVisible && venue.bilt && (() => {
+          {biltVisible && venue.bilt && (includeUnverifiedBilt || isVerifiedBilt(venue.bilt)) && (() => {
             const isProxy = !isVerifiedBilt(venue.bilt);
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
@@ -530,7 +530,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                       ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
                       : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
                 }`}
-                title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
+                title={isProxy ? 'Unverified Bilt Dining listing — confirm enrollment in the Bilt app' : undefined}
               >
                 Bilt {multText}{isProxy ? ' · Unverified' : ''}
               </span>

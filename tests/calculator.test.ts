@@ -3425,6 +3425,62 @@ test('calculateRankedStacks excludes unverified and missing-verified Bilt by def
   );
 });
 
+test('excluded unverified Bilt offers emit zero Bilt conflict warnings until opted in or verified', () => {
+  const wallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+
+  const makeInKindBiltVenue = (verified: boolean | undefined): Venue => ({
+    ...baseVenue,
+    id: `inkind-bilt-conflict-${String(verified)}`,
+    name: 'Conflict Check Bistro',
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: {
+      available: true,
+      baseMultiplier: 3,
+      isNeighborhoodPartner: true,
+      ...(verified === undefined ? {} : { verified }),
+    },
+  });
+
+  for (const verified of [false, undefined] as const) {
+    const venue = makeInKindBiltVenue(verified);
+
+    // Default (includeUnverifiedBilt: false): excluded unverified Bilt emits no Bilt conflict
+    const defaultStacks = calculateRankedStacks(venue, wallet, false);
+    assert.equal(
+      defaultStacks.some((s) =>
+        s.conflicts.some((c) => c.code === 'inkind-vs-card-linked' && c.programs[1] === 'Bilt')
+      ),
+      false,
+      `expected zero Bilt conflicts when verified=${String(verified)} and includeUnverifiedBilt=false`
+    );
+
+    // Opt-in (includeUnverifiedBilt: true): unverified Bilt is active and emits Bilt conflict
+    const optedInStacks = calculateRankedStacks(venue, wallet, false, undefined, {
+      includeUnverifiedBilt: true,
+    });
+    assert.equal(
+      optedInStacks.some((s) =>
+        s.conflicts.some((c) => c.code === 'inkind-vs-card-linked' && c.programs[1] === 'Bilt')
+      ),
+      true,
+      `expected Bilt conflict when verified=${String(verified)} and includeUnverifiedBilt=true`
+    );
+  }
+
+  // Verified Bilt always emits Bilt conflict with inKind
+  const verifiedStacks = calculateRankedStacks(makeInKindBiltVenue(true), wallet, false);
+  assert.equal(
+    verifiedStacks.some((s) =>
+      s.conflicts.some((c) => c.code === 'inkind-vs-card-linked' && c.programs[1] === 'Bilt')
+    ),
+    true,
+    'expected Bilt conflict when verified=true'
+  );
+});
+
 test('saveViewState and loadViewState persist includeUnverifiedBilt and fail closed on invalid types', () => {
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
