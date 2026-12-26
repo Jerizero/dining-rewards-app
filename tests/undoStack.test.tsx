@@ -120,14 +120,14 @@ describe('App LIFO undo stack and storage fallback', () => {
     ) as HTMLButtonElement[];
     assert.equal(modalItems.length, 2, 'modal lists both hidden venues');
 
-    // Unhide the second venue individually -> toast should fall back to firstName.
+    // Unhide the second venue individually -> toast switches to single-unhide restore entry.
     const secondRowUnhide = modalItems.find((b) =>
       b.parentElement?.textContent?.includes(secondName)
     )!;
     await act(async () => secondRowUnhide.click());
     assert.ok(
-      container.textContent?.includes(`Hidden "${firstName}"`),
-      'toast falls back to first venue after unhiding second in modal'
+      container.textContent?.includes(`Restored "${secondName}"`),
+      'toast shows single-unhide restore message after unhiding second in modal'
     );
 
     // Click Unhide All Places -> closes modal, clears hidden count, and shows undoable restore toast.
@@ -144,10 +144,18 @@ describe('App LIFO undo stack and storage fallback', () => {
     );
     assert.ok(getUndoButton(), 'undo toast renders Undo button after Unhide All Places');
 
-    // Clicking Undo restores the prior hidden venue to React state and localStorage.
+    // Clicking Undo restores the prior hidden venue to React state and localStorage, revealing prior single-unhide entry.
     await act(async () => getUndoButton()!.click());
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
-    assert.equal(getUndoButton(), null, 'toast dismisses after undoing bulk restore');
+    assert.ok(
+      container.textContent?.includes(`Restored "${secondName}"`),
+      'toast reveals prior single-unhide restore entry after undoing bulk restore'
+    );
+
+    // Clicking Undo again re-hides the individually unhidden venue and dismisses the toast.
+    await act(async () => getUndoButton()!.click());
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
+    assert.equal(getUndoButton(), null, 'toast dismisses after undoing all restore entries');
 
     await act(async () => root.unmount());
   });
@@ -517,6 +525,52 @@ describe('App LIFO undo stack and storage fallback', () => {
       [VENUES[4].id],
       'Undo restores prior hidden list to localStorage'
     );
+
+    await act(async () => root.unmount());
+  });
+
+  it('pushes unhide-single restore entry, re-hides on Undo, and auto-closes HiddenPlacesModal when unhiding the final hidden spot', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    const firstBtn = getHideButtons()[0];
+    const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    await act(async () => firstBtn.click());
+
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+
+    // Open HiddenPlacesModal and unhide the only hidden spot.
+    await act(async () => getHiddenTrigger()!.click());
+    const unhideBtn = container.querySelector<HTMLButtonElement>(
+      `[role="dialog"] button[aria-label="Unhide ${firstName}"]`
+    )!;
+    assert.ok(unhideBtn, 'Unhide button renders inside HiddenPlacesModal');
+    await act(async () => unhideBtn.click());
+
+    assert.equal(
+      container.querySelector('[role="dialog"]'),
+      null,
+      'HiddenPlacesModal auto-closes when unhiding the final hidden spot'
+    );
+    assert.equal(getHiddenTrigger(), null, 'header hidden trigger unmounts');
+    assert.ok(
+      container.textContent?.includes(`Restored "${firstName}"`),
+      'UndoToast displays Restored "<name>" for single unhide'
+    );
+    assert.ok(
+      container.querySelector('svg.text-emerald-400'),
+      'UndoToast renders emerald restore variant icon for single unhide'
+    );
+    assert.ok(getUndoButton(), 'Undo button renders for single unhide');
+
+    // Clicking Undo re-hides the spot and announces Re-hid "<name>".
+    await act(async () => getUndoButton()!.click());
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(getUndoButton(), null, 'UndoToast dismisses after undoing single unhide');
+    const statusRegion = container.querySelector(
+      '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+    );
+    assert.equal(statusRegion?.textContent, `Re-hid "${firstName}"`);
 
     await act(async () => root.unmount());
   });
