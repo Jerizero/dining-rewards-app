@@ -666,12 +666,13 @@ export const App: React.FC = () => {
     }> = [];
 
     for (const venue of VENUES) {
+      const venueSearchText = hasSearchQuery ? (VENUE_SEARCH_TEXT.get(venue.id) ?? '') : '';
       if (
         !matchesVenueStaticFilters(
           venue,
           staticCriteria,
           searchTokens,
-          VENUE_SEARCH_TEXT.get(venue.id) ?? ''
+          venueSearchText
         )
       ) {
         continue;
@@ -687,7 +688,13 @@ export const App: React.FC = () => {
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       const relevanceTier = hasSearchQuery
-        ? getVenueSearchRelevanceTier(venue, normalizedSearchQuery, searchTokens)
+        ? getVenueSearchRelevanceTier(
+            venue,
+            normalizedSearchQuery,
+            searchTokens,
+            venueSearchText,
+            true
+          )
         : 0;
       result.push({ venue, distance, stack, higherOverallStack, isOpen, relevanceTier });
     }

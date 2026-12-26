@@ -217,3 +217,121 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
     assert.equal(matchesSearchTokens(buildVenueSearchText(venue), tokens), false);
   }
 });
+
+test('getVenueSearchRelevanceTier with precomputedSearchText matches direct calls across the full 3,300-venue catalog', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const queries = [
+    // Broad queries
+    'ny',
+    'a',
+    'e',
+    'new york',
+    's',
+    'st',
+    // Exact name queries
+    'Al Di La',
+    'Bar Italia',
+    'Via Carota',
+    // Diacritic queries
+    'café',
+    'cafe',
+    'crème',
+    // Address queries
+    'Brooklyn',
+    'Broadway',
+    '10012',
+    // Description-only / thematic queries
+    'brasserie',
+    'omakase',
+    'rooftop',
+  ];
+
+  for (const query of queries) {
+    const normalizedQuery = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    for (const venue of VENUES) {
+      const searchText = index.get(venue.id) ?? '';
+      if (!matchesSearchTokens(searchText, tokens)) continue;
+
+      const directTier = getVenueSearchRelevanceTier(venue, query);
+      const precomputedTier = getVenueSearchRelevanceTier(
+        venue,
+        normalizedQuery,
+        tokens,
+        searchText,
+        true
+      );
+      assert.equal(
+        precomputedTier,
+        directTier,
+        `Tier mismatch for venue "${venue.name}" (${venue.id}) on query ${JSON.stringify(query)}`
+      );
+    }
+  }
+});
+
+test('getVenueSearchRelevanceTier falls back safely on missing or malformed precomputedSearchText and handles query edge cases', () => {
+  const venue: SearchableVenue = {
+    name: 'Café Cluny',
+    cuisine: 'French',
+    neighborhood: 'West Village',
+    address: '284 W 12th St, New York, NY 10014',
+    tags: ['Brunch', 'Date Night'],
+    description: 'Cozy neighborhood bistro known for crème brûlée.',
+  };
+  const validPrecomputed = buildVenueSearchText(venue);
+
+  // Missing, empty, and malformed precomputedSearchText fall back to exact same tiers
+  for (const query of ['cafe cluny', 'cafe', 'cluny', 'west village', '10014', 'creme']) {
+    const expected = getVenueSearchRelevanceTier(venue, query);
+    const normalizedQuery = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    for (const badPrecomputed of [undefined, '', 'no-delimiters-at-all', 'single\0delimiter']) {
+      assert.equal(
+        getVenueSearchRelevanceTier(venue, normalizedQuery, tokens, badPrecomputed, true),
+        expected,
+        `Expected fallback parity for ${JSON.stringify(badPrecomputed)} on query ${JSON.stringify(query)}`
+      );
+    }
+  }
+
+  // Unnormalized queries with isQueryNormalized=false (default) and precomputedSearchText
+  assert.equal(
+    getVenueSearchRelevanceTier(venue, '  CAFÉ   CLUNY  ', undefined, validPrecomputed),
+    SEARCH_RELEVANCE_TIER.EXACT_NAME
+  );
+  assert.equal(
+    getVenueSearchRelevanceTier(venue, '  WEST   VILLAGE ', undefined, validPrecomputed),
+    SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD
+  );
+  assert.equal(
+    getVenueSearchRelevanceTier(venue, '  CRÈME  ', undefined, validPrecomputed),
+    SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION
+  );
+
+  // Empty and whitespace-only queries still return tier 0 with precomputedSearchText
+  assert.equal(getVenueSearchRelevanceTier(venue, '', [], validPrecomputed, true), 0);
+  assert.equal(getVenueSearchRelevanceTier(venue, '', undefined, validPrecomputed, true), 0);
+  assert.equal(getVenueSearchRelevanceTier(venue, '   ', undefined, validPrecomputed, false), 0);
+  assert.equal(getVenueSearchRelevanceTier(venue, '   ', undefined, validPrecomputed, true), 0);
+
+  // Empty venue name produces firstSep === 0 in buildVenueSearchText and still matches structured/description tiers
+  const unnamedVenue: SearchableVenue = {
+    name: '',
+    cuisine: 'Italian',
+    neighborhood: 'SoHo',
+    address: '100 Spring St',
+    tags: ['Pasta'],
+    description: 'Hidden gem with wood-fired oven.',
+  };
+  const unnamedPrecomputed = buildVenueSearchText(unnamedVenue);
+  assert.equal(unnamedPrecomputed.indexOf('\0'), 0);
+  assert.equal(
+    getVenueSearchRelevanceTier(unnamedVenue, 'italian', ['italian'], unnamedPrecomputed, true),
+    SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD
+  );
+  assert.equal(
+    getVenueSearchRelevanceTier(unnamedVenue, 'wood-fired', ['wood-fired'], unnamedPrecomputed, true),
+    SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION
+  );
+});
