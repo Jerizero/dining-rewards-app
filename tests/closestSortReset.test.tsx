@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { App } from '../src/App';
+import { USER_CARDS, VENUES } from '../src/data/venues';
+import { calculateBestStack } from '../src/utils/calculator';
 import {
   LOCATION_ERROR_NOTICE,
   LOCATION_OFF_NOTICE,
   LOCATION_TIMEOUT_NOTICE,
   LOCATION_UNAVAILABLE_NOTICE,
+  hasReliableCoordinates,
   locationOutcome,
   requestLocation,
   resolveEffectiveSortMode,
@@ -697,6 +700,149 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(hasAnyDistanceBadge(container), false, 'no venue distances rendered beside Location is off');
       assert.equal(getClearLocationButton(container), null, 'Clear location not shown when location is off');
       assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'false');
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('excludes placeholder Times Square coordinates from Midtown Near Me top results and Steps away badges', async () => {
+    installGeolocation((ok) => {
+      ok({ coords: { latitude: 40.758, longitude: -73.9855 } });
+    });
+
+    const venueById = new Map(VENUES.map((v) => [v.id, v]));
+    const { container, unmount } = await mountApp();
+    try {
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.match(getStatusBannerText(container), /sorted by proximity/);
+
+      const cards = Array.from(container.querySelectorAll('article'));
+      assert.equal(cards.length, 40, 'renders first 40 Midtown Near Me cards');
+
+      const cardIds = cards.map((card) => {
+        const link = card.querySelector<HTMLAnchorElement>('a[data-venue-primary-link]');
+        assert.ok(link, 'card has primary venue link');
+        return link.getAttribute('data-venue-primary-link')!;
+      });
+
+      const placeholderCards = cardIds.filter((id) => {
+        const venue = venueById.get(id);
+        return venue !== undefined && !hasReliableCoordinates(venue);
+      });
+      assert.equal(
+        placeholderCards.length,
+        0,
+        `expected zero placeholder Blackbird venues on Midtown Near Me page 1, found: ${placeholderCards.join(', ')}`
+      );
+
+      // Genuine Midtown venues near Times Square rank at the top
+      const topNames = cards.slice(0, 10).map((card) => card.querySelector('a.font-display')?.textContent?.trim());
+      assert.ok(
+        topNames.some((name) => name?.includes("Junior's")),
+        `expected Junior's near Times Square in top 10, got: ${topNames.join(', ')}`
+      );
+
+      // Every visible geocoded card has a distance badge in non-decreasing order
+      const distances = cards.map((card) => {
+        const badge = Array.from(card.querySelectorAll('span.font-mono')).find((el) =>
+          /Steps away|\d+\.\d+\s*mi/.test(el.textContent ?? '')
+        );
+        assert.ok(badge, 'geocoded Midtown card displays a formatted distance badge');
+        return parseDistanceMiles(badge.textContent ?? '');
+      });
+      for (let i = 1; i < distances.length; i++) {
+        assert.ok(
+          distances[i] >= distances[i - 1],
+          `distances must be monotonic: card ${i - 1} (${distances[i - 1]}) <= card ${i} (${distances[i]})`
+        );
+      }
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('orders geocoded Long Island City venues ahead of ungeocoded Blackbird venues without fake 2.1 mi badges', async () => {
+    installGeolocation((ok) => {
+      ok({ coords: { latitude: 40.7447, longitude: -73.9485 } });
+    });
+
+    const venueById = new Map(VENUES.map((v) => [v.id, v]));
+    const { container, unmount } = await mountApp();
+    try {
+      await act(async () => {
+        getNearMeButton(container).click();
+      });
+
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
+      assert.ok(neighborhoodSelect, 'neighborhood filter select should exist');
+      await act(async () => {
+        setSelectValue(neighborhoodSelect, 'Long Island City');
+      });
+
+      // Load remaining spots so all Long Island City venues are rendered
+      const loadMoreBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
+        b.textContent?.includes('Load 40 More Spots')
+      );
+      if (loadMoreBtn) {
+        await act(async () => {
+          loadMoreBtn.click();
+        });
+      }
+
+      const cards = Array.from(container.querySelectorAll('article'));
+      const expectedLicVenues = VENUES.filter((v) => v.neighborhood === 'Long Island City');
+      const expectedGeocodedCount = expectedLicVenues.filter((v) => hasReliableCoordinates(v)).length;
+      const expectedPlaceholderCount = expectedLicVenues.length - expectedGeocodedCount;
+      assert.equal(cards.length, expectedLicVenues.length, 'renders all Long Island City venues');
+      assert.ok(expectedGeocodedCount > 0 && expectedPlaceholderCount > 0, 'LIC has both geocoded and placeholder venues');
+
+      const cardMeta = cards.map((card) => {
+        const id = card.querySelector<HTMLAnchorElement>('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+        const venue = venueById.get(id)!;
+        const badge = Array.from(card.querySelectorAll('span.font-mono')).find((el) =>
+          /Steps away|\d+\.\d+\s*mi/.test(el.textContent ?? '')
+        );
+        return {
+          id,
+          venue,
+          reliable: hasReliableCoordinates(venue),
+          badgeText: badge?.textContent?.trim() ?? null,
+          rawPercentValue: calculateBestStack(venue, USER_CARDS, false).rawPercentValue,
+        };
+      });
+
+      // All geocoded LIC venues come first with monotonically non-decreasing distance badges
+      const geocodedSlice = cardMeta.slice(0, expectedGeocodedCount);
+      for (const item of geocodedSlice) {
+        assert.equal(item.reliable, true, `expected geocoded venue ahead of placeholders, got ${item.venue.name}`);
+        assert.ok(item.badgeText, `expected distance badge on geocoded venue ${item.venue.name}`);
+      }
+      const geocodedDistances = geocodedSlice.map((item) => parseDistanceMiles(item.badgeText!));
+      for (let i = 1; i < geocodedDistances.length; i++) {
+        assert.ok(
+          geocodedDistances[i] >= geocodedDistances[i - 1],
+          `geocoded LIC distances must be monotonic: ${geocodedDistances[i - 1]} <= ${geocodedDistances[i]}`
+        );
+      }
+
+      // All ungeocoded Blackbird LIC venues come after, with no fake distance badge, sorted by descending rawPercentValue
+      const placeholderSlice = cardMeta.slice(expectedGeocodedCount);
+      assert.equal(placeholderSlice.length, expectedPlaceholderCount);
+      for (let i = 0; i < placeholderSlice.length; i++) {
+        const item = placeholderSlice[i];
+        assert.equal(item.reliable, false, `expected placeholder venue in trailing block, got ${item.venue.name}`);
+        assert.equal(item.badgeText, null, `expected no distance badge (e.g. 2.1 mi) on ${item.venue.name}, got ${item.badgeText}`);
+        if (i > 0) {
+          assert.ok(
+            item.rawPercentValue <= placeholderSlice[i - 1].rawPercentValue,
+            `placeholder LIC venues must sort by descending reward yield: ${placeholderSlice[i - 1].rawPercentValue} >= ${item.rawPercentValue}`
+          );
+        }
+      }
     } finally {
       await unmount();
     }

@@ -2,7 +2,48 @@
 // lookup keeps the full list and the current sort, and the UI says so - no silent
 // fallback point, no 0-of-0.
 
-import type { SortMode } from '../types';
+import type { SortMode, Venue } from '../types';
+
+export const PLACEHOLDER_COORDINATES = {
+  lat: 40.758,
+  lng: -73.9855,
+} as const;
+
+export function hasReliableCoordinates(
+  venue: Pick<Venue, 'lat' | 'lng' | 'coordinatesApproximate'>
+): boolean {
+  if (venue.coordinatesApproximate === true) return false;
+  if (!Number.isFinite(venue.lat) || !Number.isFinite(venue.lng)) return false;
+  if (
+    venue.lat === PLACEHOLDER_COORDINATES.lat &&
+    venue.lng === PLACEHOLDER_COORDINATES.lng
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface ClosestComparable {
+  distance: number | undefined;
+  stack: { rawPercentValue: number };
+}
+
+export function compareClosestVenues(
+  a: ClosestComparable,
+  b: ClosestComparable
+): number {
+  const aHasDistance = a.distance !== undefined && Number.isFinite(a.distance);
+  const bHasDistance = b.distance !== undefined && Number.isFinite(b.distance);
+  if (aHasDistance && bHasDistance) {
+    if (a.distance! !== b.distance!) {
+      return a.distance! - b.distance!;
+    }
+    return b.stack.rawPercentValue - a.stack.rawPercentValue;
+  }
+  if (aHasDistance) return -1;
+  if (bHasDistance) return 1;
+  return b.stack.rawPercentValue - a.stack.rawPercentValue;
+}
 
 type LocationResult =
   | { kind: 'granted'; lat: number; lng: number }

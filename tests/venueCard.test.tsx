@@ -471,4 +471,39 @@ describe('VenueCard', () => {
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
+
+  it('omits distance badge and extra bullet separator when distance is undefined for approximate-coordinate venues', async () => {
+    const approximateBlackbirdVenue: Venue = {
+      ...baseVenue,
+      id: 'bb-lic-approx',
+      name: 'LIC Blackbird Spot',
+      neighborhood: 'Long Island City',
+      lat: 40.758,
+      lng: -73.9855,
+      coordinatesApproximate: true,
+      seated: undefined,
+      bilt: undefined,
+      blackbird: { available: true, flyEarn: 200, perkTitle: '200 $FLY per visit + Tier Rewards' },
+    };
+
+    const { container, cleanup } = await renderCard(approximateBlackbirdVenue, undefined);
+    try {
+      const distanceBadges = Array.from(container.querySelectorAll('span.font-mono')).filter((el) =>
+        /Steps away|\d+\.\d+\s*mi/.test(el.textContent ?? '')
+      );
+      assert.equal(distanceBadges.length, 0, 'no distance badge renders when distance is undefined');
+
+      const openSpan = Array.from(container.querySelectorAll('span')).find(
+        (el) => el.textContent?.trim() === 'Open Now'
+      );
+      assert.ok(openSpan, 'Open Now status renders');
+      const metadataRow = openSpan.parentElement!;
+      const bullets = Array.from(metadataRow.querySelectorAll('span')).filter(
+        (el) => el.textContent?.trim() === '•'
+      );
+      assert.equal(bullets.length, 1, 'exactly one bullet separator between neighborhood and Open Now');
+    } finally {
+      await cleanup();
+    }
+  });
 });
