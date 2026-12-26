@@ -424,20 +424,21 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
 });
 
 test('venueNextActions aligns Bilt Rent Day action text with edited and max multipliers', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
   const biltVenue = {
     ...base,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
   const editedWallet: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 6, rentDayMultiplier: 12, pointType: 'Bilt Points', enabled: true },
   ];
-  const editedAction = venueNextActions(biltVenue, 'https://maps.example.com', editedWallet, true).find((a) => a.program === 'Bilt')!.action;
+  const editedAction = venueNextActions(biltVenue, 'https://maps.example.com', editedWallet, true, { now }).find((a) => a.program === 'Bilt')!.action;
   assert.match(editedAction, /\+12x on Bilt Card Rent Day = 15x total/);
 
   const maxWallet: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 20, rentDayMultiplier: 20, pointType: 'Bilt Points', enabled: true },
   ];
-  const maxAction = venueNextActions(biltVenue, 'https://maps.example.com', maxWallet, true).find((a) => a.program === 'Bilt')!.action;
+  const maxAction = venueNextActions(biltVenue, 'https://maps.example.com', maxWallet, true, { now }).find((a) => a.program === 'Bilt')!.action;
   assert.match(maxAction, /\+20x on Bilt Card = 23x total/);
   assert.doesNotMatch(maxAction, /Rent Day/);
 });
