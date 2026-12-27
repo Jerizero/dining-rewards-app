@@ -1,8 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
+import {
+  DEFAULT_POINT_VALUATIONS,
+  MIN_MULTIPLIER,
+  MAX_MULTIPLIER,
+  MIN_VALUATION_CPP,
+  MAX_VALUATION_CPP,
+  clampMultiplier,
+  clampValuation,
+  getPointCpp,
+} from '../utils/calculator';
 
 interface WalletModalProps {
   isOpen: boolean;
@@ -44,20 +53,46 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<'cards' | 'valuations'>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [newMultiplier, setNewMultiplier] = useState('3');
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
+  const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
+
+  const announceStatus = (text: string) => {
+    setStatusAnnouncement((prev) => ({ text, seq: prev.seq + 1 }));
+  };
+  const clearStatus = () => {
+    setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      setNameError(null);
+      clearStatus();
+    }
+  }, [isOpen]);
 
   const { backdropProps } = useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
 
   if (!isOpen) return null;
 
   const activeCount = cards.filter((c) => c.enabled !== false).length;
+
+  const handleTabChange = (tab: 'cards' | 'valuations') => {
+    setActiveTab(tab);
+    setNameError(null);
+    clearStatus();
+  };
 
   const commitMultiplierEdit = (cardId: string) => {
     const parsed = parseFloat(editingMultValue);
@@ -70,12 +105,17 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const handleAddSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newName.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setNameError('Enter a card name before adding a custom card.');
+      nameInputRef.current?.focus();
+      return;
+    }
     const mult = clampMultiplier(parseFloat(newMultiplier), 3);
     onAddCustomCard({ id: `custom-${Date.now()}`, name: trimmed, diningMultiplier: mult, pointType: newPointType, enabled: true, isCustom: true });
     setNewName('');
     setNewMultiplier('3');
     setNewPointType('Cash Back');
+    setNameError(null);
     setShowAddForm(false);
   };
 
@@ -93,7 +133,20 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     if (raw === undefined) return;
     const parsed = parseFloat(raw);
     if (Number.isFinite(parsed)) {
-      onUpdateValuations({ ...valuations, [pt]: clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]) });
+      const clamped = clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]);
+      onUpdateValuations({ ...valuations, [pt]: clamped });
+      if (clamped !== parsed) {
+        announceStatus(
+          `${pt} adjusted to ${formatCpp(clamped)}¢/pt (valid range ${formatCpp(MIN_VALUATION_CPP)} to ${formatCpp(MAX_VALUATION_CPP)}¢/pt).`
+        );
+      } else {
+        clearStatus();
+      }
+    } else {
+      const currentVal = valuations[pt];
+      announceStatus(
+        `${pt} kept at ${formatCpp(currentVal)}¢/pt (enter a number between ${formatCpp(MIN_VALUATION_CPP)} and ${formatCpp(MAX_VALUATION_CPP)}¢/pt).`
+      );
     }
     clearCppDraft(pt);
   };
@@ -144,7 +197,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               role="tab"
               aria-selected={activeTab === 'cards'}
               aria-controls="wallet-panel-cards"
-              onClick={() => setActiveTab('cards')}
+              onClick={() => handleTabChange('cards')}
               className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 activeTab === 'cards'
                   ? 'bg-blue-600 text-white shadow-sm'
@@ -159,7 +212,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               role="tab"
               aria-selected={activeTab === 'valuations'}
               aria-controls="wallet-panel-valuations"
-              onClick={() => setActiveTab('valuations')}
+              onClick={() => handleTabChange('valuations')}
               className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 activeTab === 'valuations'
                   ? 'bg-blue-600 text-white shadow-sm'
@@ -285,6 +338,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             {showAddForm ? (
               <form
                 onSubmit={handleAddSubmit}
+                noValidate
                 className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-700 space-y-2.5"
               >
                 <div>
@@ -292,14 +346,33 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     Card name
                   </label>
                   <input
+                    ref={nameInputRef}
                     id="custom-card-name"
                     type="text"
                     required
+                    aria-required="true"
+                    aria-invalid={nameError ? 'true' : undefined}
+                    aria-describedby={nameError ? 'custom-card-name-error' : undefined}
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setNewName(value);
+                      if (nameError && value.trim()) {
+                        setNameError(null);
+                      }
+                    }}
                     placeholder="e.g. Citi Custom Cash"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white placeholder:text-zinc-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
+                  {nameError && (
+                    <p
+                      id="custom-card-name-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-rose-300"
+                    >
+                      {nameError}
+                    </p>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -339,7 +412,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowAddForm(false)}
+                    onClick={() => {
+                      setNameError(null);
+                      setShowAddForm(false);
+                    }}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 transition-colors"
                   >
                     Cancel
@@ -376,6 +452,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   type="button"
                   onClick={() => {
                     setCppDrafts({});
+                    clearStatus();
                     onUpdateValuations({ ...preset.values });
                   }}
                   className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
@@ -387,6 +464,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 onClick={() => {
                   setCppDrafts({});
+                  clearStatus();
                   onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
                 }}
                 className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
@@ -396,9 +474,24 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               </button>
             </div>
 
+            <p id="wallet-cpp-range-hint" className="text-xs text-zinc-400">
+              Valid range: {formatCpp(MIN_VALUATION_CPP)} to {formatCpp(MAX_VALUATION_CPP)}¢/pt. Values outside this range are clamped automatically.
+            </p>
+
+            {statusAnnouncement.text && (
+              <p
+                data-wallet-cpp-notice
+                className="text-xs text-amber-200 bg-amber-950/40 border border-amber-700/50 rounded-lg px-2.5 py-1.5"
+              >
+                {statusAnnouncement.text}
+              </p>
+            )}
+
             <div className="space-y-2">
               {POINT_TYPES.map((pt) => {
                 const inputId = `cpp-${pt.toLowerCase().replace(/\s+/g, '-')}`;
+                const defaultHintId = `${inputId}-default`;
+                const unitHintId = `${inputId}-unit`;
                 return (
                   <div
                     key={pt}
@@ -408,7 +501,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       <label htmlFor={inputId} className="text-sm font-medium text-white">
                         {pt}
                       </label>
-                      <p className="text-[11px] text-text-muted-neutral tabular-nums">
+                      <p id={defaultHintId} className="text-[11px] text-text-muted-neutral tabular-nums">
                         Default {formatCpp(DEFAULT_POINT_VALUATIONS[pt])}¢/pt
                       </p>
                     </div>
@@ -417,6 +510,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         id={inputId}
                         type="text"
                         inputMode="decimal"
+                        aria-describedby={`${defaultHintId} ${unitHintId} wallet-cpp-range-hint`}
                         value={cppDrafts[pt] ?? String(valuations[pt])}
                         onChange={(e) =>
                           setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
@@ -428,7 +522,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         }}
                         className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                       />
-                      <span className="text-xs text-zinc-400 w-8">¢/pt</span>
+                      <span id={unitHintId} className="text-xs text-zinc-400 w-8">¢/pt</span>
                     </div>
                   </div>
                 );
@@ -446,6 +540,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           >
             Done
           </button>
+        </div>
+
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusAnnouncement.text ? (
+            <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
+          ) : null}
         </div>
       </div>
     </div>
