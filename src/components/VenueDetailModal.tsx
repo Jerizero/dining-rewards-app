@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard, SlidersHorizontal } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
@@ -16,6 +16,7 @@ interface VenueDetailModalProps {
   valuations?: PointValuations;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  onTestLiveRates?: (venue: Venue) => void;
   onClose: () => void;
   asOf?: string | Date;
   now?: Date;
@@ -29,6 +30,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   valuations,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  onTestLiveRates,
   onClose,
   asOf = CATALOG_AS_OF,
   now,
@@ -151,6 +153,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                   <span>Book</span>
                   <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
                 </a>
+              )}
+              {onTestLiveRates && (
+                <button
+                  type="button"
+                  onClick={() => onTestLiveRates(venue)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 hover:border-emerald-400/60 text-xs font-medium text-emerald-200 hover:text-emerald-100 transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <SlidersHorizontal className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
+                  <span>Test live rates</span>
+                </button>
               )}
             </div>
           </div>
