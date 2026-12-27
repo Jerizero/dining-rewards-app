@@ -386,4 +386,123 @@ describe('Sticky locationNotice and floating Back to top', () => {
       container.remove();
     }
   });
+
+  it('skips disabled, hidden, aria-hidden, and inert prior targets on locationNotice dismiss while preserving preventScroll', async () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition(_ok: unknown, err: (e: { code: number; PERMISSION_DENIED: number }) => void) {
+          err({ code: 1, PERMISSION_DENIED: 1 });
+        },
+      },
+    });
+
+    const scrollCalls: unknown[] = [];
+    window.scrollTo = ((...args: unknown[]) => {
+      scrollCalls.push(args);
+    }) as typeof window.scrollTo;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const mainEl = container.querySelector<HTMLElement>('main#main-content')!;
+      assert.ok(mainEl, 'main#main-content renders');
+
+      const mainFocusArgs: unknown[][] = [];
+      const nativeMainFocus = mainEl.focus.bind(mainEl);
+      mainEl.focus = ((...args: [FocusOptions?]) => {
+        mainFocusArgs.push(args);
+        nativeMainFocus(...args);
+      }) as HTMLElement['focus'];
+
+      const nearMeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Near Me"]')!;
+      const nearMeParent = nearMeBtn.parentElement!;
+
+      const cases: Array<{ label: string; mutate: () => void; cleanup: () => void }> = [
+        {
+          label: 'disabled',
+          mutate: () => {
+            nearMeBtn.disabled = true;
+          },
+          cleanup: () => {
+            nearMeBtn.disabled = false;
+          },
+        },
+        {
+          label: 'hidden',
+          mutate: () => {
+            nearMeBtn.hidden = true;
+          },
+          cleanup: () => {
+            nearMeBtn.hidden = false;
+          },
+        },
+        {
+          label: 'aria-hidden',
+          mutate: () => {
+            nearMeBtn.setAttribute('aria-hidden', 'true');
+          },
+          cleanup: () => {
+            nearMeBtn.removeAttribute('aria-hidden');
+          },
+        },
+        {
+          label: 'inert ancestor',
+          mutate: () => {
+            nearMeParent.setAttribute('inert', '');
+          },
+          cleanup: () => {
+            nearMeParent.removeAttribute('inert');
+          },
+        },
+      ];
+
+      for (const testCase of cases) {
+        mainFocusArgs.length = 0;
+
+        // Open locationNotice via Near Me button
+        nearMeBtn.focus();
+        await act(async () => {
+          nearMeBtn.click();
+        });
+
+        const dismissBtn = container.querySelector<HTMLButtonElement>(
+          'button[aria-label="Dismiss location notice"]'
+        )!;
+        assert.ok(dismissBtn, `dismiss button renders for ${testCase.label} case`);
+
+        // Move focus from Near Me into the notice so Near Me is captured as prevFocus
+        await act(async () => {
+          dismissBtn.focus();
+        });
+
+        // Make prior target unfocusable before dismissing
+        testCase.mutate();
+        await act(async () => {
+          dismissBtn.click();
+        });
+
+        assert.equal(
+          document.activeElement,
+          mainEl,
+          `skips ${testCase.label} prior target and falls back to main#main-content`
+        );
+        assert.deepEqual(
+          mainFocusArgs,
+          [[{ preventScroll: true }]],
+          `preserves preventScroll: true when falling back for ${testCase.label}`
+        );
+        assert.equal(scrollCalls.length, 0, `does not scroll page for ${testCase.label}`);
+
+        testCase.cleanup();
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

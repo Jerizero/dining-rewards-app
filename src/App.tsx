@@ -16,6 +16,7 @@ import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
+import { restoreFocusWithFallback } from './utils/focusRestoration';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
@@ -825,11 +826,10 @@ export const App: React.FC = () => {
     setLocationNotice(null);
 
     if (wasFocusedInside) {
-      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-        prevFocus.focus({ preventScroll: true });
-      } else if (mainRef.current?.isConnected) {
-        mainRef.current.focus({ preventScroll: true });
-      }
+      restoreFocusWithFallback([prevFocus, mainRef.current], {
+        excludedContainer: noticeEl,
+        preventScroll: true,
+      });
     }
   };
 
