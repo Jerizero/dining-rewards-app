@@ -119,6 +119,99 @@ function normalizeName(name) {
     .replace(/ nyc$/, '');
 }
 
+const PLACEHOLDER_LAT = 40.7580;
+const PLACEHOLDER_LNG = -73.9855;
+
+const NEIGHBORHOOD_ALIASES = {
+  'Husdon Yards': 'Hudson Yards',
+  'Hudon Yards': 'Hudson Yards',
+  'Upper West Side 440': 'Upper West Side',
+  'Upper West Side (Broadway)': 'Upper West Side',
+  'Pera Mediterranean Brasserie - Bryant Park': 'Bryant Park',
+  'Thai Pavilion NYC - Midtown West': 'Midtown',
+  Gramercy: 'Gramercy & Murray Hill',
+  'Murray Hill': 'Gramercy & Murray Hill',
+  Flatiron: 'Flatiron & NoMad',
+  NoMad: 'Flatiron & NoMad',
+  'The Hugh': 'Midtown',
+  Manhatto: UNKNOWN,
+};
+
+function normalizeNeighborhoodLabel(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return UNKNOWN;
+  return NEIGHBORHOOD_ALIASES[trimmed] || trimmed;
+}
+
+function inferStateCode(state, zip) {
+  const cleanedState = (state || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cleanedState)) {
+    return cleanedState;
+  }
+  const zipMatch = String(zip || '').match(/\b(\d{5})\b/);
+  if (zipMatch) {
+    const prefix = zipMatch[1].slice(0, 2);
+    if (prefix === '07' || prefix === '08') return 'NJ';
+    if (prefix === '06') return 'CT';
+    if (prefix >= '10' && prefix <= '14') return 'NY';
+  }
+  return 'NY';
+}
+
+function repairAddressState(address) {
+  if (typeof address !== 'string' || !address) return address;
+  return address.replace(/,\s*NY\s+(0[678]\d{3})\b/g, (_match, zip) => {
+    const state = inferStateCode(undefined, zip);
+    return `, ${state} ${zip}`;
+  });
+}
+
+function formatBlackbirdAddress(neighborhood) {
+  const normalized = normalizeNeighborhoodLabel(neighborhood);
+  if (!normalized || normalized === UNKNOWN) {
+    return 'New York, NY';
+  }
+  return `${normalized}, New York, NY`;
+}
+
+function buildMapsSearchUrl(name, address) {
+  const cleanName = (name || '').trim();
+  let cleanAddress = (address || '').trim();
+  const prefix = `${cleanName},`;
+  if (cleanName && cleanAddress.toLowerCase().startsWith(prefix.toLowerCase())) {
+    cleanAddress = cleanAddress.slice(prefix.length).trim();
+  }
+  const query = [cleanName, cleanAddress].filter(Boolean).join(' ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+function normalizeVenueLocation(venue) {
+  const isApprox =
+    venue.approximateLocation === true ||
+    (venue.lat === PLACEHOLDER_LAT && venue.lng === PLACEHOLDER_LNG);
+  const nextNeighborhood = normalizeNeighborhoodLabel(venue.neighborhood);
+  if (nextNeighborhood !== venue.neighborhood) {
+    if (Array.isArray(venue.tags)) {
+      venue.tags = venue.tags.map((t) => (t === venue.neighborhood ? nextNeighborhood : t));
+    }
+    venue.neighborhood = nextNeighborhood;
+  }
+  let nextAddress = repairAddressState(venue.address || '');
+  if (isApprox) {
+    venue.approximateLocation = true;
+    const prefix = `${(venue.name || '').trim()},`;
+    const stripped = nextAddress.toLowerCase().startsWith(prefix.toLowerCase())
+      ? nextAddress.slice(prefix.length).trim()
+      : nextAddress.trim();
+    nextAddress = /^\d+\s/.test(stripped) ? stripped : formatBlackbirdAddress(venue.neighborhood);
+  }
+  if (nextAddress !== venue.address || isApprox) {
+    venue.address = nextAddress;
+    venue.mapsUrl = buildMapsSearchUrl(venue.name, venue.address);
+  }
+  return venue;
+}
+
 function validateHttpUrl(raw) {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -183,13 +276,15 @@ function generateCatalog() {
 
   if (!hasInkindRaw && !hasSeatedRaw && !hasBiltRaw && !hasBlackbirdRaw && previousVenues.length > 0) {
     const backfilled = previousVenues.map((prev) => {
-      if (!prev.bilt?.available) return prev;
-      const clone = { ...prev, bilt: { ...prev.bilt } };
-      normalizeBiltProvenance(clone);
+      const clone = { ...prev, ...(prev.bilt ? { bilt: { ...prev.bilt } } : {}), ...(Array.isArray(prev.tags) ? { tags: [...prev.tags] } : {}) };
+      if (clone.bilt?.available) {
+        normalizeBiltProvenance(clone);
+      }
+      normalizeVenueLocation(clone);
       return clone;
     });
     fs.writeFileSync(jsonOutputPath, JSON.stringify(backfilled, null, 2), 'utf8');
-    console.log(`Backfilled Bilt provenance in place across ${backfilled.length} venues to ${jsonOutputPath}`);
+    console.log(`Backfilled provenance and location fields in place across ${backfilled.length} venues to ${jsonOutputPath}`);
     return;
   }
 
@@ -285,8 +380,9 @@ for (const loc of nycInKind) {
 
   const lat = loc.address.latitude;
   const lng = loc.address.longitude;
-  const address = `${loc.address.street}, ${loc.address.city}, NY ${loc.address.zip_code || ''}`.trim();
-  const neighborhood = getNeighborhood(lat, lng, `${loc.address.city || ''}, NY ${loc.address.zip_code || ''}`);
+  const state = inferStateCode(loc.address.state_code, loc.address.zip_code);
+  const address = `${loc.address.street}, ${loc.address.city}, ${state} ${loc.address.zip_code || ''}`.trim();
+  const neighborhood = getNeighborhood(lat, lng, `${loc.address.city || ''}, ${state} ${loc.address.zip_code || ''}`);
   const brandTagsText = (brand && brand.tags ? brand.tags.map(t => tagsMap.get(t.id)).join(' ') : '');
   const cuisine = getCuisine(brandTagsText, cleanName);
   const priceRange = getPriceRange(brand ? brand.check_average : 'mid');
@@ -489,7 +585,8 @@ for (const b of biltRaw) {
   seenIds.add(uniqueId);
 
   const addrObj = loc.address || {};
-  const address = `${addrObj.address1 || ''}, ${addrObj.city || 'New York'}, NY ${addrObj.zip || ''}`.trim();
+  const state = inferStateCode(addrObj.state, addrObj.zip);
+  const address = `${addrObj.address1 || ''}, ${addrObj.city || 'New York'}, ${state} ${addrObj.zip || ''}`.trim();
   const neighborhood = getNeighborhood(lat, lng, address);
   const cuisinesList = b.details?.cuisines || [];
   const cuisine = getCuisine(cuisinesList.join(' '), cleanName);
@@ -571,8 +668,9 @@ for (const bb of blackbirdRaw) {
   }
   seenIds.add(uniqueId);
 
-  // Blackbird sends free-text names (no coordinates); src/utils/neighborhoods.ts normalizes them.
-  const neighborhood = (bb.neighborhood || '').trim() || UNKNOWN;
+  // Blackbird sends free-text names (no coordinates); normalize known aliases and flag approximate location.
+  const neighborhood = normalizeNeighborhoodLabel(bb.neighborhood);
+  const address = formatBlackbirdAddress(neighborhood);
   const cuisine = getCuisine(bb.cuisine || '', cleanName);
   const priceRange = getPriceRange(bb.price);
 
@@ -580,16 +678,17 @@ for (const bb of blackbirdRaw) {
     id: uniqueId,
     name: cleanName,
     neighborhood,
-    address: `${cleanName}, ${neighborhood}, New York, NY`,
-    lat: 40.7580, // Default midtown coords for map clustering if exact coords not in UI dump
-    lng: -73.9855,
+    address,
+    lat: PLACEHOLDER_LAT, // Default midtown coords for map clustering if exact coords not in UI dump
+    lng: PLACEHOLDER_LNG,
+    approximateLocation: true,
     cuisine,
     priceRange,
     description: `${cleanName} in ${neighborhood}. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.`,
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11.0, closeHour: 23.0 }],
     blackbird: bbReward,
     tags: [neighborhood, cuisine, '10X Club'].filter(Boolean),
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + neighborhood + ' New York')}`,
+    mapsUrl: buildMapsSearchUrl(cleanName, address),
   };
 
   finalVenues.push(newV);
@@ -642,7 +741,7 @@ for (const rr of resyRewardsVenues) {
 // 7. Neighborhoods come from the city's 2020 Neighborhood Tabulation Area polygons
 // (data/geo). Every venue with real coordinates is re-derived, curated ones included.
 // Blackbird venues carry placeholder Midtown coordinates, so they keep their named chip.
-const PLACEHOLDER = (v) => v.lat === 40.7580 && v.lng === -73.9855;
+const PLACEHOLDER = (v) => v.approximateLocation === true || (v.lat === PLACEHOLDER_LAT && v.lng === PLACEHOLDER_LNG);
 const unplaced = [];
 let outsideNyc = 0;
 const boroughConflicts = [];
@@ -703,6 +802,7 @@ console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
 for (const v of finalVenues) {
   normalizeBiltProvenance(v);
+  normalizeVenueLocation(v);
 }
 
 // Write final combined venues.json
@@ -714,4 +814,13 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   generateCatalog();
 }
 
-module.exports = { loadCuratedVenues, parseCuratedVenuesSource, generateCatalog };
+module.exports = {
+  loadCuratedVenues,
+  parseCuratedVenuesSource,
+  generateCatalog,
+  inferStateCode,
+  repairAddressState,
+  formatBlackbirdAddress,
+  buildMapsSearchUrl,
+  normalizeVenueLocation,
+};

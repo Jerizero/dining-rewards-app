@@ -1,6 +1,7 @@
 import { Venue, CardProfile } from '../types';
 import venuesJson from './venues.json';
 import { dedupeVenues, DedupeDrop } from '../utils/dedupe';
+import { normalizeCatalogVenue } from '../utils/neighborhoods';
 
 /**
  * Date the venue catalog's reward terms were last verified/refreshed, matching the
@@ -58,6 +59,7 @@ export const USER_CARDS: CardProfile[] = [
 
 // JER-788 piece 3: duplicate venue records collapse at load (same normalized name within
 // 300m; the richer record wins). The dropped rows stay visible in VENUE_DEDUPE_DROPS.
-const catalogDedupe = dedupeVenues(venuesJson as Venue[]);
+const normalizedVenues = (venuesJson as Venue[]).map(normalizeCatalogVenue);
+const catalogDedupe = dedupeVenues(normalizedVenues);
 export const VENUES: Venue[] = catalogDedupe.venues;
 export const VENUE_DEDUPE_DROPS: DedupeDrop[] = catalogDedupe.dropped;

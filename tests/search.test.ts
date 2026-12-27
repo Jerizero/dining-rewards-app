@@ -217,3 +217,22 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
     assert.equal(matchesSearchTokens(buildVenueSearchText(venue), tokens), false);
   }
 });
+
+test('compareSearchRankedVenues ranks verified-distance venues ahead of approximateLocation (undefined distance) venues in closest mode', () => {
+  const mixed = [
+    { id: 'approx-high-reward', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 45 } },
+    { id: 'verified-far', relevanceTier: 0, distance: 5.2, stack: { rawPercentValue: 8 } },
+    { id: 'approx-mid-reward', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 20 } },
+    { id: 'verified-near', relevanceTier: 0, distance: 0.4, stack: { rawPercentValue: 12 } },
+  ];
+
+  const closestOrder = [...mixed]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', false))
+    .map((x) => x.id);
+  assert.deepEqual(closestOrder, ['verified-near', 'verified-far', 'approx-high-reward', 'approx-mid-reward']);
+
+  const topRewardOrder = [...mixed]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'top-reward', false))
+    .map((x) => x.id);
+  assert.deepEqual(topRewardOrder, ['approx-high-reward', 'approx-mid-reward', 'verified-near', 'verified-far']);
+});

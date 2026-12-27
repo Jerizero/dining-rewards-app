@@ -471,4 +471,33 @@ describe('VenueCard', () => {
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
+
+  it('normalizes raw neighborhood aliases, shows Area only for approximateLocation venues, and avoids duplicated venue names in Maps URLs', async () => {
+    const approxVenue: Venue = {
+      ...baseVenue,
+      id: 'v-sweet-graffiti',
+      name: 'Sweet Graffiti',
+      neighborhood: 'Flatiron',
+      address: 'Sweet Graffiti, Flatiron & NoMad, New York, NY',
+      approximateLocation: true,
+    };
+
+    const { container, cleanup } = await renderCard(approxVenue, 0.2);
+    try {
+      const text = container.textContent ?? '';
+      assert.match(text, /Flatiron & NoMad/, 'VenueCard renders normalized neighborhood name');
+      assert.match(text, /Area only/, 'VenueCard renders Area only for approximateLocation venues');
+      assert.doesNotMatch(text, /0\.2\s*mi/, 'VenueCard does not render fake distance for approximateLocation venues');
+
+      const link = container.querySelector('a[data-venue-primary-link]');
+      assert.ok(link, 'primary Maps link exists');
+      const href = link.getAttribute('href') ?? '';
+      assert.equal(
+        href,
+        `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Sweet Graffiti Flatiron & NoMad, New York, NY')}`
+      );
+    } finally {
+      await cleanup();
+    }
+  });
 });

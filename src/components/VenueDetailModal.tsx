@@ -6,6 +6,7 @@ import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface VenueDetailModalProps {
@@ -57,7 +58,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           includeUnverifiedBilt,
         });
   const stack = rankedStacks[0];
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildVenueMapsUrl(venue);
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const editorialDesc = getEditorialDescription(venue.description);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
@@ -124,10 +126,14 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <div>
             <h2 id="venue-detail-title" className="font-bold text-white text-base text-balance">{venue.name}</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
+              {venue.cuisine} · {venue.priceRange}{neighborhood ? ` · ${neighborhood}` : ''}
             </p>
-            <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1">
-              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
+            <p className="text-xs text-text-muted-neutral mt-1 flex items-center gap-1 flex-wrap">
+              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>{venue.address}</span>
+              {venue.approximateLocation && (
+                <span className="font-mono text-[11px] text-slate-400">· Area only</span>
+              )}
             </p>
             <div className="flex items-center gap-2 flex-wrap pt-2">
               <a

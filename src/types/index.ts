@@ -113,6 +113,7 @@ export interface Venue {
   address: string;
   lat: number;
   lng: number;
+  approximateLocation?: boolean;
   cuisine: CuisineType;
   priceRange: '$' | '$$' | '$$$' | '$$$$';
   description: string;

@@ -16,6 +16,7 @@ import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { CATALOG_AS_OF } from '../data/venues';
 
 interface VenueCardProps {
@@ -74,10 +75,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       valuations,
       includeUnverifiedBilt,
     });
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildVenueMapsUrl(venue);
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
-  const neighborhood = (venue.neighborhood || '').trim();
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
 
   const visibleProgramCount =
     Number(inKindVisible) +
@@ -432,14 +433,19 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 </span>
               )}
 
-              {distance !== undefined && (
+              {venue.approximateLocation ? (
+                <>
+                  {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
+                  <span className="text-slate-400 font-mono text-[11px]">Area only</span>
+                </>
+              ) : distance !== undefined ? (
                 <>
                   {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
                   <span className="text-zinc-300 font-mono text-[11px] tabular-nums">{formatDistance(distance)}</span>
                 </>
-              )}
+              ) : null}
 
-              {(neighborhood || distance !== undefined) && (
+              {(neighborhood || venue.approximateLocation || distance !== undefined) && (
                 <span className="text-zinc-700" aria-hidden="true">•</span>
               )}
               <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>

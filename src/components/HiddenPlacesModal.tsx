@@ -1,6 +1,7 @@
 import React, { RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Eye, RotateCcw, MapPin } from 'lucide-react';
 import { Venue } from '../types';
+import { normalizeNeighborhood } from '../utils/neighborhoods';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface HiddenPlacesModalProps {
@@ -124,7 +125,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400 mt-0.5">
           <MapPin className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
-          <span>{venue.neighborhood}</span>
+          <span>{normalizeNeighborhood(venue.neighborhood)}</span>
           <span aria-hidden="true">•</span>
           <span>{venue.cuisine}</span>
         </div>

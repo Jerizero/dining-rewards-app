@@ -177,6 +177,8 @@ export function compareSearchRankedVenues(
     if (a.distance !== undefined && b.distance !== undefined) {
       return a.distance - b.distance;
     }
+    if (a.distance !== undefined) return -1;
+    if (b.distance !== undefined) return 1;
   }
   return b.stack.rawPercentValue - a.stack.rawPercentValue;
 }

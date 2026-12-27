@@ -5,6 +5,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import type { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 
@@ -237,6 +238,42 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom Amex Dining/);
         assert.match(text, /up to 9x total on Custom Amex Dining/);
+      }
+    );
+  });
+
+  it('normalizes neighborhood labels and shows Area only in VenueDetailModal and HiddenPlacesModal', async () => {
+    const rawApproxVenue: Venue = {
+      ...swagatVenue,
+      id: 'v-raw-approx',
+      name: 'Spygold',
+      neighborhood: 'Husdon Yards',
+      address: 'Hudson Yards, New York, NY',
+      approximateLocation: true,
+    };
+
+    await withMounted(
+      <VenueDetailModal venue={rawApproxVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hudson Yards/, 'VenueDetailModal displays normalized neighborhood');
+        assert.doesNotMatch(text, /Husdon Yards/, 'VenueDetailModal omits raw typo neighborhood');
+        assert.match(text, /Area only/, 'VenueDetailModal displays Area only for approximateLocation venues');
+      }
+    );
+
+    await withMounted(
+      <HiddenPlacesModal
+        isOpen
+        onClose={() => {}}
+        hiddenVenues={[rawApproxVenue]}
+        onUnhide={() => {}}
+        onRestoreAll={() => {}}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hudson Yards/, 'HiddenPlacesModal displays normalized neighborhood');
+        assert.doesNotMatch(text, /Husdon Yards/, 'HiddenPlacesModal omits raw typo neighborhood');
       }
     );
   });
