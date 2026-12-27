@@ -144,7 +144,8 @@ function generateCatalog() {
 
   const defaultOutputPath = path.resolve(__dirname, '../src/data/venues.json');
   const jsonOutputPath = process.env.DINING_OUTPUT_PATH || defaultOutputPath;
-  const previousVenues = fs.existsSync(defaultOutputPath) ? JSON.parse(fs.readFileSync(defaultOutputPath, 'utf8')) : [];
+  const previousPath = process.env.DINING_PREVIOUS_PATH || defaultOutputPath;
+  const previousVenues = fs.existsSync(previousPath) ? JSON.parse(fs.readFileSync(previousPath, 'utf8')) : [];
   const hasInkindRaw = fs.existsSync(inkindPath);
   const hasSeatedRaw = fs.existsSync(seatedPath);
   const hasBiltRaw = fs.existsSync(biltPath);
