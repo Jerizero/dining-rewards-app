@@ -1,6 +1,6 @@
 import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
 import { USER_CARDS } from '../data/venues';
-import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
+import { DEFAULT_POINT_VALUATIONS, DEFAULT_TIP_PERCENT, clampMultiplier, clampTipPercent, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
@@ -9,6 +9,7 @@ export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
+export const TIP_PERCENT_KEY = 'dining_arbitrage_tip_percent_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 
 const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
@@ -112,6 +113,35 @@ export function savePointValuations(valuations: PointValuations): void {
     localStorage.setItem(VALUATIONS_KEY, JSON.stringify(valuations));
   } catch (e) {
     console.error('Failed to save point valuations to localStorage', e);
+  }
+}
+
+export function loadTipPercent(): number {
+  try {
+    const raw = localStorage.getItem(TIP_PERCENT_KEY);
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+        return clampTipPercent(parsed, DEFAULT_TIP_PERCENT);
+      }
+      if (typeof parsed === 'string' && parsed.trim() !== '') {
+        const numeric = Number(parsed);
+        if (Number.isFinite(numeric)) {
+          return clampTipPercent(numeric, DEFAULT_TIP_PERCENT);
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load tip percentage from localStorage', e);
+  }
+  return DEFAULT_TIP_PERCENT;
+}
+
+export function saveTipPercent(tipPercent: number): void {
+  try {
+    localStorage.setItem(TIP_PERCENT_KEY, JSON.stringify(clampTipPercent(tipPercent, DEFAULT_TIP_PERCENT)));
+  } catch (e) {
+    console.error('Failed to save tip percentage to localStorage', e);
   }
 }
 
@@ -535,6 +565,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(CARDS_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
   } catch (e) {
