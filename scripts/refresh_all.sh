@@ -38,5 +38,6 @@ Verified: npm test passed; npm run build succeeded"
   git push origin HEAD:main
 fi
 vercel --prod --yes  # even when the data is unchanged: nothing else publishes merged code here
+sleep 20  # the old version can still answer for a few seconds
 npm run verify:prod
 echo "[dining-refresh] Complete ($TODAY)"
