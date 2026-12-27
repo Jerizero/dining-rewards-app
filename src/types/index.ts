@@ -160,6 +160,7 @@ export interface StackBreakdownLayer {
   label: string;
   formula: string;
   percentValue: number;
+  estimatedDollars?: number;
   kind: 'program' | 'card' | 'bonus';
 }
 
@@ -178,4 +179,6 @@ export interface Recommendation {
   warnings: RecommendationWarning[];
   conflicts: ProgramConflict[];
   freshness?: 'fresh' | 'muted' | 'hidden';
+  estimatedDollars?: number;
+  checkDollars?: number;
 }

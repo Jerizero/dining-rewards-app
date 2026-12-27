@@ -1059,6 +1059,7 @@ test('loadViewState returns defaults and respects defaultIsRentDay when storage 
       sortMode: 'top-reward',
       isRentDay: false,
       includeUnverifiedBilt: false,
+      checkDollars: 100,
     });
 
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
@@ -1089,6 +1090,7 @@ test('saveViewState and loadViewState round-trip all valid view-state fields', (
       sortMode: 'closest',
       isRentDay: true,
       includeUnverifiedBilt: false,
+      checkDollars: 100,
     });
 
     // Explicit false isRentDay overrides defaultIsRentDay = true
@@ -1163,6 +1165,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       sortMode: 'top-reward',
       isRentDay: false,
       includeUnverifiedBilt: false,
+      checkDollars: 100,
     });
 
     // Non-object JSON values
@@ -1193,6 +1196,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       sortMode: 'top-reward',
       isRentDay: true,
       includeUnverifiedBilt: false,
+      checkDollars: 100,
     });
 
     // Mix of valid and invalid fields keeps the valid ones
@@ -1218,6 +1222,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       sortMode: 'top-reward',
       isRentDay: true,
       includeUnverifiedBilt: false,
+      checkDollars: 100,
     });
   });
 });
@@ -1288,6 +1293,7 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
         sortMode: 'top-reward',
         isRentDay: false,
         includeUnverifiedBilt: false,
+        checkDollars: 100,
       });
     }
   );
@@ -1845,16 +1851,14 @@ test('calculateBestStack excludes expired offers while keeping valid offers and 
   assert.equal(rec.conflicts.length, 0);
 });
 
-test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on all Rent Day recommendations', () => {
+test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on Rent Day Bilt card-linked stacks only', () => {
   const now = new Date('2026-12-11T12:00:00Z');
-  const testVenues: Venue[] = [
+  const biltCardLinkedVenues: Venue[] = [
     baseVenue,
-    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
-    { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
-    { ...baseVenue, seated: { available: true, rewardPercentage: 30, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
-    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+    { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } },
+    { ...baseVenue, seated: { available: true, rewardPercentage: 30, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } },
   ];
-  for (const v of testVenues) {
+  for (const v of biltCardLinkedVenues) {
     const rec = calculateBestStack(v, cards, true, { asOf: '2026-12-06', now });
     const cap = rec.warnings.find((w) => w.code === 'rent-day-cap');
     assert.ok(cap, `expected rent-day-cap warning for ${rec.primaryPlatform}`);
@@ -1862,6 +1866,16 @@ test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and
     assert.match(cap.detail, /\$333\.33/);
     assert.match(cap.detail, /\$692\.31/);
     assert.match(cap.detail, /Amex Gold/);
+  }
+
+  const nonBiltCardVenues: Venue[] = [
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+  ];
+  for (const v of nonBiltCardVenues) {
+    const rec = calculateBestStack(v, cards, true, { asOf: '2026-12-06', now });
+    const cap = rec.warnings.find((w) => w.code === 'rent-day-cap');
+    assert.equal(cap, undefined, `must not leak rent-day-cap warning onto ${rec.primaryPlatform}`);
   }
 });
 
@@ -3492,4 +3506,128 @@ test('catalog audit: curated Bilt venues are verified in venues.json, proxy rows
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Bilt Rent Day enforces 1,000 bonus point cap at $100, $333.33, $400, $692.30/$692.31 crossover, and $700', () => {
+  const at100 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 100 });
+  assert.equal(at100.recommendedCard, 'Bilt Mastercard');
+  assert.equal(at100.rawPercentValue, 10.8);
+  assert.equal(at100.estimatedDollars, 10.8);
+  assert.equal(at100.checkDollars, 100);
+
+  const atCap = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 333.33 });
+  assert.equal(atCap.recommendedCard, 'Bilt Mastercard');
+  assert.equal(atCap.rawPercentValue, 10.8);
+  assert.equal(atCap.estimatedDollars, 36);
+
+  const at400 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 400 });
+  assert.equal(at400.recommendedCard, 'Bilt Mastercard');
+  assert.equal(at400.rawPercentValue, 9.9);
+  assert.equal(at400.estimatedDollars, 39.6);
+
+  const beforeCross = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 692.3 });
+  assert.equal(beforeCross.recommendedCard, 'Bilt Mastercard');
+
+  const atCross = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 692.31 });
+  assert.equal(atCross.recommendedCard, 'American Express Gold');
+  assert.equal(atCross.rawPercentValue, 8);
+
+  const at700 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 700 });
+  assert.equal(at700.recommendedCard, 'American Express Gold');
+  assert.equal(at700.rawPercentValue, 8);
+  assert.equal(at700.estimatedDollars, 56);
+  assert.equal(at700.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  const biltOnly700 = calculateBestStack(baseVenue, walletWithOnly(['bilt']), true, { checkDollars: 700 });
+  assert.equal(biltOnly700.recommendedCard, 'Bilt Mastercard');
+  assert.equal(biltOnly700.estimatedDollars, 55.8);
+});
+
+test('Blackbird flat $FLY scales by checkDollars and flips HaSalon at $25 and The History / David Burke Tavern at $200', () => {
+  const hasalon = VENUES.find((v) => v.id === 'hasalon');
+  assert.ok(hasalon, 'HaSalon exists in catalog');
+  const hasalon25 = calculateRankedStacks(hasalon, USER_CARDS, false, { checkDollars: 25 });
+  assert.equal(hasalon25[0].primaryPlatform, 'Blackbird');
+  assert.equal(hasalon25[0].estimatedDollars, 4);
+  assert.equal(hasalon25[0].rawPercentValue, 16);
+  assert.equal(hasalon25[1].primaryPlatform, 'inKind');
+  assert.equal(hasalon25[1].estimatedDollars, 3.25);
+  assert.equal(hasalon25[1].rawPercentValue, 13);
+
+  for (const name of ['The History', 'David Burke Tavern']) {
+    const venue = VENUES.find((v) => v.name === name);
+    assert.ok(venue, `${name} exists in catalog`);
+    const ranked200 = calculateRankedStacks(venue, USER_CARDS, false, {
+      checkDollars: 200,
+      includeUnverifiedBilt: true,
+    });
+    assert.equal(ranked200[0].primaryPlatform, 'inKind', `${name} ranks inKind first at $200`);
+    assert.equal(ranked200[0].estimatedDollars, 56);
+    assert.equal(ranked200[0].rawPercentValue, 28);
+    assert.equal(ranked200[1].primaryPlatform, 'Seated', `${name} ranks Seated+Blackbird second at $200`);
+    assert.equal(ranked200[1].estimatedDollars, 54);
+    assert.equal(ranked200[1].rawPercentValue, 27);
+  }
+
+  for (const bad of [0, -50, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const fallback = calculateBestStack(baseVenue, walletWithOnly(['amex-gold']), false, { checkDollars: bad });
+    assert.equal(fallback.checkDollars, 100);
+    assert.equal(fallback.estimatedDollars, 8);
+  }
+});
+
+test('Dynamic Rent Day cap warning adapts to disabled Amex Gold ($3,000.00 CSR crossover) and custom valuations', () => {
+  const noAmexGold = USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
+  const csrRec = calculateBestStack(baseVenue, noAmexGold, true, { checkDollars: 100 });
+  const csrWarn = csrRec.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(csrWarn, 'expected rent-day-cap warning with Amex Gold disabled');
+  assert.match(csrWarn.detail, /Chase Sapphire Reserve/);
+  assert.match(csrWarn.detail, /\$3,000\.00/);
+  assert.doesNotMatch(csrWarn.detail, /Amex Gold/);
+
+  const customVals = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Bilt Points': 2.0,
+    'Amex MR': 1.5,
+  };
+  const customRec = calculateBestStack(baseVenue, USER_CARDS, true, {
+    checkDollars: 100,
+    valuations: customVals,
+  });
+  const customWarn = customRec.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(customWarn, 'expected rent-day-cap warning under custom valuations');
+  assert.match(customWarn.detail, /1,000 bonus pts/);
+  assert.doesNotMatch(customWarn.detail, /Amex Gold/);
+  assert.doesNotMatch(customWarn.detail, /wins above/);
+});
+
+test('Warnings are scoped per candidate stack: zero rent-day-cap on Resy Rewards/inKind and scoped offer-cap warnings', () => {
+  const multiVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, capNote: '$25 max inKind bonus' },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, capNote: '$50 max Seated reward' },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const ranked = calculateRankedStacks(multiVenue, USER_CARDS, true, { checkDollars: 100 });
+  const inKindStack = ranked.find((r) => r.primaryPlatform === 'inKind')!;
+  const seatedStack = ranked.find((r) => r.primaryPlatform === 'Seated')!;
+  const resyStack = ranked.find((r) => r.primaryPlatform === 'Resy Rewards')!;
+
+  assert.equal(inKindStack.warnings.some((w) => w.code === 'rent-day-cap'), false);
+  assert.equal(resyStack.warnings.some((w) => w.code === 'rent-day-cap'), false);
+  assert.equal(seatedStack.warnings.some((w) => w.code === 'rent-day-cap'), true);
+
+  assert.deepEqual(
+    inKindStack.warnings.filter((w) => w.code === 'offer-cap').map((w) => w.label),
+    ['$25 max inKind bonus']
+  );
+  assert.deepEqual(
+    seatedStack.warnings.filter((w) => w.code === 'offer-cap').map((w) => w.label),
+    ['$50 max Seated reward']
+  );
+  assert.deepEqual(
+    resyStack.warnings.filter((w) => w.code === 'offer-cap'),
+    []
+  );
+});
+
 

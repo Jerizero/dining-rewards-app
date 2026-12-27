@@ -471,4 +471,28 @@ describe('VenueCard', () => {
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
+
+  it('displays estimated dollar payouts in header badge and expanded stack math and flips to Amex Gold at $700 Rent Day', async () => {
+    const rendered = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 700,
+      onHideVenue: () => {},
+    });
+    const collapsedText = rendered.container.textContent || '';
+    // Seated 30% ($210) + Amex Gold 8% ($56) + verified Bilt 5% ($35) = $301.00 (~43% back)
+    assert.match(collapsedText, /~\$301\.00/);
+    assert.match(collapsedText, /Amex Gold/);
+    assert.doesNotMatch(collapsedText, /1,000 pt cap/);
+
+    const expandBtn = rendered.container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+    await act(async () => expandBtn.click());
+    const expandedText = rendered.container.textContent || '';
+    assert.match(expandedText, /Stack math · \$700 check/);
+    assert.match(expandedText, /\+\$210\.00 \(\+30%\)/);
+    assert.match(expandedText, /\+\$56\.00 \(\+8%\)/);
+    assert.match(expandedText, /~\$301\.00 \(~43%\)/);
+    await rendered.unmount();
+  });
 });

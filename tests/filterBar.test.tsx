@@ -297,3 +297,98 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
     }
   });
 });
+
+describe('FilterBar check-size selector presets, custom input, keyboard, and reset', () => {
+  it('renders $25/$50/$100/$200/$500 presets, updates on custom input, handles Enter/Escape, and resets to $100', async () => {
+    function Wrapper() {
+      const [checkDollars, setCheckDollars] = useState(100);
+      return (
+        <FilterBar
+          searchQuery=""
+          onSearchChange={() => {}}
+          selectedCuisine="All"
+          onCuisineChange={() => {}}
+          selectedNeighborhood="All"
+          onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
+          openNowOnly={false}
+          onToggleOpenNow={() => {}}
+          platformFilter="all"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+          checkDollars={checkDollars}
+          onCheckDollarsChange={setCheckDollars}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Wrapper />));
+
+      const group = container.querySelector('[role="group"][aria-label="Check size presets"]');
+      assert.ok(group, 'check size presets group renders');
+      const presetButtons = Array.from(group.querySelectorAll('button'));
+      assert.deepEqual(
+        presetButtons.map((b) => b.textContent?.trim()),
+        ['$25', '$50', '$100', '$200', '$500']
+      );
+      assert.equal(presetButtons[2].getAttribute('aria-pressed'), 'true', '$100 preset active by default');
+
+      // Clicking $500 activates it and surfaces Reset
+      await act(async () => {
+        presetButtons[4].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(presetButtons[4].getAttribute('aria-pressed'), 'true');
+      const input = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Custom check amount in dollars"]'
+      )!;
+      assert.ok(input, 'custom check input renders');
+      assert.equal(input.value, '500');
+
+      // Escape reverts unsaved edit and blurs
+      input.focus();
+      const setNativeValue = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value'
+      )!.set!;
+      await act(async () => {
+        setNativeValue.call(input, '');
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(input.value, '');
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(input.value, '500');
+
+      // Typing 700 updates value and Enter keeps it
+      await act(async () => {
+        setNativeValue.call(input, '700');
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(input.value, '700');
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(input.value, '700');
+
+      // Reset restores $100
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset button renders when check size differs from $100');
+      await act(async () => {
+        resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(input.value, '100');
+      assert.equal(presetButtons[2].getAttribute('aria-pressed'), 'true');
+      assert.equal(container.querySelector('button[title="Reset filters"]'), null);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

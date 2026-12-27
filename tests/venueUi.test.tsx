@@ -240,4 +240,50 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('renders dollar payouts in Best way to pay and Compare all programs and withholds dollars when freshness is hidden', async () => {
+    const blackbirdInKindVenue: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      inKind: { available: true, bonusPercentage: 5 },
+      blackbird: { available: true, flyEarn: 200 },
+    };
+    await withMounted(
+      <VenueDetailModal
+        venue={blackbirdInKindVenue}
+        userCards={cards}
+        isRentDay={false}
+        checkDollars={25}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /\$25 check/);
+        assert.match(text, /~\$4\.00/);
+        assert.match(text, /~\$3\.25/);
+        assert.match(text, /\+\$2\.00/);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal
+        venue={blackbirdInKindVenue}
+        userCards={cards}
+        isRentDay={false}
+        checkDollars={25}
+        onClose={() => {}}
+        asOf="2026-10-15"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /\$4\.00/);
+        assert.doesNotMatch(text, /\$25 check/);
+        assert.doesNotMatch(text, /%/);
+      }
+    );
+  });
 });

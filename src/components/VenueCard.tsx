@@ -13,7 +13,21 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt } from '../utils/calculator';
+import {
+  isOpenNow,
+  formatHours,
+  formatDistance,
+  calculateBestStack,
+  getPlatformDisplayName,
+  formatPercent,
+  formatStackEquation,
+  formatMarginLabel,
+  isVerifiedBilt,
+  formatDollars,
+  formatCheckAmount,
+  formatRewardBadge,
+  REFERENCE_CHECK_DOLLARS,
+} from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -23,6 +37,7 @@ interface VenueCardProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
+  checkDollars?: number;
   valuations?: PointValuations;
   distance?: number;
   stack?: Recommendation;
@@ -40,6 +55,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   userCards,
   isRentDay,
   includeUnverifiedBilt = false,
+  checkDollars,
   valuations,
   distance,
   stack: precomputedStack,
@@ -73,6 +89,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       now,
       valuations,
       includeUnverifiedBilt,
+      checkDollars,
     });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
@@ -229,7 +246,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                       : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
                   }`}
                 >
-                  {stack.effectiveValue}
+                  {formatRewardBadge(stack)}
                 </span>
                 <span className="text-[11px] text-slate-400 font-medium">
                   {mechanic.label}
@@ -280,7 +297,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
               Higher offer:{' '}
               <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
-                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({formatRewardBadge(higherOverallStack)})
               </strong>
             </span>
             {onShowDetails && (
@@ -338,7 +355,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             {breakdown.length > 0 && (
               <div className="rounded-lg bg-slate-900/70 border border-slate-800/90 px-2.5 py-2 space-y-1">
                 <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  <span>Stack math</span>
+                  <span>
+                    Stack math · {formatCheckAmount(stack.checkDollars ?? checkDollars ?? REFERENCE_CHECK_DOLLARS)} check
+                  </span>
                   {expandedMarginSummary && (
                     <span className="normal-case font-medium text-sky-300 tabular-nums">
                       {expandedMarginSummary}
@@ -353,14 +372,20 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                         <span className="text-zinc-400"> · {layer.formula}</span>
                       </span>
                       <span className="font-mono text-emerald-300 shrink-0 tabular-nums">
-                        +{formatPercent(layer.percentValue)}%
+                        {layer.estimatedDollars !== undefined
+                          ? `+${formatDollars(layer.estimatedDollars)} (+${formatPercent(layer.percentValue)}%)`
+                          : `+${formatPercent(layer.percentValue)}%`}
                       </span>
                     </li>
                   ))}
                 </ul>
                 <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-semibold">
                   <span className="text-slate-300">Total estimated return</span>
-                  <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
+                  <span className="font-mono text-emerald-300 tabular-nums">
+                    {stack.estimatedDollars !== undefined
+                      ? `~${formatDollars(stack.estimatedDollars)} (~${formatPercent(stack.rawPercentValue)}%)`
+                      : `~${formatPercent(stack.rawPercentValue)}%`}
+                  </span>
                 </div>
               </div>
             )}

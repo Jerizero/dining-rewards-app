@@ -1,6 +1,12 @@
 import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
 import { USER_CARDS } from '../data/venues';
-import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
+import {
+  DEFAULT_POINT_VALUATIONS,
+  REFERENCE_CHECK_DOLLARS,
+  clampMultiplier,
+  clampValuation,
+  normalizeCheckDollars,
+} from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
@@ -161,6 +167,7 @@ export interface PersistedViewState {
   sortMode: SortMode;
   isRentDay: boolean;
   includeUnverifiedBilt: boolean;
+  checkDollars: number;
 }
 
 export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
@@ -185,6 +192,7 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
     sortMode: 'top-reward',
     isRentDay: defaultIsRentDay,
     includeUnverifiedBilt: false,
+    checkDollars: REFERENCE_CHECK_DOLLARS,
   };
 }
 
@@ -275,6 +283,10 @@ export function loadViewState(
         typeof obj.includeUnverifiedBilt === 'boolean'
           ? obj.includeUnverifiedBilt
           : defaults.includeUnverifiedBilt,
+      checkDollars:
+        typeof obj.checkDollars === 'number' && Number.isFinite(obj.checkDollars) && obj.checkDollars > 0
+          ? normalizeCheckDollars(obj.checkDollars)
+          : defaults.checkDollars,
     };
   } catch (e) {
     console.error('Failed to parse view state from localStorage', e);
@@ -319,6 +331,11 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
         : {}),
       ...(typeof state.includeUnverifiedBilt === 'boolean'
         ? { includeUnverifiedBilt: state.includeUnverifiedBilt }
+        : {}),
+      ...(typeof state.checkDollars === 'number' &&
+      Number.isFinite(state.checkDollars) &&
+      state.checkDollars > 0
+        ? { checkDollars: normalizeCheckDollars(state.checkDollars) }
         : {}),
     };
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));

@@ -1,7 +1,18 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
+import {
+  isOpenNow,
+  formatHours,
+  calculateRankedStacks,
+  getPlatformDisplayName,
+  formatPercent,
+  formatMarginLabel,
+  formatDollars,
+  formatCheckAmount,
+  formatRewardBadge,
+  REFERENCE_CHECK_DOLLARS,
+} from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -13,6 +24,7 @@ interface VenueDetailModalProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
+  checkDollars?: number;
   valuations?: PointValuations;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
@@ -26,6 +38,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   userCards,
   isRentDay,
   includeUnverifiedBilt = false,
+  checkDollars,
   valuations,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -55,6 +68,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           now,
           valuations,
           includeUnverifiedBilt,
+          checkDollars,
         });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
@@ -184,11 +198,18 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* Best stack (gated when freshness is hidden) */}
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+                {freshness !== 'hidden' && stack && (
+                  <span className="text-[10px] text-zinc-400 tabular-nums">
+                    · {formatCheckAmount(stack.checkDollars ?? checkDollars ?? REFERENCE_CHECK_DOLLARS)} check
+                  </span>
+                )}
+              </div>
               {freshness !== 'hidden' && stack && (
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
-                  {stack.effectiveValue}
+                  {formatRewardBadge(stack)}
                 </span>
               )}
             </div>
@@ -218,14 +239,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                             <span className="text-zinc-400"> · {layer.formula}</span>
                           </span>
                           <span className="font-mono text-emerald-400 shrink-0 tabular-nums">
-                            +{formatPercent(layer.percentValue)}%
+                            {layer.estimatedDollars !== undefined
+                              ? `+${formatDollars(layer.estimatedDollars)} (+${formatPercent(layer.percentValue)}%)`
+                              : `+${formatPercent(layer.percentValue)}%`}
                           </span>
                         </li>
                       ))}
                     </ul>
                     <div className="pt-1 border-t border-white/5 flex items-center justify-between text-[11px] font-semibold">
                       <span className="text-zinc-300">Total estimated return</span>
-                      <span className="font-mono text-emerald-400 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
+                      <span className="font-mono text-emerald-400 tabular-nums">
+                        {stack.estimatedDollars !== undefined
+                          ? `~${formatDollars(stack.estimatedDollars)} (~${formatPercent(stack.rawPercentValue)}%)`
+                          : `~${formatPercent(stack.rawPercentValue)}%`}
+                      </span>
                     </div>
                   </div>
                 )}
@@ -303,7 +330,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           </span>
                         </div>
                         <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
+                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{formatRewardBadge(item)}</div>
                           {item.marginVsNextPct !== undefined && (
                             <span
                               className={`text-[10px] font-mono tabular-nums ${
@@ -322,7 +349,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                                   <span className="text-zinc-200 font-medium">{layer.label}</span> · {layer.formula}
                                 </span>
                                 <span className="font-mono text-zinc-200 shrink-0 tabular-nums">
-                                  +{formatPercent(layer.percentValue)}%
+                                  {layer.estimatedDollars !== undefined
+                                    ? `+${formatDollars(layer.estimatedDollars)} (+${formatPercent(layer.percentValue)}%)`
+                                    : `+${formatPercent(layer.percentValue)}%`}
                                 </span>
                               </li>
                             ))}

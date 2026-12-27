@@ -358,4 +358,36 @@ describe('storage view state option validation', () => {
     assert.equal(loaded.selectedCuisine, 'All');
     assert.equal(loaded.platformFilter, 'all');
   });
+
+  it('persists checkDollars in PersistedViewState, clamps to [$1, $10,000], and falls back on invalid or storage errors', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadViewState(['All']).checkDollars, 100);
+
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ checkDollars: 700 }));
+    assert.equal(loadViewState(['All']).checkDollars, 700);
+
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ checkDollars: 25000 }));
+    assert.equal(loadViewState(['All']).checkDollars, 10000);
+
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ checkDollars: 0.25 }));
+    assert.equal(loadViewState(['All']).checkDollars, 1);
+
+    for (const invalid of [0, -50, '700', null, true]) {
+      storage.setItem(VIEW_STATE_KEY, JSON.stringify({ checkDollars: invalid }));
+      assert.equal(loadViewState(['All']).checkDollars, 100);
+    }
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+    assert.equal(loadViewState(['All']).checkDollars, 100);
+  });
 });

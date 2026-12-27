@@ -22,7 +22,7 @@ export type SearchRelevanceTier =
 export interface SearchRankComparable {
   relevanceTier: number;
   distance: number | undefined;
-  stack: { rawPercentValue: number };
+  stack: { rawPercentValue: number; estimatedDollars?: number };
 }
 
 /**
@@ -176,6 +176,12 @@ export function compareSearchRankedVenues(
   if (sortMode === 'closest') {
     if (a.distance !== undefined && b.distance !== undefined) {
       return a.distance - b.distance;
+    }
+  }
+  if (a.stack.estimatedDollars !== undefined && b.stack.estimatedDollars !== undefined) {
+    const dollarDiff = b.stack.estimatedDollars - a.stack.estimatedDollars;
+    if (Math.abs(dollarDiff) > 1e-9) {
+      return dollarDiff;
     }
   }
   return b.stack.rawPercentValue - a.stack.rawPercentValue;
