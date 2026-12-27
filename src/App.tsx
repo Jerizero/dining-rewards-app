@@ -10,6 +10,8 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
+import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
+import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
@@ -132,13 +134,11 @@ export const App: React.FC = () => {
   const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const undoActionIdRef = useRef(0);
-  const [feedStatus, setFeedStatus] = useState<{ text: string; seq: number }>({
-    text: '',
-    seq: 0,
-  });
-  const announceFeedStatus = useCallback((text: string) => {
-    setFeedStatus((prev) => ({ text, seq: prev.seq + 1 }));
-  }, []);
+  const {
+    announcement: feedStatus,
+    announce: announceFeedStatus,
+    clear: clearFeedStatus,
+  } = useLiveAnnouncer();
   const [pendingFeedFocus, setPendingFeedFocus] = useState<
     | { type: 'index'; index: number }
     | { type: 'venue'; id: string }
@@ -578,8 +578,8 @@ export const App: React.FC = () => {
 
   const handleDismissUndo = useCallback(() => {
     setUndoStack([]);
-    setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
-  }, []);
+    clearFeedStatus();
+  }, [clearFeedStatus]);
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
@@ -1014,9 +1014,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Persistent polite live region for hide/undo status updates */}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {feedStatus.text ? <span key={feedStatus.seq}>{feedStatus.text}</span> : null}
-      </div>
+      <LiveRegionAnnouncer announcement={feedStatus} />
 
       {/* Floating Back to top */}
       <BackToTopButton
