@@ -26,7 +26,7 @@ const swagatVenue: Venue = {
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
   inKind: { available: true, bonusPercentage: 20 },
   seated: { available: true, rewardPercentage: 30, bookingRequired: true },
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   bookingUrl: 'https://resy.com/cities/ny/swagat',
 };
 
@@ -141,7 +141,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       ...swagatVenue,
       seated: undefined,
       inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     };
     await withMounted(
       <VenueDetailModal venue={mixedStale} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
@@ -237,6 +237,104 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom Amex Dining/);
         assert.match(text, /up to 9x total on Custom Amex Dining/);
+      }
+    );
+  });
+
+  it('hides unverified Bilt action row and inKind-vs-Bilt conflict banner by default and restores both when includeUnverifiedBilt is enabled', async () => {
+    const inKindAndUnverifiedBilt: Venue = {
+      ...swagatVenue,
+      id: 'death-and-co-test',
+      name: 'Death & Co',
+      seated: undefined,
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: {
+        available: true,
+        baseMultiplier: 3,
+        isNeighborhoodPartner: true,
+        source: 'rewards-network-proxy',
+        verified: false,
+      },
+    };
+
+    // Default mode (includeUnverifiedBilt: false): VenueDetailModal omits Bilt action and inKind-vs-Bilt split banner
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={false}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Save 20% upfront with inKind/);
+        assert.doesNotMatch(text, /Mutually exclusive/i);
+        assert.doesNotMatch(text, /forfeits card-linked/i);
+        assert.doesNotMatch(text, /Confirm enrollment in the Bilt app/i);
+        const actionPrograms = Array.from(container.querySelectorAll('li > div span.font-semibold')).map((el) =>
+          el.textContent?.trim()
+        );
+        assert.deepEqual(actionPrograms, ['inKind']);
+      }
+    );
+
+    // Default mode: VenueCard omits inKind-vs-Bilt conflict pill
+    await withMounted(
+      <VenueCard
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={false}
+        onHideVenue={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Conflict: inKind forfeits Bilt/i);
+      }
+    );
+
+    // Opt-in mode (includeUnverifiedBilt: true): VenueDetailModal restores proxy Bilt action row and inKind-vs-Bilt banner
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={true}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Mutually exclusive/i);
+        assert.match(text, /forfeits card-linked Bilt rewards/i);
+        assert.match(text, /Confirm enrollment in the Bilt app \(proxy listing\)/i);
+        const actionPrograms = Array.from(container.querySelectorAll('li > div span.font-semibold')).map((el) =>
+          el.textContent?.trim()
+        );
+        assert.deepEqual(actionPrograms, ['Bilt', 'inKind']);
+      }
+    );
+
+    // Opt-in mode: VenueCard restores inKind-vs-Bilt conflict pill
+    await withMounted(
+      <VenueCard
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={true}
+        onHideVenue={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict: inKind forfeits Bilt/i);
       }
     );
   });

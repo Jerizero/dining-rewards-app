@@ -33,6 +33,11 @@ export function isVerifiedBilt(bilt?: BiltReward): boolean {
   return bilt?.available === true && bilt.verified === true;
 }
 
+export function isBiltEligible(bilt?: BiltReward, includeUnverifiedBilt = false): boolean {
+  if (!bilt?.available) return false;
+  return includeUnverifiedBilt ? true : isVerifiedBilt(bilt);
+}
+
 const RENT_DAY_CAP_WARNING: RecommendationWarning = {
   code: 'rent-day-cap',
   label: '1,000 pt cap ($333 max)',
@@ -89,9 +94,11 @@ function buildVenueConflicts(
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  return buildVenueConflicts(venue, active(venue.inKind), active(venue.bilt), active(venue.seated));
+  const biltEligible = active(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
+  return buildVenueConflicts(venue, active(venue.inKind), biltEligible, active(venue.seated));
 }
 
 /**
@@ -619,7 +626,7 @@ export function calculateRankedStacks(
       ? [...warnings, UNVERIFIED_BILT_PROXY_WARNING]
       : warnings;
 
-  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive);
+  const conflicts = buildVenueConflicts(venue, inKindActive, biltEligibleForScoring, seatedActive);
   const candidates: Recommendation[] = [];
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)

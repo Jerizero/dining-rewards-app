@@ -655,6 +655,7 @@ export const App: React.FC = () => {
       selectedCuisine,
       selectedNeighborhood,
       platformFilter,
+      includeUnverifiedBilt,
     };
     const result: Array<{
       venue: Venue;
@@ -702,6 +703,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    includeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -720,6 +722,7 @@ export const App: React.FC = () => {
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
+        includeUnverifiedBilt,
       },
       now,
       VENUE_SEARCH_TEXT
@@ -730,6 +733,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    includeUnverifiedBilt,
     deferredSearchQuery,
     openNowOnly,
     now,

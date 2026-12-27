@@ -1,5 +1,5 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isOpenNow } from './calculator';
+import { getPlatformDisplayName, isBiltEligible, isOpenNow } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
 
@@ -10,6 +10,7 @@ export interface VenueFilterCriteria {
   platformFilter: string;
   searchQuery: string;
   openNowOnly: boolean;
+  includeUnverifiedBilt?: boolean;
 }
 
 export type RecoveryActionKind =
@@ -46,10 +47,14 @@ const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
 
-export function matchesPlatformFilter(venue: Venue, platformFilter: string): boolean {
+export function matchesPlatformFilter(
+  venue: Venue,
+  platformFilter: string,
+  includeUnverifiedBilt = false
+): boolean {
   if (platformFilter === 'inKind') return Boolean(venue.inKind?.available);
   if (platformFilter === 'Seated') return Boolean(venue.seated?.available);
-  if (platformFilter === 'Bilt') return Boolean(venue.bilt?.available);
+  if (platformFilter === 'Bilt') return isBiltEligible(venue.bilt, includeUnverifiedBilt);
   if (platformFilter === 'Blackbird') return Boolean(venue.blackbird?.available);
   if (platformFilter === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
   return true;
@@ -69,7 +74,7 @@ export function matchesVenueStaticFilters(
   ) {
     return false;
   }
-  if (!matchesPlatformFilter(venue, criteria.platformFilter)) return false;
+  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt === true)) return false;
   if (searchTokens.length > 0 && !matchesSearchTokens(venueSearchText, searchTokens)) {
     return false;
   }
@@ -157,6 +162,7 @@ export function computeEmptyStateRecovery(
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
+  const includeUnverifiedBilt = criteria.includeUnverifiedBilt === true;
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
@@ -195,7 +201,7 @@ export function computeEmptyStateRecovery(
       missKind = 'neighborhood';
       cheapMissCount += 1;
     }
-    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter)) {
+    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
       cheapMissCount += 1;

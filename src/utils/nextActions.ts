@@ -8,7 +8,7 @@
 
 import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { isBiltPointsCard, isRentDayBoosted, isVerifiedBilt, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
+import { isBiltEligible, isBiltPointsCard, isRentDayBoosted, isVerifiedBilt, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 
 export interface ProgramAction {
@@ -31,6 +31,7 @@ interface NextActionsOptions {
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
+  includeUnverifiedBilt?: boolean;
 }
 
 export function validateHttpUrl(raw: unknown): string | undefined {
@@ -82,11 +83,12 @@ export function venueNextActions(
   const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
   const hasInKind = isOfferVisible(venue.inKind);
   const hasSeated = isOfferVisible(venue.seated);
-  const hasBilt = isOfferVisible(venue.bilt);
+  const hasBilt = isOfferVisible(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
   const hasResy = isOfferVisible(venue.resyRewards);
   const hasBlackbird = isOfferVisible(venue.blackbird);
   const hasBookingLink = Boolean(safeBookingUrl);
