@@ -27,7 +27,9 @@ export function inferStateCode(state?: string | null, zip?: string | null): stri
   }
   const zipMatch = String(zip ?? '').match(/\b(\d{5})\b/);
   if (zipMatch) {
-    const prefix = zipMatch[1].slice(0, 2);
+    const zip5 = zipMatch[1];
+    if (zip5 === '06390') return 'NY';
+    const prefix = zip5.slice(0, 2);
     if (prefix === '07' || prefix === '08') return 'NJ';
     if (prefix === '06') return 'CT';
     if (prefix >= '10' && prefix <= '14') return 'NY';

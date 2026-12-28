@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getCuisine, getNeighborhood, NTA_CHIP, NTAS, UNKNOWN, OUTSIDE } from '../scripts/classifier.cjs';
+import {
+  inferStateCode as inferClientStateCode,
+  repairAddressState as repairClientAddressState,
+} from '../src/utils/neighborhoods';
 
 const requireFromRepo = createRequire(path.resolve(process.cwd(), 'package.json'));
 const {
@@ -204,6 +208,25 @@ test('12. inferStateCode and repairAddressState resolve NJ, CT, and NY from stat
   assert.equal(
     repairAddressState('100 Spring St, New York, NY 10012'),
     '100 Spring St, New York, NY 10012'
+  );
+  assert.equal(inferStateCode(undefined, '06390'), 'NY');
+  assert.equal(inferStateCode(undefined, '06390-0100'), 'NY');
+  assert.equal(
+    repairAddressState('123 Main St, Fishers Island, NY 06390'),
+    '123 Main St, Fishers Island, NY 06390'
+  );
+
+  assert.equal(inferClientStateCode(undefined, '07030'), 'NJ');
+  assert.equal(inferClientStateCode(undefined, '06830'), 'CT');
+  assert.equal(inferClientStateCode(undefined, '06390'), 'NY');
+  assert.equal(inferClientStateCode(undefined, '06390-0100'), 'NY');
+  assert.equal(
+    repairClientAddressState('123 Main St, Fishers Island, NY 06390'),
+    '123 Main St, Fishers Island, NY 06390'
+  );
+  assert.equal(
+    repairClientAddressState('120 E Putnam Ave, Greenwich, NY 06830'),
+    '120 E Putnam Ave, Greenwich, CT 06830'
   );
 });
 
