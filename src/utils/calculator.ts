@@ -609,7 +609,7 @@ export function calculateRankedStacks(
   const tipPercent = clampTipPercent(options?.tipPercent ?? DEFAULT_TIP_PERCENT);
   const totalBillMultiplier = 1 + taxRate + tipPercent / 100;
   const fbShare = 1 / totalBillMultiplier;
-  const tipShare = (tipPercent / 100) / totalBillMultiplier;
+  const taxAndTipShare = (taxRate + tipPercent / 100) / totalBillMultiplier;
 
   const biltDiningBonusPts = biltEligibleForScoring && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
@@ -668,21 +668,27 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = roundPercent(bonus * fbShare + bestDiningCardPct * tipShare);
+    const rawVal = roundPercent(bonus * fbShare + bestDiningCardPct * taxAndTipShare);
     const inKindProgramPct = roundPercent(bonus * fbShare);
-    const hasCardTipEarn = Boolean(bestCard) && tipPercent > 0;
-    const inKindCardTipPct = hasCardTipEarn ? roundPercent(rawVal - inKindProgramPct) : 0;
-    const tipLabel = `${formatPercent(tipPercent)}% tip`;
+    const hasCardTaxAndTipEarn = Boolean(bestCard) && taxAndTipShare > 0;
+    const inKindCardPct = hasCardTaxAndTipEarn ? roundPercent(rawVal - inKindProgramPct) : 0;
+    const showCardLayer = hasCardTaxAndTipEarn && inKindCardPct > 0;
+    const cardLegLabel =
+      taxRate > 0 && tipPercent > 0
+        ? `tax + ${formatPercent(tipPercent)}% tip`
+        : taxRate > 0
+          ? 'tax'
+          : `${formatPercent(tipPercent)}% tip`;
     const inKindCardLayer: StackBreakdownLayer | null =
-      bestCard && hasCardTipEarn
+      bestCard && showCardLayer
         ? {
             label: bestDiningCardShort,
             formula: `${
               bestCard.pointType === 'Cash Back'
                 ? `${bestCardMult}% Cash Back`
                 : `${bestCardMult}x ${bestCard.pointType} @ ${formatCpp(getPointCpp(bestCard.pointType, valuations))}¢${isRentDayWinner ? ' (Rent Day)' : ''}`
-            } on ${tipLabel}`,
-            percentValue: inKindCardTipPct,
+            } on ${cardLegLabel}`,
+            percentValue: inKindCardPct,
             kind: 'card',
           }
         : null;
@@ -692,16 +698,16 @@ export function calculateRankedStacks(
     ];
     const details = [
       `Pay pre-tax food & beverage in the inKind app for ${bonus}% bonus credit (~${formatPercent(inKindProgramPct)}% effective on total bill)`,
-      bestCard && hasCardTipEarn
-        ? `Pay ${tipLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardTipPct)}% effective on total bill`
+      bestCard && showCardLayer
+        ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
         : bestCard
-          ? `0% tip assumed — $0 card earn on tip (${bestDiningCardShort})`
+          ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
           : `Buy discounted inKind credit (e.g. Costco / promos) to stack upfront savings`,
     ];
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${bestCard && hasCardTipEarn ? ` + ${bestDiningCardShort} on ${tipLabel}` : ''})`,
+      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${bestCard && showCardLayer ? ` + ${bestDiningCardShort} on ${cardLegLabel}` : ''})`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,

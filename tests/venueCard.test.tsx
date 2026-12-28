@@ -443,7 +443,7 @@ describe('VenueCard', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
     };
 
-    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (16.8%), Bilt chip shows ~6x · Unverified, no Proxy Listing warning
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~6x · Unverified, no Proxy Listing warning
     const defaultCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -490,7 +490,7 @@ describe('VenueCard', () => {
     await act(async () => expandBtn.click());
     const expandedText = rendered.container.textContent || '';
     assert.match(expandedText, /Effective return on total bill \(8\.875% NYC tax \+ 25% tip\)/);
-    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tip/i);
+    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tax & tip/i);
     await rendered.unmount();
   });
 });

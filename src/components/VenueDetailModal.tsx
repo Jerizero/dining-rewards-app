@@ -238,7 +238,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                       <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
                         Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
                         {stack.primaryPlatform === 'inKind'
-                          ? ' inKind covers pre-tax F&B only; card earn applies to tip.'
+                          ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
                           : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
                             ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
                             : ''}
