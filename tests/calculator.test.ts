@@ -36,6 +36,8 @@ import {
   getVenueSearchRelevanceTier,
   compareSearchRankedVenues,
   SEARCH_RELEVANCE_TIER,
+  formatFeedStatusSortPhrase,
+  getVenueSearchMatchContext,
 } from '../src/utils/search';
 import type { CardProfile, PointType, Recommendation, Venue } from '../src/types';
 
@@ -2100,6 +2102,7 @@ import {
   loadPointValuations,
   savePointValuations,
 } from '../src/utils/storage';
+// USER_CARDS and PointType are already imported earlier in this file.
 import type { PointValuations } from '../src/types';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
@@ -3490,5 +3493,27 @@ test('catalog audit: curated Bilt venues are verified in venues.json, proxy rows
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('search status banner phrases and match cues align with calculator platform labels and catalog ranking', () => {
+  for (const platform of ['inKind', 'Seated', 'Bilt', 'Blackbird'] as const) {
+    const label = getPlatformDisplayName(platform);
+    assert.equal(
+      formatFeedStatusSortPhrase('top-reward', platform, false),
+      `sorted by highest ${label} reward`
+    );
+    assert.equal(
+      formatFeedStatusSortPhrase('top-reward', platform, true),
+      `ranked by relevance, then highest ${label} reward`
+    );
+  }
+
+  const grotta = VENUES.find((v) => v.name === 'Grotta Azzurra');
+  assert.ok(grotta, 'Expected Grotta Azzurra in catalog');
+  assert.deepEqual(getVenueSearchMatchContext(grotta, 'mulberry'), {
+    kind: 'address',
+    label: 'Address match',
+    value: '177 Mulberry St',
+  });
 });
 
