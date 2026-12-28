@@ -637,16 +637,22 @@ export const App: React.FC = () => {
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
+  const effectiveIncludeUnverifiedBilt = platformFilter === 'Bilt' && includeUnverifiedBilt;
+
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt };
+    const options = {
+      now: passNow,
+      walletContext,
+      includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
+    };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt]);
+  }, [cards, isRentDay, valuations, effectiveIncludeUnverifiedBilt]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -658,7 +664,7 @@ export const App: React.FC = () => {
       selectedCuisine,
       selectedNeighborhood,
       platformFilter,
-      includeUnverifiedBilt,
+      includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
     };
     const result: Array<{
       venue: Venue;
@@ -706,7 +712,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
-    includeUnverifiedBilt,
+    effectiveIncludeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -766,7 +772,7 @@ export const App: React.FC = () => {
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
-        includeUnverifiedBilt,
+        includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
       },
       now,
       VENUE_SEARCH_TEXT
@@ -779,7 +785,7 @@ export const App: React.FC = () => {
     platformFilter,
     deferredSearchQuery,
     openNowOnly,
-    includeUnverifiedBilt,
+    effectiveIncludeUnverifiedBilt,
     now,
   ]);
 
@@ -923,7 +929,7 @@ export const App: React.FC = () => {
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
-          includeUnverifiedBilt={includeUnverifiedBilt}
+          includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
         />
@@ -1070,7 +1076,7 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
-                includeUnverifiedBilt={includeUnverifiedBilt}
+                includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
                 valuations={valuations}
                 distance={distance}
                 stack={stack}
@@ -1133,7 +1139,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
-        includeUnverifiedBilt={includeUnverifiedBilt}
+        includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
         valuations={valuations}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
