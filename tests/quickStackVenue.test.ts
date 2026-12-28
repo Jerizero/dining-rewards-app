@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildQuickStackVenue,
+  clampOfferInputValue,
   createInitialLiveOfferDraft,
   parseOfferNumber,
 } from '../src/utils/quickStackVenue';
@@ -243,4 +244,20 @@ test('quickStackVenue: invalid, blank, negative, and out-of-range numeric inputs
   const verifiedDraft = createInitialLiveOfferDraft({ venue: verifiedVenue });
   assert.equal(verifiedDraft.biltEnabled, true);
   assert.equal(verifiedDraft.biltMultiplier, '5');
+});
+
+test('quickStackVenue: clampOfferInputValue clamps displayed input values to [0, max] while preserving intermediate typing states', () => {
+  assert.equal(clampOfferInputValue('', 100), '');
+  assert.equal(clampOfferInputValue('   ', 100), '');
+  assert.equal(clampOfferInputValue('abc', 100), '');
+  assert.equal(clampOfferInputValue('Infinity', 100), '');
+  assert.equal(clampOfferInputValue('-5', 100), '0');
+  assert.equal(clampOfferInputValue('0', 100), '0');
+  assert.equal(clampOfferInputValue('5.', 25), '5.');
+  assert.equal(clampOfferInputValue('5.5', 25), '5.5');
+  assert.equal(clampOfferInputValue('100', 100), '100');
+  assert.equal(clampOfferInputValue('150', 100), '100');
+  assert.equal(clampOfferInputValue('100.5', 100), '100');
+  assert.equal(clampOfferInputValue('40', 25), '25');
+  assert.equal(clampOfferInputValue('25000', 10000), '10000');
 });

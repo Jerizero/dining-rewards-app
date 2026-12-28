@@ -26,6 +26,21 @@ export interface LiveOfferDraft {
 }
 
 /**
+ * Clamps a numeric offer input string so the displayed value stays within [0, max].
+ * Preserves intermediate valid typing states like "" or "5." while clamping out-of-range
+ * numbers (e.g., "150" for a 100%-max offer becomes "100", "-5" becomes "0").
+ */
+export function clampOfferInputValue(raw: string, max: number): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return '';
+  if (parsed < 0) return '0';
+  if (parsed > max) return String(max);
+  return raw;
+}
+
+/**
  * Parses a user-entered numeric string into a positive finite number clamped to (0, max].
  * Returns null for blank, non-numeric, NaN, infinite, zero, or negative inputs.
  */

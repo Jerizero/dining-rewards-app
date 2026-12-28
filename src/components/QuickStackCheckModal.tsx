@@ -10,7 +10,11 @@ import {
 } from '../utils/calculator';
 import {
   buildQuickStackVenue,
+  clampOfferInputValue,
   createInitialLiveOfferDraft,
+  MAX_BLACKBIRD_FLY,
+  MAX_MULTIPLIER_OFFER,
+  MAX_PERCENTAGE_OFFER,
   type LiveOfferDraft,
 } from '../utils/quickStackVenue';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -115,6 +119,37 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
 
   const handleReset = () => {
     setDraft(createInitialLiveOfferDraft({ venue: initialVenue, query: initialQuery }));
+  };
+
+  const handleOfferChange = (
+    field:
+      | 'biltMultiplier'
+      | 'seatedPercentage'
+      | 'inKindPercentage'
+      | 'blackbirdFlyEarn'
+      | 'resyBonusMultiplier',
+    raw: string,
+    max: number
+  ) => {
+    const clamped = clampOfferInputValue(raw, max);
+    setDraft((prev) => ({ ...prev, [field]: clamped }));
+  };
+
+  const handleOfferBlur = (
+    field:
+      | 'biltMultiplier'
+      | 'seatedPercentage'
+      | 'inKindPercentage'
+      | 'blackbirdFlyEarn'
+      | 'resyBonusMultiplier',
+    max: number
+  ) => {
+    setDraft((prev) => {
+      const clamped = clampOfferInputValue(prev[field], max);
+      if (!clamped) return prev[field] === '' ? prev : { ...prev, [field]: '' };
+      const normalized = String(Number(clamped.trim()));
+      return prev[field] === normalized ? prev : { ...prev, [field]: normalized };
+    });
   };
 
   return (
@@ -227,14 +262,15 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       aria-label="Bilt Neighborhood Dining multiplier"
                       type="number"
                       min="0"
-                      max="25"
+                      max={MAX_MULTIPLIER_OFFER}
                       step="0.5"
                       disabled={!draft.biltEnabled}
                       placeholder="—"
                       value={draft.biltMultiplier}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, biltMultiplier: e.target.value }))
+                        handleOfferChange('biltMultiplier', e.target.value, MAX_MULTIPLIER_OFFER)
                       }
+                      onBlur={() => handleOfferBlur('biltMultiplier', MAX_MULTIPLIER_OFFER)}
                       className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">x pts</span>
@@ -275,14 +311,19 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                         aria-label="Seated reward percentage"
                         type="number"
                         min="0"
-                        max="100"
+                        max={MAX_PERCENTAGE_OFFER}
                         step="1"
                         disabled={!draft.seatedEnabled}
                         placeholder="—"
                         value={draft.seatedPercentage}
                         onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, seatedPercentage: e.target.value }))
+                          handleOfferChange(
+                            'seatedPercentage',
+                            e.target.value,
+                            MAX_PERCENTAGE_OFFER
+                          )
                         }
+                        onBlur={() => handleOfferBlur('seatedPercentage', MAX_PERCENTAGE_OFFER)}
                         className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                       />
                       <span className="ml-1.5 font-mono text-[11px] text-zinc-400">% back</span>
@@ -346,14 +387,15 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       aria-label="inKind bonus percentage"
                       type="number"
                       min="0"
-                      max="100"
+                      max={MAX_PERCENTAGE_OFFER}
                       step="1"
                       disabled={!draft.inKindEnabled}
                       placeholder="—"
                       value={draft.inKindPercentage}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, inKindPercentage: e.target.value }))
+                        handleOfferChange('inKindPercentage', e.target.value, MAX_PERCENTAGE_OFFER)
                       }
+                      onBlur={() => handleOfferBlur('inKindPercentage', MAX_PERCENTAGE_OFFER)}
                       className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">% back</span>
@@ -393,14 +435,15 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       aria-label="Blackbird $FLY earn"
                       type="number"
                       min="0"
-                      max="10000"
+                      max={MAX_BLACKBIRD_FLY}
                       step="50"
                       disabled={!draft.blackbirdEnabled}
                       placeholder="—"
                       value={draft.blackbirdFlyEarn}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, blackbirdFlyEarn: e.target.value }))
+                        handleOfferChange('blackbirdFlyEarn', e.target.value, MAX_BLACKBIRD_FLY)
                       }
+                      onBlur={() => handleOfferBlur('blackbirdFlyEarn', MAX_BLACKBIRD_FLY)}
                       className="w-14 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">$FLY</span>
@@ -447,14 +490,19 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       aria-label="Resy Rewards bonus multiplier"
                       type="number"
                       min="0"
-                      max="25"
+                      max={MAX_MULTIPLIER_OFFER}
                       step="0.5"
                       disabled={!draft.resyEnabled}
                       placeholder="—"
                       value={draft.resyBonusMultiplier}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, resyBonusMultiplier: e.target.value }))
+                        handleOfferChange(
+                          'resyBonusMultiplier',
+                          e.target.value,
+                          MAX_MULTIPLIER_OFFER
+                        )
                       }
+                      onBlur={() => handleOfferBlur('resyBonusMultiplier', MAX_MULTIPLIER_OFFER)}
                       className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">x MR</span>

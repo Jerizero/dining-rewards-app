@@ -273,4 +273,110 @@ describe('QuickStackCheckModal', () => {
       container.remove();
     }
   });
+
+  it('clamps out-of-range displayed offer inputs on change and normalizes on blur so UI matches calculation', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <QuickStackCheckModal
+            isOpen
+            onClose={() => {}}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            initialQuery="Atomix"
+            asOf="2026-12-26"
+            now={fixedNow}
+          />
+        )
+      );
+
+      const dialog = container.querySelector('[role="dialog"]')!;
+      const seatedToggle = container.querySelector<HTMLInputElement>('#quick-stack-seated-toggle')!;
+      const seatedInput = container.querySelector<HTMLInputElement>('#quick-stack-seated-value')!;
+      const inKindToggle = container.querySelector<HTMLInputElement>('#quick-stack-inkind-toggle')!;
+      const inKindInput = container.querySelector<HTMLInputElement>('#quick-stack-inkind-value')!;
+      const biltToggle = container.querySelector<HTMLInputElement>('#quick-stack-bilt-toggle')!;
+      const biltInput = container.querySelector<HTMLInputElement>('#quick-stack-bilt-value')!;
+      const blackbirdToggle = container.querySelector<HTMLInputElement>(
+        '#quick-stack-blackbird-toggle'
+      )!;
+      const blackbirdInput = container.querySelector<HTMLInputElement>(
+        '#quick-stack-blackbird-value'
+      )!;
+      const resyToggle = container.querySelector<HTMLInputElement>('#quick-stack-resy-toggle')!;
+      const resyInput = container.querySelector<HTMLInputElement>('#quick-stack-resy-value')!;
+
+      // Enable Seated and enter 150 -> displayed input clamps to 100 and matches 100% + 8% card = ~108% back
+      await act(async () => {
+        seatedToggle.click();
+      });
+      await act(async () => {
+        setInputValue(seatedInput, '150');
+      });
+      assert.equal(seatedInput.value, '100', 'Seated displayed input clamps 150 to 100');
+      assert.ok(
+        dialog.textContent?.includes('~108% back'),
+        'Seated calculation reflects the displayed 100% value (~108% back with 8% Amex Gold)'
+      );
+
+      // Negative values clamp to 0 on change
+      await act(async () => {
+        setInputValue(seatedInput, '-5');
+      });
+      assert.equal(seatedInput.value, '0', 'Negative Seated input clamps to 0');
+
+      // inKind clamps 180 -> 100
+      await act(async () => {
+        inKindToggle.click();
+      });
+      await act(async () => {
+        setInputValue(inKindInput, '180');
+      });
+      assert.equal(inKindInput.value, '100', 'inKind displayed input clamps 180 to 100');
+
+      // Bilt clamps 40 -> 25
+      await act(async () => {
+        biltToggle.click();
+      });
+      await act(async () => {
+        setInputValue(biltInput, '40');
+      });
+      assert.equal(biltInput.value, '25', 'Bilt displayed input clamps 40 to 25');
+
+      // Blackbird clamps 25000 -> 10000
+      await act(async () => {
+        blackbirdToggle.click();
+      });
+      await act(async () => {
+        setInputValue(blackbirdInput, '25000');
+      });
+      assert.equal(blackbirdInput.value, '10000', 'Blackbird displayed input clamps 25000 to 10000');
+
+      // Resy clamps 80 -> 25 and normalizes trailing decimal on blur
+      await act(async () => {
+        resyToggle.click();
+      });
+      await act(async () => {
+        setInputValue(resyInput, '80');
+      });
+      assert.equal(resyInput.value, '25', 'Resy displayed input clamps 80 to 25');
+
+      await act(async () => {
+        resyInput.focus();
+        setInputValue(resyInput, '5.0');
+      });
+      await act(async () => {
+        resyInput.blur();
+      });
+      assert.equal(resyInput.value, '5', 'Resy input normalizes on blur');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

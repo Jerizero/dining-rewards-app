@@ -6,7 +6,6 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import './search.test';
 import './emptyStateRecovery.test';
-import './quickStackVenue.test';
 import {
   isOpenNow,
   isNycRentDay,
