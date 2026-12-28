@@ -274,6 +274,35 @@ test('getVenueSearchMatchContext returns cues only for hidden address or tag mat
     value: '177 Mulberry St, New York, NY 10013',
   });
 
+  // Street-only addresses (with or without country suffix) preserve street suffixes like St/Rd/Dr/Ln/Ct/Pl
+  for (const [address, query, expected] of [
+    ['177 Mulberry St', 'mulberry', '177 Mulberry St'],
+    ['177 Mulberry ST', 'mulberry', '177 Mulberry ST'],
+    ['177 Mulberry St, USA', 'mulberry', '177 Mulberry St'],
+    ['177 Mulberry ST, USA', 'mulberry', '177 Mulberry ST'],
+    ['50 Mulberry Rd', 'mulberry', '50 Mulberry Rd'],
+    ['50 Mulberry RD', 'mulberry', '50 Mulberry RD'],
+    ['12 Mulberry Dr', 'mulberry', '12 Mulberry Dr'],
+    ['12 Mulberry DR', 'mulberry', '12 Mulberry DR'],
+    ['5 Mulberry Ln', 'mulberry', '5 Mulberry Ln'],
+    ['5 Mulberry LN', 'mulberry', '5 Mulberry LN'],
+    ['8 Mulberry Ct', 'mulberry', '8 Mulberry Ct'],
+    ['8 Mulberry CT', 'mulberry', '8 Mulberry CT'],
+    ['42 Mulberry Pl', 'mulberry', '42 Mulberry Pl'],
+    ['42 Mulberry PL', 'mulberry', '42 Mulberry PL'],
+    ['71 Mulberry Suite 1, New York, NY', 'mulberry', '71 Mulberry Suite 1'],
+  ] as const) {
+    assert.deepEqual(
+      getVenueSearchMatchContext({ ...venue, address }, query),
+      {
+        kind: 'address',
+        label: 'Address match',
+        value: expected,
+      },
+      `Expected ${JSON.stringify(address)} to format as ${JSON.stringify(expected)}`
+    );
+  }
+
   // Address cue takes precedence when both address and tags match unmatched tokens
   assert.deepEqual(getVenueSearchMatchContext(venue, 'mulberry pizza'), {
     kind: 'address',
