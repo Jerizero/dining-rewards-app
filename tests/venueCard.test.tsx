@@ -295,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~43% back');
+    const valueIdx = text.indexOf('~43.4% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -457,7 +457,7 @@ describe('VenueCard', () => {
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31%) wins and displays Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31.4%) wins and displays Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -467,7 +467,7 @@ describe('VenueCard', () => {
     });
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~6x · Unverified/);
-    assert.match(optInText, /31%/);
+    assert.match(optInText, /31\.4%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
@@ -481,8 +481,8 @@ describe('VenueCard', () => {
       onHideVenue: () => {},
     });
     const collapsedText = rendered.container.textContent || '';
-    // Seated 30% ($210) + Amex Gold 8% ($56) + verified Bilt 5% ($35) = $301.00 (~43% back)
-    assert.match(collapsedText, /~\$301\.00/);
+    // Seated 30% ($210) + Amex Gold 8% ($56) + verified Bilt 5.4% ($37.80) = $303.80 (~43.4% back)
+    assert.match(collapsedText, /~\$303\.80/);
     assert.match(collapsedText, /Amex Gold/);
     assert.doesNotMatch(collapsedText, /1,000 pt cap/);
 
@@ -492,7 +492,8 @@ describe('VenueCard', () => {
     assert.match(expandedText, /Stack math · \$700 check/);
     assert.match(expandedText, /\+\$210\.00 \(\+30%\)/);
     assert.match(expandedText, /\+\$56\.00 \(\+8%\)/);
-    assert.match(expandedText, /~\$301\.00 \(~43%\)/);
+    assert.match(expandedText, /\+\$37\.80 \(\+5\.4%\)/);
+    assert.match(expandedText, /~\$303\.80 \(~43\.4%\)/);
     await rendered.unmount();
   });
 });

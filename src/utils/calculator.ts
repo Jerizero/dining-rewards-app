@@ -137,6 +137,31 @@ function normalizeRewardCapDollars(value: number | undefined): number | undefine
   return value;
 }
 
+export function parseCapNoteDollars(capNote?: string): number | undefined {
+  if (typeof capNote !== 'string') return undefined;
+  const trimmed = capNote.trim();
+  if (!trimmed) return undefined;
+
+  const amountAfter =
+    /\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d.,])\s*(?:max(?:imum)?\b|cap\b|reward\s+cap\b)(?!\s*(?:spend|check|order|bill)\b)/i;
+  const amountBefore =
+    /(?:up\s+to|capped\s+at|cap\s+of|max(?:imum)?(?:\s+reward)?(?:\s+of)?)\s*\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d.,])(?!\s*(?:spend|check|order|bill|min(?:imum)?)\b)/i;
+
+  const match = trimmed.match(amountAfter) ?? trimmed.match(amountBefore);
+  if (!match) return undefined;
+  const parsed = Number(match[1].replace(/,/g, ''));
+  return normalizeRewardCapDollars(parsed);
+}
+
+function resolveRewardCapDollars(offer?: {
+  maxRewardDollars?: number;
+  capNote?: string;
+}): number | undefined {
+  const structuredCap = normalizeRewardCapDollars(offer?.maxRewardDollars);
+  if (structuredCap !== undefined) return structuredCap;
+  return parseCapNoteDollars(offer?.capNote);
+}
+
 function clampRewardDollars(
   rawDollars: number,
   maxRewardDollars?: number
@@ -729,16 +754,13 @@ export function calculateRankedStacks(
     biltActive && Boolean(venue.bilt) && (!biltIsProxy || includeUnverifiedBilt);
 
   const biltDiningBonusPts = biltEligibleForScoring && venue.bilt ? venue.bilt.baseMultiplier : 0;
-  const rawBiltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
-  const rawBiltDiningBonusDollars = (rawBiltDiningBonusPct / 100) * checkDollars;
+  const rawBiltDiningBonusDollars = ((biltDiningBonusPts * biltCpp) / 100) * checkDollars;
   const {
     dollars: biltDiningBonusDollars,
     wasCapped: biltDiningCapped,
     capDollars: biltCapDollars,
-  } = clampRewardDollars(rawBiltDiningBonusDollars, venue.bilt?.maxRewardDollars);
-  const biltDiningBonusPct = biltDiningCapped
-    ? roundPercent((biltDiningBonusDollars / checkDollars) * 100)
-    : rawBiltDiningBonusPct;
+  } = clampRewardDollars(rawBiltDiningBonusDollars, resolveRewardCapDollars(venue.bilt));
+  const biltDiningBonusPct = roundPercent((biltDiningBonusDollars / checkDollars) * 100);
   const blackbirdFly =
     blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
       ? venue.blackbird.flyEarn
@@ -748,7 +770,7 @@ export function calculateRankedStacks(
     dollars: flyDollars,
     wasCapped: blackbirdCapped,
     capDollars: blackbirdCapDollars,
-  } = clampRewardDollars(rawFlyDollars, venue.blackbird?.maxRewardDollars);
+  } = clampRewardDollars(rawFlyDollars, resolveRewardCapDollars(venue.blackbird));
   const blackbirdFlyExactPct = blackbirdFly > 0 ? (flyDollars / checkDollars) * 100 : 0;
   const blackbirdFlyPct = blackbirdFly > 0 ? roundPercent(blackbirdFlyExactPct) : 0;
 
@@ -855,7 +877,7 @@ export function calculateRankedStacks(
       dollars: inKindDollars,
       wasCapped: inKindCapped,
       capDollars: inKindCapDollars,
-    } = clampRewardDollars(rawInKindDollars, venue.inKind.maxRewardDollars);
+    } = clampRewardDollars(rawInKindDollars, resolveRewardCapDollars(venue.inKind));
     const inKindEffectivePct = inKindCapped
       ? roundPercent((inKindDollars / checkDollars) * 100)
       : bonus;
@@ -909,7 +931,7 @@ export function calculateRankedStacks(
       dollars: seatedDollars,
       wasCapped: seatedCapped,
       capDollars: seatedCapDollars,
-    } = clampRewardDollars(rawSeatedDollars, venue.seated.maxRewardDollars);
+    } = clampRewardDollars(rawSeatedDollars, resolveRewardCapDollars(venue.seated));
     const seatedEffectivePct = seatedCapped
       ? roundPercent((seatedDollars / checkDollars) * 100)
       : baseReward;
@@ -1005,7 +1027,7 @@ export function calculateRankedStacks(
       dollars: resyBonusDollars,
       wasCapped: resyCapped,
       capDollars: resyCapDollars,
-    } = clampRewardDollars(rawResyBonusDollars, venue.resyRewards.maxRewardDollars);
+    } = clampRewardDollars(rawResyBonusDollars, resolveRewardCapDollars(venue.resyRewards));
     const resyBonusEffectivePct = resyCapped
       ? roundPercent((resyBonusDollars / checkDollars) * 100)
       : resyBonusPct;
