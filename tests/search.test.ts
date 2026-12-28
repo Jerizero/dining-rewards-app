@@ -290,6 +290,17 @@ test('getVenueSearchMatchContext returns cues only for hidden address or tag mat
     ['8 Mulberry CT', 'mulberry', '8 Mulberry CT'],
     ['42 Mulberry Pl', 'mulberry', '42 Mulberry Pl'],
     ['42 Mulberry PL', 'mulberry', '42 Mulberry PL'],
+    ['177 Mulberry ST 10013', 'mulberry', '177 Mulberry ST'],
+    ['177 Mulberry ST 10013, USA', 'mulberry', '177 Mulberry ST'],
+    ['50 Mulberry RD 12345', 'mulberry', '50 Mulberry RD'],
+    ['50 Mulberry RD 12345-6789', 'mulberry', '50 Mulberry RD'],
+    ['12 Mulberry DR 10013', 'mulberry', '12 Mulberry DR'],
+    ['5 Mulberry LN 10013', 'mulberry', '5 Mulberry LN'],
+    ['8 Mulberry CT 10013', 'mulberry', '8 Mulberry CT'],
+    ['42 Mulberry PL 10013', 'mulberry', '42 Mulberry PL'],
+    ['177 Mulberry, ST 10013', 'mulberry', '177 Mulberry, ST'],
+    ['177 Mulberry St, NY 10013', 'mulberry', '177 Mulberry St'],
+    ['177 Mulberry St, 10013', 'mulberry', '177 Mulberry St'],
     ['71 Mulberry Suite 1, New York, NY', 'mulberry', '71 Mulberry Suite 1'],
   ] as const) {
     assert.deepEqual(

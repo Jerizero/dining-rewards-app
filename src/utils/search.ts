@@ -236,7 +236,7 @@ export function formatFeedStatusSortPhrase(
 
 const TRAILING_COUNTRY_RE = /,?\s*(?:USA|United States)$/i;
 const TRAILING_STATE_ZIP_RE =
-  /(?:,?\s*(?:[A-Z]{2}\s+\d{5}(?:-\d{4})?|\d{5}(?:-\d{4})?)|,\s*(?!ST$|RD$|DR$|LN$|CT$|PL$)[A-Z]{2})$/;
+  /(?:,\s*(?!(?:ST|RD|DR|LN|CT|PL)\b)[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?|,?\s*\d{5}(?:-\d{4})?)$/;
 const TRAILING_CITY_RE =
   /,?\s*(?:New York City|New York|Manhattan|Brooklyn|Queens|Bronx|Staten Island|Long Island City|Astoria|Williamsburg|Hoboken|Jersey City)$/i;
 
