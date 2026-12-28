@@ -66,6 +66,7 @@ export interface RewardTermMetadata {
   verifiedAt?: string;
   expiresAt?: string;
   capNote?: string;
+  maxRewardDollars?: number;
 }
 
 export interface InKindReward extends RewardTermMetadata {

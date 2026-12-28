@@ -1851,14 +1851,15 @@ test('calculateBestStack excludes expired offers while keeping valid offers and 
   assert.equal(rec.conflicts.length, 0);
 });
 
-test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on Rent Day Bilt card-linked stacks only', () => {
+test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and $692.31 Amex Gold crossover on Rent Day Bilt stacks only', () => {
   const now = new Date('2026-12-11T12:00:00Z');
-  const biltCardLinkedVenues: Venue[] = [
+  const biltRentDayVenues: Venue[] = [
     baseVenue,
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
     { ...baseVenue, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } },
     { ...baseVenue, seated: { available: true, rewardPercentage: 30, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } },
   ];
-  for (const v of biltCardLinkedVenues) {
+  for (const v of biltRentDayVenues) {
     const rec = calculateBestStack(v, cards, true, { asOf: '2026-12-06', now });
     const cap = rec.warnings.find((w) => w.code === 'rent-day-cap');
     assert.ok(cap, `expected rent-day-cap warning for ${rec.primaryPlatform}`);
@@ -1868,15 +1869,16 @@ test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and
     assert.match(cap.detail, /Amex Gold/);
   }
 
-  const nonBiltCardVenues: Venue[] = [
-    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
-    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
-  ];
-  for (const v of nonBiltCardVenues) {
-    const rec = calculateBestStack(v, cards, true, { asOf: '2026-12-06', now });
-    const cap = rec.warnings.find((w) => w.code === 'rent-day-cap');
-    assert.equal(cap, undefined, `must not leak rent-day-cap warning onto ${rec.primaryPlatform}`);
-  }
+  const resyOnlyVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const resyRec = calculateBestStack(resyOnlyVenue, cards, true, { asOf: '2026-12-06', now });
+  assert.equal(
+    resyRec.warnings.find((w) => w.code === 'rent-day-cap'),
+    undefined,
+    'must not leak rent-day-cap warning onto Resy Rewards'
+  );
 });
 
 test('calculateBestStack surfaces per-offer capNote warnings', () => {
@@ -2114,8 +2116,7 @@ import {
   loadPointValuations,
   savePointValuations,
 } from '../src/utils/storage';
-import { USER_CARDS } from '../src/data/venues';
-import type { PointType, PointValuations } from '../src/types';
+import type { PointValuations } from '../src/types';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
   return USER_CARDS.map((card) => ({
@@ -3600,34 +3601,98 @@ test('Dynamic Rent Day cap warning adapts to disabled Amex Gold ($3,000.00 CSR c
   assert.doesNotMatch(customWarn.detail, /wins above/);
 });
 
-test('Warnings are scoped per candidate stack: zero rent-day-cap on Resy Rewards/inKind and scoped offer-cap warnings', () => {
+test('Warnings are scoped per candidate stack: rent-day-cap matches Bilt Rent Day usage and offer-cap stays scoped', () => {
   const multiVenue: Venue = {
     ...baseVenue,
-    inKind: { available: true, bonusPercentage: 20, capNote: '$25 max inKind bonus' },
-    seated: { available: true, rewardPercentage: 15, bookingRequired: false, capNote: '$50 max Seated reward' },
+    inKind: { available: true, bonusPercentage: 20, capNote: '$25 max inKind bonus', maxRewardDollars: 25 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, capNote: '$50 max Seated reward', maxRewardDollars: 50 },
     resyRewards: { available: true, bonusMultiplier: 4 },
   };
-  const ranked = calculateRankedStacks(multiVenue, USER_CARDS, true, { checkDollars: 100 });
-  const inKindStack = ranked.find((r) => r.primaryPlatform === 'inKind')!;
-  const seatedStack = ranked.find((r) => r.primaryPlatform === 'Seated')!;
-  const resyStack = ranked.find((r) => r.primaryPlatform === 'Resy Rewards')!;
+  const ranked100 = calculateRankedStacks(multiVenue, USER_CARDS, true, { checkDollars: 100 });
+  const inKindStack100 = ranked100.find((r) => r.primaryPlatform === 'inKind')!;
+  const seatedStack100 = ranked100.find((r) => r.primaryPlatform === 'Seated')!;
+  const resyStack100 = ranked100.find((r) => r.primaryPlatform === 'Resy Rewards')!;
 
-  assert.equal(inKindStack.warnings.some((w) => w.code === 'rent-day-cap'), false);
-  assert.equal(resyStack.warnings.some((w) => w.code === 'rent-day-cap'), false);
-  assert.equal(seatedStack.warnings.some((w) => w.code === 'rent-day-cap'), true);
+  // At $100 on Rent Day, both inKind and Seated include Bilt Mastercard's Rent Day boost
+  assert.equal(inKindStack100.recommendedCard, 'Bilt Mastercard');
+  assert.equal(inKindStack100.warnings.some((w) => w.code === 'rent-day-cap'), true);
+  assert.equal(seatedStack100.warnings.some((w) => w.code === 'rent-day-cap'), true);
+  // Resy Rewards uses Amex Gold, never Bilt
+  assert.equal(resyStack100.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // At $700 on Rent Day, Amex Gold beats Bilt so neither inKind nor Seated emits rent-day-cap
+  const ranked700 = calculateRankedStacks(multiVenue, USER_CARDS, true, { checkDollars: 700 });
+  const inKindStack700 = ranked700.find((r) => r.primaryPlatform === 'inKind')!;
+  const seatedStack700 = ranked700.find((r) => r.primaryPlatform === 'Seated')!;
+  assert.equal(inKindStack700.recommendedCard, 'American Express Gold');
+  assert.equal(inKindStack700.warnings.some((w) => w.code === 'rent-day-cap'), false);
+  assert.equal(seatedStack700.warnings.some((w) => w.code === 'rent-day-cap'), false);
 
   assert.deepEqual(
-    inKindStack.warnings.filter((w) => w.code === 'offer-cap').map((w) => w.label),
+    inKindStack100.warnings.filter((w) => w.code === 'offer-cap').map((w) => w.label),
     ['$25 max inKind bonus']
   );
   assert.deepEqual(
-    seatedStack.warnings.filter((w) => w.code === 'offer-cap').map((w) => w.label),
+    seatedStack100.warnings.filter((w) => w.code === 'offer-cap').map((w) => w.label),
     ['$50 max Seated reward']
   );
   assert.deepEqual(
-    resyStack.warnings.filter((w) => w.code === 'offer-cap'),
+    resyStack100.warnings.filter((w) => w.code === 'offer-cap'),
     []
   );
+});
+
+test('Structured maxRewardDollars clamps program payouts before ranking across check sizes', () => {
+  const cappedVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, capNote: '$25 max inKind bonus', maxRewardDollars: 25 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, maxRewardDollars: 100 },
+  };
+
+  // At $100: inKind ($20 + $8 Amex Gold = $28) beats Seated ($15 + $8 = $23)
+  const at100 = calculateRankedStacks(cappedVenue, USER_CARDS, false, { checkDollars: 100 });
+  assert.equal(at100[0].primaryPlatform, 'inKind');
+  assert.equal(at100[0].estimatedDollars, 28);
+  assert.equal(at100[0].rawPercentValue, 28);
+
+  // At $500: inKind 20% would be $100 uncapped, but maxRewardDollars clamps it to $25 ($25 + $40 Amex Gold = $65, 13%)
+  // Seated 15% is $75 ($75 + $40 Amex Gold = $115, 23%), so Seated must outrank inKind
+  const at500 = calculateRankedStacks(cappedVenue, USER_CARDS, false, { checkDollars: 500 });
+  assert.equal(at500[0].primaryPlatform, 'Seated');
+  assert.equal(at500[0].estimatedDollars, 115);
+  assert.equal(at500[0].rawPercentValue, 23);
+  assert.ok(
+    at500[0].warnings.some((w) => w.code === 'offer-cap' && w.label === '$100 max reward'),
+    'structured maxRewardDollars without capNote still surfaces an offer-cap warning'
+  );
+
+  const inKind500 = at500.find((r) => r.primaryPlatform === 'inKind')!;
+  assert.equal(inKind500.estimatedDollars, 65);
+  assert.equal(inKind500.rawPercentValue, 13);
+  assert.equal(inKind500.breakdown[0].estimatedDollars, 25);
+  assert.equal(inKind500.breakdown[0].percentValue, 5);
+  assert.match(inKind500.breakdown[0].formula, /capped at \$25/);
+
+  // Verify Bilt, Resy Rewards, and Blackbird caps clamp as well
+  const multiCapped: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, maxRewardDollars: 15 },
+    resyRewards: { available: true, bonusMultiplier: 4, maxRewardDollars: 20 },
+    blackbird: { available: true, flyEarn: 500, maxRewardDollars: 3 },
+  };
+  const cappedRanked = calculateRankedStacks(multiCapped, USER_CARDS, false, { checkDollars: 500 });
+  // Bilt 5x @ 1.8c = 9% ($45 uncapped -> clamped to $15) + Amex Gold ($40) = $55
+  const biltRec = cappedRanked.find((r) => r.primaryPlatform === 'Bilt')!;
+  assert.equal(biltRec.breakdown[0].estimatedDollars, 15);
+  assert.equal(biltRec.estimatedDollars, 55);
+  // Resy +4x @ 2.0c = 8% ($40 uncapped -> clamped to $20) + Amex Gold ($40) + Bilt ($15) + Blackbird ($3) = $78
+  const resyRec = cappedRanked.find((r) => r.primaryPlatform === 'Resy Rewards')!;
+  assert.equal(resyRec.breakdown[0].estimatedDollars, 20);
+  assert.equal(resyRec.estimatedDollars, 78);
+  // Blackbird 500 $FLY ($5 uncapped -> clamped to $3) + Amex Gold ($40) + Bilt ($15) = $58
+  const bbRec = cappedRanked.find((r) => r.primaryPlatform === 'Blackbird')!;
+  assert.equal(bbRec.breakdown[0].estimatedDollars, 3);
+  assert.equal(bbRec.estimatedDollars, 58);
 });
 
 
