@@ -2100,6 +2100,7 @@ import {
   loadPointValuations,
   savePointValuations,
 } from '../src/utils/storage';
+// USER_CARDS (line 999) and PointType (line 40) are already imported earlier in this file.
 import type { PointValuations } from '../src/types';
 
 function walletWithOnly(enabledIds: string[]): CardProfile[] {
