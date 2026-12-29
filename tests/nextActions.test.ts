@@ -433,6 +433,39 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
     const preservedCuratedBlackbird = generated.find((v) => v.id === 'momofuku-noodle-bar');
     assert.equal(preservedCuratedBlackbird?.inKind?.available, true);
     assert.equal(preservedCuratedBlackbird?.blackbird?.available, true);
+
+    // Every generated Bilt record must carry boolean verified and valid source (never undefined)
+    for (const v of generated) {
+      if (!v.bilt?.available) continue;
+      assert.equal(typeof v.bilt.verified, 'boolean', `Generated venue ${v.id} missing boolean verified`);
+      assert.ok(
+        v.bilt.source === 'curated' || v.bilt.source === 'rewards-network-proxy',
+        `Generated venue ${v.id} missing valid source`
+      );
+    }
+
+    // Direct unit check on copyMissingPrograms: fails closed on legacy missing flags and preserves verified: true
+    const { createRequire } = await import('node:module');
+    const req = createRequire(import.meta.url);
+    const { copyMissingPrograms } = req(path.resolve(process.cwd(), 'scripts/generate_full_catalog.cjs'));
+    const legacyTarget: Record<string, unknown> = {};
+    copyMissingPrograms(legacyTarget, { bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } });
+    assert.deepEqual(legacyTarget.bilt, {
+      available: true,
+      baseMultiplier: 3,
+      isNeighborhoodPartner: true,
+      source: 'rewards-network-proxy',
+      verified: false,
+    });
+    const curatedTarget: Record<string, unknown> = {};
+    copyMissingPrograms(curatedTarget, { bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, source: 'curated' } });
+    assert.deepEqual(curatedTarget.bilt, {
+      available: true,
+      baseMultiplier: 5,
+      isNeighborhoodPartner: true,
+      source: 'curated',
+      verified: true,
+    });
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
