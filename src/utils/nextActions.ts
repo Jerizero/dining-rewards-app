@@ -8,7 +8,7 @@
 
 import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { isBiltPointsCard, isRentDayBoosted, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
+import { isBiltPointsCard, isRentDayBoosted, isVerifiedBilt, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 
 export interface ProgramAction {
@@ -136,7 +136,7 @@ export function venueNextActions(
     });
   }
   if (hasBilt && venue.bilt) {
-    const isProxy = venue.bilt.verified === false;
+    const isProxy = !isVerifiedBilt(venue.bilt);
     const tilde = isProxy ? '~' : '';
     const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
     const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
