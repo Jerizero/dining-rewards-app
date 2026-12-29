@@ -19,7 +19,7 @@ import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prep
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { restoreFocusWithFallback } from './utils/focusRestoration';
-import { locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
   compareVenuesForSortMode,
@@ -846,9 +846,10 @@ export const App: React.FC = () => {
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
-      const distance = userLocation
-        ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
-        : undefined;
+      const distance =
+        userLocation && hasReliableCoordinates(venue)
+          ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
+          : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       const relevanceTier = hasSearchQuery
