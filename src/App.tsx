@@ -21,8 +21,8 @@ import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
-  buildVenueSearchText,
   compareVenuesForSortMode,
+  createVenueSearchIndex,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
@@ -62,9 +62,7 @@ import { X } from 'lucide-react';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
-const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
-);
+const venueSearchIndex = createVenueSearchIndex();
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -801,13 +799,12 @@ export const App: React.FC = () => {
     }> = [];
 
     for (const venue of VENUES) {
-      const venueSearchText = hasSearchQuery ? (VENUE_SEARCH_TEXT.get(venue.id) ?? '') : '';
       if (
         !matchesVenueStaticFilters(
           venue,
           staticCriteria,
           searchTokens,
-          venueSearchText
+          venueSearchIndex
         )
       ) {
         continue;
@@ -827,7 +824,7 @@ export const App: React.FC = () => {
             venue,
             normalizedSearchQuery,
             searchTokens,
-            venueSearchText,
+            venueSearchIndex.get(venue),
             true
           )
         : 0;
@@ -864,7 +861,7 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      VENUE_SEARCH_TEXT
+      venueSearchIndex
     );
   }, [
     filteredVenues.length,
