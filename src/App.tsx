@@ -245,10 +245,22 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Reset pagination and scroll feed top into view on filter/sort change after initial mount
+  // Reset pagination on search, filter, or sort change
   useEffect(() => {
     setVisibleCount(40);
+  }, [
+    searchQuery,
+    selectedCuisine,
+    selectedNeighborhood,
+    openNowOnly,
+    platformFilter,
+    effectiveSortMode,
+    isRentDay,
+    includeUnverifiedBilt,
+  ]);
 
+  // Scroll feed top into view on filter/sort change (excluding live search typing) after initial mount
+  useEffect(() => {
     if (!hasMountedFilterEffectRef.current) {
       hasMountedFilterEffectRef.current = true;
       return;
@@ -279,7 +291,6 @@ export const App: React.FC = () => {
       });
     }
   }, [
-    searchQuery,
     selectedCuisine,
     selectedNeighborhood,
     openNowOnly,

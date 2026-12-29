@@ -138,4 +138,83 @@ describe('Scroll-to-top on filter change', () => {
       localStorage.clear();
     }
   });
+
+  it('resets pagination on search input changes without scrolling when scrolled down', async () => {
+    localStorage.clear();
+    const scrollCalls: Array<{ top?: number; behavior?: ScrollBehavior }> = [];
+    const origScrollTo = window.scrollTo;
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+
+    let currentScrollY = 0;
+
+    window.scrollTo = ((arg: ScrollToOptions | number) => {
+      if (typeof arg === 'object' && arg !== null) {
+        scrollCalls.push({ top: arg.top, behavior: arg.behavior });
+      }
+    }) as typeof window.scrollTo;
+
+    Object.defineProperty(window, 'scrollY', {
+      get: () => currentScrollY,
+      configurable: true,
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Expand pagination beyond 40 first
+      const loadMoreBtn = Array.from(container.querySelectorAll('main button')).find((b) =>
+        b.textContent?.includes('Load ')
+      );
+      assert.ok(loadMoreBtn, 'Load More button renders on initial feed');
+      await act(async () => {
+        loadMoreBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const expandedSummary = container.querySelector('main span[aria-live="polite"]')?.textContent ?? '';
+      assert.ok(expandedSummary.includes('Showing 80 of '), `expected expanded page size, got: ${expandedSummary}`);
+
+      const main = container.querySelector<HTMLElement>('main#main-content')!;
+      currentScrollY = 600;
+      document.documentElement.style.setProperty('--sticky-chrome-offset', '104px');
+      main.getBoundingClientRect = () => ({ top: -400 } as DOMRect);
+
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      )!;
+      assert.ok(searchInput, 'search input renders');
+      searchInput.focus();
+
+      // Simulate typing "pizza" character by character
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      for (const partial of ['p', 'pi', 'piz', 'pizz', 'pizza']) {
+        await act(async () => {
+          setter.call(searchInput, partial);
+          searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
+      }
+
+      assert.equal(scrollCalls.length, 0, 'typing in search input does not call window.scrollTo while scrolled down');
+
+      // Clearing search should still have reset visibleCount back to 40
+      await act(async () => {
+        setter.call(searchInput, '');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      const resetSummary = container.querySelector('main span[aria-live="polite"]')?.textContent ?? '';
+      assert.ok(resetSummary.includes('Showing 40 of '), `expected visibleCount reset to 40, got: ${resetSummary}`);
+      assert.equal(scrollCalls.length, 0, 'clearing search does not call window.scrollTo');
+    } finally {
+      window.scrollTo = origScrollTo;
+      if (origScrollY) {
+        Object.defineProperty(window, 'scrollY', origScrollY);
+      }
+      document.documentElement.style.removeProperty('--sticky-chrome-offset');
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
 });

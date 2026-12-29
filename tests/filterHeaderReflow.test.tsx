@@ -202,4 +202,99 @@ describe('FilterBar mobile reflow', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it('ignores Escape from search input or drawer selects without preventDefault, clears mobile clear button hit target, and wraps Row 2 on narrow viewports', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery="williamsburg pasta"
+            onSearchChange={() => {}}
+            selectedCuisine="Italian"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All', 'Williamsburg']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+          />
+        )
+      );
+
+      const searchInput = container.querySelector<HTMLInputElement>('input[type="text"]')!;
+      assert.ok(searchInput, 'search input renders');
+      const inputClasses = getClassTokens(searchInput);
+      assert.ok(inputClasses.includes('pr-9'), 'search input preserves pr-9 on desktop');
+      assert.ok(
+        inputClasses.includes('max-sm:pr-14'),
+        'search input adds max-sm:pr-14 on mobile so long queries clear the 44px clear button'
+      );
+
+      const filtersButton = container.querySelector<HTMLButtonElement>('button[aria-controls]')!;
+      assert.ok(filtersButton, 'Filters button renders');
+      const actionRow = filtersButton.parentElement!;
+      const actionRowClasses = getClassTokens(actionRow);
+      assert.ok(actionRowClasses.includes('flex-wrap'), 'mobile action row allows wrapping at 320px');
+      assert.ok(actionRowClasses.includes('sm:flex-nowrap'), 'action row stays nowrap at sm: and wider');
+
+      // Open drawer
+      await act(async () => {
+        filtersButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(filtersButton.getAttribute('aria-expanded'), 'true', 'drawer opens');
+
+      // Pressing Escape inside search input should NOT close drawer, preventDefault, or steal focus
+      searchInput.focus();
+      const inputEscEvent = new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        searchInput.dispatchEvent(inputEscEvent);
+      });
+      assert.equal(inputEscEvent.defaultPrevented, false, 'Escape on search input does not call preventDefault');
+      assert.equal(filtersButton.getAttribute('aria-expanded'), 'true', 'Escape on search input keeps drawer open');
+      assert.equal(document.activeElement, searchInput, 'Escape on search input preserves focus on input');
+
+      // Pressing Escape inside a drawer <select> should NOT close drawer, preventDefault, or steal focus
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      cuisineSelect.focus();
+      const selectEscEvent = new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        cuisineSelect.dispatchEvent(selectEscEvent);
+      });
+      assert.equal(selectEscEvent.defaultPrevented, false, 'Escape on select does not call preventDefault');
+      assert.equal(filtersButton.getAttribute('aria-expanded'), 'true', 'Escape on select keeps drawer open');
+      assert.equal(document.activeElement, cuisineSelect, 'Escape on select preserves focus on select');
+
+      // Pressing Escape on a non-input/select target closes drawer, prevents default, and focuses Filters button
+      const bodyEscEvent = new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        document.body.dispatchEvent(bodyEscEvent);
+      });
+      assert.equal(bodyEscEvent.defaultPrevented, true, 'Escape closing drawer calls preventDefault');
+      assert.equal(filtersButton.getAttribute('aria-expanded'), 'false', 'Escape on body closes drawer');
+      assert.equal(document.activeElement, filtersButton, 'Escape closing drawer restores focus to Filters button');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

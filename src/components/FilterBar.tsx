@@ -53,6 +53,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (document.querySelector('[role="dialog"]')) return;
+      const target = event.target as { tagName?: string } | null;
+      const tagName = target?.tagName?.toUpperCase();
+      if (tagName === 'INPUT' || tagName === 'SELECT' || tagName === 'TEXTAREA') return;
       event.preventDefault();
       setIsDrawerOpen(false);
       filtersButtonRef.current?.focus();
@@ -111,7 +114,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search spot, dish, or area..."
-              className="w-full h-11 sm:h-auto pl-9 sm:pl-8 pr-9 py-2 sm:py-1.5 bg-[#131822] sm:bg-[#141923] control-field rounded-xl sm:rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full h-11 sm:h-auto pl-9 sm:pl-8 pr-9 max-sm:pr-14 py-2 sm:py-1.5 bg-[#131822] sm:bg-[#141923] control-field rounded-xl sm:rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (
               <button
@@ -128,13 +131,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 basis-full sm:basis-auto shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 basis-full sm:basis-auto shrink-0">
             <button
               type="button"
               aria-pressed={openNowOnly}
               onClick={onToggleOpenNow}
               title="Show venues with verified hours open right now"
-              className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`grow sm:grow-0 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 openNowOnly
                   ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                   : 'bg-[#131822] sm:bg-[#141923] text-slate-200 sm:text-slate-300 hover:text-white'
@@ -156,7 +159,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     ? 'Top %, sorted by top reward. Switch to Closest'
                     : 'Closest, sorted by distance. Switch to Top %'
               }
-              className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium bg-[#131822] sm:bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`grow sm:grow-0 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium bg-[#131822] sm:bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 locationLoading ? 'opacity-70 cursor-wait' : ''
               }`}
               title={locationLoading ? 'Locating...' : 'Toggle sort order'}
@@ -180,7 +183,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   : 'Filters'
               }
               onClick={() => setIsDrawerOpen((prev) => !prev)}
-              className={`sm:hidden flex-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`sm:hidden grow min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 isDrawerOpen || activeDrawerFilterCount > 0
                   ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
                   : 'bg-[#131822] text-slate-200 hover:text-white'
