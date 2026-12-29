@@ -14,6 +14,7 @@ import {
   formatSeatedRateRange,
   isBiltPointsCard,
   isRentDayBoosted,
+  isVerifiedBilt,
   pickBestAmexMrCard,
   pickBestDiningCard,
 } from './calculator';
@@ -26,7 +27,7 @@ export interface ProgramAction {
   kind: 'program' | 'venue';
   /** Programs or venue actions mutually exclusive with this action. */
   conflictsWith?: string[];
-  /** Human-readable exclusivity warning when conflictsWith is non-empty. */
+  /** Human-readable exclusivity or booking warning for this action. */
   conflictNote?: string;
   /** Grouping hint for the detail view: stackable card-linked vs mutually exclusive in-app vs venue utility. */
   exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
@@ -102,9 +103,10 @@ export function venueNextActions(
     .map((c) => c.programs[1]);
   const hasInKindBiltConflict = cardLinkedConflictsForInKind.includes('Bilt');
   const hasInKindSeatedConflict = cardLinkedConflictsForInKind.includes('Seated');
-  const seatedBookingConflict = venueConflicts.some(
+  const seatedRequiresBooking = venueConflicts.some(
     (c) => c.code === 'seated-booking-vs-third-party'
   );
+  const seatedBookingLinkConflict = seatedRequiresBooking && Boolean(safeBookingUrl);
 
   if (hasInKind && venue.inKind) {
     const conflictsWith =
@@ -116,7 +118,7 @@ export function venueNextActions(
     out.push({
       program: 'inKind',
       kind: 'program',
-      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in credit.`,
+      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit on food and beverage only (excludes tax and tip).`,
       exclusivityGroup: 'in-app-exclusive',
       ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
     });
@@ -128,8 +130,10 @@ export function venueNextActions(
     if (hasInKindSeatedConflict) {
       conflicts.push('inKind');
     }
-    if (seatedBookingConflict) {
+    if (seatedBookingLinkConflict) {
       conflicts.push('Book');
+    }
+    if (seatedRequiresBooking) {
       notes.push('Must book inside Seated — third-party booking links forfeit Seated rewards.');
     }
     out.push({
@@ -137,13 +141,12 @@ export function venueNextActions(
       kind: 'program',
       action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
       exclusivityGroup: 'card-linked',
-      ...(conflicts.length > 0
-        ? { conflictsWith: conflicts, ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}) }
-        : {}),
+      ...(conflicts.length > 0 ? { conflictsWith: conflicts } : {}),
+      ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}),
     });
   }
   if (hasBilt && venue.bilt) {
-    const isProxy = venue.bilt.verified === false;
+    const isProxy = !isVerifiedBilt(venue.bilt);
     const tilde = isProxy ? '~' : '';
     const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
     const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
@@ -212,7 +215,7 @@ export function venueNextActions(
       url: safeBookingUrl,
       kind: 'venue',
       exclusivityGroup: 'venue',
-      ...(seatedBookingConflict
+      ...(seatedBookingLinkConflict
         ? {
             conflictsWith: ['Seated'],
             conflictNote:

@@ -38,22 +38,23 @@ function parseAsOfMs(asOf: string | Date): number {
   return ms;
 }
 
+function ageDaysFromMs(asOfMs: number, nowMs: number): number {
+  return Math.max(0, Math.floor((nowMs - asOfMs) / DAY_MS));
+}
+
 function freshnessStateFromMs(asOfMs: number, nowMs: number): Freshness {
-  const age = Math.max(0, Math.floor((nowMs - asOfMs) / DAY_MS));
+  const age = ageDaysFromMs(asOfMs, nowMs);
   if (age <= FRESH_DAYS) return 'fresh';
   if (age <= STALE_DAYS) return 'muted';
   return 'hidden';
 }
 
 export function catalogAgeDays(asOf: string | Date, now: Date = new Date()): number {
-  return Math.max(0, Math.floor((now.getTime() - parseAsOfMs(asOf)) / DAY_MS));
+  return ageDaysFromMs(parseAsOfMs(asOf), now.getTime());
 }
 
 export function freshnessState(asOf: string | Date, now: Date = new Date()): Freshness {
-  const age = catalogAgeDays(asOf, now);
-  if (age <= FRESH_DAYS) return 'fresh';
-  if (age <= STALE_DAYS) return 'muted';
-  return 'hidden';
+  return freshnessStateFromMs(parseAsOfMs(asOf), now.getTime());
 }
 
 /** True when an offer carries an expiresAt date/timestamp strictly in the past. */
@@ -117,40 +118,13 @@ export interface VenueFreshnessEvaluation {
   visibleOffers: VisibleOffers;
 }
 
-const namedActiveOffers = (venue: Venue): Array<{ name: string; offer: RewardTermMetadata }> =>
-  ([
-    ['inKind', venue.inKind],
-    ['Seated', venue.seated],
-    ['Bilt', venue.bilt],
-    ['Blackbird', venue.blackbird],
-    ['Resy Rewards', venue.resyRewards],
-  ] as Array<[string, (RewardTermMetadata & { available?: boolean }) | undefined]>)
-    .filter((entry): entry is [string, RewardTermMetadata] => Boolean(entry[1]?.available))
-    .map(([name, offer]) => ({ name, offer }));
-
-const relevantOffers = (
-  venue: Venue,
-  fallbackAsOf: string | Date,
-  now: Date = new Date()
-): Array<{ name: string; offer: RewardTermMetadata }> => {
-  const all = namedActiveOffers(venue);
-  const visible = all.filter(({ offer }) => offerFreshnessState(offer, fallbackAsOf, now) !== 'hidden');
-  return visible.length > 0 ? visible : all;
-};
-
 /** Effective freshness across a venue's available offers. */
 export function venueFreshnessState(
   venue: Venue,
   fallbackAsOf: string | Date,
   now: Date = new Date()
 ): Freshness {
-  const offers = namedActiveOffers(venue);
-  if (offers.length === 0) return freshnessState(fallbackAsOf, now);
-  const nonHidden = offers
-    .map(({ offer }) => offerFreshnessState(offer, fallbackAsOf, now))
-    .filter((s) => s !== 'hidden');
-  if (nonHidden.length === 0) return 'hidden';
-  return nonHidden.includes('muted') ? 'muted' : 'fresh';
+  return evaluateVenueFreshness(venue, fallbackAsOf, now).freshness;
 }
 
 /** Earliest verifiedAt (with fallbackAsOf) across visible offers, or all offers if all are hidden. */
@@ -159,11 +133,7 @@ export function effectiveVerifiedAt(
   fallbackAsOf: string | Date,
   now: Date = new Date()
 ): string | Date {
-  const offers = relevantOffers(venue, fallbackAsOf, now);
-  if (offers.length === 0) return fallbackAsOf;
-  return offers
-    .map(({ offer }) => offer.verifiedAt ?? fallbackAsOf)
-    .reduce((oldest, curr) => (parseAsOfMs(curr) < parseAsOfMs(oldest) ? curr : oldest));
+  return evaluateVenueFreshness(venue, fallbackAsOf, now).effectiveVerifiedAt;
 }
 
 /** "Oct 25, 2026" */
@@ -189,7 +159,8 @@ export function formatAsOf(asOf: string | Date): string {
 export function evaluateVenueFreshness(
   venue: Venue,
   fallbackAsOf: string | Date,
-  now: Date = new Date()
+  now: Date = new Date(),
+  changedAt?: string | Date
 ): VenueFreshnessEvaluation {
   const nowMs = now.getTime();
   const fallbackMs = parseAsOfMs(fallbackAsOf);
@@ -285,7 +256,13 @@ export function evaluateVenueFreshness(
 
   const expired =
     freshness === 'hidden' && freshnessStateFromMs(resolvedAsOfMs, nowMs) !== 'hidden';
-  const termsLine = formatRewardTermsLine(resolvedAsOf, freshness, programs, expired);
+  const termsLine = formatRewardTermsLine(
+    resolvedAsOf,
+    freshness,
+    programs,
+    expired,
+    resolvedAsOf === fallbackAsOf ? changedAt : undefined
+  );
 
   return {
     freshness,
@@ -299,7 +276,8 @@ function formatRewardTermsLine(
   asOf: string | Date,
   state: Freshness,
   programs: string[],
-  expired = false
+  expired = false,
+  changedAt?: string | Date
 ): string {
   const src = programs.length ? ` · ${programs.join(' / ')}` : '';
   if (state === 'hidden') {
@@ -309,6 +287,12 @@ function formatRewardTermsLine(
     return `${prefix} - too stale to show. Re-verify before relying.${src}`;
   }
   const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
+  if (
+    changedAt !== undefined &&
+    new Date(changedAt).getTime() < new Date(asOf).getTime()
+  ) {
+    return `Reward terms checked ${formatAsOf(asOf)}, no changes since ${formatAsOf(changedAt)}${stale}${src}`;
+  }
   return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
 }
 
@@ -321,7 +305,8 @@ export function rewardTermsLine(asOf: string | Date, programs: string[], now?: D
 export function venueRewardTermsLine(
   venue: Venue,
   fallbackAsOf: string | Date,
-  now: Date = new Date()
+  now: Date = new Date(),
+  changedAt?: string | Date
 ): string {
-  return evaluateVenueFreshness(venue, fallbackAsOf, now).termsLine;
+  return evaluateVenueFreshness(venue, fallbackAsOf, now, changedAt).termsLine;
 }

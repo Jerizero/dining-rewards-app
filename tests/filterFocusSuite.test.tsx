@@ -2,18 +2,13 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
 import { VIEW_STATE_KEY } from '../src/utils/storage';
 import type { CuisineType, Neighborhood, SortMode } from '../src/types';
-
-function typeIntoInput(el: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-  setter.call(el, value);
-  el.dispatchEvent(new window.Event('input', { bubbles: true }));
-}
+import { mountElement, typeIntoInput } from './testDom';
+import { createFilterBarProps } from './testFixtures';
 
 function findResetAllButton(root: ParentNode): HTMLButtonElement | null {
   return (
@@ -29,29 +24,17 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       const [searchQuery, setSearchQuery] = useState('ramen');
       return (
         <FilterBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          selectedCuisine="All"
-          onCuisineChange={() => {}}
-          selectedNeighborhood="All"
-          onNeighborhoodChange={() => {}}
-          neighborhoods={['All']}
-          openNowOnly={false}
-          onToggleOpenNow={() => {}}
-          platformFilter="all"
-          onPlatformFilterChange={() => {}}
-          sortMode="top-reward"
-          onSortModeChange={() => {}}
+          {...createFilterBarProps({
+            searchQuery,
+            onSearchChange: setSearchQuery,
+          })}
         />
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(<Wrapper />);
 
     try {
-      await act(async () => root.render(<Wrapper />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'
@@ -79,8 +62,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
         'focus moves to the search input instead of dropping to document.body'
       );
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
@@ -95,29 +77,28 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
 
       return (
         <FilterBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          selectedCuisine={selectedCuisine}
-          onCuisineChange={setSelectedCuisine}
-          selectedNeighborhood={selectedNeighborhood}
-          onNeighborhoodChange={setSelectedNeighborhood}
-          neighborhoods={['All', 'SoHo']}
-          openNowOnly={openNowOnly}
-          onToggleOpenNow={() => setOpenNowOnly((prev) => !prev)}
-          platformFilter={platformFilter}
-          onPlatformFilterChange={setPlatformFilter}
-          sortMode={sortMode}
-          onSortModeChange={setSortMode}
+          {...createFilterBarProps({
+            searchQuery,
+            onSearchChange: setSearchQuery,
+            selectedCuisine,
+            onCuisineChange: setSelectedCuisine,
+            selectedNeighborhood,
+            onNeighborhoodChange: setSelectedNeighborhood,
+            neighborhoods: ['All', 'SoHo'],
+            openNowOnly,
+            onToggleOpenNow: () => setOpenNowOnly((prev) => !prev),
+            platformFilter,
+            onPlatformFilterChange: setPlatformFilter,
+            sortMode,
+            onSortModeChange: setSortMode,
+          })}
         />
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(<Wrapper />);
 
     try {
-      await act(async () => root.render(<Wrapper />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'
@@ -145,19 +126,15 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
         'focus moves to the search input instead of dropping to document.body'
       );
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
   it('focuses main#main-content when empty-state Reset All Filters unmounts', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(<App />);
 
     try {
-      await act(async () => root.render(<App />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'
@@ -191,30 +168,39 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
         'focus moves to main#main-content instead of dropping to document.body'
       );
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
       localStorage.clear();
     }
   });
 
-  it('focuses main#main-content when Reset All Filters is activated while all venues are hidden', async () => {
+  it('omits Reset All Filters when all venues are hidden with no active filters and focuses main#main-content when Reset All Filters is activated with an active filter', async () => {
     localStorage.clear();
     localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
       JSON.stringify(VENUES.map((v) => v.id))
     );
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(<App />);
 
     try {
-      await act(async () => root.render(<App />));
 
       const main = container.querySelector<HTMLElement>('main#main-content');
       assert.ok(main, 'main#main-content renders in App');
+      assert.equal(
+        findResetAllButton(main),
+        null,
+        'Reset All Filters button is omitted when no filters are active'
+      );
+
+      // Apply a search filter while all venues are hidden -> Reset All Filters renders and focuses main on click.
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      )!;
+      await act(async () => {
+        typeIntoInput(searchInput, 'pizza');
+      });
 
       const resetAllBtn = findResetAllButton(main);
-      assert.ok(resetAllBtn, 'Reset All Filters button renders when all venues are hidden');
+      assert.ok(resetAllBtn, 'Reset All Filters button renders when a filter constraint is active');
 
       resetAllBtn.focus();
       assert.equal(document.activeElement, resetAllBtn, 'Reset All Filters button has focus before click');
@@ -229,20 +215,16 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
         'focus moves to main#main-content even when empty state remains mounted'
       );
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
       localStorage.clear();
     }
   });
 
   it('focuses main#main-content when a one-tap empty-state relaxation button unmounts', async () => {
     localStorage.clear();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(<App />);
 
     try {
-      await act(async () => root.render(<App />));
 
       const searchInput = container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'
@@ -283,43 +265,42 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
         'focus moves to main#main-content instead of dropping to document.body'
       );
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
       localStorage.clear();
     }
   });
 
-  it('opens HiddenPlacesModal when View N hidden matches is clicked in the empty state', async () => {
+  it('opens HiddenPlacesModal when Review in Hidden Places is clicked in the empty state', async () => {
     localStorage.clear();
     localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
       JSON.stringify(VENUES.map((v) => v.id))
     );
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(<App />);
 
     try {
-      await act(async () => root.render(<App />));
 
       const main = container.querySelector<HTMLElement>('main#main-content');
       assert.ok(main, 'main#main-content renders in App');
 
-      const hiddenBtn = Array.from(main.querySelectorAll('button')).find((btn) =>
-        /^View \d+ hidden match/.test(btn.textContent?.trim() ?? '')
+      const unhideBtn = Array.from(main.querySelectorAll('button')).find((btn) =>
+        /^Unhide \d+ matching spot/.test(btn.textContent?.trim() ?? '')
       );
-      assert.ok(hiddenBtn, 'View N hidden matches button renders when all venues are hidden');
-      assert.ok(findResetAllButton(main), 'Reset All Filters button still renders alongside hidden action');
+      const reviewBtn = Array.from(main.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Review in Hidden Places'
+      );
+      assert.ok(unhideBtn, 'Unhide N matching spots button renders when all venues are hidden');
+      assert.ok(reviewBtn, 'Review in Hidden Places button renders when all venues are hidden');
+      assert.equal(findResetAllButton(main), null, 'Reset All Filters is omitted when no filters are active');
 
       await act(async () => {
-        hiddenBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        reviewBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
       const dialog = container.querySelector('[role="dialog"][aria-labelledby="hidden-places-title"]');
-      assert.ok(dialog, 'HiddenPlacesModal opens when View N hidden matches is clicked');
+      assert.ok(dialog, 'HiddenPlacesModal opens when Review in Hidden Places is clicked');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
       localStorage.clear();
     }
   });
