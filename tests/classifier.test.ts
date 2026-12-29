@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getCuisine, getNeighborhood, NTA_CHIP, NTAS, UNKNOWN, OUTSIDE } from '../scripts/classifier.cjs';
+import { NEIGHBORHOOD_ALIASES, normalizeVenueName, validateHttpUrl, normalizeNeighborhood } from '../src/utils/sharedHelpers.cjs';
+
+const { getRawDir, createUniqueSlug, preserveFallbackVenues, buildGoogleMapsSearchUrl } =
+  createRequire(import.meta.url)(path.resolve(process.cwd(), 'scripts/catalogUtils.cjs'));
 
 const requireFromRepo = createRequire(path.resolve(process.cwd(), 'package.json'));
 const { loadCuratedVenues, parseCuratedVenuesSource } = requireFromRepo('./scripts/generate_full_catalog.cjs');
@@ -172,4 +176,45 @@ test('11b. fetch_all_seated fetchPage sends timeout signal and rejects non-2xx a
 
   await assert.rejects(() => fetchSeatedPage(1, { fetchImpl: async () => new Response('Error', { status: 500 }) }), /500/);
   await assert.rejects(() => fetchSeatedPage(1, { timeoutMs: 20, fetchImpl: abortablePendingFetch }), isAbortOrTimeout);
+});
+
+test('12. sharedHelpers normalizes venue names, URLs, and neighborhoods consistently', () => {
+  assert.equal(normalizeVenueName("L'Artusi NYC"), 'l artusi');
+  assert.equal(normalizeVenueName('  Arthur & Sons  '), 'arthur sons');
+  assert.equal(normalizeVenueName(''), '');
+  assert.equal(validateHttpUrl('  https://resy.com/cities/ny/opt  '), 'https://resy.com/cities/ny/opt');
+  assert.equal(validateHttpUrl('http://example.com'), 'http://example.com/');
+  for (const bad of ['javascript:alert(1)', 'not-a-url', '   ', null]) assert.equal(validateHttpUrl(bad), undefined);
+  assert.equal(NEIGHBORHOOD_ALIASES['Husdon Yards'], 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('  Hudon Yards  '), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Gramercy'), 'Gramercy & Murray Hill');
+  assert.equal(normalizeNeighborhood('Murray Hill'), 'Gramercy & Murray Hill');
+  assert.equal(normalizeNeighborhood('SoHo'), 'SoHo');
+  assert.equal(normalizeNeighborhood('   '), '');
+});
+
+test('13. catalogUtils handles RAW_DIR, slug collisions, fallback preservation, and Maps URLs', () => {
+  assert.equal(getRawDir({ DINING_RAW_DIR: '/tmp/custom-raw' }), '/tmp/custom-raw');
+  assert.ok(getRawDir({}).endsWith(path.join('dining-rewards-re')));
+  const seenIds = new Set<string>();
+  assert.deepEqual(
+    ["L'Artusi!", "L'Artusi", "L'Artusi", '!!!', '!!!'].map((n, i) => createUniqueSlug(n, i < 3 ? `inkind-${i}` : 'seated-99', seenIds)),
+    ['l-artusi', 'l-artusi-1', 'l-artusi-2', 'seated-99', 'seated-99-1']
+  );
+  assert.equal(buildGoogleMapsSearchUrl("L'Artusi 228 W 10th St, NY"), "https://www.google.com/maps/search/?api=1&query=L'Artusi%20228%20W%2010th%20St%2C%20NY");
+  const existing = { id: 'spot-a', name: 'Spot A', bilt: { available: true, baseMultiplier: 5 } } as Record<string, unknown>;
+  const fbSeen = new Set<string>(['spot-a']);
+  const finalVenues: Record<string, unknown>[] = [existing];
+  const byNorm = new Map<string, Record<string, unknown>>([['spot a', existing]]);
+  const preserved = preserveFallbackVenues([
+    { id: 'spot-a-old', name: 'Spot A NYC', inKind: { available: true, bonusPercentage: 20 }, bilt: { available: true, baseMultiplier: 2 } },
+    { id: 'spot-b', name: 'Spot B', inKind: { available: true, bonusPercentage: 25 } },
+    { id: 'spot-c', name: 'Spot C', seated: { available: true, rewardPercentage: 10 } },
+  ], 'inKind', fbSeen, finalVenues, byNorm);
+  assert.equal(preserved, 1);
+  assert.equal(finalVenues.length, 2);
+  assert.deepEqual(existing.inKind, { available: true, bonusPercentage: 20 });
+  assert.deepEqual(existing.bilt, { available: true, baseMultiplier: 5 });
+  assert.ok(fbSeen.has('spot-b'));
+  assert.equal(byNorm.get('spot b')?.id, 'spot-b');
 });

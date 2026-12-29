@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
+import { X, CreditCard, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
 import {
   DEFAULT_POINT_VALUATIONS,
   DEFAULT_TIP_PERCENT,
@@ -23,14 +24,18 @@ interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   cards: CardProfile[];
-  valuations: PointValuations;
+  valuations?: PointValuations;
   tipPercent?: number;
   onToggleCard: (id: string) => void;
-  onUpdateCardMultiplier: (id: string, multiplier: number) => void;
-  onAddCustomCard: (card: CardProfile) => void;
-  onDeleteCustomCard: (id: string) => void;
-  onUpdateValuations: (valuations: PointValuations) => void;
+  onUpdateCardMultiplier?: (id: string, multiplier: number) => void;
+  onAddCustomCard?: (card: CardProfile) => void;
+  onDeleteCustomCard?: (id: string) => void;
+  onUpdateValuations?: (valuations: PointValuations) => void;
   onUpdateTipPercent?: (tipPercent: number) => void;
+  isRentDay?: boolean;
+  onToggleRentDay?: () => void;
+  rentDayOfferLive?: boolean;
+  now?: Date;
 }
 
 const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
@@ -50,6 +55,8 @@ function formatCpp(cpp: number): string {
   return Number.isInteger(cpp * 10) ? cpp.toFixed(1) : cpp.toFixed(2);
 }
 
+const noop = () => {};
+
 function valuationsMatch(a: PointValuations, b: PointValuations): boolean {
   return POINT_TYPES.every((pt) => Math.abs((a[pt] ?? 0) - (b[pt] ?? 0)) < 0.001);
 }
@@ -65,15 +72,21 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   isOpen,
   onClose,
   cards,
-  valuations,
+  valuations = DEFAULT_POINT_VALUATIONS,
   tipPercent = DEFAULT_TIP_PERCENT,
   onToggleCard,
-  onUpdateCardMultiplier,
-  onAddCustomCard,
-  onDeleteCustomCard,
-  onUpdateValuations,
+  onUpdateCardMultiplier = noop,
+  onAddCustomCard = noop,
+  onDeleteCustomCard = noop,
+  onUpdateValuations = noop,
   onUpdateTipPercent,
+  isRentDay = false,
+  onToggleRentDay,
+  rentDayOfferLive,
+  now,
 }) => {
+  const rentDayLive = rentDayOfferLive ?? isBiltRentDayDoubleActive(now);
+  const rentDayEndLabel = formatRuleEndLabel('bilt-rent-day-double');
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const cardEditButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -90,6 +103,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [tipDraft, setTipDraft] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [newMultiplier, setNewMultiplier] = useState('3');
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
   const [feedbackNotice, setFeedbackNotice] = useState<{ text: string; seq: number }>({ text: '', seq: 0 });
@@ -109,6 +123,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       setTipDraft(null);
       setShowAddForm(false);
       setNewName('');
+      setNameError(null);
       setNewMultiplier('3');
       setNewPointType('Cash Back');
       setFeedbackNotice((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
@@ -171,6 +186,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const announceFeedback = (text: string) => setFeedbackNotice((prev) => ({ text, seq: prev.seq + 1 }));
   const clearFeedback = () => setFeedbackNotice((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
 
+  const handleTabChange = (tab: 'cards' | 'valuations') => {
+    setActiveTab(tab);
+    setNameError(null);
+    clearFeedback();
+  };
+
   const commitMultiplierEdit = (cardId: string) => {
     const card = cards.find((c) => c.id === cardId);
     const parsed = parseFloat(editingMultValue);
@@ -192,6 +213,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       pendingFocusRef.current = { type: 'add-custom-card' };
     }
     setNewName('');
+    setNameError(null);
     setNewMultiplier('3');
     setNewPointType('Cash Back');
     setShowAddForm(false);
@@ -200,7 +222,11 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const handleAddSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newName.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setNameError('Enter a card name before adding a custom card.');
+      customCardNameInputRef.current?.focus();
+      return;
+    }
     const parsed = parseFloat(newMultiplier);
     const mult = clampMultiplier(parsed, 3);
     const newCardId = `custom-${Date.now()}`;
@@ -239,10 +265,14 @@ export const WalletModal: React.FC<WalletModalProps> = ({
         'Cash Back': 1.0,
       });
       if (parsed < MIN_VALUATION_CPP || parsed > MAX_VALUATION_CPP) {
-        announceFeedback(`${pt} value clamped to ${formatCpp(clamped)}¢ (allowed range ${MIN_VALUATION_CPP.toFixed(1)}¢-${MAX_VALUATION_CPP.toFixed(1)}¢).`);
+        announceFeedback(
+          `${pt} value clamped to ${formatCpp(clamped)}¢/pt (allowed range ${formatCpp(MIN_VALUATION_CPP)}¢-${formatCpp(MAX_VALUATION_CPP)}¢/pt).`
+        );
       } else clearFeedback();
     } else {
-      announceFeedback(`${pt} value reverted to ${formatCpp(valuations[pt])}¢ (enter ${MIN_VALUATION_CPP.toFixed(1)}¢-${MAX_VALUATION_CPP.toFixed(1)}¢).`);
+      announceFeedback(
+        `${pt} value reverted to ${formatCpp(valuations[pt])}¢/pt (enter ${formatCpp(MIN_VALUATION_CPP)}¢-${formatCpp(MAX_VALUATION_CPP)}¢/pt).`
+      );
     }
     clearCppDraft(pt);
   };
@@ -302,10 +332,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               role="tab"
               aria-selected={activeTab === 'cards'}
               aria-controls="wallet-panel-cards"
-              onClick={() => {
-                setActiveTab('cards');
-                clearFeedback();
-              }}
+              onClick={() => handleTabChange('cards')}
               className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 activeTab === 'cards'
                   ? 'bg-blue-600 text-white shadow-sm'
@@ -320,10 +347,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               role="tab"
               aria-selected={activeTab === 'valuations'}
               aria-controls="wallet-panel-valuations"
-              onClick={() => {
-                setActiveTab('valuations');
-                clearFeedback();
-              }}
+              onClick={() => handleTabChange('valuations')}
               className={`py-1.5 px-3 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 activeTab === 'valuations'
                   ? 'bg-blue-600 text-white shadow-sm'
@@ -357,16 +381,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               const cpp = getPointCpp(card.pointType, valuations);
               const effectivePct = (card.diningMultiplier * cpp).toFixed(1);
               const isEditing = editingCardId === card.id;
+              const hasRentDayControl = Boolean(card.rentDayMultiplier && onToggleRentDay);
 
               return (
                 <div
                   key={card.id}
-                  className={`flex items-center justify-between gap-2 p-3.5 rounded-xl border transition-[color,background-color,border-color] duration-150 ${
+                  className={`rounded-xl border transition-[color,background-color,border-color] duration-150 overflow-hidden ${
                     isEnabled
                       ? 'bg-zinc-950 border-blue-500/45 shadow-sm'
                       : 'bg-zinc-900 border-zinc-800'
                   }`}
                 >
+                  <div className="flex items-center justify-between gap-2 p-3.5">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={`font-semibold text-sm ${isEnabled ? 'text-white' : 'text-zinc-300'}`}>
@@ -374,7 +400,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       </span>
                       {card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
-                          {card.rentDayMultiplier}x Rent Day
+                          {rentDayLive
+                            ? `${card.rentDayMultiplier}x Rent Day through ${rentDayEndLabel}`
+                            : `Rent Day 2x ended ${rentDayEndLabel}`}
                         </span>
                       )}
                     </div>
@@ -489,6 +517,47 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                     </button>
                   </div>
+                  </div>
+
+                  {hasRentDayControl && (
+                    <div className="px-3.5 py-2.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 bg-zinc-950/60">
+                      <span className="text-[11px] text-zinc-400">
+                        {rentDayLive
+                          ? `Rent Day (1st of month: 2x pts up to 1,000 bonus). Last day ${rentDayEndLabel}`
+                          : `Bilt Rent Day 2x ended ${rentDayEndLabel}. Everyday 3x still applies.`}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        onClick={onToggleRentDay}
+                        disabled={!isEnabled || !rentDayLive}
+                        aria-checked={Boolean(isRentDay && isEnabled && rentDayLive)}
+                        aria-label={
+                          !rentDayLive
+                            ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                            : isRentDay && isEnabled
+                              ? 'Bilt Rent Day 2x enabled'
+                              : 'Enable Bilt Rent Day 2x'
+                        }
+                        title={
+                          rentDayLive
+                            ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
+                            : `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                        }
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed ${
+                          isRentDay && isEnabled
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : 'bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800'
+                        }`}
+                      >
+                        <Sparkles
+                          className={`w-3.5 h-3.5 ${isRentDay && isEnabled ? 'text-amber-300' : 'text-zinc-400'}`}
+                          aria-hidden="true"
+                        />
+                        <span>{isRentDay && isEnabled ? 'Rent Day 2x' : 'Rent Day'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -496,6 +565,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             {showAddForm ? (
               <form
                 onSubmit={handleAddSubmit}
+                noValidate
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.preventDefault();
@@ -515,11 +585,29 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     id="custom-card-name"
                     type="text"
                     required
+                    aria-required="true"
+                    aria-invalid={nameError ? 'true' : undefined}
+                    aria-describedby={nameError ? 'custom-card-name-error' : undefined}
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setNewName(value);
+                      if (nameError && value.trim()) {
+                        setNameError(null);
+                      }
+                    }}
                     placeholder="e.g. Citi Custom Cash"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white placeholder:text-zinc-500 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
+                  {nameError && (
+                    <p
+                      id="custom-card-name-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-rose-300"
+                    >
+                      {nameError}
+                    </p>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -629,10 +717,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums">
-              <span>Range: {MIN_VALUATION_CPP.toFixed(1)}¢-{MAX_VALUATION_CPP.toFixed(1)}¢/pt</span>
+            <div className="flex items-center justify-between gap-2 text-xs text-zinc-400 tabular-nums">
+              <span id="wallet-cpp-range-hint">
+                Valid range: {formatCpp(MIN_VALUATION_CPP)}¢-{formatCpp(MAX_VALUATION_CPP)}¢/pt (values outside are clamped)
+              </span>
               {!activePreset && (
-                <span className="px-1.5 py-0.5 rounded-md font-medium bg-zinc-800 text-zinc-200 border border-zinc-700">
+                <span className="px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-200 border border-zinc-700 shrink-0">
                   {isDefaultValuations ? 'Default' : 'Custom'}
                 </span>
               )}
@@ -642,6 +732,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               {POINT_TYPES.map((pt) => {
                 const isFixedCashBack = pt === 'Cash Back';
                 const inputId = `cpp-${pt.toLowerCase().replace(/\s+/g, '-')}`;
+                const defaultHintId = `${inputId}-default`;
+                const unitHintId = `${inputId}-unit`;
                 return (
                   <div
                     key={pt}
@@ -656,7 +748,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           {pt}
                         </label>
                       )}
-                      <p className="text-[11px] text-text-muted-neutral tabular-nums">
+                      <p
+                        id={isFixedCashBack ? undefined : defaultHintId}
+                        className="text-[11px] text-text-muted-neutral tabular-nums"
+                      >
                         {isFixedCashBack
                           ? 'Fixed at face value'
                           : `Default ${formatCpp(DEFAULT_POINT_VALUATIONS[pt])}¢/pt`}
@@ -675,6 +770,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           id={inputId}
                           type="text"
                           inputMode="decimal"
+                          aria-describedby={`${defaultHintId} ${unitHintId} wallet-cpp-range-hint`}
                           value={cppDrafts[pt] ?? String(valuations[pt])}
                           onChange={(e) =>
                             setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
@@ -694,7 +790,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           }}
                           className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-sm text-right text-white tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                         />
-                        <span className="text-xs text-zinc-400 w-8">¢/pt</span>
+                        <span id={unitHintId} className="text-xs text-zinc-400 w-8">¢/pt</span>
                       </div>
                     )}
                   </div>
