@@ -4547,3 +4547,31 @@ test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict 
   };
   assert.deepEqual(detectVenueConflicts(staleSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
 });
+
+test('inKind recommendations omit Costco advice and disclose pre-tax F&B scope across active and empty wallets', () => {
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-copy-scope-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  const activeRec = calculateRankedStacks(inKindVenue, USER_CARDS, false)[0];
+  const emptyWalletRec = calculateRankedStacks(inKindVenue, [], false)[0];
+  const emptyZeroTaxTipRec = calculateRankedStacks(inKindVenue, [], false, DEFAULT_POINT_VALUATIONS, {
+    taxRate: 0,
+    tipPercent: 0,
+  })[0];
+
+  for (const rec of [activeRec, emptyWalletRec, emptyZeroTaxTipRec]) {
+    const copy = [rec.directive, ...rec.details].join(' ');
+    assert.doesNotMatch(copy, /Costco/i);
+    assert.match(copy, /pre-tax food & beverage/i);
+  }
+
+  assert.equal(emptyWalletRec.recommendedCard, 'None');
+  assert.match(emptyWalletRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.match(emptyWalletRec.details[1], /tax \+ 20% tip/i);
+  assert.match(emptyZeroTaxTipRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.doesNotMatch(emptyZeroTaxTipRec.details[1], /0% tip/i);
+});
+

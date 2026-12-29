@@ -733,7 +733,9 @@ export function calculateRankedStacks(
         ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
         : bestCard
           ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
-          : `Buy discounted inKind credit (e.g. Costco / promos) to stack upfront savings`,
+          : taxAndTipShare > 0
+            ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
+            : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
     candidates.push({
       primaryPlatform: 'inKind',
