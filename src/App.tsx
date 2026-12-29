@@ -12,7 +12,7 @@ import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
+import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, calculateScopedRewardScore, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -685,31 +685,10 @@ export const App: React.FC = () => {
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
 
-  const stackContext = useMemo(() => {
-    const passNow = new Date();
+  const stackOptions = useMemo(() => {
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    return {
-      options: { now: passNow, walletContext, includeUnverifiedBilt, tipPercent },
-      rankedStacksCache: new Map<string, Recommendation[]>(),
-    };
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
-
-  const getRankedStacks = useCallback(
-    (venue: Venue): Recommendation[] => {
-      const cached = stackContext.rankedStacksCache.get(venue.id);
-      if (cached) return cached;
-      const computed = calculateRankedStacks(
-        venue,
-        cards,
-        isRentDay,
-        valuations,
-        stackContext.options
-      );
-      stackContext.rankedStacksCache.set(venue.id, computed);
-      return computed;
-    },
-    [stackContext, cards, isRentDay, valuations]
-  );
+    return { now, walletContext, includeUnverifiedBilt, tipPercent };
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, now]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -755,7 +734,7 @@ export const App: React.FC = () => {
         isRentDay,
         platformFilter,
         valuations,
-        stackContext.options
+        stackOptions
       );
       const relevanceTier = hasSearchQuery
         ? getVenueSearchRelevanceTier(venue, normalizedSearchQuery, searchTokens)
@@ -785,7 +764,7 @@ export const App: React.FC = () => {
     platformFilter,
     deferredSearchQuery,
     userLocation,
-    stackContext,
+    stackOptions,
     cards,
     isRentDay,
     valuations,
@@ -822,13 +801,17 @@ export const App: React.FC = () => {
   const visibleVenues = useMemo(
     () =>
       filteredVenues.slice(0, visibleCount).map(({ venue, distance, isOpen }) => {
-        const { stack, higherOverallStack } = selectScopedStack(
-          getRankedStacks(venue),
-          platformFilter
+        const rankedStacks = calculateRankedStacks(
+          venue,
+          cards,
+          isRentDay,
+          valuations,
+          stackOptions
         );
+        const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
         return { venue, distance, stack, higherOverallStack, isOpen };
       }),
-    [filteredVenues, visibleCount, getRankedStacks, platformFilter]
+    [filteredVenues, visibleCount, cards, isRentDay, valuations, stackOptions, platformFilter]
   );
   visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
 
@@ -901,8 +884,8 @@ export const App: React.FC = () => {
 
   const detailRankedStacks = useMemo(() => {
     if (!detailVenue) return undefined;
-    return getRankedStacks(detailVenue);
-  }, [detailVenue, getRankedStacks]);
+    return calculateRankedStacks(detailVenue, cards, isRentDay, valuations, stackOptions);
+  }, [detailVenue, cards, isRentDay, valuations, stackOptions]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);

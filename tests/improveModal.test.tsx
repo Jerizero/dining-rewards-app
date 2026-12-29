@@ -1091,6 +1091,64 @@ describe('Landmarks, headings, and skip link', () => {
       container.remove();
     }
   });
+
+  it('refreshes reward stack freshness when the app now tick advances past offer expiration', async () => {
+    const RealDate = globalThis.Date;
+    let fakeTime = new RealDate('2026-12-10T19:00:00-05:00').getTime();
+    class MockDate extends RealDate {
+      constructor(...args: ConstructorParameters<typeof Date>) {
+        if (args.length === 0) {
+          super(fakeTime);
+        } else {
+          super(...args);
+        }
+      }
+      static now() {
+        return fakeTime;
+      }
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    globalThis.Date = MockDate as DateConstructor;
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const firstCardBefore = container.querySelector('main article');
+      assert.ok(firstCardBefore, 'renders at least one venue card initially');
+      const firstHeadingBefore = firstCardBefore.querySelector('h2')?.textContent;
+      assert.match(
+        firstCardBefore.textContent ?? '',
+        /\b[1-9]\d*(?:\.\d+)?%/,
+        'fresh catalog offers initially show a positive reward rate'
+      );
+
+      // Advance clock > 90 days past CATALOG_AS_OF and simulate returning to the tab
+      fakeTime = new RealDate('2027-06-01T19:00:00-04:00').getTime();
+      await act(async () => {
+        document.dispatchEvent(new window.Event('visibilitychange'));
+      });
+
+      const firstCardAfter = container.querySelector('main article');
+      assert.ok(firstCardAfter, 'still renders venue cards after clock advance');
+      const firstHeadingAfter = firstCardAfter.querySelector('h2')?.textContent;
+      assert.ok(
+        firstCardAfter.textContent?.includes('Reward terms withheld'),
+        `expected stale/hidden reward stacks to refresh after now advances, got: ${firstCardAfter.textContent?.slice(0, 200)}`
+      );
+      assert.notEqual(
+        firstHeadingAfter,
+        firstHeadingBefore,
+        'expected score-driven sort order to refresh when stackOptions.now advances past expiration'
+      );
+    } finally {
+      globalThis.Date = RealDate;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Location notice dismiss control and retry guard', () => {
