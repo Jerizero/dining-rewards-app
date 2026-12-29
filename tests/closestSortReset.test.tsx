@@ -245,7 +245,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
       assert.doesNotMatch(getStatusBannerText(container), /sorted by proximity/);
 
-      const notice = container.querySelector('main div[role="status"]');
+      const notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice, 'amber locationNotice renders');
       assert.ok(notice.textContent?.includes(LOCATION_OFF_NOTICE));
 
@@ -263,7 +263,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(getCalls(), 2);
       assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
       assert.match(getStatusBannerText(container), /sorted by proximity/);
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'locationNotice cleared after grant');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'locationNotice cleared after grant');
     } finally {
       await unmount();
     }
@@ -353,7 +353,7 @@ describe('Closest toggle geolocation & unified reset', () => {
         getSortButton(container).click();
       });
 
-      assert.ok(container.querySelector('main div[role="status"]'), 'locationNotice visible after denial');
+      assert.ok(container.querySelector('[data-sticky-chrome] div[role="status"]'), 'locationNotice visible after denial');
       const resetBtn = getFilterBarResetButton(container);
       assert.ok(resetBtn, 'FilterBar Reset visible when search is active');
 
@@ -362,7 +362,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       });
 
       assert.equal(searchInput.value, '');
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'locationNotice cleared by FilterBar Reset');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'locationNotice cleared by FilterBar Reset');
     } finally {
       await unmount();
     }
@@ -402,7 +402,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %', 'stays in Top % after Reset');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'no location notice shown');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'no location notice shown');
 
       // Toggling Closest later reuses the cached coordinates without re-prompting
       await act(async () => {
@@ -448,7 +448,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'suppressed stale locationNotice after Reset');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'suppressed stale locationNotice after Reset');
     } finally {
       await unmount();
     }
@@ -617,7 +617,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       await act(async () => {
         getNearMeButton(container).click();
       });
-      let notice = container.querySelector('main div[role="status"]');
+      let notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice?.textContent?.includes(LOCATION_TIMEOUT_NOTICE));
       let tryAgainBtn = Array.from(notice!.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Try again')
@@ -628,7 +628,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       await act(async () => {
         tryAgainBtn!.click();
       });
-      notice = container.querySelector('main div[role="status"]');
+      notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice?.textContent?.includes(LOCATION_ERROR_NOTICE));
       tryAgainBtn = Array.from(notice!.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Try again')
@@ -643,7 +643,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       await act(async () => {
         tryAgainBtn!.click();
       });
-      notice = container.querySelector('main div[role="status"]');
+      notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice?.textContent?.includes(LOCATION_UNAVAILABLE_NOTICE));
       const unavailableRetry = Array.from(notice!.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Try again')
@@ -683,7 +683,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       await act(async () => {
         getNearMeButton(container).click();
       });
-      const tryAgainBtn = Array.from(container.querySelectorAll('main div[role="status"] button')).find((b) =>
+      const tryAgainBtn = Array.from(container.querySelectorAll('[data-sticky-chrome] div[role="status"] button')).find((b) =>
         b.textContent?.includes('Try again')
       ) as HTMLButtonElement;
       assert.ok(tryAgainBtn);
@@ -692,7 +692,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       await act(async () => {
         tryAgainBtn.click();
       });
-      const notice = container.querySelector('main div[role="status"]');
+      const notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice?.textContent?.includes(LOCATION_OFF_NOTICE));
       assert.equal(hasAnyDistanceBadge(container), false, 'no venue distances rendered beside Location is off');
       assert.equal(getClearLocationButton(container), null, 'Clear location not shown when location is off');

@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isBiltOfferVerified } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -22,7 +22,9 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -38,7 +40,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -64,7 +68,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       resyRewards: resyVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  const stack =
+    precomputedStack ??
+    calculateBestStack(venue, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      includeUnverifiedBilt,
+      tipPercent,
+    });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
@@ -102,11 +114,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         };
       }
       case 'Bilt': {
-        const biltIsProxy = !isBiltOfferVerified(venue.bilt);
+        const isProxy = !isVerifiedBilt(venue.bilt);
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: biltIsProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: biltIsProxy
+          label: isProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: isProxy
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
@@ -299,7 +311,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
             {capWarnings.map((w, idx) => (
               <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
+                <span className="font-semibold text-amber-300">
+                  {w.code === 'rent-day-cap'
+                    ? 'Cap & Crossover: '
+                    : w.code === 'unverified-proxy'
+                      ? 'Proxy Listing: '
+                      : 'Cap Note: '}
+                </span>
                 {w.detail}
               </p>
             ))}
@@ -347,6 +365,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   <span className="text-slate-300">Total estimated return</span>
                   <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
                 </div>
+                <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                  {stack.primaryPlatform === 'inKind'
+                    ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                    : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                      ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                      : ''}
+                </p>
               </div>
             )}
 
@@ -499,7 +525,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           })()}
 
           {biltVisible && venue.bilt && (() => {
-            const isProxy = !isBiltOfferVerified(venue.bilt);
+            const isProxy = !isVerifiedBilt(venue.bilt);
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard
