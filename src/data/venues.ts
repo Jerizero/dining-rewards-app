@@ -1,14 +1,20 @@
 import { Venue, CardProfile } from '../types';
 import venuesJson from './venues.json';
+import catalogMeta from './catalog-meta.json';
 import { dedupeVenues, DedupeDrop } from '../utils/dedupe';
 
 /**
- * Date the venue catalog's reward terms were last verified/refreshed, matching the
- * last real change to venues.json. The catalog generator (scripts/generate_full_catalog.cjs)
- * and any manual refresh MUST bump this constant; the freshness line on every card
- * (JER-788) reads it. Never bump without an actual data pass - it is a claim, not a timer.
+ * Catalog dates (JER-788, JER-1281). Both come from catalog-meta.json, which only
+ * scripts/catalog_meta.mjs writes, at the end of a refresh that fetched the live sources:
+ * - CATALOG_CHECKED_AT: last refresh that ran cleanly. Freshness on every card reads this,
+ *   so a verified "nothing changed" week keeps the badge fresh.
+ * - CATALOG_CHANGED_AT: last refresh that found different reward terms. Never hand-edit;
+ *   tests/catalogMeta.test.ts fails if venues.json's reward terms and this date drift apart.
  */
-export const CATALOG_AS_OF = '2026-12-06';
+export const CATALOG_CHECKED_AT: string = catalogMeta.checkedAt;
+export const CATALOG_CHANGED_AT: string = catalogMeta.termsChangedAt;
+/** The date freshness is measured from: the last verified check. */
+export const CATALOG_AS_OF = CATALOG_CHECKED_AT;
 
 export const USER_CARDS: CardProfile[] = [
   {
