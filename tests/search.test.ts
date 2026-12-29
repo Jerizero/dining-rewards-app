@@ -16,7 +16,8 @@ import {
 } from '../src/utils/search';
 import { isTemplateEchoDescription } from '../src/utils/description';
 import { VENUES, USER_CARDS } from '../src/data/venues';
-import { calculateBestStack, calculateDistance } from '../src/utils/calculator';
+import { calculateBestStack } from '../src/utils/calculator';
+import { calculateDistance } from '../src/utils/calculator';
 import { buildNeighborhoodOptions } from '../src/utils/neighborhoods';
 import { VALID_CUISINES } from '../src/utils/storage';
 import type { Venue } from '../src/types';
