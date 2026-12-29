@@ -53,7 +53,7 @@ describe('Header mobile reflow', () => {
     container.remove();
   });
 
-  it('wraps action buttons cleanly when hiddenCount > 0 adds a fifth button', async () => {
+  it('wraps action buttons cleanly when hiddenCount > 0 and Rent Day 2x add up to four header buttons', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -64,18 +64,19 @@ describe('Header mobile reflow', () => {
           isNearMeActive={true}
           locationLoading={false}
           onLocateMe={() => {}}
-          isRentDay={false}
-          onToggleRentDay={() => {}}
+          isRentDay={true}
+          isBiltEnabled={true}
           hiddenCount={3}
           onOpenHiddenModal={() => {}}
           onOpenWalletModal={() => {}}
-          onOpenImprove={() => {}}
         />
       )
     );
 
     const buttons = container.querySelectorAll('header button');
-    assert.equal(buttons.length, 5, 'renders all five header action buttons when hiddenCount > 0');
+    assert.equal(buttons.length, 4, 'renders at most four header action buttons when Rent Day 2x and hiddenCount > 0');
+    assert.ok(Array.from(buttons).some((b) => /Rent Day 2x/i.test(b.textContent ?? '')), 'shows Rent Day 2x status pill');
+    assert.ok(!Array.from(buttons).some((b) => /Improve/i.test(b.textContent ?? '')), 'omits Improve button from header');
     const actionRow = buttons[0].parentElement!;
     const actionRowClasses = getClassTokens(actionRow);
     assert.ok(actionRowClasses.includes('flex-wrap'), 'action button row allows wrapping on mobile');
