@@ -212,26 +212,20 @@ describe('Fallback focus restoration and persistent live regions', () => {
         'live region announces restored last venue name'
       );
 
-      // Unhide final row -> focus moves to Close button
+      // Unhide final row -> modal auto-closes and focus moves to restored venue primary link (never document.body)
       unhideButtons()[0].focus();
       await act(async () => {
         unhideButtons()[0].click();
       });
       assert.equal(
-        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
-        'Close hidden places dialog',
-        'Unhiding final row moves focus to Close button'
+        view.container.querySelector('[role="dialog"]'),
+        null,
+        'Unhiding final row auto-closes HiddenPlacesModal'
       );
-
-      // Close empty dialog -> header hidden trigger is gone, so focus moves to Header Improve fallback
-      await act(async () => {
-        (document.activeElement as HTMLButtonElement).click();
-      });
-      assert.notEqual(document.activeElement, document.body, 'closing empty modal does not reset focus to body');
-      assert.equal(
-        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
-        'Improve',
-        'closing empty HiddenPlacesModal focuses Header Improve fallback button'
+      assert.notEqual(document.activeElement, document.body, 'unhiding final row does not reset focus to body');
+      assert.ok(
+        (document.activeElement as HTMLElement)?.hasAttribute('data-venue-primary-link'),
+        'unhiding final row moves focus to restored venue primary link'
       );
 
       // Hide 2 venues again and test Unhide All Places
@@ -259,10 +253,9 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
 
       assert.notEqual(document.activeElement, document.body, 'Unhide All Places never resets focus to body');
-      assert.equal(
-        (document.activeElement as HTMLElement)?.getAttribute('aria-label'),
-        'Improve',
-        'Unhide All Places focuses Header Improve fallback button'
+      assert.ok(
+        (document.activeElement as HTMLElement)?.hasAttribute('data-venue-primary-link'),
+        'Unhide All Places focuses first restored venue primary link in feed order'
       );
     } finally {
       await view.unmount();
@@ -483,12 +476,11 @@ describe('Fallback focus restoration and persistent live regions', () => {
       await act(async () => {
         modalUnhideBtn.click();
       });
-      const modalCloseBtn = view.container.querySelector<HTMLButtonElement>(
-        '[role="dialog"] button[aria-label="Close hidden places dialog"]'
-      )!;
-      await act(async () => {
-        modalCloseBtn.click();
-      });
+      assert.equal(
+        view.container.querySelector('[role="dialog"]'),
+        null,
+        'HiddenPlacesModal auto-closes after unhiding the only hidden venue'
+      );
 
       // Hide the same venue again -> identical text, must mount a new keyed span
       const secondHideBtn = view.container.querySelector<HTMLButtonElement>(
@@ -1017,6 +1009,168 @@ describe('Fallback focus restoration and persistent live regions', () => {
       } finally {
         await view.unmount();
       }
+    }
+  });
+
+  it('focuses the first restored venue in visibleVenues sorted order on bulk unhide even when idsToUnhide[0] ranks lower or past the 40-item slice', async () => {
+    const setSelectValue = (el: HTMLSelectElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+
+    // 1. Probe sorted visibleVenues order for a cuisine whose VENUES catalog-first ID is NOT first in sorted order
+    let targetCuisine = '';
+    let catalogIds: string[] = [];
+    let sortedFirstId = '';
+    let defaultTop40Ids: string[] = [];
+
+    const probe = mount(<App />);
+    await probe.render();
+    try {
+      defaultTop40Ids = Array.from(
+        probe.container.querySelectorAll<HTMLElement>('main article a[data-venue-primary-link]')
+      ).map((a) => a.getAttribute('data-venue-primary-link')!);
+
+      const cuisineSelect = probe.container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const candidateCuisines = Array.from(cuisineSelect.options)
+        .map((o) => o.value)
+        .filter((v) => v !== 'All');
+
+      for (const cuisine of candidateCuisines) {
+        const matchingInCatalog = VENUES.filter((v) => v.cuisine === cuisine).map((v) => v.id);
+        if (matchingInCatalog.length < 2) continue;
+        await act(async () => {
+          setSelectValue(cuisineSelect, cuisine);
+        });
+        const renderedIds = Array.from(
+          probe.container.querySelectorAll<HTMLElement>('main article a[data-venue-primary-link]')
+        ).map((a) => a.getAttribute('data-venue-primary-link')!);
+        if (renderedIds.length > 0 && matchingInCatalog[0] !== renderedIds[0]) {
+          targetCuisine = cuisine;
+          catalogIds = matchingInCatalog;
+          sortedFirstId = renderedIds[0];
+          break;
+        }
+      }
+    } finally {
+      await probe.unmount();
+    }
+
+    assert.ok(targetCuisine, 'found a cuisine where catalog order differs from sorted feed order');
+    assert.notEqual(catalogIds[0], sortedFirstId, 'catalog-first venue ranks lower than sorted-first venue');
+
+    // Hide all venues in targetCuisine so EmptyStateRecovery triggers bulk unhide
+    localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify(catalogIds));
+    const view = mount(<App />);
+    await view.render();
+    try {
+      const cuisineSelect = view.container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      await act(async () => {
+        setSelectValue(cuisineSelect, targetCuisine);
+      });
+
+      const unhideMatchingBtn = Array.from(
+        view.container.querySelectorAll<HTMLButtonElement>('main button')
+      ).find((b) => b.textContent?.includes(`Unhide ${catalogIds.length} matching`));
+      assert.ok(unhideMatchingBtn, 'Unhide matching spots button renders in EmptyStateRecovery');
+
+      // Verify heading reflects hidden matches
+      assert.ok(
+        view.container.textContent?.includes(`${catalogIds.length} matching spots are hidden`),
+        'EmptyStateRecovery heading shows plural hidden match count'
+      );
+
+      unhideMatchingBtn.focus();
+      await act(async () => {
+        unhideMatchingBtn.click();
+      });
+
+      assert.equal(
+        (document.activeElement as HTMLElement)?.getAttribute('data-venue-primary-link'),
+        sortedFirstId,
+        'bulk unhide focuses the first restored venue in sorted visibleVenues order rather than catalog-order idsToUnhide[0]'
+      );
+    } finally {
+      await view.unmount();
+    }
+
+    // 2. When the only restored venue ranks past the 40-item slice, first-of falls back to first visible venue
+    const top40Set = new Set(defaultTop40Ids);
+    const pastSliceVenue = VENUES.find((v) => !top40Set.has(v.id));
+    if (pastSliceVenue) {
+      localStorage.clear();
+      localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([pastSliceVenue.id]));
+      const sliceView = mount(<App />);
+      await sliceView.render();
+      try {
+        const hiddenTrigger = sliceView.container.querySelector<HTMLButtonElement>(
+          'header button[aria-label*="hidden"]'
+        )!;
+        await act(async () => {
+          hiddenTrigger.click();
+        });
+        const restoreAllBtn = Array.from(
+          sliceView.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+        ).find((b) => b.textContent?.includes('Unhide All Places'))!;
+        assert.ok(restoreAllBtn, 'Unhide All Places button renders');
+        restoreAllBtn.focus();
+        await act(async () => {
+          restoreAllBtn.click();
+        });
+        assert.notEqual(document.activeElement, document.body, 'past-slice restore never drops focus to body');
+        assert.equal(
+          (document.activeElement as HTMLElement)?.getAttribute('data-venue-primary-link'),
+          defaultTop40Ids[0],
+          'falls back to first visible venue when restored IDs are outside the 40-item slice'
+        );
+      } finally {
+        await sliceView.unmount();
+      }
+    }
+  });
+
+  it('renders Back to feed fallback button in HiddenPlacesModal when another tab empties hidden storage', async () => {
+    localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([VENUES[0].id]));
+    const view = mount(<App />);
+    await view.render();
+
+    try {
+      const hiddenTrigger = view.container.querySelector<HTMLButtonElement>(
+        'header button[aria-label*="hidden"]'
+      )!;
+      hiddenTrigger.focus();
+      await act(async () => {
+        hiddenTrigger.click();
+      });
+      assert.ok(view.container.querySelector('[role="dialog"]'), 'HiddenPlacesModal opens');
+
+      // Another tab clears hidden venues in localStorage
+      localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([]));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+        );
+      });
+
+      const backToFeedBtn = Array.from(
+        view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+      ).find((b) => b.textContent?.trim() === 'Back to feed');
+      assert.ok(backToFeedBtn, 'Back to feed fallback button renders when storage empties externally');
+
+      backToFeedBtn.focus();
+      await act(async () => {
+        backToFeedBtn.click();
+      });
+
+      assert.equal(
+        view.container.querySelector('[role="dialog"]'),
+        null,
+        'clicking Back to feed closes HiddenPlacesModal'
+      );
+      assert.notEqual(document.activeElement, document.body, 'closing via Back to feed never drops focus to body');
+    } finally {
+      await view.unmount();
     }
   });
 });
