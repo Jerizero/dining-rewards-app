@@ -1,5 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
+import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 
 export interface WalletContext {
@@ -173,9 +174,9 @@ export function getPointCpp(
   return 1.0;
 }
 
-export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean): number {
+export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean, at?: Date): number {
   const raw =
-    isRentDay && card.rentDayMultiplier
+    isRentDay && card.rentDayMultiplier && isBiltRentDayDoubleActive(at)
       ? Math.max(card.diningMultiplier, card.rentDayMultiplier)
       : card.diningMultiplier;
   return clampMultiplier(raw);
@@ -184,9 +185,10 @@ export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean
 export function getCardEffectivePercent(
   card: CardProfile,
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): number {
-  return getEffectiveCardMultiplier(card, isRentDay) * getPointCpp(card.pointType, valuations);
+  return getEffectiveCardMultiplier(card, isRentDay, at) * getPointCpp(card.pointType, valuations);
 }
 
 function isPointValuations(value: PointValuations | CalculateOptions | undefined): value is PointValuations {
@@ -215,8 +217,13 @@ export function isBiltPointsCard(card: CardProfile): boolean {
   return card.pointType === 'Bilt Points';
 }
 
-export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean): boolean {
-  return Boolean(isRentDay && card?.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier);
+export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean, at?: Date): boolean {
+  return Boolean(
+    isRentDay &&
+      isBiltRentDayDoubleActive(at) &&
+      card?.rentDayMultiplier &&
+      card.rentDayMultiplier > card.diningMultiplier
+  );
 }
 
 export function pickBestAmexMrCard(
@@ -480,14 +487,17 @@ export function pickBestDiningCard(
   cards: CardProfile[],
   isRentDay: boolean,
   valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
-  checkDollars?: number
+  checkDollars?: number,
+  at?: Date
 ): EvaluatedCard | null {
   const normalizedCheck = normalizeCheckDollars(checkDollars);
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards = activeCards.map((card) => {
     const baseMult = clampMultiplier(card.diningMultiplier);
     const rentDayMult = card.rentDayMultiplier ? clampMultiplier(card.rentDayMultiplier) : undefined;
-    const isRentDayCapped = Boolean(isRentDay && rentDayMult && rentDayMult > baseMult);
+    const isRentDayCapped = Boolean(
+      isRentDayBoosted(card, isRentDay, at) && rentDayMult && rentDayMult > baseMult
+    );
     const effectiveMultiplier = isRentDayCapped
       ? baseMult +
         Math.min((rentDayMult! - baseMult) * normalizedCheck, BILT_RENT_DAY_BONUS_CAP_POINTS) /
@@ -524,7 +534,8 @@ export function prepareWalletContext(
   valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
   checkDollars?: number,
   taxRate: number = NYC_SALES_TAX_RATE,
-  tipPercent: number = DEFAULT_TIP_PERCENT
+  tipPercent: number = DEFAULT_TIP_PERCENT,
+  at?: Date
 ): WalletContext {
   const normalizedCheck = normalizeCheckDollars(checkDollars);
   const resolvedTaxRate =
@@ -533,9 +544,9 @@ export function prepareWalletContext(
   const cardSpendDollars = normalizedCheck * (1 + resolvedTaxRate + resolvedTipPercent / 100);
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
-  const effectiveRentDay = isRentDay && hasRentDayCard;
+  const effectiveRentDay = isRentDay && hasRentDayCard && isBiltRentDayDoubleActive(at);
 
-  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, cardSpendDollars);
+  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, cardSpendDollars, at);
   const bestCard = bestCardEntry?.card;
 
   const bestAmexEntry = pickBestAmexMrCard(activeCards);
@@ -543,7 +554,7 @@ export function prepareWalletContext(
   const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
-  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay);
+  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay, at);
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
@@ -598,12 +609,13 @@ export function calculateRankedStacks(
   const totalBillDollars = checkDollars * totalBillMultiplier;
   const fbShare = 1 / totalBillMultiplier;
   const taxAndTipShare = (taxRate + tipPercent / 100) / totalBillMultiplier;
+  const walletNow = options?.now ?? ruleClock();
   const wallet =
     options?.walletContext &&
     options.walletContext.checkDollars === checkDollars &&
     Math.abs(options.walletContext.cardSpendDollars - totalBillDollars) <= FLOAT_TIE_EPSILON
       ? options.walletContext
-      : prepareWalletContext(cards, isRentDay, valuations, checkDollars, taxRate, tipPercent);
+      : prepareWalletContext(cards, isRentDay, valuations, checkDollars, taxRate, tipPercent, walletNow);
   const {
     bestCard,
     bestCardMult,
