@@ -1698,6 +1698,10 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       });
       assert.equal(updates.length, 1, 'Escape does not commit draft');
       assert.equal(chaseInput.value, '1.8', 'Escape reverts uncommitted cpp draft');
+      assert.equal(closeCalls, 0, 'First Escape reverts uncommitted cpp draft without closing WalletModal');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
       assert.equal(closeCalls, 1, 'Escape still closes WalletModal via dialog handler');
     } finally {
       await act(async () => root.unmount());
