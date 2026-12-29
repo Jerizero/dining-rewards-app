@@ -227,7 +227,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 {stack.directive}
               </span>
               {stackEquation && (
-                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug break-words">
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug wrap-break-word">
                   {stackEquation}
                 </span>
               )}

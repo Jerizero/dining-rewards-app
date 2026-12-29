@@ -10,9 +10,15 @@ import {
   LOCATION_TIMEOUT_NOTICE,
   LOCATION_UNAVAILABLE_NOTICE,
   locationOutcome,
+  queryGeolocationPermission,
   requestLocation,
   resolveEffectiveSortMode,
 } from '../src/utils/location';
+import {
+  SESSION_LOCATION_KEY,
+  VIEW_STATE_KEY,
+  saveSessionLocation,
+} from '../src/utils/storage';
 
 type GeoSuccess = (pos: { coords: { latitude: number; longitude: number } }) => void;
 type GeoError = (e: { code: number; PERMISSION_DENIED: number; TIMEOUT?: number }) => void;
@@ -700,5 +706,152 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
+  });
+});
+
+describe('Geolocation auto-resume, session cache, and reconciliation', () => {
+  const origLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const origSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const origGeo = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+  const origPerms = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+  const restore = (obj: object, key: string, desc: PropertyDescriptor | undefined) => {
+    if (desc) Object.defineProperty(obj, key, desc);
+    else delete (obj as Record<string, unknown>)[key];
+  };
+
+  function installSessionStorage() {
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true, writable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k), clear: () => store.clear(),
+      },
+    });
+  }
+
+  function installPermissions(state: 'granted' | 'prompt' | 'denied' | 'throw' | 'missing') {
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: state === 'missing' ? undefined : { query: async () => { if (state === 'throw') throw new Error('unsupported'); return { state }; } },
+    });
+  }
+
+  beforeEach(() => { installLocalStorage(); installSessionStorage(); });
+  afterEach(() => {
+    restore(globalThis, 'localStorage', origLocal);
+    restore(globalThis, 'sessionStorage', origSession);
+    restore(navigator, 'geolocation', origGeo);
+    restore(navigator, 'permissions', origPerms);
+  });
+
+  it('queryGeolocationPermission returns granted, prompt, denied, or unsupported safely', async () => {
+    assert.equal(await queryGeolocationPermission({ query: async () => ({ state: 'granted' }) }), 'granted');
+    assert.equal(await queryGeolocationPermission({ query: async () => ({ state: 'prompt' }) }), 'prompt');
+    assert.equal(await queryGeolocationPermission({ query: async () => ({ state: 'denied' }) }), 'denied');
+    assert.equal(await queryGeolocationPermission({ query: async () => { throw new Error('fail'); } }), 'unsupported');
+    installPermissions('missing');
+    assert.equal(await queryGeolocationPermission(), 'unsupported');
+  });
+
+  it('hydrates Closest immediately from sessionStorage on reload and refreshes granted coordinates in background', async () => {
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
+    saveSessionLocation({ lat: 40.7336, lng: -74.0027 });
+    installPermissions('granted');
+    let pendingOk: GeoSuccess | null = null;
+    const getCalls = installGeolocation((ok) => { pendingOk = ok; });
+
+    const { container, unmount } = await mountApp();
+    try {
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
+      assert.ok(getClearLocationButton(container) && hasAnyDistanceBadge(container));
+      assert.equal(getCalls(), 1, 'triggers background GPS refresh');
+
+      await act(async () => { pendingOk!({ coords: { latitude: 40.758, longitude: -73.9855 } }); });
+      const cached = JSON.parse(sessionStorage.getItem(SESSION_LOCATION_KEY) || 'null');
+      assert.deepEqual({ lat: cached.lat, lng: cached.lng }, { lat: 40.758, lng: -73.9855 });
+    } finally { await unmount(); }
+  });
+
+  it('auto-resumes Closest in a fresh tab without sessionStorage when permission is granted', async () => {
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
+    installPermissions('granted');
+    const getCalls = installGeolocation((ok) => ok({ coords: { latitude: 40.7336, longitude: -74.0027 } }));
+
+    const { container, unmount } = await mountApp();
+    try {
+      assert.equal(getCalls(), 1);
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+      assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
+      assert.ok(hasAnyDistanceBadge(container) && sessionStorage.getItem(SESSION_LOCATION_KEY));
+    } finally { await unmount(); }
+  });
+
+  it('reconciles persisted closest to top-reward without prompting when permission is denied or prompt', async () => {
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest', openNowOnly: true }));
+    saveSessionLocation({ lat: 40.7336, lng: -74.0027 });
+    installPermissions('denied');
+    const deniedCalls = installGeolocation(() => {});
+    const deniedMount = await mountApp();
+    try {
+      assert.equal(deniedCalls(), 0);
+      assert.equal(getSortButton(deniedMount.container).textContent?.trim(), 'Top %');
+      assert.equal(sessionStorage.getItem(SESSION_LOCATION_KEY), null);
+      assert.deepEqual(JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}'), { sortMode: 'top-reward', openNowOnly: true });
+    } finally { await deniedMount.unmount(); }
+
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
+    installPermissions('prompt');
+    const promptCalls = installGeolocation(() => {});
+    const promptMount = await mountApp();
+    try {
+      assert.equal(promptCalls(), 0);
+      assert.equal(getSortButton(promptMount.container).textContent?.trim(), 'Top %');
+      assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}').sortMode, 'top-reward');
+    } finally { await promptMount.unmount(); }
+  });
+
+  it('discards pending mount GPS callback after Top %, Clear location, Reset, or unmount', async () => {
+    for (const action of ['top', 'clear', 'reset', 'unmount'] as const) {
+      localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
+      saveSessionLocation({ lat: 40.7336, lng: -74.0027 });
+      installPermissions('granted');
+      let pendingOk: GeoSuccess | null = null;
+      installGeolocation((ok) => { pendingOk = ok; });
+      const { container, unmount } = await mountApp();
+      try {
+        assert.ok(pendingOk, `mount GPS pending for ${action}`);
+        if (action === 'top') await act(async () => { getSortButton(container).click(); });
+        else if (action === 'clear') await act(async () => { getClearLocationButton(container)!.click(); });
+        else if (action === 'reset') await act(async () => { getFilterBarResetButton(container)!.click(); });
+        else await unmount();
+
+        const beforeSession = sessionStorage.getItem(SESSION_LOCATION_KEY);
+        await act(async () => { pendingOk!({ coords: { latitude: 40.758, longitude: -73.9855 } }); });
+        assert.equal(sessionStorage.getItem(SESSION_LOCATION_KEY), beforeSession, `late callback ignored after ${action}`);
+        if (action !== 'unmount') assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      } finally { if (action !== 'unmount') await unmount(); }
+    }
+  });
+
+  it('auto-resumes or reconciles when another tab writes sortMode closest via storage event', async () => {
+    installPermissions('granted');
+    const getCalls = installGeolocation((ok) => ok({ coords: { latitude: 40.7336, longitude: -74.0027 } }));
+    const { container, unmount } = await mountApp();
+    try {
+      localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
+      await act(async () => { window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY, storageArea: window.localStorage })); });
+      assert.equal(getCalls(), 1);
+      assert.equal(getSortButton(container).textContent?.trim(), 'Closest');
+
+      await act(async () => { getClearLocationButton(container)!.click(); });
+      installPermissions('prompt');
+      localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
+      await act(async () => { window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY, storageArea: window.localStorage })); });
+      assert.equal(getCalls(), 1, 'no prompt triggered on cross-tab sync when permission is prompt');
+      assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
+      assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}').sortMode, 'top-reward');
+    } finally { await unmount(); }
   });
 });

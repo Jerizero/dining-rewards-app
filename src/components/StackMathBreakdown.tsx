@@ -56,7 +56,7 @@ export const StackMathBreakdown: React.FC<StackMathBreakdownProps> = ({
         >
           {isCompact ? (
             <>
-              <span className="text-zinc-400 min-w-0 break-words">
+              <span className="text-zinc-400 min-w-0 wrap-break-word">
                 <span className="text-zinc-200 font-medium">{layer.label}</span> · {layer.formula}
               </span>
               <span className="font-mono text-zinc-200 shrink-0 tabular-nums">
@@ -65,7 +65,7 @@ export const StackMathBreakdown: React.FC<StackMathBreakdownProps> = ({
             </>
           ) : (
             <>
-              <span className="text-zinc-300 min-w-0 break-words">
+              <span className="text-zinc-300 min-w-0 wrap-break-word">
                 <span className={tokens.layerLabel}>{layer.label}</span>
                 <span className="text-zinc-400"> · {layer.formula}</span>
               </span>

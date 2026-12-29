@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -48,6 +48,13 @@ function formatCpp(cpp: number): string {
   return Number.isInteger(cpp * 10) ? cpp.toFixed(1) : cpp.toFixed(2);
 }
 
+type PendingFocusTarget =
+  | { type: 'card-edit'; cardId: string }
+  | { type: 'new-card-edit'; cardId: string }
+  | { type: 'custom-card-name' }
+  | { type: 'add-custom-card' }
+  | { type: 'after-delete'; candidateCardIds: string[] };
+
 export const WalletModal: React.FC<WalletModalProps> = ({
   isOpen,
   onClose,
@@ -63,6 +70,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const cardEditButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const cardToggleButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const addCustomCardButtonRef = useRef<HTMLButtonElement>(null);
+  const customCardNameInputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
+  const skipNextMultiplierBlurRef = useRef(false);
   const [activeTab, setActiveTab] = useState<'cards' | 'valuations'>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
@@ -74,6 +87,53 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
 
   const { backdropProps } = useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
+
+  useEffect(() => {
+    if (!isOpen) {
+      pendingFocusRef.current = null;
+      skipNextMultiplierBlurRef.current = false;
+      return;
+    }
+
+    if (editingCardId === null) {
+      skipNextMultiplierBlurRef.current = false;
+    }
+
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+
+    let target: HTMLElement | null = null;
+    if (pending.type === 'card-edit') {
+      target = cardEditButtonRefs.current.get(pending.cardId) ?? null;
+    } else if (pending.type === 'new-card-edit') {
+      target =
+        cardEditButtonRefs.current.get(pending.cardId) ??
+        addCustomCardButtonRef.current;
+    } else if (pending.type === 'custom-card-name') {
+      target = customCardNameInputRef.current;
+    } else if (pending.type === 'add-custom-card') {
+      target = addCustomCardButtonRef.current;
+    } else if (pending.type === 'after-delete') {
+      for (const id of pending.candidateCardIds) {
+        const candidate = cardToggleButtonRefs.current.get(id);
+        if (candidate && candidate.isConnected) {
+          target = candidate;
+          break;
+        }
+      }
+      if (!target) {
+        target =
+          addCustomCardButtonRef.current ??
+          customCardNameInputRef.current ??
+          closeButtonRef.current;
+      }
+    }
+
+    pendingFocusRef.current = null;
+    if (target && target.isConnected) {
+      target.focus();
+    }
+  }, [isOpen, editingCardId, showAddForm, cards]);
 
   if (!isOpen) return null;
 
@@ -92,7 +152,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     const trimmed = newName.trim();
     if (!trimmed) return;
     const mult = clampMultiplier(parseFloat(newMultiplier), 3);
-    onAddCustomCard({ id: `custom-${Date.now()}`, name: trimmed, diningMultiplier: mult, pointType: newPointType, enabled: true, isCustom: true });
+    const newCardId = `custom-${Date.now()}`;
+    pendingFocusRef.current = { type: 'new-card-edit', cardId: newCardId };
+    onAddCustomCard({ id: newCardId, name: trimmed, diningMultiplier: mult, pointType: newPointType, enabled: true, isCustom: true });
     setNewName('');
     setNewMultiplier('3');
     setNewPointType('Cash Back');
@@ -257,18 +319,43 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           value={editingMultValue}
                           autoFocus
                           onChange={(e) => setEditingMultValue(e.target.value)}
-                          onBlur={() => commitMultiplierEdit(card.id)}
+                          onBlur={() => {
+                            if (skipNextMultiplierBlurRef.current) {
+                              skipNextMultiplierBlurRef.current = false;
+                              return;
+                            }
+                            commitMultiplierEdit(card.id);
+                          }}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitMultiplierEdit(card.id);
-                            if (e.key === 'Escape') setEditingCardId(null);
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              skipNextMultiplierBlurRef.current = true;
+                              pendingFocusRef.current = { type: 'card-edit', cardId: card.id };
+                              commitMultiplierEdit(card.id);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              e.nativeEvent.stopImmediatePropagation();
+                              skipNextMultiplierBlurRef.current = true;
+                              pendingFocusRef.current = { type: 'card-edit', cardId: card.id };
+                              setEditingCardId(null);
+                            }
                           }}
                           className="w-16 px-1.5 py-0.5 rounded-md text-xs font-medium bg-zinc-800 text-white border border-blue-500 tabular-nums focus:outline-hidden"
                         />
                       ) : (
                         <button
+                          ref={(el) => {
+                            if (el) {
+                              cardEditButtonRefs.current.set(card.id, el);
+                            } else {
+                              cardEditButtonRefs.current.delete(card.id);
+                            }
+                          }}
                           type="button"
                           aria-label={`${card.diningMultiplier}x, edit ${card.name} dining multiplier`}
                           onClick={() => {
+                            skipNextMultiplierBlurRef.current = false;
                             setEditingCardId(card.id);
                             setEditingMultValue(String(card.diningMultiplier));
                           }}
@@ -285,7 +372,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     {card.isCustom && (
                       <button
                         type="button"
-                        onClick={() => onDeleteCustomCard(card.id)}
+                        onClick={() => {
+                          const idx = cards.findIndex((c) => c.id === card.id);
+                          const candidateCardIds: string[] = [];
+                          if (idx !== -1 && idx + 1 < cards.length) {
+                            candidateCardIds.push(cards[idx + 1].id);
+                          }
+                          if (idx > 0) {
+                            candidateCardIds.push(cards[idx - 1].id);
+                          }
+                          pendingFocusRef.current = { type: 'after-delete', candidateCardIds };
+                          onDeleteCustomCard(card.id);
+                        }}
                         aria-label={`Delete ${card.name}`}
                         title="Remove custom card"
                         className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
@@ -294,6 +392,13 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       </button>
                     )}
                     <button
+                      ref={(el) => {
+                        if (el) {
+                          cardToggleButtonRefs.current.set(card.id, el);
+                        } else {
+                          cardToggleButtonRefs.current.delete(card.id);
+                        }
+                      }}
                       type="button"
                       aria-pressed={isEnabled}
                       aria-label={`${isEnabled ? 'Disable' : 'Enable'} ${card.name}`}
@@ -321,13 +426,14 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     Card name
                   </label>
                   <input
+                    ref={customCardNameInputRef}
                     id="custom-card-name"
                     type="text"
                     required
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. Citi Custom Cash"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white placeholder:text-zinc-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white placeholder:text-zinc-500 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -344,7 +450,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       required
                       value={newMultiplier}
                       onChange={(e) => setNewMultiplier(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     />
                   </div>
                   <div>
@@ -355,7 +461,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       id="custom-card-type"
                       value={newPointType}
                       onChange={(e) => setNewPointType(e.target.value as PointType)}
-                      className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       {POINT_TYPES.map((pt) => (
                         <option key={pt} value={pt}>
@@ -368,7 +474,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowAddForm(false)}
+                    onClick={() => {
+                      pendingFocusRef.current = { type: 'add-custom-card' };
+                      setShowAddForm(false);
+                    }}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 transition-colors"
                   >
                     Cancel
@@ -383,8 +492,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               </form>
             ) : (
               <button
+                ref={addCustomCardButtonRef}
                 type="button"
-                onClick={() => setShowAddForm(true)}
+                onClick={() => {
+                  pendingFocusRef.current = { type: 'custom-card-name' };
+                  setShowAddForm(true);
+                }}
                 className="w-full py-2.5 px-4 rounded-xl border border-dashed border-white/15 hover:border-white/30 bg-transparent hover:bg-white/[0.03] text-xs font-medium text-zinc-300 hover:text-white transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 + Add Custom Card
@@ -455,9 +568,14 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         onBlur={() => commitCppEdit(pt)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') commitCppEdit(pt);
-                          if (e.key === 'Escape') clearCppDraft(pt);
+                          if (e.key === 'Escape' && pt in cppDrafts) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.nativeEvent.stopImmediatePropagation();
+                            clearCppDraft(pt);
+                          }
                         }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-sm text-right text-white tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       />
                       <span className="text-xs text-zinc-400 w-8">¢/pt</span>
                     </div>
