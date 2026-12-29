@@ -114,6 +114,7 @@ export interface Venue {
   lat: number;
   lng: number;
   approximateLocation?: boolean;
+  coordinatesApproximate?: boolean;
   cuisine: CuisineType;
   priceRange: '$' | '$$' | '$$$' | '$$$$';
   description: string;
@@ -171,6 +172,7 @@ export interface Recommendation {
   effectiveValue: string;
   rawPercentValue: number; // For sorting by highest yield
   recommendedCard: string;
+  recommendedCardId?: string;
   details: string[];
   breakdown: StackBreakdownLayer[];
   marginVsNextPct?: number;

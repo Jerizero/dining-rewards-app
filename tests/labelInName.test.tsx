@@ -5,17 +5,23 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Header } from '../src/components/Header';
 import { WalletModal } from '../src/components/WalletModal';
+import { VenueCard } from '../src/components/VenueCard';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 import { USER_CARDS } from '../src/data/venues';
-import type { CardProfile } from '../src/types';
+import type { CardProfile, Recommendation, Venue } from '../src/types';
 
 function normalizeLabelText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function isHiddenAtViewport(el: Element, viewport: 'desktop' | 'mobile'): boolean {
+function isHiddenAtViewport(
+  el: Element,
+  viewport: 'desktop' | 'mobile',
+  includeSrOnly = false
+): boolean {
   if (el.getAttribute('aria-hidden') === 'true') return true;
   const classes = (el.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+  if (!includeSrOnly && classes.includes('sr-only')) return true;
   if (viewport === 'desktop') {
     return classes.includes('sm:hidden');
   }
@@ -23,7 +29,11 @@ function isHiddenAtViewport(el: Element, viewport: 'desktop' | 'mobile'): boolea
   return classes.includes('hidden');
 }
 
-function getVisibleTextAtViewport(root: Element, viewport: 'desktop' | 'mobile'): string {
+function getTextAtViewport(
+  root: Element,
+  viewport: 'desktop' | 'mobile',
+  includeSrOnly: boolean
+): string {
   let text = '';
 
   const walk = (node: Node) => {
@@ -33,7 +43,7 @@ function getVisibleTextAtViewport(root: Element, viewport: 'desktop' | 'mobile')
     }
     if (node.nodeType === window.Node.ELEMENT_NODE) {
       const el = node as Element;
-      if (isHiddenAtViewport(el, viewport)) return;
+      if (isHiddenAtViewport(el, viewport, includeSrOnly)) return;
       for (const child of Array.from(el.childNodes)) {
         walk(child);
       }
@@ -42,6 +52,15 @@ function getVisibleTextAtViewport(root: Element, viewport: 'desktop' | 'mobile')
 
   walk(root);
   return normalizeLabelText(text);
+}
+
+function getVisibleTextAtViewport(root: Element, viewport: 'desktop' | 'mobile'): string {
+  return getTextAtViewport(root, viewport, false);
+}
+
+function getAccessibleNameAtViewport(el: Element, viewport: 'desktop' | 'mobile'): string {
+  const ariaLabel = el.getAttribute('aria-label');
+  return normalizeLabelText(ariaLabel ?? getTextAtViewport(el, viewport, true));
 }
 
 function escapeRegExp(str: string): string {
@@ -61,8 +80,7 @@ function assertButtonsSatisfyLabelInName(
     // Icon-only buttons have no visible text label.
     if (!visibleText) continue;
 
-    const ariaLabel = btn.getAttribute('aria-label');
-    const accessibleName = normalizeLabelText(ariaLabel ?? visibleText);
+    const accessibleName = getAccessibleNameAtViewport(btn, viewport);
     assert.ok(accessibleName.length > 0, `${context} (${viewport}): button has empty accessible name`);
 
     // Verify visible text appears verbatim (case-insensitive) and is not wrapped in parentheses.
@@ -244,6 +262,179 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
             `${label}: multiplier aria-label starts with "${card.diningMultiplier}x"`
           );
         }
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('VenueCard disclosure and action buttons satisfy Label in Name across collapsed, expanded, warning, conflict, and higher-offer states', async () => {
+    const noop = () => {};
+    const richVenue: Venue = {
+      id: 'swagat-test',
+      name: 'Swagat Indian Cuisine',
+      neighborhood: 'Upper West Side',
+      address: '411A Amsterdam Ave, New York, NY',
+      lat: 40.7834,
+      lng: -73.9776,
+      cuisine: 'Indian',
+      priceRange: '$$',
+      description: 'Neighborhood Indian dining room.',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 30, bookingRequired: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
+    const minimalVenue: Venue = {
+      id: 'simple-bistro-test',
+      name: 'Simple Bistro',
+      neighborhood: 'SoHo',
+      address: '100 Spring St, New York, NY',
+      lat: 40.7233,
+      lng: -74.0007,
+      cuisine: 'Bistro',
+      priceRange: '$$',
+      description: 'Classic neighborhood bistro.',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 22 }],
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const minimalStack: Recommendation = {
+      primaryPlatform: 'inKind',
+      headline: 'Pay with inKind',
+      directive: 'Pay in-app with inKind',
+      effectiveValue: '20% back',
+      numericReturnPercent: 20,
+      recommendedCard: 'Amex Gold',
+      details: ['20% back via inKind'],
+      warnings: [],
+      conflicts: [],
+    };
+    const higherOverallStack: Recommendation = {
+      primaryPlatform: 'inKind',
+      headline: 'Pay with inKind',
+      directive: 'Pay in-app with inKind',
+      effectiveValue: '20% back',
+      numericReturnPercent: 20,
+      recommendedCard: 'Amex Gold',
+      details: ['20% back via inKind'],
+      warnings: [],
+      conflicts: [],
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      // 1. Rich venue with Rent Day cap warnings, conflict pills, and higher-offer callout
+      await act(async () =>
+        root.render(
+          <VenueCard
+            key={richVenue.id}
+            venue={richVenue}
+            userCards={USER_CARDS}
+            isRentDay={true}
+            higherOverallStack={higherOverallStack}
+            onHideVenue={noop}
+            onFlagVenue={noop}
+            onShowDetails={noop}
+            asOf="2026-12-06"
+            now={new Date('2026-12-11T12:00:00Z')}
+          />
+        )
+      );
+
+      for (const viewport of ['desktop', 'mobile'] as const) {
+        assertButtonsSatisfyLabelInName(container, viewport, 'VenueCard [rich collapsed]');
+      }
+
+      const expandBtn = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
+      assert.ok(expandBtn, 'rich VenueCard disclosure button renders collapsed');
+      assert.equal(expandBtn.getAttribute('aria-label'), null, 'disclosure button does not override visible text with aria-label');
+
+      const collapsedVisible = getVisibleTextAtViewport(expandBtn, 'desktop');
+      const collapsedName = getAccessibleNameAtViewport(expandBtn, 'desktop');
+      assert.ok(collapsedVisible.includes('1,000 pt cap'), 'visible text includes cap warning pill');
+      assert.ok(collapsedVisible.includes('Conflict: inKind forfeits'), 'visible text includes conflict pill');
+      assert.ok(
+        collapsedName.startsWith(collapsedVisible),
+        `accessible name "${collapsedName}" starts with visible text "${collapsedVisible}"`
+      );
+      assert.ok(
+        collapsedName.endsWith(`, ${richVenue.name} reward details`),
+        `accessible name "${collapsedName}" ends with sr-only venue context`
+      );
+      assert.ok(
+        !collapsedVisible.includes('reward details'),
+        'sr-only venue context is excluded from visible text'
+      );
+
+      // Expand the disclosure button and verify expanded state (including expanded All programs button)
+      await act(async () => {
+        expandBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(expandBtn.getAttribute('aria-expanded'), 'true', 'disclosure button toggles aria-expanded to true');
+      assert.equal(expandBtn.getAttribute('aria-label'), null, 'expanded disclosure button still omits aria-label');
+
+      for (const viewport of ['desktop', 'mobile'] as const) {
+        assertButtonsSatisfyLabelInName(container, viewport, 'VenueCard [rich expanded]');
+      }
+
+      // 2. Minimal venue without optional marginCueLabel, stackEquation, capWarnings, or conflictPills
+      await act(async () =>
+        root.render(
+          <VenueCard
+            key={minimalVenue.id}
+            venue={minimalVenue}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            stack={minimalStack}
+            onHideVenue={noop}
+            onFlagVenue={noop}
+            onShowDetails={noop}
+            asOf="2026-12-06"
+            now={new Date('2026-12-11T12:00:00Z')}
+          />
+        )
+      );
+
+      for (const viewport of ['desktop', 'mobile'] as const) {
+        assertButtonsSatisfyLabelInName(container, viewport, 'VenueCard [minimal collapsed]');
+      }
+
+      const minimalBtn = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
+      assert.ok(minimalBtn, 'minimal VenueCard disclosure button renders');
+      const minimalRawAccessible = getTextAtViewport(minimalBtn, 'desktop', true);
+      assert.equal(
+        minimalRawAccessible,
+        `20% back Pay In-App at Table Pay in-app with inKind, ${minimalVenue.name} reward details`,
+        'adjacent spans are space-separated without duplicate spaces or broken punctuation'
+      );
+
+      // 3. Stale/hidden freshness venue renders no disclosure button and remaining buttons satisfy SC 2.5.3
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={richVenue}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            onHideVenue={noop}
+            onFlagVenue={noop}
+            onShowDetails={noop}
+            asOf="2026-10-15"
+            now={new Date('2026-12-11T12:00:00Z')}
+          />
+        )
+      );
+
+      assert.equal(
+        container.querySelector('button[aria-expanded]'),
+        null,
+        'freshness=hidden venue renders no disclosure button'
+      );
+      for (const viewport of ['desktop', 'mobile'] as const) {
+        assertButtonsSatisfyLabelInName(container, viewport, 'VenueCard [freshness hidden]');
       }
     } finally {
       await act(async () => root.unmount());

@@ -190,6 +190,7 @@ function buildMapsSearchUrl(name, address) {
 function normalizeVenueLocation(venue) {
   const isApprox =
     venue.approximateLocation === true ||
+    venue.coordinatesApproximate === true ||
     (venue.lat === PLACEHOLDER_LAT && venue.lng === PLACEHOLDER_LNG);
   const nextNeighborhood = normalizeNeighborhoodLabel(venue.neighborhood);
   if (nextNeighborhood !== venue.neighborhood) {
@@ -201,6 +202,7 @@ function normalizeVenueLocation(venue) {
   let nextAddress = repairAddressState(venue.address || '');
   if (isApprox) {
     venue.approximateLocation = true;
+    venue.coordinatesApproximate = true;
     const prefix = `${(venue.name || '').trim()},`;
     const stripped = nextAddress.toLowerCase().startsWith(prefix.toLowerCase())
       ? nextAddress.slice(prefix.length).trim()
@@ -651,6 +653,9 @@ if (!hasBlackbirdRaw && previousVenues.length > 0) {
       continue;
     }
     const clone = prev.bilt ? { ...prev, bilt: normalizePreservedBilt(prev.bilt) } : { ...prev };
+    if (clone.lat === 40.7580 && clone.lng === -73.9855) {
+      clone.coordinatesApproximate = true;
+    }
     seenIds.add(clone.id);
     finalVenues.push(clone);
     venuesByNormName.set(norm, clone);
@@ -703,6 +708,7 @@ for (const bb of blackbirdRaw) {
     lat: PLACEHOLDER_LAT, // Default midtown coords for map clustering if exact coords not in UI dump
     lng: PLACEHOLDER_LNG,
     approximateLocation: true,
+    coordinatesApproximate: true,
     cuisine,
     priceRange,
     description: `${cleanName} in ${neighborhood}. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.`,
@@ -735,6 +741,8 @@ for (const rr of resyRewardsVenues) {
   const match = venuesByNormName.get(normalizeName(rr.name));
   if (match) {
     Object.assign(match, { address: rr.address, lat: rr.lat, lng: rr.lng, mapsUrl, resyRewards });
+    delete match.approximateLocation;
+    delete match.coordinatesApproximate;
     continue;
   }
   let id = rr.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -762,7 +770,10 @@ for (const rr of resyRewardsVenues) {
 // 7. Neighborhoods come from the city's 2020 Neighborhood Tabulation Area polygons
 // (data/geo). Every venue with real coordinates is re-derived, curated ones included.
 // Blackbird venues carry placeholder Midtown coordinates, so they keep their named chip.
-const PLACEHOLDER = (v) => v.approximateLocation === true || (v.lat === PLACEHOLDER_LAT && v.lng === PLACEHOLDER_LNG);
+const PLACEHOLDER = (v) =>
+  v.approximateLocation === true ||
+  v.coordinatesApproximate === true ||
+  (v.lat === PLACEHOLDER_LAT && v.lng === PLACEHOLDER_LNG);
 const unplaced = [];
 let outsideNyc = 0;
 const boroughConflicts = [];
