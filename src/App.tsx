@@ -763,7 +763,7 @@ export const App: React.FC = () => {
   }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
 
   const searchSuggestions = useMemo(() => {
-    return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, searchQuery, {
+    return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
       hiddenIdSet,
       getVenueReward: (venueId) => {
         const ranked = venueRankedStacks.get(venueId);
@@ -775,7 +775,7 @@ export const App: React.FC = () => {
         };
       },
     });
-  }, [searchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
+  }, [deferredSearchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {

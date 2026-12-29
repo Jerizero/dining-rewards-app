@@ -550,4 +550,55 @@ describe('storage recent searches helpers', () => {
     assert.deepEqual(afterRemove, ['SoHo']);
     assert.deepEqual(clearRecentSearches(), []);
   });
+
+  it('preserves in-memory searches when a prior setItem failed and a subsequent record or remove succeeds', () => {
+    const store = new Map<string, string>();
+    let failWrites = false;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem(key: string) {
+          return store.has(key) ? store.get(key)! : null;
+        },
+        setItem(key: string, value: string) {
+          if (failWrites) {
+            const err = new Error('Storage quota exceeded');
+            err.name = 'QuotaExceededError';
+            throw err;
+          }
+          store.set(key, value);
+        },
+        removeItem(key: string) {
+          store.delete(key);
+        },
+        clear() {
+          store.clear();
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    // Initial write 'A' succeeds.
+    const stateA = recordRecentSearch('A', []);
+    assert.deepEqual(stateA, ['A']);
+    assert.deepEqual(loadRecentSearches(), ['A']);
+
+    // Write 'B' fails: React state holds ['B', 'A'], localStorage still holds ['A'].
+    failWrites = true;
+    const stateBA = recordRecentSearch('B', stateA);
+    assert.deepEqual(stateBA, ['B', 'A']);
+    assert.deepEqual(loadRecentSearches(), ['A']);
+
+    // Storage recovers; recording 'C' must keep 'B' in both return value and localStorage.
+    failWrites = false;
+    const stateCBA = recordRecentSearch('C', stateBA);
+    assert.deepEqual(stateCBA, ['C', 'B', 'A']);
+    assert.deepEqual(loadRecentSearches(), ['C', 'B', 'A']);
+
+    // Simulate drift again: localStorage has ['A'], React state has ['B', 'A'].
+    store.set(RECENT_SEARCHES_KEY, JSON.stringify(['A']));
+    const afterRemoveA = removeRecentSearch('A', ['B', 'A']);
+    assert.deepEqual(afterRemoveA, ['B']);
+    assert.deepEqual(loadRecentSearches(), ['B']);
+  });
 });
