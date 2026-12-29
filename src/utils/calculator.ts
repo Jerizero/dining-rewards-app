@@ -1,7 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
-import { validateHttpUrl } from './nextActions';
 
 export interface WalletContext {
   activeCards: CardProfile[];
@@ -76,8 +75,7 @@ function buildVenueConflicts(
   hasSeated: boolean
 ): ProgramConflict[] {
   if (!hasInKind && !hasSeated) return [];
-  const hasSeatedBookingConflict =
-    hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
+  const hasSeatedBookingConflict = hasSeated && venue.seated?.bookingRequired === true;
 
   return PROGRAM_EXCLUSIVITY.filter(({ programs: [a, b] }) =>
     (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) ||
@@ -359,10 +357,6 @@ export function formatMarginLabel(stack: Recommendation, isLeader = true): strin
   return stack.isExactTie ? 'Tied with #1 (0pp)' : `${formatPercent(stack.marginVsNextPct)}pp vs #1`;
 }
 
-const TIE_BREAK_PRIORITY: Record<Recommendation['primaryPlatform'], number> = {
-  Seated: 0, Bilt: 1, 'Resy Rewards': 2, Blackbird: 3, 'Direct Card': 4, inKind: 5,
-};
-
 function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
   if (card.id === 'amex-gold') return 'Amex Gold';
@@ -576,6 +570,17 @@ export interface EvaluatedCard {
   isBiltRentDay: boolean;
 }
 
+const FLOAT_TIE_EPSILON = 1e-9;
+
+const PLATFORM_TIE_BREAK_ORDER: Record<Recommendation['primaryPlatform'], number> = {
+  Seated: 0,
+  'Resy Rewards': 1,
+  Bilt: 2,
+  Blackbird: 3,
+  'Direct Card': 4,
+  inKind: 5,
+};
+
 export function pickBestDiningCard(
   cards: CardProfile[],
   isRentDay: boolean,
@@ -584,11 +589,11 @@ export function pickBestDiningCard(
 ): EvaluatedCard | null {
   const normalizedCheck = normalizeCheckDollars(checkDollars);
   const activeCards = cards.filter((c) => c.enabled !== false);
-  const evaluatedCards: EvaluatedCard[] = activeCards.map((card) => {
+  const evaluatedCards = activeCards.map((card) => {
     const baseMult = clampMultiplier(card.diningMultiplier);
     const rentDayMult = card.rentDayMultiplier ? clampMultiplier(card.rentDayMultiplier) : undefined;
-    const hasRentDayBoost = Boolean(isRentDay && rentDayMult && rentDayMult > baseMult);
-    const bonusPoints = hasRentDayBoost
+    const isRentDayCapped = Boolean(isRentDay && rentDayMult && rentDayMult > baseMult);
+    const bonusPoints = isRentDayCapped
       ? Math.min((rentDayMult! - baseMult) * normalizedCheck, BILT_RENT_DAY_BONUS_CAP_POINTS)
       : 0;
     const totalPoints = baseMult * normalizedCheck + bonusPoints;
@@ -598,15 +603,29 @@ export function pickBestDiningCard(
     const exactPct = (exactDollars / normalizedCheck) * 100;
     const multiplier = roundPercent(effectiveMultiplier);
     const pct = roundPercent(exactPct);
-    const isBiltRentDay = isBiltPointsCard(card) && hasRentDayBoost;
-    return { card, multiplier, pct, exactPct, exactDollars, isBiltRentDay };
+    const isBiltRentDay = isBiltPointsCard(card) && isRentDayCapped;
+    return { card, multiplier, pct, exactPct, exactDollars, isBiltRentDay, isRentDayCapped };
   });
   evaluatedCards.sort((a, b) => {
     const dollarDiff = b.exactDollars - a.exactDollars;
-    if (Math.abs(dollarDiff) > 1e-9) return dollarDiff;
+    if (Math.abs(dollarDiff) > FLOAT_TIE_EPSILON) {
+      return dollarDiff;
+    }
+    if (a.isRentDayCapped !== b.isRentDayCapped) {
+      return a.isRentDayCapped ? 1 : -1;
+    }
     return b.multiplier - a.multiplier;
   });
-  return evaluatedCards[0] ?? null;
+  const best = evaluatedCards[0];
+  if (!best) return null;
+  return {
+    card: best.card,
+    multiplier: best.multiplier,
+    pct: best.pct,
+    exactPct: best.exactPct,
+    exactDollars: best.exactDollars,
+    isBiltRentDay: best.isBiltRentDay,
+  };
 }
 
 export function prepareWalletContext(
@@ -961,7 +980,9 @@ export function calculateRankedStacks(
         ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
         : bestCard
           ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
-          : `Buy discounted inKind credit (e.g. Costco / promos) to stack upfront savings`,
+          : taxAndTipShare > 0
+            ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
+            : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
     scoredCandidates.push({
       exactDollars,
@@ -1180,22 +1201,25 @@ export function calculateRankedStacks(
     });
   }
 
-  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
+  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card + Blackbird check-in)
   if (biltEligibleForScoring && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = biltIsProxy;
     const usingBilt = bestCardIsBilt;
     const totalPts = usingBilt ? roundPercent(basePts + bestCardMult) : basePts;
-    const exactDollars = biltDiningBonusDollars + bestDiningCardDollars;
+    const stackBlackbird = blackbirdFly > 0;
+    const exactDollars =
+      biltDiningBonusDollars + bestDiningCardDollars + (stackBlackbird ? flyDollars : 0);
     const rawVal = roundPercent((exactDollars / checkDollars) * 100);
     const proxyPrefix = isProxy ? '~' : '';
     const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const unverifiedTag = isProxy ? ' (unverified)' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const directive = !bestCard
-      ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}`
+      ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}${blackbirdSuffix}`
       : usingBilt
-        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}`
-        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}`;
+        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}${blackbirdSuffix}`
+        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}${blackbirdSuffix}`;
     const headline = usingBilt
       ? isRentDayWinner
         ? `Rent Day Peak: ${proxyPrefix}${totalPts}x Bilt Points${unverifiedTag}`
@@ -1220,9 +1244,15 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on ${formatCheckAmount(checkDollars)} check)`
+      );
+    }
     const breakdown: StackBreakdownLayer[] = [
       buildBiltBonusLayer('program'),
       ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     scoredCandidates.push({
       exactDollars,
@@ -1237,7 +1267,7 @@ export function calculateRankedStacks(
         breakdown,
         warnings: buildStackWarnings({
           usesRentDayBilt: isRentDayWinner,
-          programs: ['Bilt'],
+          programs: ['Bilt', ...(stackBlackbird ? ['Blackbird'] : [])],
           usesBiltPoints: true,
         }),
         conflicts,
@@ -1344,11 +1374,16 @@ export function calculateRankedStacks(
     ];
   }
 
-  // Sort candidates by exact USD payout descending; break exact ties deterministically in favor of card-linked platforms over inKind
+  // Sort candidates by exact USD payout descending, preferring card-linked platforms over inKind on exact ties
   scoredCandidates.sort((a, b) => {
     const dollarDiff = b.exactDollars - a.exactDollars;
-    if (Math.abs(dollarDiff) > 1e-9) return dollarDiff;
-    return TIE_BREAK_PRIORITY[a.rec.primaryPlatform] - TIE_BREAK_PRIORITY[b.rec.primaryPlatform];
+    if (Math.abs(dollarDiff) > FLOAT_TIE_EPSILON) {
+      return dollarDiff;
+    }
+    return (
+      PLATFORM_TIE_BREAK_ORDER[a.rec.primaryPlatform] -
+      PLATFORM_TIE_BREAK_ORDER[b.rec.primaryPlatform]
+    );
   });
   const candidates = scoredCandidates.map((entry) => entry.rec);
 
@@ -1366,7 +1401,6 @@ export function calculateRankedStacks(
         Math.abs(scoredCandidates[i].exactDollars - scoredCandidates[0].exactDollars) <= 1e-9;
     }
   }
-
   return candidates;
 }
 
