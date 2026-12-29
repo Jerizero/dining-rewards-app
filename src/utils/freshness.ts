@@ -138,7 +138,8 @@ export function formatAsOf(asOf: string | Date): string {
 export function evaluateVenueFreshness(
   venue: Venue,
   fallbackAsOf: string | Date,
-  now: Date = new Date()
+  now: Date = new Date(),
+  changedAt?: string | Date
 ): VenueFreshnessEvaluation {
   const nowMs = now.getTime();
   const fallbackMs = parseAsOfMs(fallbackAsOf);
@@ -243,7 +244,15 @@ export function evaluateVenueFreshness(
     }
   } else {
     const stale = freshness === 'muted' ? ' (may be stale - re-verify)' : '';
-    termsLine = `Reward terms as of ${formatAsOf(resolvedAsOf)}${stale}${src}`;
+    if (
+      changedAt !== undefined &&
+      resolvedAsOf === fallbackAsOf &&
+      new Date(changedAt).getTime() < new Date(resolvedAsOf).getTime()
+    ) {
+      termsLine = `Reward terms checked ${formatAsOf(resolvedAsOf)}, no changes since ${formatAsOf(changedAt)}${stale}${src}`;
+    } else {
+      termsLine = `Reward terms as of ${formatAsOf(resolvedAsOf)}${stale}${src}`;
+    }
   }
 
   return {
@@ -258,7 +267,8 @@ export function evaluateVenueFreshness(
 export function venueRewardTermsLine(
   venue: Venue,
   fallbackAsOf: string | Date,
-  now: Date = new Date()
+  now: Date = new Date(),
+  changedAt?: string | Date
 ): string {
-  return evaluateVenueFreshness(venue, fallbackAsOf, now).termsLine;
+  return evaluateVenueFreshness(venue, fallbackAsOf, now, changedAt).termsLine;
 }
