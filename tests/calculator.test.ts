@@ -38,6 +38,7 @@ import {
   normalizeSearchText,
   tokenizeSearchQuery,
   buildVenueSearchText,
+  createVenueSearchIndex,
   matchesSearchTokens,
   matchesVenueSearch,
   getVenueSearchRelevanceTier,
@@ -3990,6 +3991,29 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   }
 });
 
+test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
+  const index = createVenueSearchIndex();
+  assert.equal(index.size(), 0);
+
+  const searchWithLazyIndex = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    if (tokens.length === 0) return VENUES;
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v), tokens));
+  };
+
+  // Browse-only empty query does not populate the search index
+  assert.equal(searchWithLazyIndex('').length, VENUES.length);
+  assert.equal(searchWithLazyIndex('   ').length, VENUES.length);
+  assert.equal(index.size(), 0);
+
+  // First non-empty query populates index and preserves diacritic, aliased, and boundary semantics
+  const rezdoraMatches = searchWithLazyIndex('rezdora');
+  assert.equal(index.size(), VENUES.length);
+  assert.ok(rezdoraMatches.some((v) => v.name === 'Rezdôra'));
+  assert.ok(searchWithLazyIndex('olio e piu').some((v) => v.name === 'OLIO E PIÙ'));
+  assert.ok(searchWithLazyIndex('spygold hudson yards').some((v) => v.id === 'spygold'));
+});
+
 test('Bilt and Resy Rewards preserve one-decimal precision across 3x/6x/8x multipliers, stacks, Rent Day, and disabled fallbacks', () => {
   const byName = new Map(VENUES.map((v) => [v.name, v]));
   const biltOnlyWallet: CardProfile[] = [
@@ -4547,3 +4571,31 @@ test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict 
   };
   assert.deepEqual(detectVenueConflicts(staleSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
 });
+
+test('inKind recommendations omit Costco advice and disclose pre-tax F&B scope across active and empty wallets', () => {
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-copy-scope-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  const activeRec = calculateRankedStacks(inKindVenue, USER_CARDS, false)[0];
+  const emptyWalletRec = calculateRankedStacks(inKindVenue, [], false)[0];
+  const emptyZeroTaxTipRec = calculateRankedStacks(inKindVenue, [], false, DEFAULT_POINT_VALUATIONS, {
+    taxRate: 0,
+    tipPercent: 0,
+  })[0];
+
+  for (const rec of [activeRec, emptyWalletRec, emptyZeroTaxTipRec]) {
+    const copy = [rec.directive, ...rec.details].join(' ');
+    assert.doesNotMatch(copy, /Costco/i);
+    assert.match(copy, /pre-tax food & beverage/i);
+  }
+
+  assert.equal(emptyWalletRec.recommendedCard, 'None');
+  assert.match(emptyWalletRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.match(emptyWalletRec.details[1], /tax \+ 20% tip/i);
+  assert.match(emptyZeroTaxTipRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.doesNotMatch(emptyZeroTaxTipRec.details[1], /0% tip/i);
+});
+
