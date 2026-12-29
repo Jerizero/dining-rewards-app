@@ -8,7 +8,9 @@ import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import { ImproveModal } from '../src/components/ImproveModal';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { WalletModal } from '../src/components/WalletModal';
+import { LiveRegionAnnouncer } from '../src/components/LiveRegionAnnouncer';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
+import { LiveAnnouncement, useLiveAnnouncer } from '../src/hooks/useLiveAnnouncer';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 
@@ -1169,6 +1171,248 @@ describe('Fallback focus restoration and persistent live regions', () => {
         'clicking Back to feed closes HiddenPlacesModal'
       );
       assert.notEqual(document.activeElement, document.body, 'closing via Back to feed never drops focus to body');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('makes VenueDetailModal scrollable body keyboard focusable with region semantics, inset focus ring, Tab-trap inclusion, and Escape restoration', async () => {
+    const venueWithBooking = VENUES.find((v) => Boolean(v.bookingUrl)) ?? VENUES[0];
+
+    function Harness() {
+      const [isOpen, setIsOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" data-open-venue onClick={() => setIsOpen(true)}>
+            Open venue details
+          </button>
+          <VenueDetailModal
+            venue={isOpen ? venueWithBooking : null}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            onClose={() => setIsOpen(false)}
+          />
+        </div>
+      );
+    }
+
+    const originalRaf = window.requestAnimationFrame;
+    let rafCallback: FrameRequestCallback | null = null;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafCallback = cb;
+      return 1;
+    }) as typeof window.requestAnimationFrame;
+
+    const view = mount(<Harness />);
+    await view.render();
+
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>('button[data-open-venue]')!;
+      trigger.focus();
+
+      await act(async () => {
+        trigger.click();
+      });
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      assert.ok(dialog, 'VenueDetailModal opens');
+
+      const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close details"]')!;
+      const headerLinks = Array.from(dialog.querySelectorAll<HTMLAnchorElement>('a'));
+      const directionsLink = headerLinks.find(
+        (a) => a.getAttribute('aria-label') === `Directions to ${venueWithBooking.name}`
+      )!;
+      const bookLink = headerLinks.find(
+        (a) => a.getAttribute('aria-label') === `Book ${venueWithBooking.name}`
+      );
+      const scrollRegion = dialog.querySelector<HTMLDivElement>('div[role="region"]')!;
+
+      assert.ok(closeBtn, 'Close details button renders');
+      assert.ok(directionsLink, 'Directions header link renders');
+      assert.ok(scrollRegion, 'scrollable body renders with role="region"');
+      assert.equal(
+        scrollRegion.getAttribute('aria-label'),
+        `${venueWithBooking.name} reward details`,
+        'scrollable body has venue-specific aria-label'
+      );
+      assert.equal(scrollRegion.getAttribute('tabindex'), '0', 'scrollable body has tabIndex={0}');
+      assert.equal(scrollRegion.tabIndex, 0, 'scrollable body tabIndex property is 0');
+      assert.ok(scrollRegion.classList.contains('overflow-y-auto'), 'scrollable body keeps overflow-y-auto');
+      assert.ok(scrollRegion.classList.contains('focus-visible:outline-hidden'), 'scrollable body sets focus-visible:outline-hidden');
+      assert.ok(scrollRegion.classList.contains('focus-visible:ring-2'), 'scrollable body sets focus-visible:ring-2');
+      assert.ok(scrollRegion.classList.contains('focus-visible:ring-inset'), 'scrollable body sets focus-visible:ring-inset');
+      assert.ok(scrollRegion.classList.contains('focus-visible:ring-emerald-400'), 'scrollable body sets focus-visible:ring-emerald-400');
+
+      // Initial focus still lands on Close details
+      assert.ok(rafCallback, 'useDialogA11y scheduled initial focus animation frame');
+      await act(async () => {
+        rafCallback!(0);
+      });
+      assert.equal(document.activeElement, closeBtn, 'initial focus lands on Close details');
+
+      // Verify focusable DOM order includes header links, close button, and scroll region
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      const expectedOrder: HTMLElement[] = bookLink
+        ? [directionsLink, bookLink, closeBtn, scrollRegion]
+        : [directionsLink, closeBtn, scrollRegion];
+      assert.deepEqual(
+        focusables,
+        expectedOrder,
+        'Tab order cycles through header links, Close details, and scrollable reward details region'
+      );
+
+      // Shift+Tab from first focusable (Directions) wraps to scroll region
+      directionsLink.focus();
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      });
+      assert.equal(
+        document.activeElement,
+        scrollRegion,
+        'Shift+Tab from Directions link wraps focus to the scrollable body region'
+      );
+
+      // Tab from scroll region (last focusable) wraps back to Directions
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      assert.equal(
+        document.activeElement,
+        directionsLink,
+        'Tab from scrollable body region wraps focus back to Directions link'
+      );
+
+      // Escape while focused on the scroll region closes the modal and restores trigger focus
+      scrollRegion.focus();
+      assert.equal(document.activeElement, scrollRegion, 'scroll region can receive programmatic focus');
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.querySelector('[role="dialog"]'), null, 'Escape closes VenueDetailModal from scroll region');
+      assert.equal(document.activeElement, trigger, 'Escape restores focus to the trigger button');
+    } finally {
+      window.requestAnimationFrame = originalRaf;
+      await view.unmount();
+    }
+  });
+});
+
+describe('useLiveAnnouncer and LiveRegionAnnouncer', () => {
+  it('mounts a persistent sr-only polite region, replaces the span on repeated identical messages, preserves seq on clear without extra commits, and keeps stable callbacks', async () => {
+    let latestAnnouncement: LiveAnnouncement = { text: '', seq: 0 };
+    let announceFn: ((text: string) => void) | null = null;
+    let clearFn: (() => void) | null = null;
+    let commitCount = 0;
+    const seenAnnounceRefs: Array<(text: string) => void> = [];
+    const seenClearRefs: Array<() => void> = [];
+
+    function Harness({ tick }: { tick: number }) {
+      const { announcement, announce, clear } = useLiveAnnouncer();
+      latestAnnouncement = announcement;
+      announceFn = announce;
+      clearFn = clear;
+      seenAnnounceRefs.push(announce);
+      seenClearRefs.push(clear);
+
+      React.useEffect(() => {
+        commitCount += 1;
+      });
+
+      return (
+        <div data-tick={tick}>
+          <LiveRegionAnnouncer announcement={announcement} />
+        </div>
+      );
+    }
+
+    const view = mount(<Harness tick={0} />);
+    await view.render();
+
+    try {
+      const region = view.container.querySelector<HTMLDivElement>(
+        'div.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+      );
+      assert.ok(region, 'LiveRegionAnnouncer mounts persistent sr-only polite status container');
+      assert.equal(region.querySelector('span'), null, 'renders no span when announcement text is empty');
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 0 });
+      assert.equal(commitCount, 1);
+
+      // Calling clear() when already empty should not commit an extra render or alter seq
+      const initialAnnouncementRef = latestAnnouncement;
+      await act(async () => {
+        clearFn!();
+      });
+      assert.equal(commitCount, 1, 'clear() on already-empty state does not commit an extra render');
+      assert.strictEqual(latestAnnouncement, initialAnnouncementRef, 'empty clear() preserves state object reference');
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 0 });
+
+      // First announcement mounts a keyed span with seq 1
+      await act(async () => {
+        announceFn!('Restored Joe\'s Pizza to feed');
+      });
+      const firstSpan = region.querySelector('span');
+      assert.ok(firstSpan, 'announce() renders a span inside the live region');
+      assert.equal(firstSpan.textContent, 'Restored Joe\'s Pizza to feed');
+      assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 1 });
+
+      // Repeated identical announcement increments seq and replaces the span DOM node
+      await act(async () => {
+        announceFn!('Restored Joe\'s Pizza to feed');
+      });
+      const secondSpan = region.querySelector('span');
+      assert.ok(secondSpan, 'repeated announce() renders a span');
+      assert.equal(secondSpan.textContent, 'Restored Joe\'s Pizza to feed');
+      assert.notEqual(
+        secondSpan,
+        firstSpan,
+        'repeated identical announcement mounts a new keyed span node'
+      );
+      assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 2 });
+
+      // Clearing text removes the span while preserving monotonic seq
+      await act(async () => {
+        clearFn!();
+      });
+      assert.equal(region.querySelector('span'), null, 'clear() removes span from the live region');
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 2 });
+
+      // Calling clear() a second time while empty is a no-op (no extra commit, same state ref, seq preserved)
+      const commitCountAfterClear = commitCount;
+      const clearedAnnouncementRef = latestAnnouncement;
+      await act(async () => {
+        clearFn!();
+      });
+      assert.equal(
+        commitCount,
+        commitCountAfterClear,
+        'repeated clear() on empty text does not commit an extra render'
+      );
+      assert.strictEqual(
+        latestAnnouncement,
+        clearedAnnouncementRef,
+        'repeated clear() on empty text returns the previous state object unchanged'
+      );
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 2 });
+
+      // Subsequent announcement continues monotonic seq after clear
+      await act(async () => {
+        announceFn!('Restored Joe\'s Pizza to feed');
+      });
+      assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 3 });
+
+      // Parent re-render does not change callback identities
+      await view.render(<Harness tick={1} />);
+      assert.ok(seenAnnounceRefs.length >= 4, 'recorded callback references across multiple renders');
+      for (const fn of seenAnnounceRefs) {
+        assert.strictEqual(fn, seenAnnounceRefs[0], 'announce callback keeps a stable reference');
+      }
+      for (const fn of seenClearRefs) {
+        assert.strictEqual(fn, seenClearRefs[0], 'clear callback keeps a stable reference');
+      }
     } finally {
       await view.unmount();
     }
