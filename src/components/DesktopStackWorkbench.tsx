@@ -27,7 +27,9 @@ export interface DesktopStackWorkbenchProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   isOpen?: boolean;
@@ -41,7 +43,9 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   isOpen: providedIsOpen,
@@ -84,7 +88,13 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
+      : calculateRankedStacks(venue, userCards, isRentDay, {
+          asOf,
+          now,
+          valuations,
+          includeUnverifiedBilt,
+          tipPercent,
+        });
 
   const winner = rankedStacks[0];
   const runnerUp = rankedStacks.length >= 2 ? rankedStacks[1] : undefined;
