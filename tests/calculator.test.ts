@@ -14,6 +14,7 @@ import {
   formatDistance,
   calculateBestStack,
   calculateRankedStacks,
+  pickBestDiningCard,
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
@@ -3426,6 +3427,260 @@ test('getPointCpp and calculateRankedStacks resolve all five canonical pointType
   assert.equal(resyStack.primaryPlatform, 'Resy Rewards');
   assert.match(resyStack.headline, /8x Amex MR via Resy Rewards/);
   assert.equal(resyStack.rawPercentValue, 14.2); // 4x F&B (6.2%) + 4x total (8%)
+});
+
+test('pickBestDiningCard sorts by exact unrounded yield on near-ties and handles IEEE-754 equality', () => {
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const csr: CardProfile = {
+    id: 'csr',
+    name: 'Chase Sapphire Reserve',
+    diningMultiplier: 3,
+    pointType: 'Chase UR',
+    enabled: true,
+  };
+  const ventureX: CardProfile = {
+    id: 'venture-x',
+    name: 'Capital One Venture X',
+    diningMultiplier: 2,
+    pointType: 'CapOne Miles',
+    enabled: true,
+  };
+
+  // Near-tie: Amex Gold 4x * 1.37 = 5.48% vs CSR 3x * 1.84 = 5.52% (both round to 5.5%)
+  const goldVsCsrValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Amex MR': 1.37,
+    'Chase UR': 1.84,
+  };
+  const csrWinnerA = pickBestDiningCard([amexGold, csr], false, goldVsCsrValuations);
+  const csrWinnerB = pickBestDiningCard([csr, amexGold], false, goldVsCsrValuations);
+  assert.equal(csrWinnerA?.card.id, 'csr');
+  assert.equal(csrWinnerB?.card.id, 'csr');
+  assert.equal(csrWinnerA?.pct, 5.5);
+
+  // Near-tie: CSR 3x * 1.82 = 5.46% vs CapOne Venture X 2x * 2.77 = 5.54% (both round to 5.5%)
+  const csrVsVentureValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Chase UR': 1.82,
+    'CapOne Miles': 2.77,
+  };
+  const vxWinnerA = pickBestDiningCard([csr, ventureX], false, csrVsVentureValuations);
+  const vxWinnerB = pickBestDiningCard([ventureX, csr], false, csrVsVentureValuations);
+  assert.equal(vxWinnerA?.card.id, 'venture-x');
+  assert.equal(vxWinnerB?.card.id, 'venture-x');
+  assert.equal(vxWinnerA?.pct, 5.5);
+
+  // IEEE-754 floating-point equality: 3 * 1.4 = 4.199999999999999 vs 2 * 2.1 = 4.2
+  // Within FLOAT_TIE_EPSILON, both uncapped -> higher multiplier (CSR 3x) wins regardless of input order
+  const floatTieValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Chase UR': 1.4,
+    'CapOne Miles': 2.1,
+  };
+  const floatTieA = pickBestDiningCard([csr, ventureX], false, floatTieValuations);
+  const floatTieB = pickBestDiningCard([ventureX, csr], false, floatTieValuations);
+  assert.equal(floatTieA?.card.id, 'csr');
+  assert.equal(floatTieB?.card.id, 'csr');
+  assert.equal(floatTieA?.pct, 4.2);
+});
+
+test('pickBestDiningCard prefers uncapped cards over Rent Day capped cards on exact ties and handles empty/disabled wallets', () => {
+  const bilt: CardProfile = {
+    id: 'bilt',
+    name: 'Bilt Mastercard',
+    diningMultiplier: 3,
+    rentDayMultiplier: 6,
+    pointType: 'Bilt Points',
+    enabled: true,
+  };
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const csr: CardProfile = {
+    id: 'csr',
+    name: 'Chase Sapphire Reserve',
+    diningMultiplier: 3,
+    pointType: 'Chase UR',
+    enabled: true,
+  };
+
+  // Exact Rent Day tie: capped Bilt 6x * 1.0 = 6.00% vs uncapped Amex Gold 4x * 1.5 = 6.00%
+  const exactRentDayTieValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Bilt Points': 1.0,
+    'Amex MR': 1.5,
+  };
+  const rentDayA = pickBestDiningCard([bilt, amexGold], true, exactRentDayTieValuations);
+  const rentDayB = pickBestDiningCard([amexGold, bilt], true, exactRentDayTieValuations);
+  assert.equal(rentDayA?.card.id, 'amex-gold');
+  assert.equal(rentDayB?.card.id, 'amex-gold');
+  assert.equal(rentDayA?.pct, 6);
+  assert.equal(rentDayA?.isBiltRentDay, false);
+
+  const stackOnTie = calculateBestStack(baseVenue, [bilt, amexGold], true, exactRentDayTieValuations);
+  assert.equal(stackOnTie.recommendedCard, 'American Express Gold');
+  assert.equal(stackOnTie.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // Same cap status (both uncapped on non-Rent Day) exact tie: Amex Gold 4x * 1.5 = 6.0% vs CSR 3x * 2.0 = 6.0% -> higher multiplier wins
+  const uncappedTie = pickBestDiningCard([csr, amexGold], false, {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Amex MR': 1.5,
+    'Chase UR': 2.0,
+  });
+  assert.equal(uncappedTie?.card.id, 'amex-gold');
+
+  // Disabled card fallback: disabling Amex Gold lets Bilt Rent Day win
+  const disabledGold = pickBestDiningCard(
+    [bilt, { ...amexGold, enabled: false }],
+    true,
+    exactRentDayTieValuations
+  );
+  assert.equal(disabledGold?.card.id, 'bilt');
+  assert.equal(disabledGold?.isBiltRentDay, true);
+
+  // Empty wallet and all-disabled wallet return null
+  assert.equal(pickBestDiningCard([], false), null);
+  assert.equal(
+    pickBestDiningCard(
+      [
+        { ...bilt, enabled: false },
+        { ...amexGold, enabled: false },
+      ],
+      true
+    ),
+    null
+  );
+});
+
+test('calculateRankedStacks breaks exact platform ties deterministically in favor of card-linked platforms over inKind', () => {
+  const wallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+
+  // inKind (23% F&B + 8% card on tax+tip = 19.6%) vs Seated (15% F&B + 8% card = 19.6%) -> Seated wins
+  const inKindVsSeated = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 23 },
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsSeated.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Seated', 19.6],
+      ['inKind', 19.6],
+    ]
+  );
+
+  // inKind (16% F&B + 8% card on tax+tip = 14.2%) vs Resy Rewards (+4x MR F&B + 4x MR @ 2.0c = 14.2%) -> Resy Rewards wins
+  const inKindVsResy = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 16 },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsResy.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Resy Rewards', 14.2],
+      ['inKind', 14.2],
+    ]
+  );
+
+  // inKind (19.6% F&B + 8% card on tax+tip = 17%) vs Bilt (5x @ 1.8c = 9%, + 8% = 17%) -> Bilt wins
+  const inKindVsBilt = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 19.6 },
+      bilt: { available: true, verified: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsBilt.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Bilt', 17],
+      ['inKind', 17],
+    ]
+  );
+
+  // inKind (13% F&B + 8% card on tax+tip = 11.9%) vs Blackbird (500 $FLY = 3.9% normalized, + 8% = 11.9%) -> Blackbird wins
+  const inKindVsBlackbird = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 13 },
+      blackbird: { available: true, flyEarn: 500 },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsBlackbird.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Blackbird', 11.9],
+      ['inKind', 11.9],
+    ]
+  );
+
+  // Resy Rewards (4x MR F&B + 4x MR @ 1.0c + 3.9% Blackbird check-in = 11%) vs Blackbird (4x UR @ 1.78c = 7.1% + 3.9% = 11%) -> Resy Rewards wins
+  const resyVsBlackbird = calculateRankedStacks(
+    {
+      ...baseVenue,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      blackbird: { available: true, flyEarn: 500 },
+    },
+    [
+      ...wallet,
+      { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 4, pointType: 'Chase UR', enabled: true },
+    ],
+    false,
+    {
+      ...DEFAULT_POINT_VALUATIONS,
+      'Amex MR': 1.0,
+      'Chase UR': 1.78,
+    }
+  );
+  assert.deepEqual(
+    resyVsBlackbird.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Resy Rewards', 11],
+      ['Blackbird', 11],
+    ]
+  );
+
+  // Disabled platforms fall back to Direct Card
+  const disabledPlatforms = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: false, bonusPercentage: 20 },
+      seated: { available: false, rewardPercentage: 20, bookingRequired: false },
+      bilt: { available: false, baseMultiplier: 5, isNeighborhoodPartner: true },
+      resyRewards: { available: false, bonusMultiplier: 4 },
+      blackbird: { available: false, flyEarn: 500 },
+    },
+    wallet,
+    false
+  );
+  assert.equal(disabledPlatforms.length, 1);
+  assert.equal(disabledPlatforms[0].primaryPlatform, 'Direct Card');
+  assert.equal(disabledPlatforms[0].rawPercentValue, 8);
 });
 
 test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {
