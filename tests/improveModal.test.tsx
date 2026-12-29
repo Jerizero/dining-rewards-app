@@ -3,6 +3,7 @@ import './venueUi.test';
 import './filterFocusSuite.test';
 import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
+import './stickyLocationNoticeAndBackToTop.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './storage.test';
@@ -1138,7 +1139,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      const notice = container.querySelector('main div[role="status"]');
+      const notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice, 'location notice banner renders after denied geolocation');
       assert.ok(notice.textContent?.includes('Location is off'), 'notice shows location-off copy');
 
@@ -1154,7 +1155,7 @@ describe('Location notice dismiss control and retry guard', () => {
         dismissBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner is dismissed on click');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'banner is dismissed on click');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by highest reward'),
         'sort order remains intact after dismissing banner'
@@ -1167,7 +1168,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner stays hidden after granted lookup');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'banner stays hidden after granted lookup');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'granted lookup after dismiss switches to proximity sort'
@@ -1215,7 +1216,7 @@ describe('Location notice dismiss control and retry guard', () => {
       assert.equal(callCount, 1);
 
       const getTryAgain = () =>
-        Array.from(container.querySelectorAll('main div[role="status"] button')).find(
+        Array.from(container.querySelectorAll('[data-sticky-chrome] div[role="status"] button')).find(
           (btn) => btn.textContent?.trim() === 'Try again'
         ) as HTMLButtonElement | undefined;
 
@@ -1249,7 +1250,7 @@ describe('Location notice dismiss control and retry guard', () => {
         pending[0].err({ code: 3, PERMISSION_DENIED: 1 });
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'stale error does not reopen location notice');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'stale error does not reopen location notice');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'proximity sort stays active after granted retry'
@@ -1741,6 +1742,115 @@ describe('Cross-tab view state sync', () => {
       await act(async () => { rentBtn.click(); });
       assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
     } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+  });
+
+  it('WalletModal tip presets and numeric input commit on Enter/blur, revert on Escape, and trigger live recalculation and cross-tab sync in App', async () => {
+    localStorage.clear();
+    const updates: number[] = [];
+    let closedCount = 0;
+    const noop = () => {};
+    function TipHarness() {
+      const [tip, setTip] = useState(20);
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => { closedCount += 1; }}
+          cards={USER_CARDS}
+          valuations={DEFAULT_POINT_VALUATIONS}
+          tipPercent={tip}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={noop}
+          onUpdateTipPercent={(next) => { updates.push(next); setTip(next); }}
+        />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<TipHarness />));
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+
+      const tipInput = document.getElementById('tip-percent-input') as HTMLInputElement;
+      assert.ok(tipInput, 'tip percent input renders under Point Values tab');
+      assert.equal(tipInput.value, '20');
+      assert.match(container.textContent || '', /8\.875% NYC sales tax \+ 20% tip/);
+
+      // Preset button click updates tip immediately
+      const preset15 = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === '15%') as HTMLButtonElement;
+      assert.ok(preset15, '15% preset button renders');
+      await act(async () => preset15.click());
+      assert.equal(updates[0], 15);
+      assert.equal(tipInput.value, '15');
+      assert.equal(preset15.getAttribute('aria-pressed'), 'true');
+
+      const setTipVal = (val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(tipInput, val);
+        tipInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+
+      // Typing a draft and pressing Escape reverts draft without closing the modal
+      await act(async () => setTipVal('33'));
+      assert.equal(tipInput.value, '33');
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(tipInput.value, '15');
+      assert.equal(closedCount, 0, 'Escape while reverting tip draft must not close WalletModal');
+
+      // Typing a valid value and pressing Enter commits
+      await act(async () => setTipVal('22.5'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(updates[1], 22.5);
+      assert.equal(tipInput.value, '22.5');
+
+      // Typing an out-of-range value and blurring clamps to 50
+      await act(async () => setTipVal('90'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      });
+      assert.equal(updates[2], 50);
+      assert.equal(tipInput.value, '50');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    // Integration check in App: changing tip preset in WalletModal recalculates live and persists/syncs via TIP_PERCENT_KEY
+    const appContainer = document.createElement('div');
+    document.body.appendChild(appContainer);
+    const appRoot = createRoot(appContainer);
+    try {
+      await act(async () => appRoot.render(<App />));
+      const walletBtn = Array.from(appContainer.querySelectorAll('header button')).find((b) =>
+        /Wallet/i.test(b.textContent || b.getAttribute('aria-label') || '')
+      ) as HTMLButtonElement;
+      assert.ok(walletBtn, 'header Wallet button renders');
+      await act(async () => walletBtn.click());
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+
+      const preset25 = Array.from(appContainer.querySelectorAll('button')).find((b) => b.textContent?.trim() === '25%') as HTMLButtonElement;
+      assert.ok(preset25, '25% tip preset renders in App WalletModal');
+      await act(async () => preset25.click());
+      assert.equal(localStorage.getItem('dining_arbitrage_tip_percent_v1'), '25');
+
+      // Simulate another tab changing tip to 15%
+      localStorage.setItem('dining_arbitrage_tip_percent_v1', '15');
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: 'dining_arbitrage_tip_percent_v1' }));
+      });
+      const syncedInput = document.getElementById('tip-percent-input') as HTMLInputElement;
+      assert.equal(syncedInput.value, '15');
+    } finally {
+      localStorage.clear();
+      await act(async () => appRoot.unmount());
+      appContainer.remove();
+    }
   });
 });
 
