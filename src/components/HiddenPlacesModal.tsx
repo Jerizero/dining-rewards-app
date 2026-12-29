@@ -2,6 +2,8 @@ import React, { RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Eye, RotateCcw, MapPin } from 'lucide-react';
 import { Venue } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useLiveAnnouncer } from '../hooks/useLiveAnnouncer';
+import { LiveRegionAnnouncer } from './LiveRegionAnnouncer';
 
 interface HiddenPlacesModalProps {
   isOpen: boolean;
@@ -25,10 +27,11 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const unhideButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
-    text: '',
-    seq: 0,
-  });
+  const {
+    announcement: statusAnnouncement,
+    announce: announceStatus,
+    clear: clearStatus,
+  } = useLiveAnnouncer();
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
   const { backdropProps } = useDialogA11y({
@@ -41,10 +44,10 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
-      setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+      clearStatus();
       setPendingFocusIndex(null);
     }
-  }, [isOpen]);
+  }, [isOpen, clearStatus]);
 
   const { matchingVenues, otherHiddenVenues, orderedVenues } = useMemo(() => {
     if (!matchingIds || matchingIds.length === 0) {
@@ -96,10 +99,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
 
   const handleUnhideClick = (venue: Venue, index: number) => {
     setPendingFocusIndex(index);
-    setStatusAnnouncement((prev) => ({
-      text: `Restored ${venue.name} to feed`,
-      seq: prev.seq + 1,
-    }));
+    announceStatus(`Restored ${venue.name} to feed`);
     onUnhide(venue.id);
   };
 
@@ -162,11 +162,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         tabIndex={-1}
         className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
       >
-        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {statusAnnouncement.text ? (
-            <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
-          ) : null}
-        </div>
+        <LiveRegionAnnouncer announcement={statusAnnouncement} />
 
         {/* Header */}
         <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
