@@ -1104,5 +1104,50 @@ describe('VenueCard', () => {
         await rendered.unmount();
       }
     }
+
+    // 6. Custom valuations (Bilt Points = 2.0cpp -> crossover at $1,000 total bill / $775 check):
+    //    At $800 check, Gold wins and displays $775 check threshold (not hardcoded $537).
+    const customValuations = {
+      'Amex MR': 2.0,
+      'Chase UR': 2.0,
+      'Bilt Points': 2.0,
+      'CapOne Miles': 1.8,
+      'Cash Back': 1.0,
+    };
+    const directCustomVal = await renderVenueCard({
+      venue: directVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 800,
+      valuations: customValuations,
+      now: activeRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directCustomVal.container.textContent || '';
+      assert.match(text, /Amex Gold beats capped Bilt above \$775 check/);
+      assert.doesNotMatch(text, /above \$537/);
+    } finally {
+      await directCustomVal.unmount();
+    }
+
+    // 7. Amex Gold disabled -> Chase Sapphire Reserve wins at $2,500 check and shows its own name & threshold.
+    const noAmexWallet: CardProfile[] = defaultWallet.map((c) =>
+      c.id === 'amex-gold' ? { ...c, enabled: false } : c
+    );
+    const directCsr = await renderVenueCard({
+      venue: directVenue,
+      userCards: noAmexWallet,
+      isRentDay: true,
+      checkDollars: 2500,
+      now: activeRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directCsr.container.textContent || '';
+      assert.match(text, /Chase Sapphire beats capped Bilt above \$2327 check/);
+    } finally {
+      await directCsr.unmount();
+    }
   });
 });

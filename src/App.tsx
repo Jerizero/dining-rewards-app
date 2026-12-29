@@ -1174,7 +1174,7 @@ export const App: React.FC = () => {
               <span>
                 <strong className="text-zinc-200">{formatCheckAmount(checkDollars)}</strong> check
               </span>
-              {isRentDay && (
+              {isRentDay && canUseRentDay && (
                 <>
                   <span aria-hidden="true">·</span>
                   <strong className="text-amber-300">Rent Day</strong>

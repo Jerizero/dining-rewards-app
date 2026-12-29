@@ -3118,6 +3118,55 @@ test('check-size storage persists valid numbers, rejects junk, and tolerates sto
   }
 });
 
+import { getRentDayCrossoverInfo } from '../src/utils/calculator';
+
+test('inKind Rent Day cap evaluates tax+tip card leg separately from full-bill Direct Card spend', () => {
+  const activeRentDay = new Date('2026-12-01T17:00:00Z');
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  // At $600 F&B check (8.875% tax + 20% tip -> $773.25 total bill, $173.25 tax+tip):
+  // Direct Card charges $773.25 (> $692.31 crossover) so Amex Gold wins,
+  // while inKind only charges $173.25 tax+tip (< $333.33 cap) so Bilt Mastercard keeps full 6x (10.8%).
+  const direct600 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 600, now: activeRentDay });
+  assert.equal(direct600.recommendedCard, 'American Express Gold');
+
+  const inKind600 = calculateBestStack(inKindVenue, USER_CARDS, true, { checkDollars: 600, now: activeRentDay });
+  assert.equal(inKind600.primaryPlatform, 'inKind');
+  assert.equal(inKind600.recommendedCard, 'Bilt Mastercard');
+  assert.equal(inKind600.rawPercentValue, 17.9);
+  assert.equal(inKind600.estimatedDollars, 138.71);
+});
+
+test('getRentDayCrossoverInfo adapts to custom valuations, non-Amex winners, and expired Rent Day', () => {
+  const activeRentDay = new Date('2026-12-01T17:00:00Z');
+  const expiredRentDay = new Date('2027-01-02T17:00:00Z');
+  const amexGold = USER_CARDS.find((c) => c.id === 'amex-gold')!;
+  const csr = USER_CARDS.find((c) => c.id === 'csr')!;
+
+  const def = getRentDayCrossoverInfo(amexGold, USER_CARDS, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, activeRentDay);
+  assert.ok(def);
+  assert.equal(def.winnerShortName, 'Amex Gold');
+  assert.equal(def.checkDollars, 537);
+
+  // Custom valuation: Bilt Points = 2.0cpp -> base 6%, bonus $20 -> $1,000 total bill -> $775 F&B check
+  const bilt2cpp = { ...DEFAULT_POINT_VALUATIONS, 'Bilt Points': 2.0 };
+  const custom = getRentDayCrossoverInfo(amexGold, USER_CARDS, true, bilt2cpp, 0.08875, 20, activeRentDay);
+  assert.ok(custom);
+  assert.equal(custom.checkDollars, 775);
+
+  // Amex Gold disabled -> Chase Sapphire Reserve (6%) beats Bilt base (5.4%) above $3,000 total bill ($2,327 check)
+  const noAmex = USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
+  const csrCross = getRentDayCrossoverInfo(csr, noAmex, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, activeRentDay);
+  assert.ok(csrCross);
+  assert.equal(csrCross.winnerShortName, 'Chase Sapphire');
+  assert.equal(csrCross.checkDollars, 2327);
+
+  // Expired Rent Day returns null
+  assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, expiredRentDay), null);
+});
+
 test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholders', () => {
   const daily = [0, 1, 2, 3, 4, 5, 6];
   assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11, closeHour: 23 }] }), true);

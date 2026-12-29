@@ -29,12 +29,12 @@ import {
   formatStackEquation,
   formatMarginLabel,
   formatRewardBadge,
+  getRentDayCrossoverInfo,
   isVerifiedBilt,
   clampTipPercent,
   DEFAULT_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
   REFERENCE_CHECK_DOLLARS,
-  RENT_DAY_CROSSOVER_DOLLARS,
 } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
@@ -199,19 +199,24 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const showBiltRentDay = Boolean(
     usingWinningBiltCard && isRentDayBoosted(winningCard, isRentDay, now)
   );
-  const hasBoostedBiltRentDayCard = activeCards.some(
-    (c) => isBiltPointsCard(c) && isRentDayBoosted(c, isRentDay, now)
-  );
   const resolvedTipPercent = clampTipPercent(tipPercent);
   const billMultiplier = 1 + NYC_SALES_TAX_RATE + resolvedTipPercent / 100;
   const effectiveTotalBillDollars =
     (stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS) * billMultiplier;
-  const rentDayCrossoverCheckDollars = Math.floor(RENT_DAY_CROSSOVER_DOLLARS / billMultiplier);
+  const rentDayCrossover =
+    stack.primaryPlatform === 'Direct Card'
+      ? getRentDayCrossoverInfo(
+          winningCard,
+          activeCards,
+          isRentDay,
+          valuations,
+          NYC_SALES_TAX_RATE,
+          tipPercent,
+          now
+        )
+      : null;
   const showRentDayCrossoverNote = Boolean(
-    hasBoostedBiltRentDayCard &&
-      stack.primaryPlatform === 'Direct Card' &&
-      effectiveTotalBillDollars >= RENT_DAY_CROSSOVER_DOLLARS &&
-      stack.recommendedCard === 'American Express Gold'
+    rentDayCrossover && effectiveTotalBillDollars >= rentDayCrossover.totalBillDollars - 1e-9
   );
   // Hide synthetic boilerplate descriptions and clean truncated Seated copy.
   const editorialDesc = sanitizeVenueDescription(venue.description);
@@ -266,11 +271,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 >
                   {formatRewardBadge(stack)}
                 </span>
-                {showRentDayCrossoverNote && (
+                {showRentDayCrossoverNote && rentDayCrossover && (
                   <>
                     {' '}
                     <span className="text-[11px] font-medium text-amber-300/90 leading-tight">
-                      Amex Gold beats capped Bilt above ${rentDayCrossoverCheckDollars} check
+                      {rentDayCrossover.winnerShortName} beats capped Bilt above ${rentDayCrossover.checkDollars} check
                     </span>
                   </>
                 )}

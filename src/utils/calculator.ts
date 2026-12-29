@@ -570,6 +570,62 @@ export function formatRewardBadge(stack: Recommendation): string {
     ? `${dollars} (${stack.effectiveValue})`
     : `${dollars} · ${stack.effectiveValue}`;
 }
+export interface RentDayCrossoverInfo {
+  winnerShortName: string;
+  totalBillDollars: number;
+  checkDollars: number;
+}
+
+export function getRentDayCrossoverInfo(
+  winningCard: CardProfile | undefined,
+  cards: CardProfile[],
+  isRentDay: boolean,
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  taxRate: number = NYC_SALES_TAX_RATE,
+  tipPercent: number = DEFAULT_TIP_PERCENT,
+  at?: Date
+): RentDayCrossoverInfo | null {
+  if (!winningCard || isBiltPointsCard(winningCard) || !isRentDay) return null;
+  const activeCards = cards.filter((c) => c.enabled !== false);
+  const boostedBiltCards = activeCards.filter(
+    (c) =>
+      isBiltPointsCard(c) &&
+      isRentDayBoosted(c, isRentDay, at) &&
+      c.rentDayMultiplier !== undefined &&
+      clampMultiplier(c.rentDayMultiplier) > clampMultiplier(c.diningMultiplier)
+  );
+  if (boostedBiltCards.length === 0) return null;
+
+  const winnerPct =
+    clampMultiplier(winningCard.diningMultiplier) *
+    getPointCpp(winningCard.pointType, valuations);
+  const resolvedTaxRate =
+    Number.isFinite(taxRate) && taxRate >= 0 ? taxRate : NYC_SALES_TAX_RATE;
+  const resolvedTipPercent = clampTipPercent(tipPercent);
+  const billMultiplier = 1 + resolvedTaxRate + resolvedTipPercent / 100;
+
+  let highestCrossoverTotalBill = 0;
+  for (const biltCard of boostedBiltCards) {
+    const biltCpp = getPointCpp(biltCard.pointType, valuations);
+    const biltBasePct = clampMultiplier(biltCard.diningMultiplier) * biltCpp;
+    if (winnerPct <= biltBasePct + FLOAT_TIE_EPSILON) {
+      return null;
+    }
+    const crossoverTotalBill =
+      (BILT_RENT_DAY_BONUS_CAP_POINTS * biltCpp) / (winnerPct - biltBasePct);
+    if (crossoverTotalBill > highestCrossoverTotalBill) {
+      highestCrossoverTotalBill = crossoverTotalBill;
+    }
+  }
+  if (highestCrossoverTotalBill <= 0) return null;
+
+  return {
+    winnerShortName: getCardShortName(winningCard),
+    totalBillDollars: highestCrossoverTotalBill,
+    checkDollars: Math.floor(highestCrossoverTotalBill / billMultiplier),
+  };
+}
+
 export interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
@@ -876,13 +932,31 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = roundPercent(bonus * fbShare + bestDiningCardPct * taxAndTipShare);
+    const taxAndTipDollars = Math.max(0, totalBillDollars - checkDollars);
+    const inKindCardEntry =
+      isRentDay && isBiltRentDayDoubleActive(walletNow) && taxAndTipDollars > 0
+        ? pickBestDiningCard(cards, true, valuations, taxAndTipDollars, walletNow)
+        : null;
+    const ikCard = inKindCardEntry ? inKindCardEntry.card : bestCard;
+    const ikCardMult = inKindCardEntry ? inKindCardEntry.multiplier : bestCardMult;
+    const ikCardPct = inKindCardEntry ? inKindCardEntry.pct : bestDiningCardPct;
+    const ikCardExactPct = inKindCardEntry ? inKindCardEntry.exactPct : bestDiningCardExactPct;
+    const ikCardName = ikCard ? ikCard.name : 'None';
+    const ikCardShort = ikCard ? getCardShortName(ikCard) : '';
+    const ikCardIsRentDay = inKindCardEntry ? inKindCardEntry.isBiltRentDay : isRentDayWinner;
+    const ikCardPoints = !ikCard
+      ? ''
+      : ikCard.pointType === 'Cash Back'
+        ? `${ikCardMult}% Cash Back`
+        : `${ikCardMult}x ${ikCard.pointType}${ikCardIsRentDay ? ' (Rent Day)' : ''}`;
+
+    const rawVal = roundPercent(bonus * fbShare + ikCardPct * taxAndTipShare);
     const estimatedDollars = roundDollars(
-      ((bonus * fbShare + (bestCard ? bestDiningCardExactPct * taxAndTipShare : 0)) / 100) *
+      ((bonus * fbShare + (ikCard ? ikCardExactPct * taxAndTipShare : 0)) / 100) *
         totalBillDollars
     );
     const inKindProgramPct = roundPercent(bonus * fbShare);
-    const hasCardTaxAndTipEarn = Boolean(bestCard) && taxAndTipShare > 0;
+    const hasCardTaxAndTipEarn = Boolean(ikCard) && taxAndTipShare > 0;
     const inKindCardPct = hasCardTaxAndTipEarn ? roundPercent(rawVal - inKindProgramPct) : 0;
     const showCardLayer = hasCardTaxAndTipEarn && inKindCardPct > 0;
     const cardLegLabel =
@@ -892,13 +966,13 @@ export function calculateRankedStacks(
           ? 'tax'
           : `${formatPercent(tipPercent)}% tip`;
     const inKindCardLayer: StackBreakdownLayer | null =
-      bestCard && showCardLayer
+      ikCard && showCardLayer
         ? {
-            label: bestDiningCardShort,
+            label: ikCardShort,
             formula: `${
-              bestCard.pointType === 'Cash Back'
-                ? `${bestCardMult}% Cash Back`
-                : `${bestCardMult}x ${bestCard.pointType} @ ${formatCpp(getPointCpp(bestCard.pointType, valuations))}¢${isRentDayWinner ? ' (Rent Day)' : ''}`
+              ikCard.pointType === 'Cash Back'
+                ? `${ikCardMult}% Cash Back`
+                : `${ikCardMult}x ${ikCard.pointType} @ ${formatCpp(getPointCpp(ikCard.pointType, valuations))}¢${ikCardIsRentDay ? ' (Rent Day)' : ''}`
             } on ${cardLegLabel}`,
             percentValue: inKindCardPct,
             kind: 'card',
@@ -910,10 +984,10 @@ export function calculateRankedStacks(
     ];
     const details = [
       `Pay pre-tax food & beverage in the inKind app for ${bonus}% bonus credit (~${formatPercent(inKindProgramPct)}% effective on total bill)`,
-      bestCard && showCardLayer
-        ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
-        : bestCard
-          ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
+      ikCard && showCardLayer
+        ? `Pay ${cardLegLabel} with ${ikCardShort} (${ikCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
+        : ikCard
+          ? `0% tax & tip assumed — $0 card earn (${ikCardShort})`
           : taxAndTipShare > 0
             ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
             : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
@@ -921,11 +995,11 @@ export function calculateRankedStacks(
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${bestCard && showCardLayer ? ` + ${bestDiningCardShort} on ${cardLegLabel}` : ''})`,
+      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${ikCard && showCardLayer ? ` + ${ikCardShort} on ${cardLegLabel}` : ''})`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
-      recommendedCard: bestDiningCard,
-      recommendedCardId: bestCard?.id,
+      recommendedCard: ikCardName,
+      recommendedCardId: ikCard?.id,
       details,
       breakdown,
       warnings,
