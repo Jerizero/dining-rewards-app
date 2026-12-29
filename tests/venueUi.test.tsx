@@ -240,4 +240,24 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('displays total-bill normalization caption with active tip rate and F&B scope in Best way to pay and Compare all programs', async () => {
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        tipPercent={18}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Effective return on total bill \(8\.875% NYC tax \+ 18% tip\)/);
+        assert.match(text, /Seated earns on pre-tax F&B only; card & Bilt earn on total bill/i);
+        assert.match(text, /Pre-tax F&B programs \(inKind, Seated, Resy Rewards\) are normalized to total spend/i);
+      }
+    );
+  });
 });
