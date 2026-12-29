@@ -16,9 +16,10 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
+import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
   compareVenuesForSortMode,
@@ -57,7 +58,7 @@ import {
   saveSessionLocation,
   clearSessionLocation,
 } from './utils/storage';
-import { X } from 'lucide-react';
+import { X, MessageSquarePlus } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
@@ -143,7 +144,10 @@ export const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const undoStackRef = useRef(undoStack);
+  undoStackRef.current = undoStack;
   const undoActionIdRef = useRef(0);
+  const lastUndoneActionIdRef = useRef<number | null>(null);
   const {
     announcement: feedStatus,
     announce: announceFeedStatus,
@@ -179,12 +183,6 @@ export const App: React.FC = () => {
     [cards]
   );
 
-  useEffect(() => {
-    if (!hasBiltCard && isRentDay) {
-      setIsRentDay(false);
-    }
-  }, [hasBiltCard, isRentDay]);
-
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(() =>
     initialViewState.sortMode === 'closest' ? loadSessionLocation() : null
@@ -209,6 +207,14 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const rentDayOfferLive = isBiltRentDayDoubleActive(now);
+  const canUseRentDay = hasBiltCard && rentDayOfferLive;
+
+  useEffect(() => {
+    if (!canUseRentDay && isRentDay) {
+      setIsRentDay(false);
+    }
+  }, [canUseRentDay, isRentDay]);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -363,11 +369,22 @@ export const App: React.FC = () => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
         const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
-        const nextHiddenSet = new Set(nextHiddenIds);
+        const nextHiddenIdSet = new Set(nextHiddenIds);
         setHiddenIds(nextHiddenIds);
-        setUndoStack((prev) =>
-          prev.filter((entry) => entry.kind === 'hide' && nextHiddenSet.has(entry.id))
-        );
+        const currentUndoStack = undoStackRef.current;
+        const prevTop = currentUndoStack[currentUndoStack.length - 1];
+        const prunedTopOrEmptied =
+          prevTop !== undefined &&
+          (prevTop.kind !== 'hide' || !nextHiddenIdSet.has(prevTop.id));
+        setUndoStack((prev) => {
+          const next = prev.filter(
+            (entry) => entry.kind === 'hide' && nextHiddenIdSet.has(entry.id)
+          );
+          return next.length === prev.length ? prev : next;
+        });
+        if (prunedTopOrEmptied) {
+          clearFeedStatus();
+        }
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -401,7 +418,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage, resumeClosestLocation]);
+  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -671,7 +688,18 @@ export const App: React.FC = () => {
   // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
-    if (!top) return;
+    if (!top || lastUndoneActionIdRef.current === top.actionId) return;
+    if (top.kind === 'hide' && !hiddenIdSet.has(top.id)) {
+      setUndoStack((prev) => {
+        const next = prev.filter(
+          (entry) => entry.kind !== 'hide' || hiddenIdSet.has(entry.id)
+        );
+        return next.length === prev.length ? prev : next;
+      });
+      clearFeedStatus();
+      return;
+    }
+    lastUndoneActionIdRef.current = top.actionId;
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
     if (top.kind === 'hide') {
       setHiddenIds((prev) => unhideVenue(top.id, prev));
@@ -775,7 +803,7 @@ export const App: React.FC = () => {
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
-    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
     const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
@@ -821,9 +849,10 @@ export const App: React.FC = () => {
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
-      const distance = userLocation
-        ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
-        : undefined;
+      const distance =
+        userLocation && hasReliableCoordinates(venue)
+          ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
+          : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       const relevanceTier = hasSearchQuery
@@ -1014,14 +1043,12 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
-          onToggleRentDay={handleToggleRentDay}
+          isBiltEnabled={canUseRentDay}
+          hasBiltCard={canUseRentDay}
+          activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
           onOpenWalletModal={() => setIsWalletOpen(true)}
-          onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
-          activeCardCount={activeCardCount}
-          hasBiltCard={hasBiltCard}
-          improveButtonRef={improveButtonRef}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -1105,24 +1132,16 @@ export const App: React.FC = () => {
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
           </span>
-          {(userLocation || openNowOnly) && (
+          {userLocation && (
             <div className="flex items-center gap-2.5 flex-wrap">
-              {userLocation && (
-                <button
-                  type="button"
-                  onClick={handleClearLocation}
-                  className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  <X className="w-3 h-3" aria-hidden="true" />
-                  <span>Clear location</span>
-                </button>
-              )}
-              {openNowOnly && (
-                <span className="text-emerald-400 font-bold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                  Open Now
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={handleClearLocation}
+                className="inline-flex items-center gap-1 min-h-6 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+                <span>Clear location</span>
+              </button>
             </div>
           )}
         </div>
@@ -1130,6 +1149,7 @@ export const App: React.FC = () => {
         {filteredVenues.length === 0 && emptyStateRecovery ? (
           <EmptyStateRecovery
             recovery={emptyStateRecovery}
+            hiddenCount={hiddenVenuesList.length}
             onRelaxFilter={handleRelaxFilter}
             onUnhideMatching={handleUnhideMatchingVenues}
             onOpenHiddenModal={handleOpenHiddenModal}
@@ -1158,6 +1178,7 @@ export const App: React.FC = () => {
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
+                now={now}
               />
             ))}
 
@@ -1177,6 +1198,24 @@ export const App: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* Page Footer with global Improve feedback link */}
+      <footer className="border-t border-slate-800/80 py-6 px-4 text-center">
+        <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span>Dining Arbitrage NYC</span>
+          <button
+            ref={improveButtonRef}
+            type="button"
+            onClick={() => setFeedbackTarget({ surface: 'header' })}
+            aria-label="Improve"
+            title="Improve app / report an issue"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <span>Improve app / report an issue</span>
+          </button>
+        </div>
+      </footer>
 
       {/* Persistent polite live region for hide/undo status updates */}
       <LiveRegionAnnouncer announcement={feedStatus} />
@@ -1242,6 +1281,10 @@ export const App: React.FC = () => {
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        isRentDay={isRentDay}
+        onToggleRentDay={handleToggleRentDay}
+        rentDayOfferLive={rentDayOfferLive}
+        now={now}
         onUpdateTipPercent={handleUpdateTipPercent}
       />
 
