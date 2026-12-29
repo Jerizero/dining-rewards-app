@@ -658,6 +658,7 @@ describe('ImproveModal', () => {
       const issueLink = document.querySelector<HTMLAnchorElement>('[role="alert"] a[href*="github.com/Jerizero/dining-rewards-app/issues/new"]');
       assert.ok(issueLink && issueLink.getAttribute('target') === '_blank');
       assert.match(issueLink.textContent ?? '', /Open GitHub issue/);
+      assert.ok(issueLink.querySelector('svg'), 'Open GitHub issue link renders ExternalLink icon');
 
       // Hanging clipboard.writeText should time out and fall back to execCommand('copy')
       const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
