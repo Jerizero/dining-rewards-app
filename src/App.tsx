@@ -173,11 +173,22 @@ export const App: React.FC = () => {
       : false
   );
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
+  const detailVenueRef = useRef<Venue | null>(null);
+  detailVenueRef.current = detailVenue;
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(min-width: 1024px)');
-    const sync = () => setIsDesktop(mq.matches);
+    const sync = () => {
+      setIsDesktop(mq.matches);
+      if (mq.matches) {
+        if (detailVenueRef.current) {
+          setSelectedVenueId(detailVenueRef.current.id);
+        }
+        setDetailVenue(null);
+      }
+    };
     if (typeof mq.addEventListener === 'function') {
       mq.addEventListener('change', sync);
       return () => mq.removeEventListener('change', sync);
@@ -216,7 +227,6 @@ export const App: React.FC = () => {
   const locationRequestIdRef = useRef(0);
   const clearLocationEpochRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
-  const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
@@ -1035,7 +1045,7 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);
+  const isAnyModalOpen = Boolean((!isDesktop && detailVenue) || isModalOpen || isWalletOpen || feedbackTarget);
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
@@ -1316,7 +1326,7 @@ export const App: React.FC = () => {
 
       {/* Hidden Places Management Bottom Sheet */}
       <VenueDetailModal
-        venue={detailVenue}
+        venue={isDesktop ? null : detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}

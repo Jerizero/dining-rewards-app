@@ -79,14 +79,23 @@ async function withMounted(
 
 function mockMatchMedia(matchesDesktop: boolean) {
   const original = window.matchMedia;
+  const listeners = new Set<() => void>();
   const mq = {
     matches: matchesDesktop,
     media: '(min-width: 1024px)',
     onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
+    addEventListener: (_type: string, listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: () => void) => {
+      listeners.delete(listener);
+    },
+    addListener: (listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeListener: (listener: () => void) => {
+      listeners.delete(listener);
+    },
     dispatchEvent: () => false,
   };
   Object.defineProperty(window, 'matchMedia', {
@@ -94,13 +103,20 @@ function mockMatchMedia(matchesDesktop: boolean) {
     writable: true,
     value: () => mq,
   });
-  return () => {
+  const restore = () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       writable: true,
       value: original,
     });
   };
+  const setMatches = (nextMatches: boolean) => {
+    mq.matches = nextMatches;
+    for (const listener of Array.from(listeners)) {
+      listener();
+    }
+  };
+  return Object.assign(restore, { setMatches });
 }
 
 describe('groupPrepaymentChecklist', () => {
@@ -324,6 +340,59 @@ describe('App desktop split-pane vs mobile modal behavior', () => {
 
         const dialog = container.querySelector('[role="dialog"][aria-modal="true"]');
         assert.ok(dialog, 'opens VenueDetailModal on mobile');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('closes VenueDetailModal and hands off selection to desktop workbench when widening from <1024px to >=1024px', async () => {
+    window.localStorage.clear();
+    const restore = mockMatchMedia(false);
+    try {
+      await withMounted(<App />, async (container) => {
+        const cards = Array.from(container.querySelectorAll<HTMLElement>('article[data-venue-card]'));
+        assert.ok(cards.length >= 2, 'renders venue cards');
+        const secondCard = cards[1];
+        const secondCardName = secondCard.querySelector('h2')?.textContent?.trim() ?? '';
+
+        const expandBtn = secondCard.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+        await act(async () => expandBtn.click());
+
+        const allProgramsBtn = secondCard.querySelector<HTMLButtonElement>('button[aria-label^="All programs for"]')!;
+        await act(async () => allProgramsBtn.click());
+        assert.ok(
+          container.querySelector('[role="dialog"][aria-modal="true"]'),
+          'opens VenueDetailModal below 1024px'
+        );
+
+        // Widen / rotate to desktop (>=1024px)
+        await act(async () => {
+          restore.setMatches(true);
+        });
+
+        assert.equal(
+          container.querySelector('[role="dialog"][aria-modal="true"]'),
+          null,
+          'closes VenueDetailModal when switching to desktop split-pane'
+        );
+        const inspector = container.querySelector('aside[aria-label="Pre-payment stack inspector"]');
+        assert.ok(inspector, 'mounts desktop stack inspector');
+        assert.equal(
+          inspector.querySelector('h2')?.textContent?.trim(),
+          secondCardName,
+          'hands off inspected venue to desktop workbench'
+        );
+
+        // Narrowing back below 1024px must not reopen the stale mobile modal
+        await act(async () => {
+          restore.setMatches(false);
+        });
+        assert.equal(
+          container.querySelector('[role="dialog"][aria-modal="true"]'),
+          null,
+          'does not reopen VenueDetailModal when narrowing back to mobile'
+        );
       });
     } finally {
       restore();
