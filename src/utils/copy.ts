@@ -37,10 +37,10 @@ export function formatWarningPrefix(code: string): string {
 }
 
 export function formatFeedbackTarget(
-  surface: 'venue-card' | 'header',
+  surface: 'venue-card' | 'venue-detail' | 'header',
   itemLabel?: string
 ): string {
-  if (surface === 'venue-card') {
+  if (surface === 'venue-card' || surface === 'venue-detail') {
     return itemLabel?.trim() || 'this restaurant';
   }
   return 'Dining Arbitrage';

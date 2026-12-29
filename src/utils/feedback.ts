@@ -1,14 +1,16 @@
 export const FEEDBACK_APP_ID = 'dining-rewards-app';
 
-export type FeedbackSurface = 'venue-card' | 'header';
+export type FeedbackSurface = 'venue-card' | 'venue-detail' | 'header';
 
 const ALLOWED_SURFACES: ReadonlySet<string> = new Set<FeedbackSurface>([
   'venue-card',
+  'venue-detail',
   'header',
 ]);
 
 export const QUICK_CHIPS_BY_SURFACE: Record<FeedbackSurface, readonly string[]> = {
   'venue-card': ['Wrong cuisine', 'Wrong area', 'Stale rate', 'Closed'],
+  'venue-detail': ['Stale rate', 'Broken link', 'Wrong cuisine', 'Wrong area', 'Closed'],
   header: ['Bug / broken UI', 'Missing venue', 'Filter issue', 'Feature idea'],
 };
 
@@ -168,7 +170,7 @@ export function validateFeedbackPayload(raw: unknown): ValidationResult {
   }
   const surface = sanitizeSingleLine(raw.surface);
   if (!ALLOWED_SURFACES.has(surface)) {
-    return { ok: false, error: 'Invalid surface. Expected "venue-card" or "header".' };
+    return { ok: false, error: 'Invalid surface. Expected "venue-card", "venue-detail", or "header".' };
   }
 
   if (typeof raw.item_id !== 'string') {
@@ -270,7 +272,7 @@ export const FEEDBACK_ISSUE_BASE_URL =
 
 export function formatReportForCopy(payload: FeedbackPayload): string {
   const subject =
-    payload.surface === 'venue-card'
+    payload.surface === 'venue-card' || payload.surface === 'venue-detail'
       ? payload.item_name || 'Restaurant listing'
       : 'Dining Arbitrage';
   const lines = [`Dining Arbitrage Feedback — ${subject}`, '', payload.text];
@@ -286,7 +288,7 @@ export function formatReportForCopy(payload: FeedbackPayload): string {
 
 export function buildFeedbackFallbackUrl(payload: FeedbackPayload): string {
   const subject =
-    payload.surface === 'venue-card'
+    payload.surface === 'venue-card' || payload.surface === 'venue-detail'
       ? payload.item_name || 'Restaurant listing'
       : 'Dining Arbitrage';
   const params = new URLSearchParams({
