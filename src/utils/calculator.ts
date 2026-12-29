@@ -86,6 +86,15 @@ function buildVenueConflicts(
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
 }
 
+/**
+ * Returns true only when a venue's Bilt Neighborhood Dining offer is explicitly verified.
+ * Fails closed for missing (`undefined`) or `false` flags so unverified/proxy listings
+ * always render consistent app-confirmation cues across stack copy, badges, and actions.
+ */
+export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null): boolean {
+  return bilt?.verified === true;
+}
+
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
