@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
-import type { CardProfile, Venue } from '../src/types';
+import { calculateBestStack } from '../src/utils/calculator';
+import type { CardProfile, Recommendation, Venue } from '../src/types';
 
 const baseVenue: Venue = {
   id: 'v-swagat',
@@ -291,7 +292,7 @@ describe('VenueCard', () => {
     description: 'Classic Upper West Side Indian dining room.',
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
     seated: { available: true, rewardPercentage: 30, bookingRequired: false },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
 
   const resyVenue: Venue = {
@@ -346,14 +347,15 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~43% back');
+    const valueIdx = text.indexOf('~36.7% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
     assert.ok(valueIdx >= 0, 'renders effectiveValue');
     assert.ok(directiveIdx > valueIdx, 'renders directive after effectiveValue');
     assert.ok(nameIdx > directiveIdx, 'renders venue name below the top best-play strip');
-    assert.match(text, /Bilt 6x/);
+    assert.match(text, /Bilt \+3x/);
+    assert.doesNotMatch(text, /Bilt 6x/);
 
     await unmount();
   });
@@ -442,6 +444,50 @@ describe('VenueCard', () => {
     await rendered.unmount();
   });
 
+  it('fails closed on missing or false bilt.verified and keeps confirmed copy when verified is true', async () => {
+    const baseBiltOnly: Venue = {
+      ...directVenue,
+      id: 'bilt-guard-check',
+      name: 'Bilt Guard Bistro',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    for (const verified of [undefined, false] as const) {
+      const venue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified } };
+      const rendered = await renderVenueCard({
+        venue,
+        userCards: defaultWallet,
+        isRentDay: false,
+        includeUnverifiedBilt: true,
+        onHideVenue: () => {},
+      });
+      try {
+        const text = rendered.container.textContent || '';
+        assert.match(text, /Confirm in Bilt App \+ Linked Card/);
+        assert.match(text, /Bilt ~\+3x · Unverified/);
+        assert.doesNotMatch(text, /Swipe Any Linked Card/);
+      } finally {
+        await rendered.unmount();
+      }
+    }
+
+    const verifiedVenue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified: true } };
+    const rendered = await renderVenueCard({
+      venue: verifiedVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = rendered.container.textContent || '';
+      assert.match(text, /Swipe Any Linked Card/);
+      assert.match(text, /Bilt \+3x/);
+      assert.doesNotMatch(text, /Unverified|Confirm in Bilt App/);
+    } finally {
+      await rendered.unmount();
+    }
+  });
+
   it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
     const bookingRequiredVenue: Venue = {
       ...swagatVenue,
@@ -482,5 +528,417 @@ describe('VenueCard', () => {
     assert.match(monthlyText, /Activate Monthly \+ Linked Card/);
     assert.doesNotMatch(monthlyText, /Book in Seated \+ Linked Card/);
     await monthlyCard.unmount();
+  });
+
+  it('derives Bilt badge from winning card across non-Rent Day, Rent Day, custom Bilt, custom Amex, inKind, proxy, and empty wallet', async () => {
+    const viaCarotaVenue: Venue = {
+      id: 'via-carota',
+      name: 'Via Carota',
+      neighborhood: 'West Village',
+      address: '51 Grove St, New York, NY',
+      lat: 40.7331,
+      lng: -74.0036,
+      cuisine: 'Italian',
+      priceRange: '$$$',
+      description: 'Beloved West Village trattoria.',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+      bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
+    };
+
+    const customBiltVenue: Venue = {
+      ...viaCarotaVenue,
+      id: 'bilt-4x-spot',
+      name: 'Bilt 4x Spot',
+      bilt: { available: true, baseMultiplier: 4, isNeighborhoodPartner: true, verified: true },
+    };
+
+    const inKindBiltVenue: Venue = {
+      ...viaCarotaVenue,
+      id: 'inkind-bilt-spot',
+      name: 'inKind Bilt Spot',
+      inKind: { available: true, bonusPercentage: 25 },
+      bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
+    };
+
+    const proxyBiltVenue: Venue = {
+      ...swagatVenue,
+      id: 'proxy-bilt-spot',
+      name: 'Proxy Bilt Spot',
+      seated: undefined,
+      bilt: {
+        available: true,
+        baseMultiplier: 3,
+        isNeighborhoodPartner: true,
+        source: 'rewards-network-proxy',
+        verified: false,
+      },
+    };
+
+    // 1. Bilt winning on non-Rent Day (Amex Gold & CSR disabled -> Bilt 3x wins -> Bilt 6x)
+    const biltOnlyWallet = defaultWallet.map((c) =>
+      c.id === 'bilt' ? { ...c, enabled: true } : { ...c, enabled: false }
+    );
+    const biltNonRentDay = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: biltOnlyWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = biltNonRentDay.container.textContent || '';
+      assert.match(text, /Bilt 6x/);
+      assert.doesNotMatch(text, /Bilt \+3x|Rent Day/);
+    } finally {
+      await biltNonRentDay.unmount();
+    }
+
+    // 2. Rent Day with Bilt winning on 5x Bilt venue -> Bilt 11x Rent Day with amber highlight
+    const viaCarotaRentDay = await renderVenueCard({
+      venue: viaCarotaVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    try {
+      const biltBadge = Array.from(viaCarotaRentDay.container.querySelectorAll('span')).find((el) =>
+        /^Bilt /.test(el.textContent?.trim() || '')
+      );
+      assert.ok(biltBadge, 'renders Bilt badge on Rent Day');
+      assert.equal(biltBadge.textContent?.trim(), 'Bilt 11x Rent Day');
+      assert.ok(biltBadge.className.includes('bg-amber-500/20'), 'applies amber Rent Day highlight');
+    } finally {
+      await viaCarotaRentDay.unmount();
+    }
+
+    // 3. Custom Bilt card (5x) winning on 4x Bilt venue with preset Bilt disabled -> Bilt 9x
+    const customBiltWallet: CardProfile[] = [
+      ...defaultWallet.map((c) => (c.id === 'bilt' ? { ...c, enabled: false } : c)),
+      {
+        id: 'custom-bilt-5x',
+        name: 'Custom Bilt Dining',
+        diningMultiplier: 5,
+        pointType: 'Bilt Points',
+        enabled: true,
+        isCustom: true,
+      },
+    ];
+    const customBiltCard = await renderVenueCard({
+      venue: customBiltVenue,
+      userCards: customBiltWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const biltBadge = Array.from(customBiltCard.container.querySelectorAll('span')).find((el) =>
+        /^Bilt /.test(el.textContent?.trim() || '')
+      );
+      assert.ok(biltBadge, 'renders Bilt badge for custom Bilt card');
+      assert.equal(biltBadge.textContent?.trim(), 'Bilt 9x');
+      assert.ok(!biltBadge.className.includes('bg-amber-500/20'), 'does not apply Rent Day highlight');
+    } finally {
+      await customBiltCard.unmount();
+    }
+
+    // 4. Custom Amex card (6x MR = 12%) beating Bilt (6x = 10.8%) on Rent Day -> Bilt +5x without Rent Day highlight
+    const rentDayBeaterWallet: CardProfile[] = [
+      ...defaultWallet,
+      {
+        id: 'custom-amex-6x',
+        name: 'Custom Amex 6x',
+        diningMultiplier: 6,
+        pointType: 'Amex MR',
+        enabled: true,
+        isCustom: true,
+      },
+    ];
+    const rentDayBeater = await renderVenueCard({
+      venue: viaCarotaVenue,
+      userCards: rentDayBeaterWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    try {
+      const biltBadge = Array.from(rentDayBeater.container.querySelectorAll('span')).find((el) =>
+        /^Bilt /.test(el.textContent?.trim() || '')
+      );
+      assert.ok(biltBadge, 'renders Bilt badge when custom Amex beats Bilt on Rent Day');
+      assert.equal(biltBadge.textContent?.trim(), 'Bilt +5x');
+      assert.ok(!biltBadge.className.includes('bg-amber-500/20'), 'omits amber Rent Day highlight when Bilt did not win');
+    } finally {
+      await rentDayBeater.unmount();
+    }
+
+    // 5. inKind winning on a Bilt venue on Rent Day -> Bilt +5x without Rent Day highlight
+    const inKindWin = await renderVenueCard({
+      venue: inKindBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    try {
+      const biltBadge = Array.from(inKindWin.container.querySelectorAll('span')).find((el) =>
+        /^Bilt /.test(el.textContent?.trim() || '')
+      );
+      assert.ok(biltBadge, 'renders Bilt badge when inKind wins on Rent Day');
+      assert.equal(biltBadge.textContent?.trim(), 'Bilt +5x');
+      assert.ok(!biltBadge.className.includes('bg-amber-500/20'), 'omits Rent Day highlight when inKind wins');
+    } finally {
+      await inKindWin.unmount();
+    }
+
+    // 6. Unverified Bilt proxy listing: Amex Gold wins -> ~+3x · Unverified; Bilt wins on Rent Day -> ~9x Rent Day · Unverified
+    const proxyNonRent = await renderVenueCard({
+      venue: proxyBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const biltBadge = Array.from(proxyNonRent.container.querySelectorAll('span')).find((el) =>
+        /^Bilt /.test(el.textContent?.trim() || '')
+      );
+      assert.ok(biltBadge, 'renders unverified proxy Bilt badge');
+      assert.equal(biltBadge.textContent?.trim(), 'Bilt ~+3x · Unverified');
+      assert.match(biltBadge.getAttribute('title') || '', /Unverified Rewards Network proxy listing/);
+    } finally {
+      await proxyNonRent.unmount();
+    }
+
+    const proxyRentDay = await renderVenueCard({
+      venue: proxyBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    try {
+      const biltBadge = Array.from(proxyRentDay.container.querySelectorAll('span')).find((el) =>
+        /^Bilt /.test(el.textContent?.trim() || '')
+      );
+      assert.ok(biltBadge, 'renders unverified proxy Bilt badge on Rent Day');
+      assert.equal(biltBadge.textContent?.trim(), 'Bilt ~9x Rent Day · Unverified');
+      assert.match(biltBadge.getAttribute('title') || '', /Unverified Rewards Network proxy listing/);
+    } finally {
+      await proxyRentDay.unmount();
+    }
+
+    // 7. All cards disabled -> Bilt +3x (Swagat) and Bilt +5x (Via Carota)
+    const emptyWallet = defaultWallet.map((c) => ({ ...c, enabled: false }));
+    const disabledSwagat = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: emptyWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    try {
+      assert.match(disabledSwagat.container.textContent || '', /Bilt \+3x/);
+      assert.doesNotMatch(disabledSwagat.container.textContent || '', /Bilt 6x|Bilt 9x/);
+    } finally {
+      await disabledSwagat.unmount();
+    }
+
+    const disabledViaCarota = await renderVenueCard({
+      venue: viaCarotaVenue,
+      userCards: emptyWallet,
+      isRentDay: true,
+      onHideVenue: () => {},
+    });
+    try {
+      assert.match(disabledViaCarota.container.textContent || '', /Bilt \+5x/);
+      assert.doesNotMatch(disabledViaCarota.container.textContent || '', /Bilt 8x|Bilt 11x/);
+    } finally {
+      await disabledViaCarota.unmount();
+    }
+
+    // 8. Precomputed stack without recommendedCardId falls back to recommendedCard name matching
+    const fullStack = calculateBestStack(viaCarotaVenue, defaultWallet, true);
+    const { recommendedCardId: _omitted, ...legacyStack }: Recommendation = fullStack;
+    const legacyRender = await renderVenueCard({
+      venue: viaCarotaVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      stack: legacyStack,
+      onHideVenue: () => {},
+    });
+    try {
+      assert.match(legacyRender.container.textContent || '', /Bilt 11x Rent Day/);
+    } finally {
+      await legacyRender.unmount();
+    }
+  });
+
+  it('uses winning custom Amex MR card in Resy Rewards mechanic copy without duplicating "card"', async () => {
+    const customAmexNoSuffix: CardProfile[] = [
+      ...defaultWallet,
+      {
+        id: 'custom-amex-5x',
+        name: 'Amex Platinum Dining',
+        diningMultiplier: 5,
+        pointType: 'Amex MR',
+        enabled: true,
+        isCustom: true,
+      },
+    ];
+    const rendered1 = await renderVenueCard({
+      venue: resyVenue,
+      userCards: customAmexNoSuffix,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const expandBtn = rendered1.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+      await act(async () => {
+        expandBtn.click();
+      });
+      const text = rendered1.container.textContent || '';
+      assert.match(text, /pay with your enrolled Amex Platinum Dining card/);
+      assert.doesNotMatch(text, /enrolled Amex Gold/i);
+    } finally {
+      await rendered1.unmount();
+    }
+
+    const customAmexWithCardSuffix: CardProfile[] = [
+      ...defaultWallet,
+      {
+        id: 'custom-amex-card-5x',
+        name: 'Amex Centurion Card',
+        diningMultiplier: 5,
+        pointType: 'Amex MR',
+        enabled: true,
+        isCustom: true,
+      },
+    ];
+    const rendered2 = await renderVenueCard({
+      venue: resyVenue,
+      userCards: customAmexWithCardSuffix,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const expandBtn = rendered2.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+      await act(async () => {
+        expandBtn.click();
+      });
+      const text = rendered2.container.textContent || '';
+      assert.match(text, /pay with your enrolled Amex Centurion Card(?!\s+card)/i);
+      assert.doesNotMatch(text, /Card card/i);
+    } finally {
+      await rendered2.unmount();
+    }
+
+    // Fallback when precomputed Resy stack has no matching enabled card in userCards
+    const precomputedResyStack = calculateBestStack(resyVenue, defaultWallet, false);
+    const renderedFallback = await renderVenueCard({
+      venue: resyVenue,
+      userCards: defaultWallet.map((c) => ({ ...c, enabled: false })),
+      isRentDay: false,
+      stack: precomputedResyStack,
+      onHideVenue: () => {},
+    });
+    try {
+      const expandBtn = renderedFallback.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+      await act(async () => {
+        expandBtn.click();
+      });
+      const text = renderedFallback.container.textContent || '';
+      assert.match(text, /pay with an enrolled Amex card/);
+    } finally {
+      await renderedFallback.unmount();
+    }
+  });
+
+  it('fails closed on missing or false bilt.verified and shows Proxy Listing warning only when includeUnverifiedBilt is enabled', async () => {
+    const missingVerifiedBiltVenue: Venue = {
+      ...swagatVenue,
+      id: 'proxy-bilt-venue',
+      name: 'Proxy Bilt Bistro',
+      seated: { available: true, rewardPercentage: 18, bookingRequired: false },
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~+3x · Unverified, no Proxy Listing warning
+    const defaultCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: false,
+      onHideVenue: () => {},
+    });
+    const defaultText = defaultCard.container.textContent || '';
+    assert.match(defaultText, /Bilt ~\+3x · Unverified/);
+    assert.match(defaultText, /22%/);
+    assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
+    await defaultCard.unmount();
+
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays Proxy Listing warning
+    const optInCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: true,
+      onHideVenue: () => {},
+    });
+    const optInText = optInCard.container.textContent || '';
+    assert.match(optInText, /Bilt ~\+3x · Unverified/);
+    assert.match(optInText, /27\.4%/);
+    assert.match(optInText, /Unverified Bilt proxy/);
+    await optInCard.unmount();
+  });
+
+  it('displays total-bill normalization caption with active tip percentage and F&B scope in expanded breakdown', async () => {
+    const inKindVenue: Venue = {
+      ...directVenue,
+      id: 'inkind-spot',
+      name: 'inKind Bistro',
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const rendered = await renderVenueCard({
+      venue: inKindVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      tipPercent: 25,
+      onHideVenue: () => {},
+    });
+    const expandBtn = rendered.container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+    await act(async () => expandBtn.click());
+    const expandedText = rendered.container.textContent || '';
+    assert.match(expandedText, /Effective return on total bill \(8\.875% NYC tax \+ 25% tip\)/);
+    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tax & tip/i);
+    await rendered.unmount();
+  });
+
+  it('omits distance badge and extra bullet separator when distance is undefined for approximate-coordinate venues', async () => {
+    const approximateBlackbirdVenue: Venue = {
+      ...baseVenue,
+      id: 'bb-lic-approx',
+      name: 'LIC Blackbird Spot',
+      neighborhood: 'Long Island City',
+      lat: 40.758,
+      lng: -73.9855,
+      coordinatesApproximate: true,
+      seated: undefined,
+      bilt: undefined,
+      blackbird: { available: true, flyEarn: 200, perkTitle: '200 $FLY per visit + Tier Rewards' },
+    };
+
+    const { container, cleanup } = await renderCard(approximateBlackbirdVenue, undefined);
+    try {
+      const distanceBadges = Array.from(container.querySelectorAll('span.font-mono')).filter((el) =>
+        /Steps away|\d+\.\d+\s*mi/.test(el.textContent ?? '')
+      );
+      assert.equal(distanceBadges.length, 0, 'no distance badge renders when distance is undefined');
+
+      const openSpan = Array.from(container.querySelectorAll('span')).find(
+        (el) => el.textContent?.trim() === 'Open Now'
+      );
+      assert.ok(openSpan, 'Open Now status renders');
+      const metadataRow = openSpan.parentElement!;
+      const bullets = Array.from(metadataRow.querySelectorAll('span')).filter(
+        (el) => el.textContent?.trim() === '•'
+      );
+      assert.equal(bullets.length, 1, 'exactly one bullet separator between neighborhood and Open Now');
+    } finally {
+      await cleanup();
+    }
   });
 });
