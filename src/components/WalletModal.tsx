@@ -479,7 +479,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           onBlur={() => commitCppEdit(pt)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') commitCppEdit(pt);
-                            if (e.key === 'Escape') clearCppDraft(pt);
+                            if (e.key === 'Escape' && pt in cppDrafts) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              e.nativeEvent.stopPropagation();
+                              clearCppDraft(pt);
+                            }
                           }}
                           className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                         />

@@ -1450,6 +1450,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
   it('renders Cash Back as read-only 1.0 cpp in Point Values while keeping transferable inputs and custom Cash Back card creation', async () => {
     const addedCards: Array<{ name: string; pointType: string; diningMultiplier: number }> = [];
     const valuationUpdates: Array<Record<string, number>> = [];
+    let closeCount = 0;
     const noop = () => {};
 
     function Harness() {
@@ -1460,7 +1461,9 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       return (
         <WalletModal
           isOpen
-          onClose={noop}
+          onClose={() => {
+            closeCount += 1;
+          }}
           cards={USER_CARDS}
           valuations={valuations}
           onToggleCard={noop}
@@ -1534,7 +1537,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.match(cashBackRow.textContent ?? '', /1\.0/);
       assert.doesNotMatch(cashBackRow.textContent ?? '', /3\.0/);
 
-      // Escape reverts draft without committing; Enter commits transferable input and pins Cash Back to 1.0
+      // Escape reverts active draft without closing the dialog or committing; a second Escape with no draft closes the dialog
       const chaseInput = panel.querySelector<HTMLInputElement>('#cpp-chase-ur')!;
       const setInputVal = (input: HTMLInputElement, val: string) => {
         Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
@@ -1543,10 +1546,16 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       await act(async () => setInputVal(chaseInput, '4.5'));
       assert.equal(chaseInput.value, '4.5');
       await act(async () => {
-        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       });
       assert.equal(chaseInput.value, '2');
       assert.equal(valuationUpdates.length, 0);
+      assert.equal(closeCount, 0, 'Escape while editing a cpp draft does not close WalletModal');
+
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      assert.equal(closeCount, 1, 'Escape with no active cpp draft closes WalletModal');
 
       await act(async () => setInputVal(chaseInput, '2.5'));
       await act(async () => {
@@ -1599,6 +1608,20 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(document.getElementById('cpp-cash-back'), null, 'Cash Back remains read-only');
       const cashBackRow = document.querySelector('[data-point-type="Cash Back"]')!;
       assert.match(cashBackRow.textContent ?? '', /1\.0/);
+
+      // Committing a transferable point edit after cross-tab sync persists sanitized Cash Back: 1.0 to localStorage
+      const chaseInput = document.getElementById('cpp-chase-ur') as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(chaseInput, '2.2');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      const persisted = JSON.parse(localStorage.getItem(VALUATIONS_KEY) || '{}') as Record<string, number>;
+      assert.equal(persisted['Amex MR'], 2.5);
+      assert.equal(persisted['Chase UR'], 2.2);
+      assert.equal(persisted['Cash Back'], 1.0, 'rewrites persisted Cash Back to 1.0 after cross-tab sync');
     } finally {
       localStorage.clear();
       await act(async () => root.unmount());
