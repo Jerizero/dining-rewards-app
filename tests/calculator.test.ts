@@ -3498,11 +3498,11 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
   ];
 
-  // inKind (15% + 8% = 23%) vs Seated (15% + 8% = 23%) -> Seated wins
+  // inKind (23% F&B + 8% card on tax+tip = 19.6%) vs Seated (15% F&B + 8% card = 19.6%) -> Seated wins
   const inKindVsSeated = calculateRankedStacks(
     {
       ...baseVenue,
-      inKind: { available: true, bonusPercentage: 15 },
+      inKind: { available: true, bonusPercentage: 23 },
       seated: { available: true, rewardPercentage: 15, bookingRequired: false },
     },
     wallet,
@@ -3511,16 +3511,16 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
   assert.deepEqual(
     inKindVsSeated.map((r) => [r.primaryPlatform, r.rawPercentValue]),
     [
-      ['Seated', 23],
-      ['inKind', 23],
+      ['Seated', 19.6],
+      ['inKind', 19.6],
     ]
   );
 
-  // inKind (8% + 8% = 16%) vs Resy Rewards (+4x MR @ 2.0c = 16%) -> Resy Rewards wins
+  // inKind (16% F&B + 8% card on tax+tip = 14.2%) vs Resy Rewards (+4x MR F&B + 4x MR @ 2.0c = 14.2%) -> Resy Rewards wins
   const inKindVsResy = calculateRankedStacks(
     {
       ...baseVenue,
-      inKind: { available: true, bonusPercentage: 8 },
+      inKind: { available: true, bonusPercentage: 16 },
       resyRewards: { available: true, bonusMultiplier: 4 },
     },
     wallet,
@@ -3529,17 +3529,17 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
   assert.deepEqual(
     inKindVsResy.map((r) => [r.primaryPlatform, r.rawPercentValue]),
     [
-      ['Resy Rewards', 16],
-      ['inKind', 16],
+      ['Resy Rewards', 14.2],
+      ['inKind', 14.2],
     ]
   );
 
-  // inKind (9% + 8% = 17%) vs Bilt (5x @ 1.8c = 9%, + 8% = 17%) -> Bilt wins
+  // inKind (19.6% F&B + 8% card on tax+tip = 17%) vs Bilt (5x @ 1.8c = 9%, + 8% = 17%) -> Bilt wins
   const inKindVsBilt = calculateRankedStacks(
     {
       ...baseVenue,
-      inKind: { available: true, bonusPercentage: 9 },
-      bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+      inKind: { available: true, bonusPercentage: 19.6 },
+      bilt: { available: true, verified: true, baseMultiplier: 5, isNeighborhoodPartner: true },
     },
     wallet,
     false
@@ -3552,11 +3552,11 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
     ]
   );
 
-  // inKind (5% + 8% = 13%) vs Blackbird (500 $FLY = 5%, + 8% = 13%) -> Blackbird wins
+  // inKind (13% F&B + 8% card on tax+tip = 11.9%) vs Blackbird (500 $FLY = 3.9% normalized, + 8% = 11.9%) -> Blackbird wins
   const inKindVsBlackbird = calculateRankedStacks(
     {
       ...baseVenue,
-      inKind: { available: true, bonusPercentage: 5 },
+      inKind: { available: true, bonusPercentage: 13 },
       blackbird: { available: true, flyEarn: 500 },
     },
     wallet,
@@ -3565,12 +3565,12 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
   assert.deepEqual(
     inKindVsBlackbird.map((r) => [r.primaryPlatform, r.rawPercentValue]),
     [
-      ['Blackbird', 13],
-      ['inKind', 13],
+      ['Blackbird', 11.9],
+      ['inKind', 11.9],
     ]
   );
 
-  // Resy Rewards (8x MR @ 1.0c = 8% + 5% Blackbird check-in = 13%) vs Blackbird (4x UR @ 2.0c = 8% + 5% = 13%) -> Resy Rewards wins
+  // Resy Rewards (4x MR F&B + 4x MR @ 1.0c + 3.9% Blackbird check-in = 11%) vs Blackbird (4x UR @ 1.78c = 7.1% + 3.9% = 11%) -> Resy Rewards wins
   const resyVsBlackbird = calculateRankedStacks(
     {
       ...baseVenue,
@@ -3585,14 +3585,14 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
     {
       ...DEFAULT_POINT_VALUATIONS,
       'Amex MR': 1.0,
-      'Chase UR': 2.0,
+      'Chase UR': 1.78,
     }
   );
   assert.deepEqual(
     resyVsBlackbird.map((r) => [r.primaryPlatform, r.rawPercentValue]),
     [
-      ['Resy Rewards', 13],
-      ['Blackbird', 13],
+      ['Resy Rewards', 11],
+      ['Blackbird', 11],
     ]
   );
 
