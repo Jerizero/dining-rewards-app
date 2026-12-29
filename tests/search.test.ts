@@ -2,15 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildVenueSearchText,
+  compareSearchRankedVenues,
+  compareVenuesForSortMode,
   createVenueSearchIndex,
+  getVenueSearchRelevanceTier,
   matchesSearchTokens,
   matchesVenueSearch,
   normalizeSearchQuery,
   normalizeSearchText,
+  SEARCH_RELEVANCE_TIER,
   tokenizeSearchQuery,
   type SearchableVenue,
 } from '../src/utils/search';
-import { VENUES } from '../src/data/venues';
+import { isTemplateEchoDescription } from '../src/utils/description';
+import { VENUES, USER_CARDS } from '../src/data/venues';
+import { calculateBestStack } from '../src/utils/calculator';
+import { calculateDistance } from '../src/utils/calculator';
 
 const sampleVenue: SearchableVenue = {
   name: 'Via Carota',
@@ -157,4 +164,352 @@ test('createVenueSearchIndex starts empty, caches lazily, and matches eager buil
     const eagerMatches = VENUES.filter((v) => matchesSearchTokens(buildVenueSearchText(v), tokens)).map((v) => v.id);
     assert.deepEqual(lazyMatches, eagerMatches, `Query mismatch for ${JSON.stringify(query)}`);
   }
+});
+
+test('getVenueSearchRelevanceTier assigns ordered tiers across exact name, prefix/word-start, partial name, structured fields, and editorial description', () => {
+  const mk = (overrides: Partial<SearchableVenue>): SearchableVenue => ({
+    name: 'Spot', cuisine: 'American', neighborhood: 'SoHo', address: '100 Spring St, New York, NY 10012', tags: [], description: 'Cozy spot.', ...overrides,
+  });
+
+  assert.equal(getVenueSearchRelevanceTier(mk({ name: 'Bar' }), 'bar'), SEARCH_RELEVANCE_TIER.EXACT_NAME);
+  assert.equal(getVenueSearchRelevanceTier(mk({ name: 'Bar Italia' }), 'bar'), SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START);
+  assert.equal(getVenueSearchRelevanceTier(mk({ name: 'Oyster Bar' }), 'bar'), SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START);
+  assert.equal(getVenueSearchRelevanceTier(mk({ name: 'Sandbar' }), 'bar'), SEARCH_RELEVANCE_TIER.PARTIAL_NAME);
+  assert.equal(getVenueSearchRelevanceTier(mk({ name: 'Dante', cuisine: 'Cocktails & Bar' }), 'bar'), SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD);
+  const descOnly = mk({ name: 'Balthazar', cuisine: 'French', description: 'Bustling Parisian brasserie with a lively raw bar.' });
+  assert.equal(getVenueSearchRelevanceTier(descOnly, 'bar'), SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION);
+
+  // Empty or whitespace-only queries return tier 0 so callers preserve default sort order
+  assert.equal(getVenueSearchRelevanceTier(descOnly, ''), 0);
+  assert.equal(getVenueSearchRelevanceTier(descOnly, '   '), 0);
+});
+
+test('exact name queries outrank description-only and partial matches in the real catalog', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const stackById = new Map(VENUES.map((v) => [v.id, calculateBestStack(v, USER_CARDS, false)]));
+
+  for (const query of ['Al Di La', 'Bar Italia', 'The Modern', 'The Good Good', 'Manhatta']) {
+    const tokens = tokenizeSearchQuery(query);
+    const normalizedQuery = normalizeSearchQuery(query);
+    const ranked = VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens))
+      .map((venue) => ({
+        venue,
+        distance: undefined,
+        stack: stackById.get(venue.id)!,
+        relevanceTier: getVenueSearchRelevanceTier(venue, normalizedQuery, tokens),
+      }))
+      .sort((a, b) => compareSearchRankedVenues(a, b, 'top-reward', true));
+
+    assert.ok(ranked.length > 0, `Expected catalog matches for ${JSON.stringify(query)}`);
+    assert.equal(normalizeSearchQuery(ranked[0].venue.name), normalizedQuery);
+    assert.equal(ranked[0].relevanceTier, SEARCH_RELEVANCE_TIER.EXACT_NAME);
+    for (const entry of ranked.filter((e) => e.relevanceTier === SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION)) {
+      assert.ok(ranked.indexOf(entry) > 0, `Expected description-only match ${entry.venue.name} below ${query}`);
+    }
+  }
+});
+
+test('compareSearchRankedVenues sorts by rawPercentValue in top-reward mode and by distance in closest mode within the same tier', () => {
+  const items = [
+    { id: 'exact-low-far', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 3.5, stack: { rawPercentValue: 10 } },
+    { id: 'exact-high-near', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 1.2, stack: { rawPercentValue: 25 } },
+    { id: 'desc-highest-nearest', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0.2, stack: { rawPercentValue: 40 } },
+    { id: 'struct-mid-a', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 2.0, stack: { rawPercentValue: 15 } },
+    { id: 'struct-mid-b', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.8, stack: { rawPercentValue: 30 } },
+  ];
+  const sortIds = (list: typeof items, mode: 'top-reward' | 'closest', active: boolean) =>
+    [...list].sort((a, b) => compareSearchRankedVenues(a, b, mode, active)).map((x) => x.id);
+
+  assert.deepEqual(sortIds(items, 'top-reward', true), ['exact-high-near', 'exact-low-far', 'struct-mid-b', 'struct-mid-a', 'desc-highest-nearest']);
+  assert.deepEqual(sortIds(items, 'closest', true), ['exact-high-near', 'exact-low-far', 'struct-mid-b', 'struct-mid-a', 'desc-highest-nearest']);
+
+  const sameTier = [
+    { id: 'higher-reward-farther', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 4.0, stack: { rawPercentValue: 32 } },
+    { id: 'lower-reward-closer', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.5, stack: { rawPercentValue: 12 } },
+  ];
+  assert.deepEqual(sortIds(sameTier, 'top-reward', true), ['higher-reward-farther', 'lower-reward-closer']);
+  assert.deepEqual(sortIds(sameTier, 'closest', true), ['lower-reward-closer', 'higher-reward-farther']);
+
+  // Empty search (hasActiveSearch = false) preserves raw sortMode order without tier reordering
+  assert.deepEqual(sortIds(items, 'top-reward', false), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
+  assert.deepEqual(sortIds(items, 'closest', false), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
+});
+
+test('compareVenuesForSortMode sorts by distance first in closest mode and by relevanceTier then rawPercentValue in top-reward mode', () => {
+  const items = [
+    { id: 'exact-low-far', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 3.5, stack: { rawPercentValue: 10 } },
+    { id: 'exact-high-near', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 1.2, stack: { rawPercentValue: 25 } },
+    { id: 'desc-highest-nearest', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0.2, stack: { rawPercentValue: 40 } },
+    { id: 'struct-mid-a', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 2.0, stack: { rawPercentValue: 15 } },
+    { id: 'struct-mid-b', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.8, stack: { rawPercentValue: 30 } },
+  ];
+  const sortIds = (list: typeof items, mode: 'top-reward' | 'closest', active: boolean) =>
+    [...list].sort((a, b) => compareVenuesForSortMode(a, b, mode, active)).map((x) => x.id);
+
+  assert.deepEqual(sortIds(items, 'top-reward', true), ['exact-high-near', 'exact-low-far', 'struct-mid-b', 'struct-mid-a', 'desc-highest-nearest']);
+  assert.deepEqual(sortIds(items, 'closest', true), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
+  assert.deepEqual(sortIds(items, 'top-reward', false), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
+  assert.deepEqual(sortIds(items, 'closest', false), ['desc-highest-nearest', 'struct-mid-b', 'exact-high-near', 'struct-mid-a', 'exact-low-far']);
+});
+
+test('compareVenuesForSortMode breaks equal-distance ties by relevanceTier then rawPercentValue in closest mode', () => {
+  const equalDistanceItems = [
+    { id: 'desc-high-reward', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0.5, stack: { rawPercentValue: 35 } },
+    { id: 'struct-low-reward', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.5, stack: { rawPercentValue: 15 } },
+    { id: 'struct-high-reward', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.5, stack: { rawPercentValue: 28 } },
+    { id: 'exact-low-reward', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 0.5, stack: { rawPercentValue: 10 } },
+    { id: 'closer-desc', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0.1, stack: { rawPercentValue: 5 } },
+  ];
+
+  const activeOrder = [...equalDistanceItems]
+    .sort((a, b) => compareVenuesForSortMode(a, b, 'closest', true))
+    .map((x) => x.id);
+  assert.deepEqual(activeOrder, [
+    'closer-desc',
+    'exact-low-reward',
+    'struct-high-reward',
+    'struct-low-reward',
+    'desc-high-reward',
+  ]);
+
+  // When search is inactive, equal-distance ties break directly by rawPercentValue descending
+  const inactiveOrder = [...equalDistanceItems]
+    .sort((a, b) => compareVenuesForSortMode(a, b, 'closest', false))
+    .map((x) => x.id);
+  assert.deepEqual(inactiveOrder, [
+    'closer-desc',
+    'desc-high-reward',
+    'struct-high-reward',
+    'struct-low-reward',
+    'exact-low-reward',
+  ]);
+});
+
+test('compareVenuesForSortMode ranks defined distances ahead of undefined in closest mode and preserves top-reward tier precedence', () => {
+  const mixedDistances = [
+    { id: 'undef-exact-high', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: undefined, stack: { rawPercentValue: 40 } },
+    { id: 'far-desc-low', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 5.0, stack: { rawPercentValue: 8 } },
+    { id: 'undef-struct-higher', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: undefined, stack: { rawPercentValue: 30 } },
+    { id: 'undef-struct-lower', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: undefined, stack: { rawPercentValue: 12 } },
+    { id: 'zero-dist-desc', relevanceTier: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION, distance: 0, stack: { rawPercentValue: 5 } },
+  ];
+
+  const closestActive = [...mixedDistances]
+    .sort((a, b) => compareVenuesForSortMode(a, b, 'closest', true))
+    .map((x) => x.id);
+  assert.deepEqual(closestActive, [
+    'zero-dist-desc',
+    'far-desc-low',
+    'undef-exact-high',
+    'undef-struct-higher',
+    'undef-struct-lower',
+  ]);
+
+  // top-reward ignores distance and preserves relevanceTier precedence even when distances are defined
+  const topRewardActive = [...mixedDistances]
+    .sort((a, b) => compareVenuesForSortMode(a, b, 'top-reward', true))
+    .map((x) => x.id);
+  assert.deepEqual(topRewardActive, [
+    'undef-exact-high',
+    'undef-struct-higher',
+    'undef-struct-lower',
+    'far-desc-low',
+    'zero-dist-desc',
+  ]);
+});
+
+test('real catalog Closest search queries sort strictly by distance ascending from Bryant Park', () => {
+  const bryantPark = { lat: 40.7536, lng: -73.9832 };
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const stackById = new Map(VENUES.map((v) => [v.id, calculateBestStack(v, USER_CARDS, false)]));
+
+  for (const query of ['italian', 'sushi', 'tacos', 'midtown']) {
+    const tokens = tokenizeSearchQuery(query);
+    const normalizedQuery = normalizeSearchQuery(query);
+    const ranked = VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens))
+      .map((venue) => ({
+        venue,
+        distance: calculateDistance(bryantPark.lat, bryantPark.lng, venue.lat, venue.lng),
+        stack: stackById.get(venue.id)!,
+        relevanceTier: getVenueSearchRelevanceTier(venue, normalizedQuery, tokens),
+      }))
+      .sort((a, b) => compareVenuesForSortMode(a, b, 'closest', true));
+
+    assert.ok(ranked.length > 5, `Expected multiple catalog matches for ${JSON.stringify(query)}`);
+
+    // Every result must be in monotonic non-decreasing distance order
+    for (let i = 1; i < ranked.length; i++) {
+      assert.ok(
+        ranked[i].distance >= ranked[i - 1].distance,
+        `Expected ${JSON.stringify(query)} result #${i} (${ranked[i].venue.name}, ${ranked[i].distance.toFixed(2)} mi) >= #${i - 1} (${ranked[i - 1].venue.name}, ${ranked[i - 1].distance.toFixed(2)} mi)`
+      );
+    }
+
+    // Closest match must be within 0.5 miles of Bryant Park, never buried behind distant name matches
+    assert.ok(
+      ranked[0].distance < 0.5,
+      `Expected closest ${JSON.stringify(query)} result to be < 0.5 mi from Bryant Park, got ${ranked[0].venue.name} at ${ranked[0].distance.toFixed(2)} mi`
+    );
+  }
+});
+
+test('venue.address is indexed so Brooklyn, Broadway, and 10012 match every catalog venue with those terms in address', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+
+  for (const term of ['Brooklyn', 'Broadway', '10012']) {
+    const tokens = tokenizeSearchQuery(term);
+    const normalizedTerm = normalizeSearchQuery(term);
+    const matchedIds = new Set(VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens)).map((v) => v.id));
+    const addressVenues = VENUES.filter((v) => normalizeSearchQuery(v.address || '').includes(normalizedTerm));
+    assert.ok(addressVenues.length > 0, `Expected catalog venues with ${term} in address`);
+    for (const venue of addressVenues) {
+      assert.ok(matchedIds.has(venue.id), `Expected ${JSON.stringify(term)} to match ${venue.name} (${venue.address})`);
+    }
+  }
+
+  const brooklynMatches = new Set(
+    VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokenizeSearchQuery('Brooklyn'))).map((v) => v.name.toLowerCase())
+  );
+  assert.ok(brooklynMatches.has('lilia'), 'Expected "Brooklyn" to match Lilia via address');
+  assert.ok(brooklynMatches.has('misi'), 'Expected "Brooklyn" to match Misi via address');
+});
+
+test('boilerplate descriptions detected by isTemplateEchoDescription are excluded from search matching', () => {
+  const boilerplateDescription = 'Pasta Place in SoHo offering signature Italian fare. Rated 4.6 stars on Google.';
+  assert.equal(isTemplateEchoDescription(boilerplateDescription), true);
+
+  const boilerplateVenue: SearchableVenue = {
+    name: 'Pasta Place', cuisine: 'Italian', neighborhood: 'SoHo', address: '100 Spring St, New York, NY 10012', tags: ['Dinner'], description: boilerplateDescription,
+  };
+  const searchText = buildVenueSearchText(boilerplateVenue);
+  assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('offering signature')), false);
+  assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('rated 4.6')), false);
+  assert.equal(matchesVenueSearch(boilerplateVenue, 'offering signature', searchText), false);
+  assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('pasta place')), true);
+  assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('10012')), true);
+
+  const boilerplateCatalogVenues = VENUES.filter((v) => isTemplateEchoDescription(v.description));
+  assert.ok(boilerplateCatalogVenues.length > 0, 'Expected boilerplate venues in catalog');
+  const tokens = tokenizeSearchQuery('offering signature');
+  for (const venue of boilerplateCatalogVenues) {
+    assert.equal(matchesSearchTokens(buildVenueSearchText(venue), tokens), false);
+  }
+});
+
+test('getVenueSearchRelevanceTier with precomputedSearchText matches direct calls across the full 3,300-venue catalog', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const queries = [
+    // Broad queries
+    'ny',
+    'a',
+    'e',
+    'new york',
+    's',
+    'st',
+    // Exact name queries
+    'Al Di La',
+    'Bar Italia',
+    'Via Carota',
+    // Diacritic queries
+    'café',
+    'cafe',
+    'crème',
+    // Address queries
+    'Brooklyn',
+    'Broadway',
+    '10012',
+    // Description-only / thematic queries
+    'brasserie',
+    'omakase',
+    'rooftop',
+  ];
+
+  for (const query of queries) {
+    const normalizedQuery = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    for (const venue of VENUES) {
+      const searchText = index.get(venue.id) ?? '';
+      if (!matchesSearchTokens(searchText, tokens)) continue;
+
+      const directTier = getVenueSearchRelevanceTier(venue, query);
+      const precomputedTier = getVenueSearchRelevanceTier(
+        venue,
+        normalizedQuery,
+        tokens,
+        searchText,
+        true
+      );
+      assert.equal(
+        precomputedTier,
+        directTier,
+        `Tier mismatch for venue "${venue.name}" (${venue.id}) on query ${JSON.stringify(query)}`
+      );
+    }
+  }
+});
+
+test('getVenueSearchRelevanceTier falls back safely on missing or malformed precomputedSearchText and handles query edge cases', () => {
+  const venue: SearchableVenue = {
+    name: 'Café Cluny',
+    cuisine: 'French',
+    neighborhood: 'West Village',
+    address: '284 W 12th St, New York, NY 10014',
+    tags: ['Brunch', 'Date Night'],
+    description: 'Cozy neighborhood bistro known for crème brûlée.',
+  };
+  const validPrecomputed = buildVenueSearchText(venue);
+
+  // Missing, empty, and malformed precomputedSearchText fall back to exact same tiers
+  for (const query of ['cafe cluny', 'cafe', 'cluny', 'west village', '10014', 'creme']) {
+    const expected = getVenueSearchRelevanceTier(venue, query);
+    const normalizedQuery = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    for (const badPrecomputed of [undefined, '', 'no-delimiters-at-all', 'single\0delimiter']) {
+      assert.equal(
+        getVenueSearchRelevanceTier(venue, normalizedQuery, tokens, badPrecomputed, true),
+        expected,
+        `Expected fallback parity for ${JSON.stringify(badPrecomputed)} on query ${JSON.stringify(query)}`
+      );
+    }
+  }
+
+  // Unnormalized queries with isQueryNormalized=false (default) and precomputedSearchText
+  assert.equal(
+    getVenueSearchRelevanceTier(venue, '  CAFÉ   CLUNY  ', undefined, validPrecomputed),
+    SEARCH_RELEVANCE_TIER.EXACT_NAME
+  );
+  assert.equal(
+    getVenueSearchRelevanceTier(venue, '  WEST   VILLAGE ', undefined, validPrecomputed),
+    SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD
+  );
+  assert.equal(
+    getVenueSearchRelevanceTier(venue, '  CRÈME  ', undefined, validPrecomputed),
+    SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION
+  );
+
+  // Empty and whitespace-only queries still return tier 0 with precomputedSearchText
+  assert.equal(getVenueSearchRelevanceTier(venue, '', [], validPrecomputed, true), 0);
+  assert.equal(getVenueSearchRelevanceTier(venue, '', undefined, validPrecomputed, true), 0);
+  assert.equal(getVenueSearchRelevanceTier(venue, '   ', undefined, validPrecomputed, false), 0);
+  assert.equal(getVenueSearchRelevanceTier(venue, '   ', undefined, validPrecomputed, true), 0);
+
+  // Empty venue name produces firstSep === 0 in buildVenueSearchText and still matches structured/description tiers
+  const unnamedVenue: SearchableVenue = {
+    name: '',
+    cuisine: 'Italian',
+    neighborhood: 'SoHo',
+    address: '100 Spring St',
+    tags: ['Pasta'],
+    description: 'Hidden gem with wood-fired oven.',
+  };
+  const unnamedPrecomputed = buildVenueSearchText(unnamedVenue);
+  assert.equal(unnamedPrecomputed.indexOf('\0'), 0);
+  assert.equal(
+    getVenueSearchRelevanceTier(unnamedVenue, 'italian', ['italian'], unnamedPrecomputed, true),
+    SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD
+  );
+  assert.equal(
+    getVenueSearchRelevanceTier(unnamedVenue, 'wood-fired', ['wood-fired'], unnamedPrecomputed, true),
+    SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION
+  );
 });

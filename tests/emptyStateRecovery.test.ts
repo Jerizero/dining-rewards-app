@@ -115,11 +115,88 @@ describe('computeEmptyStateRecovery', () => {
     };
 
     const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
+    assert.equal(result.heading, 'All spots are hidden');
     assert.equal(result.hiddenMatchCount, 2);
+    assert.deepEqual(result.hiddenMatchIds, ['h1', 'h2']);
+    assert.equal(result.hasFilterConstraint, false);
     assert.deepEqual(result.actions, [
       { kind: 'hidden', label: 'View 2 hidden matches', count: 2 },
     ]);
     assert.match(result.diagnostic, /All 2 matching spots are currently hidden/i);
+  });
+
+  it('emits singular grammar and exact hiddenMatchIds for a single filtered hidden match', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'carbone-1', name: 'Carbone', neighborhood: 'Greenwich Village', cuisine: 'Italian' }),
+      makeVenue({ id: 'other-hidden', name: 'Balthazar', neighborhood: 'SoHo', cuisine: 'French' }),
+      makeVenue({ id: 'visible-other', name: 'Via Carota', neighborhood: 'West Village', cuisine: 'Italian' }),
+    ];
+
+    const criteria: VenueFilterCriteria = {
+      hiddenIdSet: new Set(['carbone-1', 'other-hidden']),
+      selectedCuisine: 'All',
+      selectedNeighborhood: 'All',
+      platformFilter: 'all',
+      searchQuery: 'Carbone',
+      openNowOnly: false,
+    };
+
+    const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
+    assert.equal(result.heading, '1 matching spot is hidden');
+    assert.equal(result.hiddenMatchCount, 1);
+    assert.deepEqual(result.hiddenMatchIds, ['carbone-1']);
+    assert.equal(result.hasFilterConstraint, true);
+    assert.equal(
+      result.diagnostic,
+      '1 spot matching "Carbone" is currently hidden. Unhide it to see it.'
+    );
+  });
+
+  it('emits plural grammar for multiple filtered hidden matches and singular grammar for 1 unfiltered hidden match', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'c1', name: 'Carbone', neighborhood: 'West Village', cuisine: 'Italian' }),
+      makeVenue({ id: 'c2', name: 'Carbone Bar', neighborhood: 'West Village', cuisine: 'Italian' }),
+    ];
+
+    const filteredPlural = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['c1', 'c2']),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: 'Carbone',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(filteredPlural.heading, '2 matching spots are hidden');
+    assert.deepEqual(filteredPlural.hiddenMatchIds, ['c1', 'c2']);
+    assert.equal(filteredPlural.hasFilterConstraint, true);
+    assert.equal(
+      filteredPlural.diagnostic,
+      '2 Italian spots matching "Carbone" are currently hidden. Unhide them to see them.'
+    );
+
+    const unfilteredSingular = computeEmptyStateRecovery(
+      [venues[0]],
+      {
+        hiddenIdSet: new Set(['c1']),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(unfilteredSingular.heading, 'All spots are hidden');
+    assert.deepEqual(unfilteredSingular.hiddenMatchIds, ['c1']);
+    assert.equal(unfilteredSingular.hasFilterConstraint, false);
+    assert.equal(
+      unfilteredSingular.diagnostic,
+      'All 1 matching spot is currently hidden. Unhide it to restore your list.'
+    );
   });
 
   it('omits empty relaxation chips on multi-constraint dead ends', () => {
@@ -297,5 +374,108 @@ describe('computeEmptyStateRecovery', () => {
       { kind: 'cuisine', label: 'All cuisines (1 spot)', count: 1 },
       { kind: 'search', label: 'Clear "cafe cluny" (1 spot)', count: 1 },
     ]);
+  });
+
+  it('reflects address indexing and boilerplate description exclusion in counterfactual recovery counts', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'williamsburg-italian', name: 'Lilia', neighborhood: 'Williamsburg', address: '567 Union Ave, Brooklyn, NY 11222', cuisine: 'Italian', description: 'Wood-fired seafood and handmade pasta.' }),
+      makeVenue({ id: 'boilerplate-spot', name: 'Plain Bistro', neighborhood: 'SoHo', address: '200 Spring St, New York, NY 10012', cuisine: 'French', description: 'Plain Bistro in SoHo offering signature Modern Italian fare. Rated 4.5 stars.' }),
+    ];
+
+    const brooklynRecovery = computeEmptyStateRecovery(
+      venues,
+      { hiddenIdSet: new Set(), selectedCuisine: 'Japanese', selectedNeighborhood: 'All', platformFilter: 'all', searchQuery: 'Brooklyn', openNowOnly: false },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(brooklynRecovery.actions, [{ kind: 'cuisine', label: 'All cuisines (1 spot)', count: 1 }]);
+
+    const boilerplateRecovery = computeEmptyStateRecovery(
+      venues,
+      { hiddenIdSet: new Set(), selectedCuisine: 'All', selectedNeighborhood: 'All', platformFilter: 'all', searchQuery: 'offering signature', openNowOnly: false },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(boilerplateRecovery.actions, [{ kind: 'search', label: 'Clear "offering signature" (2 spots)', count: 2 }]);
+  });
+
+  it('returns accurate context-aware headings across all four hiddenMatchCount and hasFilterConstraint combinations', () => {
+    const venues: Venue[] = [
+      makeVenue({ id: 'v1', name: 'Via Carota', neighborhood: 'West Village', cuisine: 'Italian' }),
+      makeVenue({ id: 'v2', name: 'I Sodi', neighborhood: 'West Village', cuisine: 'Italian' }),
+    ];
+
+    // 1. hiddenMatchCount > 0, hasFilterConstraint = false -> "All spots are hidden"
+    const allHidden = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['v1', 'v2']),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(allHidden.heading, 'All spots are hidden');
+
+    // 2. hiddenMatchCount > 0, hasFilterConstraint = true (singular & plural)
+    const oneFilteredHidden = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['v1']),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: 'Via Carota',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(oneFilteredHidden.heading, '1 matching spot is hidden');
+
+    const multiFilteredHidden = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(['v1', 'v2']),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(multiFilteredHidden.heading, '2 matching spots are hidden');
+
+    // 3. hiddenMatchCount === 0, hasFilterConstraint = false -> "No spots available"
+    const noSpotsAvailable = computeEmptyStateRecovery(
+      [],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(noSpotsAvailable.heading, 'No spots available');
+    assert.equal(noSpotsAvailable.diagnostic, 'No spots are available right now.');
+
+    // 4. hiddenMatchCount === 0, hasFilterConstraint = true -> "No spots match your filters"
+    const noSpotsMatch = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Japanese',
+        selectedNeighborhood: 'All',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(noSpotsMatch.heading, 'No spots match your filters');
   });
 });
