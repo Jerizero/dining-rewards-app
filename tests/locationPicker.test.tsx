@@ -129,7 +129,7 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       const sortBtn = container.querySelector<HTMLButtonElement>('button[aria-label*="Switch to Closest"]')!;
       await act(async () => sortBtn.click());
 
-      const startElseBtn = Array.from(container.querySelectorAll('main [role="status"] button')).find((b) =>
+      const startElseBtn = Array.from(container.querySelectorAll('[data-sticky-chrome] [role="status"] button')).find((b) =>
         b.textContent?.includes('Start somewhere else')
       ) as HTMLButtonElement | undefined;
       assert.ok(startElseBtn, 'Start somewhere else renders in locationNotice');
@@ -154,7 +154,7 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
         form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
       });
       assert.equal(container.querySelector('[role="dialog"]'), null, 'picker closes on selection');
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'locationNotice cleared');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'locationNotice cleared');
       assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to 10014/);
       assert.ok(container.querySelector('header button[aria-label="Near 10014"]'), 'header shows Near 10014');
       assert.ok(
@@ -248,14 +248,14 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       // 1. Trigger denied notice
       await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label*="Switch to Closest"]')!.click());
       // 2. Click Try again so GPS #2 is in flight
-      const tryAgain = Array.from(container.querySelectorAll('main [role="status"] button')).find((b) =>
+      const tryAgain = Array.from(container.querySelectorAll('[data-sticky-chrome] [role="status"] button')).find((b) =>
         b.textContent?.includes('Try again')
       ) as HTMLButtonElement;
       await act(async () => tryAgain.click());
       assert.ok(pendingOk, 'GPS retry is pending');
 
       // 3. Click Start somewhere else while GPS retry is pending and select Williamsburg
-      const startElse = Array.from(container.querySelectorAll('main [role="status"] button')).find((b) =>
+      const startElse = Array.from(container.querySelectorAll('[data-sticky-chrome] [role="status"] button')).find((b) =>
         b.textContent?.includes('Start somewhere else')
       ) as HTMLButtonElement;
       await act(async () => startElse.click());
@@ -270,6 +270,30 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       assert.ok(container.querySelector('header button[aria-label="Near Williamsburg"]'));
     } finally {
       await unmount();
+    }
+  });
+
+  it('preserves a persisted manual anchor on reload even when geolocation permission is denied', async () => {
+    const store = installStorage();
+    store.set(MANUAL_LOCATION_KEY, JSON.stringify({ anchorType: 'neighborhood', value: 'West Village' }));
+    store.set('dining_arbitrage_view_state_v1', JSON.stringify({ sortMode: 'closest' }));
+    const origPerms = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'denied' }) },
+    });
+    let geoCalls = 0;
+    installGeo(() => { geoCalls += 1; });
+
+    const { container, unmount } = await mountApp();
+    try {
+      assert.equal(geoCalls, 0, 'does not query GPS when manual anchor is persisted');
+      assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to West Village/);
+      assert.ok(container.querySelector('header button[aria-label="Near West Village"]'));
+    } finally {
+      await unmount();
+      if (origPerms) Object.defineProperty(navigator, 'permissions', origPerms);
+      else delete (navigator as unknown as Record<string, unknown>).permissions;
     }
   });
 });

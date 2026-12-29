@@ -111,6 +111,47 @@ export function validateLocationQuery(
   return { anchor: null, error: 'Enter a 5-digit NYC ZIP (e.g. 10014) or pick a neighborhood below.' };
 }
 
+export const PLACEHOLDER_COORDINATES = {
+  lat: 40.758,
+  lng: -73.9855,
+} as const;
+
+export function hasReliableCoordinates(
+  venue: Pick<Venue, 'lat' | 'lng' | 'coordinatesApproximate'>
+): boolean {
+  if (venue.coordinatesApproximate === true) return false;
+  if (!Number.isFinite(venue.lat) || !Number.isFinite(venue.lng)) return false;
+  if (
+    venue.lat === PLACEHOLDER_COORDINATES.lat &&
+    venue.lng === PLACEHOLDER_COORDINATES.lng
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface ClosestComparable {
+  distance: number | undefined;
+  stack: { rawPercentValue: number };
+}
+
+export function compareClosestVenues(
+  a: ClosestComparable,
+  b: ClosestComparable
+): number {
+  const aHasDistance = a.distance !== undefined && Number.isFinite(a.distance);
+  const bHasDistance = b.distance !== undefined && Number.isFinite(b.distance);
+  if (aHasDistance && bHasDistance) {
+    if (a.distance! !== b.distance!) {
+      return a.distance! - b.distance!;
+    }
+    return b.stack.rawPercentValue - a.stack.rawPercentValue;
+  }
+  if (aHasDistance) return -1;
+  if (bHasDistance) return 1;
+  return b.stack.rawPercentValue - a.stack.rawPercentValue;
+}
+
 type LocationResult =
   | { kind: 'granted'; lat: number; lng: number }
   | { kind: 'denied' }
@@ -188,6 +229,25 @@ interface GeoLike {
     err: (e: { code: number; PERMISSION_DENIED: number; TIMEOUT?: number }) => void,
     opts: { timeout: number; enableHighAccuracy: boolean }
   ): void;
+}
+
+export type GeolocationPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+
+interface PermissionsLike {
+  query(descriptor: { name: 'geolocation' }): Promise<{ state: string }>;
+}
+
+export async function queryGeolocationPermission(
+  permissions?: PermissionsLike
+): Promise<GeolocationPermissionState> {
+  try {
+    const perms = permissions ?? (typeof navigator !== 'undefined' ? (navigator.permissions as PermissionsLike | undefined) : undefined);
+    if (!perms || typeof perms.query !== 'function') return 'unsupported';
+    const { state } = await perms.query({ name: 'geolocation' });
+    return state === 'granted' || state === 'prompt' || state === 'denied' ? state : 'unsupported';
+  } catch {
+    return 'unsupported';
+  }
 }
 
 export function requestLocation(geo: GeoLike | undefined, timeoutMs = 8000): Promise<LocationResult> {
