@@ -4,16 +4,20 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   HIDDEN_KEY,
+  SESSION_LOCATION_KEY,
+  SESSION_LOCATION_TTL_MS,
   TIP_PERCENT_KEY,
   VALID_CUISINES,
   VALID_PLATFORMS,
   VIEW_STATE_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
+  clearSessionLocation,
   getHiddenVenueIds,
   getLocalDateKey,
   hideVenue,
   isWalletConfirmed,
+  loadSessionLocation,
   loadTipPercent,
   loadViewState,
   loadWalletCards,
@@ -21,6 +25,7 @@ import {
   resetHiddenVenues,
   restoreHiddenVenues,
   saveCards,
+  saveSessionLocation,
   saveTipPercent,
   saveViewState,
   unhideVenue,
@@ -334,6 +339,52 @@ describe('storage wallet confirmation helpers', () => {
       writable: true,
     });
     assert.equal(saveViewState({ isRentDay: false, rentDayDate: getLocalDateKey(today) }), false);
+  });
+});
+
+describe('sessionStorage location cache helpers', () => {
+  const origSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const origLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
+  afterEach(() => {
+    if (origSession) Object.defineProperty(globalThis, 'sessionStorage', origSession);
+    else delete (globalThis as Record<string, unknown>).sessionStorage;
+    if (origLocal) Object.defineProperty(globalThis, 'localStorage', origLocal);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+  });
+
+  it('persists valid coordinates, expires after 15-minute TTL, rejects invalid values, and clears via clearAppStorage', () => {
+    const session = createMemoryStorage();
+    Object.defineProperty(globalThis, 'sessionStorage', { value: session, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage(), configurable: true, writable: true });
+
+    const t0 = 1_700_000_000_000;
+    assert.equal(saveSessionLocation({ lat: Number.NaN, lng: -74 }, t0), false);
+    assert.equal(saveSessionLocation({ lat: 95, lng: -74 }, t0), false);
+    assert.equal(saveSessionLocation({ lat: 40.7336, lng: -74.0027 }, t0), true);
+    assert.deepEqual(loadSessionLocation(t0 + SESSION_LOCATION_TTL_MS), { lat: 40.7336, lng: -74.0027 });
+    assert.equal(loadSessionLocation(t0 + SESSION_LOCATION_TTL_MS + 1), null);
+    assert.equal(session.getItem(SESSION_LOCATION_KEY), null, 'expired entry removed on read');
+
+    saveSessionLocation({ lat: 40.7336, lng: -74.0027 }, t0);
+    clearAppStorage();
+    assert.equal(session.getItem(SESSION_LOCATION_KEY), null, 'clearAppStorage removes session location');
+  });
+
+  it('degrades cleanly without throwing when sessionStorage is blocked or throws QuotaExceededError', () => {
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true, throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+    assert.equal(saveSessionLocation({ lat: 40.7336, lng: -74.0027 }), false);
+    assert.equal(loadSessionLocation(), null);
+    assert.doesNotThrow(() => clearSessionLocation());
+
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+    assert.equal(saveSessionLocation({ lat: 40.7336, lng: -74.0027 }), false);
+    assert.equal(loadSessionLocation(), null);
+    assert.doesNotThrow(() => clearSessionLocation());
   });
 });
 

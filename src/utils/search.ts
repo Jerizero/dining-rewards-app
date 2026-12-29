@@ -1,5 +1,6 @@
 import type { SortMode, Venue } from '../types';
 import { getEditorialDescription } from './description';
+import { compareClosestVenues } from './location';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export type SearchableVenue = Pick<
@@ -25,12 +26,25 @@ export interface SearchRankComparable {
   stack: { rawPercentValue: number };
 }
 
+export type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
+
+export interface VenueSearchIndex {
+  get(venue: IndexableVenue): string;
+  size(): number;
+}
+
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+
 /**
  * Folds Unicode diacritics via NFD decomposition and lowercases the text
  * so ASCII queries match accented venue names and descriptions.
  */
 export function normalizeSearchText(text: string): string {
-  return (text ?? '')
+  const raw = text ?? '';
+  if (!NON_ASCII_RE.test(raw)) {
+    return raw.toLowerCase();
+  }
+  return raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
@@ -78,6 +92,27 @@ export function buildVenueSearchText(venue: SearchableVenue): string {
   return `${buildStructuredSearchText(venue)}\0${normalizeSearchQuery(editorialDescription)}`;
 }
 
+/**
+ * Creates a lazily populated per-venue search text cache.
+ * Starts empty so browse-only loads skip indexing until the first search lookup.
+ */
+export function createVenueSearchIndex(): VenueSearchIndex {
+  const cache = new Map<string, string>();
+  return {
+    get(venue: IndexableVenue): string {
+      let cached = cache.get(venue.id);
+      if (cached === undefined) {
+        cached = buildVenueSearchText(venue);
+        cache.set(venue.id, cached);
+      }
+      return cached;
+    },
+    size(): number {
+      return cache.size;
+    },
+  };
+}
+
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
 
 function matchesAtWordStart(normalizedHaystack: string, needle: string): boolean {
@@ -123,19 +158,39 @@ export function matchesSearchTokens(
  *   3: Structured field match (cuisine, neighborhood, address, tags, or cross-field)
  *   4: Editorial description match
  * Returns 0 when the query is empty or whitespace-only so callers preserve default order.
+ *
+ * When `precomputedSearchText` (from `buildVenueSearchText(venue)`) is provided and valid,
+ * its NUL-delimited segments are sliced to avoid re-normalizing `venue.name` and rebuilding
+ * structured search text. When `isQueryNormalized` is true, `query` is assumed to already be
+ * normalized via `normalizeSearchQuery(query)`.
  */
 export function getVenueSearchRelevanceTier(
   venue: SearchableVenue,
   query: string,
-  precomputedTokens?: readonly string[]
+  precomputedTokens?: readonly string[],
+  precomputedSearchText?: string,
+  isQueryNormalized = false
 ): SearchRelevanceTier {
-  const normalizedQuery = normalizeSearchQuery(query);
-  const tokens = precomputedTokens ?? tokenizeSearchQuery(query);
+  const normalizedQuery = isQueryNormalized ? query : normalizeSearchQuery(query);
+  const tokens = precomputedTokens ?? tokenizeSearchQuery(normalizedQuery);
   if (!normalizedQuery || tokens.length === 0) {
     return SEARCH_RELEVANCE_TIER.EXACT_NAME;
   }
 
-  const normalizedName = normalizeSearchQuery(venue.name || '');
+  let hasValidPrecomputed = false;
+  let firstSep = -1;
+  let lastSep = -1;
+  if (precomputedSearchText !== undefined) {
+    firstSep = precomputedSearchText.indexOf('\0');
+    if (firstSep !== -1) {
+      lastSep = precomputedSearchText.lastIndexOf('\0');
+      hasValidPrecomputed = lastSep > firstSep;
+    }
+  }
+
+  const normalizedName = hasValidPrecomputed
+    ? precomputedSearchText!.slice(0, firstSep)
+    : normalizeSearchQuery(venue.name || '');
   if (normalizedName === normalizedQuery) {
     return SEARCH_RELEVANCE_TIER.EXACT_NAME;
   }
@@ -152,7 +207,10 @@ export function getVenueSearchRelevanceTier(
     return SEARCH_RELEVANCE_TIER.PARTIAL_NAME;
   }
 
-  if (matchesSearchTokens(buildStructuredSearchText(venue), tokens)) {
+  const structuredSearchText = hasValidPrecomputed
+    ? precomputedSearchText!.slice(0, lastSep)
+    : buildStructuredSearchText(venue);
+  if (matchesSearchTokens(structuredSearchText, tokens)) {
     return SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD;
   }
 
@@ -174,11 +232,39 @@ export function compareSearchRankedVenues(
     return a.relevanceTier - b.relevanceTier;
   }
   if (sortMode === 'closest') {
-    if (a.distance !== undefined && b.distance !== undefined) {
-      return a.distance - b.distance;
-    }
+    return compareClosestVenues(a, b);
   }
   return b.stack.rawPercentValue - a.stack.rawPercentValue;
+}
+
+/**
+ * Sorts matched venues according to the active sort mode:
+ * - In `closest` mode, sorts by distance ascending first (venues with a defined
+ *   distance ahead of those without), breaking ties by search relevance tier
+ *   ascending (when a search query is active) and then highest reward yield.
+ * - In `top-reward` mode, delegates to `compareSearchRankedVenues` (search
+ *   relevance tier ascending when a search query is active, then highest reward
+ *   yield descending).
+ */
+export function compareVenuesForSortMode(
+  a: SearchRankComparable,
+  b: SearchRankComparable,
+  sortMode: SortMode,
+  hasActiveSearch: boolean
+): number {
+  if (sortMode === 'closest') {
+    if (a.distance !== undefined && b.distance !== undefined) {
+      if (a.distance !== b.distance) {
+        return a.distance - b.distance;
+      }
+    } else if (a.distance !== undefined) {
+      return -1;
+    } else if (b.distance !== undefined) {
+      return 1;
+    }
+    return compareSearchRankedVenues(a, b, 'top-reward', hasActiveSearch);
+  }
+  return compareSearchRankedVenues(a, b, sortMode, hasActiveSearch);
 }
 
 /**
