@@ -15,6 +15,11 @@ import {
   type SearchableVenue,
 } from '../src/utils/search';
 import { isTemplateEchoDescription } from '../src/utils/description';
+import {
+  compareClosestVenues,
+  hasReliableCoordinates,
+  PLACEHOLDER_COORDINATES,
+} from '../src/utils/location';
 import { VENUES, USER_CARDS } from '../src/data/venues';
 import { calculateBestStack } from '../src/utils/calculator';
 import { calculateDistance } from '../src/utils/calculator';
@@ -106,6 +111,161 @@ test('matchesVenueSearch preserves real catalog match counts under leading, trai
         baseline,
         `Expected ${JSON.stringify(variant)} to match the same ${baseline} venues as ${JSON.stringify(clean)}`
       );
+    }
+  }
+});
+
+test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dashes, and punctuation-only queries', () => {
+  // Apostrophe variants fold to ASCII '
+  assert.equal(normalizeSearchQuery("Xi\u2019an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\u2018an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi`an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\u02bcan Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\u2032an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\uff07an Famous Foods"), "xi'an famous foods");
+
+  // ASCII hyphen and Unicode dashes collapse to single spaces
+  for (const dash of ['-', '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212']) {
+    assert.equal(
+      normalizeSearchQuery(`Xi\u2019an Famous Foods ${dash} Greenpoint`),
+      "xi'an famous foods greenpoint",
+      `Expected dash ${JSON.stringify(dash)} to collapse to a space`
+    );
+    assert.equal(
+      normalizeSearchQuery(`Emilia${dash}Romagna`),
+      'emilia romagna',
+      `Expected inline dash ${JSON.stringify(dash)} to fold to a space`
+    );
+  }
+
+  // Dash-only queries normalize to empty
+  assert.equal(normalizeSearchQuery('-'), '');
+  assert.equal(normalizeSearchQuery('\u2013'), '');
+  assert.equal(normalizeSearchQuery(' - \u2014 '), '');
+
+  const xianVenue: SearchableVenue = {
+    name: "Xi\u2019an Famous Foods \u2013 Long Island City (Hunter's Point)",
+    cuisine: 'Chinese',
+    neighborhood: 'Long Island City',
+    tags: ['Hand-Pulled Noodles'],
+    description: 'Spicy cumin lamb noodles.',
+  };
+  const precomputed = buildVenueSearchText(xianVenue);
+
+  for (const query of [
+    "Xi'an Famous Foods",
+    "Xi\u2019an Famous Foods",
+    "Xi\u02bcan Famous Foods",
+    'Xian Famous Foods',
+    "Xi'an Famous Foods - Long Island City",
+    "Xi\u2019an Famous Foods \u2013 Long Island City",
+    'Xian Famous Foods Long Island City',
+    "Hunter's Point",
+    "Hunter\u2019s Point",
+    'Hunters Point',
+    'hand-pulled noodles',
+    'hand\u2013pulled noodles',
+    'hand pulled noodles',
+  ]) {
+    assert.equal(matchesVenueSearch(xianVenue, query), true, `Expected match for ${JSON.stringify(query)}`);
+    assert.equal(
+      matchesVenueSearch(xianVenue, query, precomputed),
+      true,
+      `Expected precomputed match for ${JSON.stringify(query)}`
+    );
+  }
+
+  // Punctuation-only queries match all venues instead of zero
+  for (const punctQuery of ["'", '\u2019', '-', '\u2013', " ' \u2013 - "]) {
+    assert.equal(matchesVenueSearch(xianVenue, punctQuery), true, `Expected ${JSON.stringify(punctQuery)} to match`);
+    assert.equal(
+      matchesVenueSearch(xianVenue, punctQuery, precomputed),
+      true,
+      `Expected precomputed ${JSON.stringify(punctQuery)} to match`
+    );
+  }
+
+  // Direct caller passing normalized text without buildVenueSearchText still matches omitted apostrophes
+  const directHaystack = normalizeSearchQuery("Joe\u2019s Pizza");
+  assert.equal(matchesVenueSearch(xianVenue, 'Joes Pizza', directHaystack), true);
+  assert.equal(matchesVenueSearch(xianVenue, "Joe's Pizza", directHaystack), true);
+  assert.equal(matchesVenueSearch(xianVenue, "Joe\u2019s Pizza", directHaystack), true);
+
+  // Relevance tiers remain consistent across straight, curly, and omitted apostrophes and dashes
+  for (const query of ["Xi'an Famous Foods", "Xi\u2019an Famous Foods", 'Xian Famous Foods']) {
+    const normalized = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    assert.equal(
+      getVenueSearchRelevanceTier(xianVenue, query),
+      SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START
+    );
+    assert.equal(
+      getVenueSearchRelevanceTier(xianVenue, normalized, tokens, precomputed, true),
+      SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START
+    );
+  }
+  const joesVenue: SearchableVenue = {
+    name: "Joe\u2019s Pizza",
+    cuisine: 'Pizza',
+    neighborhood: 'Greenwich Village',
+    tags: [],
+    description: 'Classic NYC slice shop.',
+  };
+  const joesPrecomputed = buildVenueSearchText(joesVenue);
+  for (const query of ["Joe's Pizza", "Joe\u2019s Pizza", 'Joes Pizza']) {
+    assert.equal(getVenueSearchRelevanceTier(joesVenue, query), SEARCH_RELEVANCE_TIER.EXACT_NAME);
+    assert.equal(
+      getVenueSearchRelevanceTier(
+        joesVenue,
+        normalizeSearchQuery(query),
+        tokenizeSearchQuery(query),
+        joesPrecomputed,
+        true
+      ),
+      SEARCH_RELEVANCE_TIER.EXACT_NAME
+    );
+  }
+});
+
+test('matchesVenueSearch achieves catalog parity across apostrophe and dash variants', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const searchIds = (query: string) =>
+    VENUES.filter((v) => matchesVenueSearch(v, query, index.get(v.id))).map((v) => v.id);
+
+  // Punctuation-only queries return the full catalog
+  for (const punctQuery of ["'", '\u2019', '-', '\u2013']) {
+    assert.equal(searchIds(punctQuery).length, VENUES.length);
+  }
+
+  // Xi'an Famous Foods: all 19 spots across curly, straight, modifier, and omitted apostrophes
+  const xianStraight = searchIds("Xi'an Famous Foods");
+  assert.equal(xianStraight.length, 19);
+  for (const variant of [
+    "Xi\u2019an Famous Foods",
+    "Xi\u02bcan Famous Foods",
+    'Xian Famous Foods',
+  ]) {
+    assert.deepEqual(searchIds(variant), xianStraight, `Expected parity for ${JSON.stringify(variant)}`);
+  }
+
+  // Dash variants on Xi'an Famous Foods – Greenpoint
+  const xianGreenpoint = searchIds("Xi'an Famous Foods - Greenpoint");
+  assert.ok(xianGreenpoint.length > 0);
+  assert.deepEqual(searchIds("Xi\u2019an Famous Foods \u2013 Greenpoint"), xianGreenpoint);
+  assert.deepEqual(searchIds('Xian Famous Foods Greenpoint'), xianGreenpoint);
+
+  // Additional catalog venues with straight or curly apostrophes
+  for (const variants of [
+    ["Joe's Pizza", "Joe\u2019s Pizza", 'Joes Pizza'],
+    ["Duke's Ramen", "Duke\u2019s Ramen", 'Dukes Ramen'],
+    ["Katz's", "Katz\u2019s", 'Katzs'],
+    ["L'Artusi", "L\u2019Artusi", 'LArtusi'],
+    ["gertrude's", "gertrude\u2019s", 'gertrudes'],
+  ] as const) {
+    const baseline = searchIds(variants[0]);
+    assert.ok(baseline.length > 0, `Expected catalog match for ${variants[0]}`);
+    for (const variant of variants.slice(1)) {
+      assert.deepEqual(searchIds(variant), baseline, `Expected parity for ${JSON.stringify(variant)}`);
     }
   }
 });
@@ -394,6 +554,61 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
   for (const venue of boilerplateCatalogVenues) {
     assert.equal(matchesSearchTokens(buildVenueSearchText(venue), tokens), false);
   }
+});
+
+test('hasReliableCoordinates rejects approximate flag, Times Square placeholder, and non-finite coordinates', () => {
+  assert.equal(hasReliableCoordinates({ lat: 40.7591, lng: -73.9862 }), true);
+  assert.equal(hasReliableCoordinates({ lat: 40.758018493652344, lng: -73.9855 }), true);
+  assert.equal(hasReliableCoordinates({ lat: 40.758, lng: -73.9855, coordinatesApproximate: false }), false);
+  assert.equal(
+    hasReliableCoordinates({ lat: PLACEHOLDER_COORDINATES.lat, lng: PLACEHOLDER_COORDINATES.lng }),
+    false
+  );
+  assert.equal(
+    hasReliableCoordinates({ lat: 40.7447, lng: -73.9485, coordinatesApproximate: true }),
+    false
+  );
+  assert.equal(hasReliableCoordinates({ lat: Number.NaN, lng: -73.9855 }), false);
+  assert.equal(hasReliableCoordinates({ lat: 40.7581, lng: Number.POSITIVE_INFINITY }), false);
+  assert.equal(hasReliableCoordinates({ lat: Number.NEGATIVE_INFINITY, lng: -73.9855 }), false);
+});
+
+test('compareClosestVenues ranks defined distances before undefined and breaks ties by descending rawPercentValue', () => {
+  const entries = [
+    { id: 'unknown-low', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 12 } },
+    { id: 'same-dist-low', relevanceTier: 0, distance: 0.3, stack: { rawPercentValue: 18 } },
+    { id: 'unknown-high', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 35 } },
+    { id: 'nearest', relevanceTier: 0, distance: 0.1, stack: { rawPercentValue: 8 } },
+    { id: 'same-dist-high', relevanceTier: 0, distance: 0.3, stack: { rawPercentValue: 28 } },
+    { id: 'farther', relevanceTier: 0, distance: 1.4, stack: { rawPercentValue: 40 } },
+  ];
+
+  const sortedDirect = [...entries].sort(compareClosestVenues).map((e) => e.id);
+  assert.deepEqual(sortedDirect, [
+    'nearest',
+    'same-dist-high',
+    'same-dist-low',
+    'farther',
+    'unknown-high',
+    'unknown-low',
+  ]);
+
+  const sortedViaSearch = [...entries]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', false))
+    .map((e) => e.id);
+  assert.deepEqual(sortedViaSearch, sortedDirect);
+
+  // When search is active, relevanceTier still takes precedence over closest distance
+  const tiered = [
+    { id: 'struct-known', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.1, stack: { rawPercentValue: 30 } },
+    { id: 'exact-unknown-low', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: undefined, stack: { rawPercentValue: 10 } },
+    { id: 'exact-unknown-high', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: undefined, stack: { rawPercentValue: 25 } },
+    { id: 'exact-known', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 2.0, stack: { rawPercentValue: 5 } },
+  ];
+  const sortedTiered = [...tiered]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', true))
+    .map((e) => e.id);
+  assert.deepEqual(sortedTiered, ['exact-known', 'exact-unknown-high', 'exact-unknown-low', 'struct-known']);
 });
 
 test('getVenueSearchRelevanceTier with precomputedSearchText matches direct calls across the full 3,300-venue catalog', () => {
