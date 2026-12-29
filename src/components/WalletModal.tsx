@@ -2,21 +2,40 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { DEFAULT_POINT_VALUATIONS, MIN_MULTIPLIER, MAX_MULTIPLIER, MIN_VALUATION_CPP, MAX_VALUATION_CPP, clampMultiplier, clampValuation, getPointCpp } from '../utils/calculator';
+import {
+  DEFAULT_POINT_VALUATIONS,
+  DEFAULT_TIP_PERCENT,
+  MIN_MULTIPLIER,
+  MAX_MULTIPLIER,
+  MIN_VALUATION_CPP,
+  MAX_VALUATION_CPP,
+  MIN_TIP_PERCENT,
+  MAX_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
+  clampMultiplier,
+  clampTipPercent,
+  clampValuation,
+  formatPercent,
+  getPointCpp,
+} from '../utils/calculator';
 
 interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   cards: CardProfile[];
   valuations: PointValuations;
+  tipPercent?: number;
   onToggleCard: (id: string) => void;
   onUpdateCardMultiplier: (id: string, multiplier: number) => void;
   onAddCustomCard: (card: CardProfile) => void;
   onDeleteCustomCard: (id: string) => void;
   onUpdateValuations: (valuations: PointValuations) => void;
+  onUpdateTipPercent?: (tipPercent: number) => void;
 }
 
 const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
+const TIP_PRESETS = [15, 18, 20, 25] as const;
+const NYC_TAX_PERCENT_DISPLAY = `${(NYC_SALES_TAX_RATE * 100).toFixed(3)}%`;
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
   { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
@@ -42,11 +61,13 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onClose,
   cards,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   onToggleCard,
   onUpdateCardMultiplier,
   onAddCustomCard,
   onDeleteCustomCard,
   onUpdateValuations,
+  onUpdateTipPercent,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -58,6 +79,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
+  const [tipDraft, setTipDraft] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newMultiplier, setNewMultiplier] = useState('3');
@@ -76,6 +98,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       setEditingCardId(null);
       setEditingMultValue('');
       setCppDrafts((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      setTipDraft(null);
       setShowAddForm(false);
       setNewName('');
       setNewMultiplier('3');
@@ -176,6 +199,15 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       announceFeedback(`${pt} value reverted to ${formatCpp(valuations[pt])}¢ (enter ${MIN_VALUATION_CPP.toFixed(1)}¢-${MAX_VALUATION_CPP.toFixed(1)}¢).`);
     }
     clearCppDraft(pt);
+  };
+
+  const commitTipEdit = () => {
+    if (tipDraft === null) return;
+    const parsed = parseFloat(tipDraft);
+    if (Number.isFinite(parsed)) {
+      onUpdateTipPercent?.(clampTipPercent(parsed, DEFAULT_TIP_PERCENT));
+    }
+    setTipDraft(null);
   };
 
   return (
@@ -495,8 +527,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 onClick={() => {
                   setCppDrafts({});
+                  setTipDraft(null);
                   clearFeedback();
                   onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
+                  onUpdateTipPercent?.(DEFAULT_TIP_PERCENT);
                 }}
                 className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
@@ -558,6 +592,67 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   </div>
                 );
               })}
+            </div>
+
+            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p id="wallet-tip-percent-label" className="text-sm font-medium text-white">
+                    Assumed Tip Rate
+                  </p>
+                  <p className="text-[11px] text-text-muted-neutral tabular-nums">
+                    Range {MIN_TIP_PERCENT}%–{MAX_TIP_PERCENT}% · Default {DEFAULT_TIP_PERCENT}%
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="tip-percent-input"
+                    type="text"
+                    inputMode="decimal"
+                    aria-labelledby="wallet-tip-percent-label"
+                    value={tipDraft ?? String(tipPercent)}
+                    onChange={(e) => setTipDraft(e.target.value)}
+                    onBlur={commitTipEdit}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitTipEdit();
+                      if (e.key === 'Escape' && tipDraft !== null) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.nativeEvent.stopPropagation();
+                        setTipDraft(null);
+                      }
+                    }}
+                    className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  />
+                  <span className="text-xs text-zinc-400 w-8">%</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Tip percentage presets">
+                {TIP_PRESETS.map((preset) => {
+                  const isActive = tipPercent === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setTipDraft(null);
+                        onUpdateTipPercent?.(preset);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        isActive
+                          ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-500'
+                          : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+                      }`}
+                    >
+                      {preset}%
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed text-pretty tabular-nums">
+                Normalizes pre-tax F&amp;B programs (inKind, Seated, Resy Rewards) against {NYC_TAX_PERCENT_DISPLAY} NYC sales tax + {formatPercent(tipPercent)}% tip.
+              </p>
             </div>
           </div>
         )}
