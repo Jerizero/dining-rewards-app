@@ -4552,6 +4552,33 @@ test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict 
   assert.deepEqual(detectVenueConflicts(staleSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
 });
 
+test('inKind recommendations omit Costco advice and disclose pre-tax F&B scope across active and empty wallets', () => {
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-copy-scope-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  const activeRec = calculateRankedStacks(inKindVenue, USER_CARDS, false)[0];
+  const emptyWalletRec = calculateRankedStacks(inKindVenue, [], false)[0];
+  const emptyZeroTaxTipRec = calculateRankedStacks(inKindVenue, [], false, DEFAULT_POINT_VALUATIONS, {
+    taxRate: 0,
+    tipPercent: 0,
+  })[0];
+
+  for (const rec of [activeRec, emptyWalletRec, emptyZeroTaxTipRec]) {
+    const copy = [rec.directive, ...rec.details].join(' ');
+    assert.doesNotMatch(copy, /Costco/i);
+    assert.match(copy, /pre-tax food & beverage/i);
+  }
+
+  assert.equal(emptyWalletRec.recommendedCard, 'None');
+  assert.match(emptyWalletRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.match(emptyWalletRec.details[1], /tax \+ 20% tip/i);
+  assert.match(emptyZeroTaxTipRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.doesNotMatch(emptyZeroTaxTipRec.details[1], /0% tip/i);
+});
+
 test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, preserves breakdown sum, and updates rankings', () => {
   assert.equal(clampInKindDiscount(-5), 0);
   assert.equal(clampInKindDiscount(0), 0);
@@ -4569,6 +4596,7 @@ test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, prese
 
   const atDefault = calculateRankedStacks(inKindVenue, amexOnly, false)[0];
   assert.equal(atDefault.primaryPlatform, 'inKind');
+  assert.equal(atDefault.headline, 'Save 20% upfront with inKind');
   assert.equal(atDefault.rawPercentValue, 17.3);
   assert.deepEqual(
     atDefault.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
@@ -4579,6 +4607,7 @@ test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, prese
 
   const atTenPct = calculateRankedStacks(inKindVenue, amexOnly, false, { inKindCreditDiscountPct: 10 })[0];
   assert.equal(atTenPct.primaryPlatform, 'inKind');
+  assert.equal(atTenPct.headline, 'Save 30% upfront with inKind');
   assert.equal(atTenPct.rawPercentValue, 25.1);
   assert.deepEqual(
     atTenPct.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
@@ -4588,8 +4617,12 @@ test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, prese
   assert.match(atTenPct.directive, /\+ 10% user credit discount/i);
   assert.ok(atTenPct.details.some((d) => d.includes('+10%') && /user-configured/i.test(d) && d.includes('~+7.8%')));
 
+  const atFractionalPct = calculateRankedStacks(inKindVenue, amexOnly, false, { inKindCreditDiscountPct: 12.5 })[0];
+  assert.equal(atFractionalPct.headline, 'Save 32.5% upfront with inKind');
+
   const emptyWallet = USER_CARDS.map((c) => ({ ...c, enabled: false }));
   const emptyAtTenPct = calculateRankedStacks(inKindVenue, emptyWallet, false, { inKindCreditDiscountPct: 10 })[0];
+  assert.equal(emptyAtTenPct.headline, 'Save 30% upfront with inKind');
   assert.equal(emptyAtTenPct.rawPercentValue, 23.3);
   assert.deepEqual(
     emptyAtTenPct.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
@@ -4605,6 +4638,7 @@ test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, prese
     tipPercent: 0,
     inKindCreditDiscountPct: 10,
   })[0];
+  assert.equal(noTaxNoTip.headline, 'Save 30% upfront with inKind');
   assert.equal(noTaxNoTip.rawPercentValue, 30);
   assert.deepEqual(
     noTaxNoTip.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
@@ -4622,6 +4656,7 @@ test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, prese
   assert.equal(defaultRanked[0].rawPercentValue, 23.5);
   const discountedRanked = calculateRankedStacks(overlapVenue, amexOnly, false, { inKindCreditDiscountPct: 10 });
   assert.equal(discountedRanked[0].primaryPlatform, 'inKind');
+  assert.equal(discountedRanked[0].headline, 'Save 30% upfront with inKind');
   assert.equal(discountedRanked[0].rawPercentValue, 25.1);
 });
 
