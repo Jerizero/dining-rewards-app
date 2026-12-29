@@ -6,6 +6,7 @@ import {
   FEEDBACK_APP_ID,
   MAX_PAYLOAD_BYTES,
   MAX_TEXT_LENGTH,
+  QUICK_CHIPS_BY_SURFACE,
   buildFeedbackPayload,
   buildFeedbackText,
   formatLinearIssueBody,
@@ -125,11 +126,74 @@ describe('feedback payload formatting & sanitization', () => {
     };
 
     assert.equal(validateFeedbackPayload(null).ok, false);
-    assert.equal(validateFeedbackPayload({ ...base, surface: 'admin' }).ok, false);
+    const badSurface = validateFeedbackPayload({ ...base, surface: 'admin' });
+    assert.equal(badSurface.ok, false);
+    if (!badSurface.ok) {
+      assert.match(badSurface.error, /"venue-card", "venue-detail", or "header"/);
+    }
     assert.equal(validateFeedbackPayload({ ...base, item_id: '   ' }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, text: 'a' }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, text: 'x'.repeat(MAX_TEXT_LENGTH + 1) }).ok, false);
     assert.equal(validateFeedbackPayload({ ...base, timestamp: 'not-a-date' }).ok, false);
+  });
+
+  it('accepts venue-detail surface payloads and exposes detail-specific quick chips', async () => {
+    assert.deepEqual(QUICK_CHIPS_BY_SURFACE['venue-detail'], [
+      'Stale rate',
+      'Broken link',
+      'Wrong cuisine',
+      'Wrong area',
+      'Closed',
+    ]);
+
+    const payload = buildFeedbackPayload({
+      surface: 'venue-detail',
+      itemId: 'swagat',
+      itemName: 'Swagat',
+      selectedChips: ['Stale rate', 'Broken link'],
+      note: 'Seated link returns 404',
+      timestamp: '2026-12-20T18:00:00.000Z',
+    });
+
+    const validated = validateFeedbackPayload(payload);
+    assert.equal(validated.ok, true);
+    if (!validated.ok) return;
+    assert.equal(validated.data.surface, 'venue-detail');
+    assert.equal(validated.data.item_id, 'swagat');
+    assert.equal(validated.data.text, 'Stale rate, Broken link: Seated link returns 404');
+
+    let capturedDescription = '';
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { input?: { description?: string } };
+      };
+      if (parsed.variables.input?.description) {
+        capturedDescription = parsed.variables.input.description;
+      }
+      const data = parsed.query.includes('teams(')
+        ? { teams: { nodes: [{ id: 'team-jer-id' }] } }
+        : {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1102', url: 'https://linear.app/jeriel/issue/JER-1102' },
+            },
+          };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const req = new Request('https://example.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '8.8.4.4' },
+      body: JSON.stringify(payload),
+    });
+    const res = await handleFeedbackRequest(req, {
+      apiKey: 'lin_api_valid',
+      fetchFn,
+      rateLimiter: createFeedbackRateLimiter(),
+    });
+    assert.equal(res.status, 201);
+    assert.match(capturedDescription, /\*\*surface:\*\* `venue-detail`/);
   });
 
   it('wraps feedback text in a tilde fence and context fields in inline code to neutralize Markdown injection', () => {
