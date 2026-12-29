@@ -1,4 +1,6 @@
 import './domSetup';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
@@ -67,6 +69,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
     window.matchMedia = originalMatchMedia;
     (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
     document.documentElement.style.removeProperty('--sticky-chrome-offset');
+    document.documentElement.style.removeProperty('--bottom-overlay-offset');
   });
 
   it('docks locationNotice inside sticky chrome below FilterBar without scrolling or stealing focus, and restores focus on dismiss', async () => {
@@ -385,5 +388,190 @@ describe('Sticky locationNotice and floating Back to top', () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+
+  it('syncs --bottom-overlay-offset for default, hasUndoToast, and measured height states and cleans up on unmount', async () => {
+    let triggerResize: ((height: number) => void) | null = null;
+    let disconnectCount = 0;
+    let currentHeight = 36;
+
+    class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        triggerResize = (height: number) => {
+          currentHeight = height;
+          this.cb(
+            [
+              {
+                borderBoxSize: [{ blockSize: height, inlineSize: 115 }],
+                contentRect: { height } as DOMRectReadOnly,
+              } as unknown as ResizeObserverEntry,
+            ],
+            this as unknown as ResizeObserver
+          );
+        };
+      }
+      observe(target: Element) {
+        (target as HTMLElement).getBoundingClientRect = () =>
+          ({ height: currentHeight } as DOMRect);
+      }
+      unobserve() {}
+      disconnect() {
+        disconnectCount += 1;
+      }
+    }
+
+    (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      // Below threshold: uses fallback offset so first Tab past 600px clears appearing overlay
+      setScrollY(0);
+      await act(async () => root.render(<BackToTopButton />));
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
+        '4.5rem',
+        'sets default fallback --bottom-overlay-offset when hidden below threshold'
+      );
+
+      await act(async () => root.render(<BackToTopButton hasUndoToast />));
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
+        '9rem',
+        'increases fallback --bottom-overlay-offset when UndoToast is active'
+      );
+
+      // Past threshold: measures rendered button height + bottom inset (24px default, 96px with UndoToast)
+      setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 50);
+      await act(async () => root.render(<BackToTopButton />));
+      await act(async () => {
+        window.dispatchEvent(new window.Event('scroll'));
+      });
+      await act(async () => triggerResize?.(36));
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
+        '60px',
+        'sets measured --bottom-overlay-offset for default bottom-6 + 36px button'
+      );
+
+      await act(async () => root.render(<BackToTopButton hasUndoToast />));
+      await act(async () => triggerResize?.(36));
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
+        '132px',
+        'updates measured --bottom-overlay-offset for bottom-24 + 36px button when UndoToast is active'
+      );
+
+      await act(async () => root.unmount());
+      assert.ok(disconnectCount >= 1, 'disconnects ResizeObserver on unmount');
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
+        '',
+        'removes --bottom-overlay-offset on unmount'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('hands off focus to focusTargetRef or main#main-content when scroll hides focused BackToTopButton, without moving focus from other elements', async () => {
+    setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 100);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const targetMain = document.createElement('main');
+    targetMain.id = 'main-content';
+    targetMain.tabIndex = -1;
+    document.body.appendChild(targetMain);
+
+    const otherButton = document.createElement('button');
+    otherButton.type = 'button';
+    otherButton.textContent = 'Other control';
+    document.body.appendChild(otherButton);
+
+    const focusCalls: Array<FocusOptions | undefined> = [];
+    const origTargetFocus = targetMain.focus.bind(targetMain);
+    targetMain.focus = ((options?: FocusOptions) => {
+      focusCalls.push(options);
+      origTargetFocus(options);
+    }) as typeof targetMain.focus;
+
+    const focusTargetRef = { current: targetMain };
+
+    try {
+      // 1. Focused BackToTopButton hands off to focusTargetRef with preventScroll: true
+      await act(async () => root.render(<BackToTopButton focusTargetRef={focusTargetRef} />));
+      const btn = container.querySelector<HTMLButtonElement>('[data-back-to-top]');
+      assert.ok(btn, 'BackToTopButton renders above threshold');
+      btn.focus();
+      assert.equal(document.activeElement, btn);
+
+      setScrollY(200);
+      await act(async () => {
+        window.dispatchEvent(new window.Event('scroll'));
+      });
+      assert.equal(container.querySelector('[data-back-to-top]'), null, 'button hides when scrollY <= 600');
+      assert.equal(document.activeElement, targetMain, 'focus transfers to focusTargetRef instead of document.body');
+      assert.deepEqual(focusCalls[focusCalls.length - 1], { preventScroll: true });
+
+      // 2. Falls back to main#main-content when focusTargetRef is omitted
+      setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 100);
+      await act(async () => root.render(<BackToTopButton />));
+      await act(async () => {
+        window.dispatchEvent(new window.Event('scroll'));
+      });
+      const fallbackBtn = container.querySelector<HTMLButtonElement>('[data-back-to-top]');
+      assert.ok(fallbackBtn, 'BackToTopButton reappears above threshold');
+      fallbackBtn.focus();
+      assert.equal(document.activeElement, fallbackBtn);
+
+      setScrollY(0);
+      await act(async () => {
+        window.dispatchEvent(new window.Event('scroll'));
+      });
+      assert.equal(document.activeElement, targetMain, 'focus falls back to main#main-content');
+
+      // 3. Leaves focus alone when another element is focused
+      setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 100);
+      await act(async () => {
+        window.dispatchEvent(new window.Event('scroll'));
+      });
+      otherButton.focus();
+      assert.equal(document.activeElement, otherButton);
+
+      const focusCountBefore = focusCalls.length;
+      setScrollY(100);
+      await act(async () => {
+        window.dispatchEvent(new window.Event('scroll'));
+      });
+      assert.equal(document.activeElement, otherButton, 'does not steal focus from another focused control');
+      assert.equal(focusCalls.length, focusCountBefore, 'does not invoke focus handoff when another control is focused');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      targetMain.remove();
+      otherButton.remove();
+    }
+  });
+
+  it('declares scroll-margin-bottom using --bottom-overlay-offset in src/index.css without scroll-padding-bottom', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    assert.match(
+      css,
+      /main\s+:is\(a,\s*button,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]:not\(\[tabindex="-1"\]\)\)\s*\{[^}]*scroll-margin-bottom:\s*calc\(var\(--bottom-overlay-offset,\s*4\.5rem\)\s*\+\s*1rem\);/s,
+      'src/index.css defines scroll-margin-bottom using --bottom-overlay-offset with 4.5rem fallback'
+    );
+    assert.doesNotMatch(
+      css,
+      /scroll-padding-bottom\s*:/,
+      'src/index.css does not add scroll-padding-bottom'
+    );
   });
 });
