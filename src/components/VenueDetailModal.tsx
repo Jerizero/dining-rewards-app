@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -12,7 +12,9 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
@@ -24,7 +26,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
@@ -48,7 +52,13 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
+      : calculateRankedStacks(venue, userCards, isRentDay, {
+          asOf,
+          now,
+          valuations,
+          includeUnverifiedBilt,
+          tipPercent,
+        });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
@@ -225,6 +235,24 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                       <span className="text-zinc-300">Total estimated return</span>
                       <span className="font-mono text-emerald-400 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
                     </div>
+                    {(stack.primaryPlatform === 'inKind' ||
+                      stack.primaryPlatform === 'Seated' ||
+                      stack.primaryPlatform === 'Resy Rewards' ||
+                      stack.primaryPlatform === 'Blackbird' ||
+                      (stack.breakdown ?? []).some((layer) => layer.kind !== 'card' && !layer.label.startsWith('Bilt'))) ? (
+                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                        Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                        {stack.primaryPlatform === 'inKind'
+                          ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                          : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                            ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                            : ''}
+                      </p>
+                    ) : (
+                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 text-pretty">
+                        Earns on total bill including tax and tip.
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="pt-2 flex items-center gap-2 text-xs text-zinc-400 border-t border-white/5">
@@ -251,7 +279,11 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     {capWarnings.map((w, idx) => (
                       <p key={`${w.code}-${idx}`} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
                         <span className="font-semibold text-amber-300">
-                          {w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}
+                          {w.code === 'rent-day-cap'
+                            ? 'Cap & Crossover: '
+                            : w.code === 'unverified-proxy'
+                              ? 'Proxy Listing: '
+                              : 'Cap Note: '}
                         </span>
                         {w.detail}
                       </p>
@@ -271,7 +303,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* Compare all programs (multi-program venues only) */}
           {rankedStacks.length >= 2 && freshness !== 'hidden' && (
             <section className="space-y-2" aria-label="Compare all programs">
-              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+              <div className="space-y-0.5">
+                <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+                <p className="text-[11px] text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip). Pre-tax F&amp;B programs (inKind, Seated, Resy Rewards) are normalized to total spend.
+                </p>
+              </div>
               <div className={`grid grid-cols-1 ${rankedStacks.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
                 {rankedStacks.map((item, idx) => {
                   const isBest = idx === 0;
@@ -325,6 +362,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         <div className="text-[11px] text-zinc-400">
                           Card: <span className="text-zinc-200 font-medium">{item.recommendedCard}</span>
                         </div>
+                        {item.warnings.some((w) => w.code === 'unverified-proxy') && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {item.warnings
+                              .filter((w) => w.code === 'unverified-proxy')
+                              .map((w, warnIdx) => (
+                                <span
+                                  key={`${w.code}-${warnIdx}`}
+                                  className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                                >
+                                  {w.label}
+                                </span>
+                              ))}
+                          </div>
+                        )}
                       </div>
                       <p className="text-[11px] leading-relaxed text-zinc-300 pt-1.5 border-t border-white/5 text-pretty">{item.directive}</p>
                     </article>
