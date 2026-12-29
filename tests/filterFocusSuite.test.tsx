@@ -197,7 +197,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
     }
   });
 
-  it('focuses main#main-content when Reset All Filters is activated while all venues are hidden', async () => {
+  it('omits Reset All Filters when all venues are hidden with no active filters and focuses main#main-content when Reset All Filters is activated with an active filter', async () => {
     localStorage.clear();
     localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
@@ -212,9 +212,22 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
 
       const main = container.querySelector<HTMLElement>('main#main-content');
       assert.ok(main, 'main#main-content renders in App');
+      assert.equal(
+        findResetAllButton(main),
+        null,
+        'Reset All Filters button is omitted when no filters are active'
+      );
+
+      // Apply a search filter while all venues are hidden -> Reset All Filters renders and focuses main on click.
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      )!;
+      await act(async () => {
+        typeIntoInput(searchInput, 'pizza');
+      });
 
       const resetAllBtn = findResetAllButton(main);
-      assert.ok(resetAllBtn, 'Reset All Filters button renders when all venues are hidden');
+      assert.ok(resetAllBtn, 'Reset All Filters button renders when a filter constraint is active');
 
       resetAllBtn.focus();
       assert.equal(document.activeElement, resetAllBtn, 'Reset All Filters button has focus before click');
@@ -289,7 +302,7 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
     }
   });
 
-  it('opens HiddenPlacesModal when View N hidden matches is clicked in the empty state', async () => {
+  it('opens HiddenPlacesModal when Review in Hidden Places is clicked in the empty state', async () => {
     localStorage.clear();
     localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
@@ -305,18 +318,22 @@ describe('Filter button unmount focus restoration (WCAG 2.2 SC 2.4.3)', () => {
       const main = container.querySelector<HTMLElement>('main#main-content');
       assert.ok(main, 'main#main-content renders in App');
 
-      const hiddenBtn = Array.from(main.querySelectorAll('button')).find((btn) =>
-        /^View \d+ hidden match/.test(btn.textContent?.trim() ?? '')
+      const unhideBtn = Array.from(main.querySelectorAll('button')).find((btn) =>
+        /^Unhide \d+ matching spot/.test(btn.textContent?.trim() ?? '')
       );
-      assert.ok(hiddenBtn, 'View N hidden matches button renders when all venues are hidden');
-      assert.ok(findResetAllButton(main), 'Reset All Filters button still renders alongside hidden action');
+      const reviewBtn = Array.from(main.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Review in Hidden Places'
+      );
+      assert.ok(unhideBtn, 'Unhide N matching spots button renders when all venues are hidden');
+      assert.ok(reviewBtn, 'Review in Hidden Places button renders when all venues are hidden');
+      assert.equal(findResetAllButton(main), null, 'Reset All Filters is omitted when no filters are active');
 
       await act(async () => {
-        hiddenBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        reviewBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
       const dialog = container.querySelector('[role="dialog"][aria-labelledby="hidden-places-title"]');
-      assert.ok(dialog, 'HiddenPlacesModal opens when View N hidden matches is clicked');
+      assert.ok(dialog, 'HiddenPlacesModal opens when Review in Hidden Places is clicked');
     } finally {
       await act(async () => root.unmount());
       container.remove();
