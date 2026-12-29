@@ -1,5 +1,7 @@
 const fs = require('fs');
 const path = require('path');
+const { normalizeVenueName, normalizeNeighborhood } = require('../src/utils/sharedHelpers.cjs');
+const { buildGoogleMapsSearchUrl } = require('./catalogUtils.cjs');
 
 const venuesPath = path.resolve(__dirname, '../src/data/venues.json');
 const venues = JSON.parse(fs.readFileSync(venuesPath, 'utf8'));
@@ -89,18 +91,20 @@ const neighborhoodCentroids = {
   "NoMad": { lat: 40.7448, lng: -73.9875 },
   "Chelsea": { lat: 40.7465, lng: -74.0014 },
   "Gramercy": { lat: 40.7368, lng: -73.9845 },
+  "Gramercy & Murray Hill": { lat: 40.7424, lng: -73.9801 },
   "West Village": { lat: 40.7358, lng: -74.0036 },
   "East Village": { lat: 40.7265, lng: -73.9815 },
   "Williamsburg": { lat: 40.7145, lng: -73.9571 },
   "Lower East Side": { lat: 40.7150, lng: -73.9843 }
 };
 
-function normalizeName(str) {
-  return (str || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+function normalizeExactName(str) {
+  return normalizeVenueName((str || '').replace(/&/g, ' and ')).replace(/\s+/g, '');
 }
 
 function cleanNeighborhoodName(raw) {
-  const n = (raw || '').trim();
+  const n = normalizeNeighborhood(raw);
+  if (n === 'Gramercy & Murray Hill') return 'Gramercy & Murray Hill';
   if (n.startsWith('Upper West Side')) return 'Upper West Side';
   if (n.startsWith('Upper East Side')) return 'Upper East Side';
   if (n.includes('Lenox Hill')) return 'Lenox Hill';
@@ -111,13 +115,12 @@ function cleanNeighborhoodName(raw) {
   if (n.includes('Long Island City')) return 'Long Island City';
   if (n.includes('Grand Central')) return 'Grand Central';
   if (n.includes('Bryant Park')) return 'Bryant Park';
-  if (n.includes('Murray Hill')) return 'Murray Hill';
-  if (n.toLowerCase().includes('hudson yards') || n.toLowerCase().includes('husdon') || n.toLowerCase().includes('hudon')) return 'Hudson Yards';
+  if (n.includes('Murray Hill') || n.includes('Gramercy')) return 'Gramercy & Murray Hill';
+  if (n.toLowerCase().includes('hudson yards')) return 'Hudson Yards';
   if (n.includes('Garment District')) return 'Garment District';
   if (n.includes('Flatiron')) return 'Flatiron';
   if (n.includes('NoMad')) return 'NoMad';
   if (n.includes('Chelsea')) return 'Chelsea';
-  if (n.includes('Gramercy')) return 'Gramercy';
   return 'Midtown';
 }
 
@@ -126,12 +129,13 @@ let exactCount = 0;
 
 venues.forEach((v, idx) => {
   if (v.blackbird && v.lat === 40.758 && v.lng === -73.9855) {
-    const norm = normalizeName(v.name);
+    const norm = normalizeExactName(v.name);
     
     // Check exact match
     let matchedExact = null;
     for (const [key, val] of Object.entries(exactCoords)) {
-      if (norm.includes(normalizeName(key)) || normalizeName(key).includes(norm)) {
+      const keyNorm = normalizeExactName(key);
+      if (norm.includes(keyNorm) || keyNorm.includes(norm)) {
         matchedExact = val;
         break;
       }
@@ -155,7 +159,7 @@ venues.forEach((v, idx) => {
       v.address = `${v.name}, ${cleanNeigh}, New York, NY`;
     }
     
-    v.mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.name + ' ' + v.neighborhood + ' New York')}`;
+    v.mapsUrl = buildGoogleMapsSearchUrl(`${v.name} ${v.neighborhood} New York`);
     geocodedCount++;
   }
 });
