@@ -16,6 +16,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampMultiplier, clampTipPercent } from './utils/calculator';
+import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -212,6 +213,8 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const rentDayOfferLive = isBiltRentDayDoubleActive(now);
+  const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -307,11 +310,11 @@ export const App: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!hasBiltCard && isRentDay) {
+    if (!canUseRentDay && isRentDay) {
       setIsRentDay(false);
       persistViewDelta(['isRentDay'], { isRentDay: false, rentDayDate: getLocalDateKey() });
     }
-  }, [hasBiltCard, isRentDay, persistViewDelta]);
+  }, [canUseRentDay, isRentDay, persistViewDelta]);
 
   const reconcileSortModeToTopReward = useCallback(() => {
     syncStaleViewStateBeforeWrite(['sortMode']);
@@ -815,7 +818,7 @@ export const App: React.FC = () => {
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
-    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
     const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
@@ -1051,8 +1054,8 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
-          isBiltEnabled={hasBiltCard}
-          hasBiltCard={hasBiltCard}
+          isBiltEnabled={canUseRentDay}
+          hasBiltCard={canUseRentDay}
           activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
@@ -1186,6 +1189,7 @@ export const App: React.FC = () => {
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
+                now={now}
               />
             ))}
 
@@ -1282,7 +1286,7 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
-        isRentDay={isRentDay && hasBiltCard}
+        isRentDay={isRentDay && canUseRentDay}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
@@ -1290,6 +1294,8 @@ export const App: React.FC = () => {
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
         onToggleRentDay={handleToggleRentDay}
+        rentDayOfferLive={rentDayOfferLive}
+        now={now}
         onUpdateTipPercent={handleUpdateTipPercent}
       />
 

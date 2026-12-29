@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sparkles, EyeOff, Navigation, CreditCard } from 'lucide-react';
+import { formatRuleEndLabel } from '../data/programRules';
 
 interface HeaderProps {
   userLocation?: { lat: number; lng: number } | null;
@@ -68,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
             title={
               biltEnabled
-                ? 'Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts)'
+                ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${formatRuleEndLabel('bilt-rent-day-double')}`
                 : 'Enable Bilt Mastercard in Wallet to use Rent Day 2x'
             }
           >
