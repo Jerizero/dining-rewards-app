@@ -26,6 +26,13 @@ export interface SearchRankComparable {
   stack: { rawPercentValue: number; estimatedDollars?: number };
 }
 
+const APOSTROPHE_VARIANT_RE = /[\u2018\u2019`\u02bc\u2032\uff07]/g;
+const DASH_VARIANT_RE = /[-\u2010-\u2015\u2212]/g;
+
+function stripApostrophes(text: string): string {
+  return text.replace(/'/g, '');
+}
+
 export type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
 
 export interface VenueSearchIndex {
@@ -34,41 +41,52 @@ export interface VenueSearchIndex {
 }
 
 const NON_ASCII_RE = /[^\x00-\x7f]/;
+const ASCII_FOLD_RE = /[`-]/;
 
 /**
- * Folds Unicode diacritics via NFD decomposition and lowercases the text
- * so ASCII queries match accented venue names and descriptions.
+ * Folds Unicode diacritics via NFD decomposition, maps Unicode apostrophe
+ * variants to ASCII `'`, replaces hyphens and Unicode dashes with spaces,
+ * and lowercases the text so punctuation and accent variants match uniformly.
  */
 export function normalizeSearchText(text: string): string {
   const raw = text ?? '';
   if (!NON_ASCII_RE.test(raw)) {
-    return raw.toLowerCase();
+    if (!ASCII_FOLD_RE.test(raw)) {
+      return raw.toLowerCase();
+    }
+    return raw.replace(/`/g, "'").replace(/-/g, ' ').toLowerCase();
   }
   return raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(APOSTROPHE_VARIANT_RE, "'")
+    .replace(DASH_VARIANT_RE, ' ')
     .toLowerCase();
 }
 
 /**
- * Trims outer whitespace, collapses internal whitespace runs to a single space,
- * folds diacritics, and lowercases the query for case- and spacing-insensitive matching.
+ * Folds diacritics, apostrophe variants, and dashes, lowercases the query,
+ * trims outer whitespace, and collapses internal whitespace runs to a single space.
  */
 export function normalizeSearchQuery(query: string): string {
-  return normalizeSearchText((query ?? '').trim().replace(/\s+/g, ' '));
+  return normalizeSearchText(query).trim().replace(/\s+/g, ' ');
 }
 
 /**
- * Normalizes, trims, and splits a search query on whitespace into non-empty tokens.
+ * Normalizes, trims, splits a search query on whitespace, strips ASCII
+ * apostrophes from each token, and drops empty tokens.
  */
 export function tokenizeSearchQuery(query: string): string[] {
   const normalized = normalizeSearchText(query).trim();
   if (!normalized) return [];
-  return normalized.split(/\s+/);
+  return normalized
+    .split(/\s+/)
+    .map((token) => stripApostrophes(token))
+    .filter((token) => token.length > 0);
 }
 
 function buildStructuredSearchText(venue: SearchableVenue): string {
-  return [
+  const fields = [
     venue.name || '',
     venue.cuisine || '',
     venue.neighborhood || '',
@@ -76,9 +94,21 @@ function buildStructuredSearchText(venue: SearchableVenue): string {
     venue.address || '',
     ...(venue.tags ?? []),
   ]
-    // normalizeSearchQuery folds diacritics, lowercases, and collapses whitespace per field.
-    .map((field) => normalizeSearchQuery(field))
-    .join('\0');
+    // normalizeSearchQuery folds diacritics, apostrophes, dashes, case, and whitespace per field.
+    .map((field) => normalizeSearchQuery(field));
+
+  const expanded: string[] = [];
+  for (const field of fields) {
+    expanded.push(field);
+    if (field.includes("'")) {
+      const stripped = stripApostrophes(field).trim().replace(/\s+/g, ' ');
+      if (stripped) {
+        expanded.push(stripped);
+      }
+    }
+  }
+
+  return expanded.join('\0');
 }
 
 /**
@@ -146,7 +176,19 @@ export function matchesSearchTokens(
   tokens: readonly string[]
 ): boolean {
   if (tokens.length === 0) return true;
-  return tokens.every((token) => matchesSearchToken(normalizedHaystack, token));
+  let strippedHaystack: string | undefined;
+  return tokens.every((rawToken) => {
+    const token = stripApostrophes(rawToken);
+    if (!token) return true;
+    if (matchesSearchToken(normalizedHaystack, token)) {
+      return true;
+    }
+    if (normalizedHaystack.includes("'")) {
+      strippedHaystack ??= stripApostrophes(normalizedHaystack);
+      return matchesSearchToken(strippedHaystack, token);
+    }
+    return false;
+  });
 }
 
 /**
@@ -191,14 +233,25 @@ export function getVenueSearchRelevanceTier(
   const normalizedName = hasValidPrecomputed
     ? precomputedSearchText!.slice(0, firstSep)
     : normalizeSearchQuery(venue.name || '');
-  if (normalizedName === normalizedQuery) {
+  const strippedQuery = stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ');
+  const strippedName = normalizedName.includes("'")
+    ? stripApostrophes(normalizedName).trim().replace(/\s+/g, ' ')
+    : normalizedName;
+  if (
+    normalizedName === normalizedQuery ||
+    (strippedQuery !== '' && strippedName === strippedQuery)
+  ) {
     return SEARCH_RELEVANCE_TIER.EXACT_NAME;
   }
 
   if (
     normalizedName.startsWith(normalizedQuery) ||
     matchesAtWordStart(normalizedName, normalizedQuery) ||
-    tokens.every((token) => matchesAtWordStart(normalizedName, token))
+    tokens.every((token) => matchesAtWordStart(normalizedName, token)) ||
+    (strippedQuery !== '' &&
+      (strippedName.startsWith(strippedQuery) ||
+        matchesAtWordStart(strippedName, strippedQuery) ||
+        tokens.every((token) => matchesAtWordStart(strippedName, token))))
   ) {
     return SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START;
   }
@@ -276,9 +329,10 @@ export function compareVenuesForSortMode(
 /**
  * Returns true if the venue matches the given search query across name, cuisine,
  * neighborhood, address, tags, or editorial description using case-, whitespace-,
- * and diacritic-folded phrase matching (via normalizeSearchQuery and buildVenueSearchText).
- * Empty or whitespace-only queries match all venues. If precomputedSearchText is provided,
- * it should be the normalized output of buildVenueSearchText(venue).
+ * diacritic-, apostrophe-, and dash-folded phrase matching (via normalizeSearchQuery
+ * and buildVenueSearchText). Empty, whitespace-only, or punctuation-only queries
+ * match all venues. If precomputedSearchText is provided, it should be the
+ * normalized output of buildVenueSearchText(venue).
  */
 export function matchesVenueSearch(
   venue: SearchableVenue,
@@ -287,6 +341,14 @@ export function matchesVenueSearch(
 ): boolean {
   const normalizedQuery = normalizeSearchQuery(query);
   if (!normalizedQuery) return true;
+  const strippedQuery = stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ');
+  if (!strippedQuery) return true;
   const haystack = precomputedSearchText ?? buildVenueSearchText(venue);
-  return haystack.includes(normalizedQuery);
+  if (haystack.includes(normalizedQuery) || haystack.includes(strippedQuery)) {
+    return true;
+  }
+  if (haystack.includes("'")) {
+    return stripApostrophes(haystack).includes(strippedQuery);
+  }
+  return false;
 }
