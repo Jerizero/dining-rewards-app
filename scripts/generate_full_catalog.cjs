@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
+const { normalizeVenueName: normalizeName, validateHttpUrl } = require('../src/utils/sharedHelpers.cjs');
+const { getRawDir, createUniqueSlug, normalizePreservedBilt, copyMissingPrograms, preserveFallbackVenues, buildGoogleMapsSearchUrl } = require('./catalogUtils.cjs');
 
 const { getNeighborhood, getBorough, getCuisine, zipOf, UNKNOWN, OUTSIDE } = require('./classifier.cjs');
 
@@ -110,51 +112,8 @@ function getPriceRange(ratingOrStr) {
   return '$$';
 }
 
-function normalizeName(name) {
-  return (name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9 ]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/ nyc$/, '');
-}
-
-function validateHttpUrl(raw) {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return undefined;
-    }
-    return parsed.toString();
-  } catch {
-    return undefined;
-  }
-}
-
-function normalizePreservedBilt(bilt) {
-  if (!bilt || typeof bilt !== 'object') return bilt;
-  const verified = bilt.verified === true;
-  const source = bilt.source || (verified ? 'curated' : 'rewards-network-proxy');
-  return {
-    ...bilt,
-    source,
-    verified,
-  };
-}
-
-function copyMissingPrograms(target, source) {
-  for (const key of ['inKind', 'seated', 'bilt', 'blackbird']) {
-    if (!target[key] && source[key]) {
-      target[key] = key === 'bilt' ? normalizePreservedBilt(source[key]) : source[key];
-    }
-  }
-}
-
 function generateCatalog() {
-  const rawDir = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
+  const rawDir = getRawDir();
   const inkindPath = path.join(rawDir, 'inkind/all_locations.json');
   const seatedPath = path.join(rawDir, 'seated/all_seated_nyc.json');
   const biltPath = path.join(rawDir, 'bilt/all_bilt_nyc.json');
@@ -231,7 +190,7 @@ for (const v of existingVenues) {
   finalVenues.push(v);
 }
 
-function copyMissingPrograms(target, source) {
+function mergePreservedPrograms(target, source) {
   for (const key of ['inKind', 'seated', 'bilt', 'blackbird']) {
     if (!target[key] && source[key]) {
       target[key] = key === 'bilt' ? { ...source[key] } : source[key];
@@ -239,23 +198,16 @@ function copyMissingPrograms(target, source) {
   }
   normalizeBiltProvenance(target);
 }
+function cloneWithBiltProvenance(prev) {
+  const clone = { ...prev, ...(prev.bilt ? { bilt: { ...prev.bilt } } : {}) };
+  normalizeBiltProvenance(clone);
+  return clone;
+}
 // 2. inKind (1,306 venues) — fall back to existing catalog inKind entries if raw dump is absent
 if (!hasInkindRaw && previousVenues.length > 0) {
-  let preservedInKind = 0;
-  for (const prev of previousVenues) {
-    if (!prev.inKind?.available) continue;
-    const norm = normalizeName(prev.name);
-    const match = venuesByNormName.get(norm);
-    if (match) {
-      copyMissingPrograms(match, prev);
-      continue;
-    }
-    const clone = prev.bilt ? { ...prev, bilt: normalizePreservedBilt(prev.bilt) } : { ...prev };
-    seenIds.add(clone.id);
-    finalVenues.push(clone);
-    venuesByNormName.set(norm, clone);
-    preservedInKind++;
-  }
+  const preservedInKind = preserveFallbackVenues(previousVenues, 'inKind', seenIds, finalVenues, venuesByNormName, {
+    onMatch: mergePreservedPrograms,
+  });
   console.log(`Preserved ${preservedInKind} inKind venues from existing catalog (raw dump absent).`);
 }
 const nycInKind = (inkindRaw.locations || []).filter(loc => {
@@ -293,14 +245,7 @@ for (const loc of nycInKind) {
     continue;
   }
 
-  let baseId = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!baseId) baseId = `inkind-${loc.id}`;
-  let uniqueId = baseId;
-  let counter = 1;
-  while (seenIds.has(uniqueId)) {
-    uniqueId = `${baseId}-${counter++}`;
-  }
-  seenIds.add(uniqueId);
+  const uniqueId = createUniqueSlug(cleanName, `inkind-${loc.id}`, seenIds);
 
   const lat = loc.address.latitude;
   const lng = loc.address.longitude;
@@ -339,7 +284,7 @@ for (const loc of nycInKind) {
     tags,
     rating: loc.rating || undefined,
     reviewCount: loc.review_count || undefined,
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
+    mapsUrl: buildGoogleMapsSearchUrl(`${cleanName} ${address}`),
   };
 
   finalVenues.push(newV);
@@ -365,22 +310,10 @@ function formatSeatedDescription(thoughts, fallback) {
 }
 
 if (!hasSeatedRaw && previousVenues.length > 0) {
-  let preservedSeated = 0;
-  for (const prev of previousVenues) {
-    if (!prev.seated?.available) continue;
-    const norm = normalizeName(prev.name);
-    const match = venuesByNormName.get(norm);
-    if (match) {
-      copyMissingPrograms(match, prev);
-      continue;
-    }
-    const clone = { ...prev, ...(prev.bilt ? { bilt: { ...prev.bilt } } : {}) };
-    normalizeBiltProvenance(clone);
-    seenIds.add(clone.id);
-    finalVenues.push(clone);
-    venuesByNormName.set(norm, clone);
-    preservedSeated++;
-  }
+  const preservedSeated = preserveFallbackVenues(previousVenues, 'seated', seenIds, finalVenues, venuesByNormName, {
+    onMatch: mergePreservedPrograms,
+    cloneVenue: cloneWithBiltProvenance,
+  });
   console.log(`Preserved ${preservedSeated} Seated venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${seatedRaw.length} Seated NYC locations...`);
@@ -416,14 +349,7 @@ for (const s of seatedRaw) {
     continue;
   }
 
-  let baseId = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!baseId) baseId = `seated-${s.id}`;
-  let uniqueId = baseId;
-  let counter = 1;
-  while (seenIds.has(uniqueId)) {
-    uniqueId = `${baseId}-${counter++}`;
-  }
-  seenIds.add(uniqueId);
+  const uniqueId = createUniqueSlug(cleanName, `seated-${s.id}`, seenIds);
 
   const lat = s.latitude;
   const lng = s.longitude;
@@ -451,7 +377,7 @@ for (const s of seatedRaw) {
     tags,
     rating: s.placesRating || s.yelpRating || undefined,
     reviewCount: s.placesReviewCount || s.yelpReviewCount || undefined,
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
+    mapsUrl: buildGoogleMapsSearchUrl(`${cleanName} ${address}`),
     bookingUrl: validBookingUrl,
   };
 
@@ -462,22 +388,10 @@ for (const s of seatedRaw) {
 
 // 4. Bilt Rewards (2,000 venues) — fall back to existing catalog Bilt entries if raw dump is absent
 if (!hasBiltRaw && previousVenues.length > 0) {
-  let preservedBilt = 0;
-  for (const prev of previousVenues) {
-    if (!prev.bilt?.available) continue;
-    const norm = normalizeName(prev.name);
-    const match = venuesByNormName.get(norm);
-    if (match) {
-      copyMissingPrograms(match, prev);
-      continue;
-    }
-    const clone = { ...prev, bilt: { ...prev.bilt } };
-    normalizeBiltProvenance(clone);
-    seenIds.add(clone.id);
-    finalVenues.push(clone);
-    venuesByNormName.set(norm, clone);
-    preservedBilt++;
-  }
+  const preservedBilt = preserveFallbackVenues(previousVenues, 'bilt', seenIds, finalVenues, venuesByNormName, {
+    onMatch: mergePreservedPrograms,
+    cloneVenue: cloneWithBiltProvenance,
+  });
   console.log(`Preserved ${preservedBilt} Bilt venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${biltRaw.length} Bilt Rewards NYC locations...`);
@@ -517,14 +431,7 @@ for (const b of biltRaw) {
   const lng = loc.longitude;
   if (!lat || !lng) continue;
 
-  let baseId = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!baseId) baseId = `bilt-${b.id}`;
-  let uniqueId = baseId;
-  let counter = 1;
-  while (seenIds.has(uniqueId)) {
-    uniqueId = `${baseId}-${counter++}`;
-  }
-  seenIds.add(uniqueId);
+  const uniqueId = createUniqueSlug(cleanName, `bilt-${b.id}`, seenIds);
 
   const addrObj = loc.address || {};
   const address = `${addrObj.address1 || ''}, ${addrObj.city || 'New York'}, NY ${addrObj.zip || ''}`.trim();
@@ -552,7 +459,7 @@ for (const b of biltRaw) {
     tags,
     rating: b.details?.rating?.overallRating || undefined,
     reviewCount: b.details?.rating?.numberOfRatings || undefined,
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + address)}`,
+    mapsUrl: buildGoogleMapsSearchUrl(`${cleanName} ${address}`),
   };
 
   finalVenues.push(newV);
@@ -562,24 +469,14 @@ for (const b of biltRaw) {
 
 // 5. Blackbird (152 harvested venues) — fall back to existing catalog Blackbird entries if raw dump is absent
 if (!hasBlackbirdRaw && previousVenues.length > 0) {
-  let preservedBlackbird = 0;
-  for (const prev of previousVenues) {
-    if (!prev.blackbird?.available) continue;
-    const norm = normalizeName(prev.name);
-    const match = venuesByNormName.get(norm);
-    if (match) {
-      copyMissingPrograms(match, prev);
-      continue;
-    }
-    const clone = prev.bilt ? { ...prev, bilt: normalizePreservedBilt(prev.bilt) } : { ...prev };
-    if (clone.lat === 40.7580 && clone.lng === -73.9855) {
-      clone.coordinatesApproximate = true;
-    }
-    seenIds.add(clone.id);
-    finalVenues.push(clone);
-    venuesByNormName.set(norm, clone);
-    preservedBlackbird++;
-  }
+  const preservedBlackbird = preserveFallbackVenues(previousVenues, 'blackbird', seenIds, finalVenues, venuesByNormName, {
+    onMatch: mergePreservedPrograms,
+    cloneVenue: (prev) => {
+      const clone = prev.bilt ? { ...prev, bilt: normalizePreservedBilt(prev.bilt) } : { ...prev };
+      if (clone.lat === 40.7580 && clone.lng === -73.9855) clone.coordinatesApproximate = true;
+      return clone;
+    },
+  });
   console.log(`Preserved ${preservedBlackbird} Blackbird venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${blackbirdRaw.length} Blackbird NYC locations...`);
@@ -604,14 +501,7 @@ for (const bb of blackbirdRaw) {
     continue;
   }
 
-  let baseId = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!baseId) baseId = `bb-${finalVenues.length}`;
-  let uniqueId = baseId;
-  let counter = 1;
-  while (seenIds.has(uniqueId)) {
-    uniqueId = `${baseId}-${counter++}`;
-  }
-  seenIds.add(uniqueId);
+  const uniqueId = createUniqueSlug(cleanName, `bb-${finalVenues.length}`, seenIds);
 
   // Blackbird sends free-text names (no coordinates); src/utils/neighborhoods.ts normalizes them.
   const neighborhood = (bb.neighborhood || '').trim() || UNKNOWN;
@@ -633,7 +523,7 @@ for (const bb of blackbirdRaw) {
     hoursEstimated: true,
     blackbird: bbReward,
     tags: [neighborhood, cuisine, '10X Club'].filter(Boolean),
-    mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanName + ' ' + neighborhood + ' New York')}`,
+    mapsUrl: buildGoogleMapsSearchUrl(`${cleanName} ${neighborhood} New York`),
   };
 
   finalVenues.push(newV);
@@ -655,7 +545,7 @@ const resyRewardsVenues = [
 ];
 for (const rr of resyRewardsVenues) {
   const resyRewards = { available: true, bonusMultiplier: 4, source: RESY_REWARDS_SOURCE };
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rr.name + ' ' + rr.address)}`;
+  const mapsUrl = buildGoogleMapsSearchUrl(`${rr.name} ${rr.address}`);
   const match = venuesByNormName.get(normalizeName(rr.name));
   if (match) {
     Object.assign(match, { address: rr.address, lat: rr.lat, lng: rr.lng, mapsUrl, resyRewards });
