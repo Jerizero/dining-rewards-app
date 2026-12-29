@@ -178,7 +178,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
       onMouseLeave={handleMouseLeave}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-sm"
     >
       <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white shadow-2xl backdrop-blur-md">
         <div className="flex items-center gap-2 text-xs min-w-0 truncate">
