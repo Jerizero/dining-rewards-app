@@ -57,8 +57,8 @@ describe('QuickStackCheckModal', () => {
       assert.equal(biltToggle.checked, false, 'unverified Bilt proxy starts unchecked');
       assert.equal(biltInput.disabled, true, 'Bilt input is disabled while unchecked');
       assert.ok(
-        dialog.textContent?.includes('~28% back'),
-        'inKind 28% leads before confirming Bilt'
+        dialog.textContent?.includes('~21.2% back'),
+        'Seated 21.2% leads before confirming Bilt under NYC total-bill normalization'
       );
       assert.ok(
         dialog.textContent?.includes('Conflict: inKind forfeits Seated'),
@@ -77,8 +77,8 @@ describe('QuickStackCheckModal', () => {
       });
 
       assert.ok(
-        dialog.textContent?.includes('~34% back'),
-        'winner updates live to ~34% back after entering 5x Bilt'
+        dialog.textContent?.includes('~30.2% back'),
+        'winner updates live to ~30.2% back after entering 5x Bilt'
       );
       assert.ok(
         dialog.textContent?.includes('Conflict: inKind forfeits Bilt and Seated') ||
@@ -99,8 +99,8 @@ describe('QuickStackCheckModal', () => {
       assert.equal(biltToggle.checked, false, 'Reset inputs unchecks unverified Bilt');
       assert.equal(biltInput.value, '', 'Reset inputs clears Bilt multiplier');
       assert.ok(
-        dialog.textContent?.includes('~28% back'),
-        'winner reverts to ~28% back after reset'
+        dialog.textContent?.includes('~21.2% back'),
+        'winner reverts to ~21.2% back after reset'
       );
     } finally {
       await act(async () => root.unmount());
@@ -311,7 +311,7 @@ describe('QuickStackCheckModal', () => {
       const resyToggle = container.querySelector<HTMLInputElement>('#quick-stack-resy-toggle')!;
       const resyInput = container.querySelector<HTMLInputElement>('#quick-stack-resy-value')!;
 
-      // Enable Seated and enter 150 -> displayed input clamps to 100 and matches 100% + 8% card = ~108% back
+      // Enable Seated and enter 150 -> displayed input clamps to 100 and matches 100% F&B (~77.6% total bill) + 8% card = ~85.6% back
       await act(async () => {
         seatedToggle.click();
       });
@@ -320,8 +320,8 @@ describe('QuickStackCheckModal', () => {
       });
       assert.equal(seatedInput.value, '100', 'Seated displayed input clamps 150 to 100');
       assert.ok(
-        dialog.textContent?.includes('~108% back'),
-        'Seated calculation reflects the displayed 100% value (~108% back with 8% Amex Gold)'
+        dialog.textContent?.includes('~85.6% back'),
+        'Seated calculation reflects the displayed 100% value (~85.6% back on NYC total bill with 8% Amex Gold)'
       );
 
       // Negative values clamp to 0 on change
@@ -374,6 +374,45 @@ describe('QuickStackCheckModal', () => {
         resyInput.blur();
       });
       assert.equal(resyInput.value, '5', 'Resy input normalizes on blur');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('forwards custom tipPercent to calculateRankedStacks so Quick Stack matches wallet tip settings', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <QuickStackCheckModal
+            isOpen
+            onClose={() => {}}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            tipPercent={0}
+            initialVenue={ellaFunt}
+            asOf="2026-12-26"
+            now={fixedNow}
+          />
+        )
+      );
+
+      const dialog = container.querySelector('[role="dialog"]')!;
+      // At 0% tip (8.875% NYC tax only, fbShare = 1 / 1.08875 ≈ 0.91848):
+      // Seated 17% F&B + 8% Amex Gold = 23.6%
+      assert.ok(
+        dialog.textContent?.includes('~23.6% back'),
+        'custom tipPercent=0 updates effective return to ~23.6% back'
+      );
+      assert.ok(
+        dialog.textContent?.includes('0% tip'),
+        'stack math footnote displays configured tipPercent'
+      );
     } finally {
       await act(async () => root.unmount());
       container.remove();

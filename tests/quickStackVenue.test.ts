@@ -56,7 +56,7 @@ test('quickStackVenue: unlisted Atomix returns Amex Gold ~8% on standard day and
   );
 });
 
-test('quickStackVenue: Ella Funt leaves unverified Bilt unchecked initially, and confirming 5x Bilt flips winner from inKind (28%) to Seated + Bilt (34%)', () => {
+test('quickStackVenue: Ella Funt leaves unverified Bilt unchecked initially, and confirming 5x Bilt boosts Seated + Bilt to 30.2%', () => {
   const ellaFunt = VENUES.find((v) => v.id === 'ella-funt');
   assert.ok(ellaFunt, 'Ella Funt exists in catalog');
   const originalBilt = ellaFunt.bilt ? { ...ellaFunt.bilt } : undefined;
@@ -73,15 +73,17 @@ test('quickStackVenue: Ella Funt leaves unverified Bilt unchecked initially, and
   const initialVenue = buildQuickStackVenue(initialDraft, ellaFunt);
   assert.equal(initialVenue.bilt, undefined, 'unchecked Bilt is omitted from simulated venue');
 
+  // Under NYC total-bill normalization (8.875% tax + 20% tip, fbShare ≈ 0.7759):
+  // Seated 17% F&B + 8% Amex Gold = 21.2%; inKind 20% F&B + 8% card on tax+tip = 17.3%
   const initialStacks = calculateRankedStacks(initialVenue, USER_CARDS, false, {
     asOf: TEST_AS_OF,
     now: TEST_NOW,
     valuations: DEFAULT_POINT_VALUATIONS,
   });
-  assert.equal(initialStacks[0].primaryPlatform, 'inKind');
-  assert.equal(initialStacks[0].rawPercentValue, 28);
-  assert.equal(initialStacks[1].primaryPlatform, 'Seated');
-  assert.equal(initialStacks[1].rawPercentValue, 25);
+  assert.equal(initialStacks[0].primaryPlatform, 'Seated');
+  assert.equal(initialStacks[0].rawPercentValue, 21.2);
+  assert.equal(initialStacks[1].primaryPlatform, 'inKind');
+  assert.equal(initialStacks[1].rawPercentValue, 17.3);
 
   const confirmedDraft = {
     ...initialDraft,
@@ -103,16 +105,16 @@ test('quickStackVenue: Ella Funt leaves unverified Bilt unchecked initially, and
     valuations: DEFAULT_POINT_VALUATIONS,
   });
   assert.equal(confirmedStacks[0].primaryPlatform, 'Seated');
-  assert.equal(confirmedStacks[0].rawPercentValue, 34);
-  assert.equal(confirmedStacks[0].effectiveValue, '~34% back');
+  assert.equal(confirmedStacks[0].rawPercentValue, 30.2);
+  assert.equal(confirmedStacks[0].effectiveValue, '~30.2% back');
   assert.equal(confirmedStacks[0].runnerUpPlatform, 'inKind');
-  assert.equal(confirmedStacks[0].marginVsNextPct, 6);
+  assert.equal(confirmedStacks[0].marginVsNextPct, 12.9);
   const inKindRunnerUp = confirmedStacks.find((s) => s.primaryPlatform === 'inKind');
   assert.ok(inKindRunnerUp, 'inKind remains in ranked comparison');
-  assert.equal(inKindRunnerUp.rawPercentValue, 28);
+  assert.equal(inKindRunnerUp.rawPercentValue, 17.3);
 });
 
-test("quickStackVenue: Jack's Wife Freda live 22% Seated flips winner from inKind (28%) to Seated (30%)", () => {
+test("quickStackVenue: Jack's Wife Freda live offer overrides flip winner between inKind and Seated", () => {
   const jwf = VENUES.find((v) => v.id === 'jacks-wife-freda-soho');
   assert.ok(jwf, "Jack's Wife Freda exists in catalog");
 
@@ -128,11 +130,27 @@ test("quickStackVenue: Jack's Wife Freda live 22% Seated flips winner from inKin
     false,
     { asOf: TEST_AS_OF, now: TEST_NOW, valuations: DEFAULT_POINT_VALUATIONS }
   );
-  assert.equal(initialStacks[0].primaryPlatform, 'inKind');
-  assert.equal(initialStacks[0].rawPercentValue, 28);
+  assert.equal(initialStacks[0].primaryPlatform, 'Seated');
+  assert.equal(initialStacks[0].rawPercentValue, 19.6);
+  assert.equal(initialStacks[1].primaryPlatform, 'inKind');
+  assert.equal(initialStacks[1].rawPercentValue, 17.3);
 
+  // Higher live inKind offer (25%) flips winner to inKind (21.2% vs 19.6% Seated)
+  const promoInKindVenue = buildQuickStackVenue(
+    { ...initialDraft, inKindPercentage: '25' },
+    jwf
+  );
+  const promoInKindStacks = calculateRankedStacks(promoInKindVenue, USER_CARDS, false, {
+    asOf: TEST_AS_OF,
+    now: TEST_NOW,
+    valuations: DEFAULT_POINT_VALUATIONS,
+  });
+  assert.equal(promoInKindStacks[0].primaryPlatform, 'inKind');
+  assert.equal(promoInKindStacks[0].rawPercentValue, 21.2);
+
+  // Live 22% Seated flips winner back to Seated (25.1% vs 21.2% inKind)
   const liveSeatedVenue = buildQuickStackVenue(
-    { ...initialDraft, seatedPercentage: '22' },
+    { ...initialDraft, inKindPercentage: '25', seatedPercentage: '22' },
     jwf
   );
   const liveStacks = calculateRankedStacks(liveSeatedVenue, USER_CARDS, false, {
@@ -141,12 +159,12 @@ test("quickStackVenue: Jack's Wife Freda live 22% Seated flips winner from inKin
     valuations: DEFAULT_POINT_VALUATIONS,
   });
   assert.equal(liveStacks[0].primaryPlatform, 'Seated');
-  assert.equal(liveStacks[0].rawPercentValue, 30);
-  assert.equal(liveStacks[0].effectiveValue, '~30% back');
+  assert.equal(liveStacks[0].rawPercentValue, 25.1);
+  assert.equal(liveStacks[0].effectiveValue, '~25.1% back');
   assert.equal(liveStacks[0].runnerUpPlatform, 'inKind');
-  assert.equal(liveStacks[0].marginVsNextPct, 2);
+  assert.equal(liveStacks[0].marginVsNextPct, 3.9);
   assert.equal(liveStacks[1].primaryPlatform, 'inKind');
-  assert.equal(liveStacks[1].rawPercentValue, 28);
+  assert.equal(liveStacks[1].rawPercentValue, 21.2);
 });
 
 test('quickStackVenue: empty-wallet zero-card fallback returns 0% back without errors', () => {

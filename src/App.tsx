@@ -1084,6 +1084,7 @@ export const App: React.FC = () => {
         userCards={cards}
         isRentDay={isRentDay}
         valuations={valuations}
+        tipPercent={tipPercent}
         initialVenue={quickStackTarget?.venue ?? null}
         initialQuery={quickStackTarget?.query ?? ''}
       />

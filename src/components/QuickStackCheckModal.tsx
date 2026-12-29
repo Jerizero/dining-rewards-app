@@ -3,10 +3,12 @@ import { AlertTriangle, CreditCard, RotateCcw, X } from 'lucide-react';
 import type { CardProfile, PointValuations, Venue } from '../types';
 import {
   calculateRankedStacks,
+  DEFAULT_TIP_PERCENT,
   formatMarginLabel,
   formatPercent,
   getPlatformDisplayName,
   isVerifiedBilt,
+  NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
 import {
   buildQuickStackVenue,
@@ -25,6 +27,7 @@ export interface QuickStackCheckModalProps {
   userCards: CardProfile[];
   isRentDay: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   initialVenue?: Venue | null;
   initialQuery?: string;
   asOf?: string | Date;
@@ -37,6 +40,7 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
   userCards,
   isRentDay,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   initialVenue = null,
   initialQuery = '',
   asOf,
@@ -99,8 +103,9 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
       asOf: asOf ?? effectiveNow,
       now: effectiveNow,
       valuations,
+      tipPercent,
     });
-  }, [simulatedVenue, userCards, isRentDay, valuations, asOf, now]);
+  }, [simulatedVenue, userCards, isRentDay, valuations, tipPercent, asOf, now]);
 
   if (!isOpen) return null;
 
@@ -608,6 +613,10 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                           ~{formatPercent(topStack.rawPercentValue)}%
                         </span>
                       </div>
+
+                      <p className="text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                        Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                      </p>
 
                       <div className="pt-1 flex items-center justify-between gap-2 text-xs text-zinc-400">
                         <span className="inline-flex items-center gap-1.5">
