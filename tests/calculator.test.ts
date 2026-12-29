@@ -1006,7 +1006,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
     const biltOpts = { includeUnverifiedBilt: true };
     const biltStd = calculateRankedStacks(biltOnlyVenue, cards, false, biltOpts)[0];
     assert.equal(biltStd.primaryPlatform, 'Bilt');
-    assert.equal(biltStd.rawPercentValue, 13);
+    assert.equal(biltStd.rawPercentValue, 13.4);
     assert.equal(biltStd.breakdown?.find((l) => l.label === 'Bilt Dining')?.formula.startsWith('~'), !isVerified);
     if (isVerified) {
       assert.equal(biltStd.headline, '3x Bilt + 4x Amex MR');
@@ -1020,12 +1020,12 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
 
     const biltRentDay = calculateRankedStacks(biltOnlyVenue, cards, true, biltOpts)[0];
     assert.equal(biltRentDay.primaryPlatform, 'Bilt');
-    assert.equal(biltRentDay.rawPercentValue, 15.8);
+    assert.equal(biltRentDay.rawPercentValue, 16.2);
     assert.equal(biltRentDay.headline, isVerified ? 'Rent Day Peak: 9x Bilt Points' : 'Rent Day Peak: ~9x Bilt Points (unverified)');
 
     const biltEmpty = calculateRankedStacks(biltOnlyVenue, [], false, biltOpts)[0];
     assert.equal(biltEmpty.primaryPlatform, 'Bilt');
-    assert.equal(biltEmpty.rawPercentValue, 5);
+    assert.equal(biltEmpty.rawPercentValue, 5.4);
     assert.equal(biltEmpty.headline, isVerified ? '+3x Bilt Neighborhood Dining' : '~+3x Bilt Neighborhood Dining (unverified)');
 
     // 2. Seated + Bilt
@@ -1035,7 +1035,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
       bilt: biltOffer,
     };
     const seatedStack = calculateRankedStacks(seatedBiltVenue, cards, false, biltOpts).find((s) => s.primaryPlatform === 'Seated')!;
-    assert.equal(seatedStack.rawPercentValue, 20.8); // 7.8% Seated F&B + 8% Amex + 5% Bilt
+    assert.equal(seatedStack.rawPercentValue, 21.2); // 7.8% Seated F&B + 8% Amex + 5.4% Bilt
     assert.equal(seatedStack.breakdown?.find((l) => l.label === 'Bilt')?.formula.startsWith('~'), !isVerified);
     assert.equal(/confirm Bilt in app/i.test(seatedStack.directive), !isVerified);
     assert.equal(seatedStack.details.some((d) => /unverified proxy/i.test(d)), !isVerified);
@@ -1047,7 +1047,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
       bilt: biltOffer,
     };
     const resyStack = calculateRankedStacks(resyBiltVenue, cards, false, biltOpts).find((s) => s.primaryPlatform === 'Resy Rewards')!;
-    assert.equal(resyStack.rawPercentValue, 19.2); // 6.2% Resy F&B + 8% Amex + 5% Bilt
+    assert.equal(resyStack.rawPercentValue, 19.6); // 6.2% Resy F&B + 8% Amex + 5.4% Bilt
     assert.equal(resyStack.breakdown?.find((l) => l.label === 'Bilt')?.formula.startsWith('~'), !isVerified);
     if (isVerified) {
       assert.match(resyStack.directive, /\(\+3x Bilt if linked\)/);
@@ -1066,7 +1066,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
       bilt: biltOffer,
     };
     const bbStack = calculateRankedStacks(blackbirdBiltVenue, cards, false, biltOpts).find((s) => s.primaryPlatform === 'Blackbird')!;
-    assert.equal(bbStack.rawPercentValue, 14.6); // 8% Amex + 1.6% FLY + 5% Bilt
+    assert.equal(bbStack.rawPercentValue, 15.4); // 8% Amex + 2% FLY + 5.4% Bilt
     assert.equal(bbStack.breakdown?.find((l) => l.label === 'Bilt')?.formula.startsWith('~'), !isVerified);
     if (isVerified) {
       assert.match(bbStack.directive, /linked in Bilt for \+3x/i);
@@ -1079,7 +1079,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
     }
 
     const bbEmpty = calculateRankedStacks(blackbirdBiltVenue, [], false, biltOpts).find((s) => s.primaryPlatform === 'Blackbird')!;
-    assert.equal(bbEmpty.rawPercentValue, 6.6); // 1.6% FLY + 5% Bilt
+    assert.equal(bbEmpty.rawPercentValue, 7.4); // 2% FLY + 5.4% Bilt
     assert.equal(/confirm Bilt in app/i.test(bbEmpty.directive), !isVerified);
   }
 });
