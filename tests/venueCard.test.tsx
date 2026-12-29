@@ -555,7 +555,7 @@ describe('VenueCard', () => {
       Boolean(addressCue.compareDocumentPosition(descEl) & window.Node.DOCUMENT_POSITION_FOLLOWING),
       'match cue appears before the editorial description'
     );
-    assert.ok(addressCue.innerHTML.includes('break-words'), 'long street addresses allow word wrapping');
+    assert.ok(addressCue.innerHTML.includes('wrap-break-word'), 'long street addresses allow word wrapping');
     await addressCueCard.unmount();
 
     // Tag match cue renders Tag match label and value
