@@ -102,11 +102,15 @@ function getOpenNowButton(container: HTMLElement): HTMLButtonElement {
   return btn;
 }
 
-function getRentDayButton(container: HTMLElement): HTMLButtonElement {
-  const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('header button')).find(
-    (b) => b.textContent?.includes('Rent Day')
-  );
-  assert.ok(btn, 'Rent Day button should exist');
+function getWalletButton(container: HTMLElement): HTMLButtonElement {
+  const btn = container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]');
+  assert.ok(btn, 'Wallet button should exist');
+  return btn;
+}
+
+function getRentDaySwitch(dialog: Element): HTMLButtonElement {
+  const btn = dialog.querySelector<HTMLButtonElement>('button[role="switch"][aria-label*="Rent Day"]');
+  assert.ok(btn, 'Rent Day switch should exist in WalletModal');
   return btn;
 }
 
@@ -194,7 +198,19 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await expectScrollReset('Include unverified Bilt toggle', () => getUnverifiedBiltButton(container).click());
       await expectScrollReset('Closest sort toggle', () => getSortButton(container).click());
       await expectScrollReset('Top % sort toggle', () => getSortButton(container).click());
-      await expectScrollReset('Rent Day toggle', () => getRentDayButton(container).click());
+
+      // Rent Day toggle now lives inside WalletModal
+      await act(async () => {
+        getWalletButton(container).click();
+      });
+      const walletDialog = container.querySelector('[role="dialog"]');
+      assert.ok(walletDialog, 'WalletModal opens');
+      await expectScrollReset('Rent Day toggle', () => getRentDaySwitch(walletDialog).click());
+      const closeWalletBtn = walletDialog.querySelector<HTMLButtonElement>('button[aria-label^="Close"]');
+      assert.ok(closeWalletBtn, 'WalletModal close button should exist');
+      await act(async () => {
+        closeWalletBtn.click();
+      });
 
       // FilterBar Reset scrolls to top and keeps focus on search input
       const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
@@ -325,19 +341,20 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     );
     const { container, unmount } = await mountApp();
     try {
-      const rentDayBtn = getRentDayButton(container);
-      assert.equal(rentDayBtn.getAttribute('aria-pressed'), 'true', 'Rent Day starts active');
+      assert.ok(
+        container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
+        'Header shows active Rent Day 2x badge initially'
+      );
 
       setScrollY(680);
 
-      const walletBtn = container.querySelector<HTMLButtonElement>('button[aria-label^="Wallet "]')!;
-      assert.ok(walletBtn, 'Wallet button should exist');
       await act(async () => {
-        walletBtn.click();
+        getWalletButton(container).click();
       });
 
       const dialog = container.querySelector('[role="dialog"]');
       assert.ok(dialog, 'WalletModal opens');
+      assert.equal(getRentDaySwitch(dialog).getAttribute('aria-checked'), 'true', 'Rent Day starts active');
       const biltToggle = dialog.querySelector<HTMLButtonElement>(
         'button[aria-label^="Disable "][aria-label*="Bilt"]'
       );
@@ -348,7 +365,12 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
         biltToggle.click();
       });
 
-      assert.equal(getRentDayButton(container).getAttribute('aria-pressed'), 'false', 'Rent Day disables when Bilt card is disabled');
+      assert.equal(getRentDaySwitch(dialog).getAttribute('aria-checked'), 'false', 'Rent Day disables when Bilt card is disabled');
+      assert.equal(
+        container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
+        null,
+        'Header clears active Rent Day 2x badge when Bilt card is disabled'
+      );
       assert.equal(scrollCalls.length, 0, 'wallet-driven isRentDay disablement must not scroll');
       assert.equal(window.scrollY, 680);
     } finally {
