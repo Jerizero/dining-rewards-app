@@ -1216,15 +1216,23 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.ok(dialog, 'VenueDetailModal opens');
 
       const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close details"]')!;
-      const directionsLink = dialog.querySelector<HTMLAnchorElement>(`a[aria-label="Directions to ${venueWithBooking.name}"]`)!;
-      const bookLink = dialog.querySelector<HTMLAnchorElement>(`a[aria-label="Book ${venueWithBooking.name}"]`);
-      const scrollRegion = dialog.querySelector<HTMLDivElement>(
-        `div[role="region"][aria-label="${venueWithBooking.name} reward details"]`
+      const headerLinks = Array.from(dialog.querySelectorAll<HTMLAnchorElement>('a'));
+      const directionsLink = headerLinks.find(
+        (a) => a.getAttribute('aria-label') === `Directions to ${venueWithBooking.name}`
       )!;
+      const bookLink = headerLinks.find(
+        (a) => a.getAttribute('aria-label') === `Book ${venueWithBooking.name}`
+      );
+      const scrollRegion = dialog.querySelector<HTMLDivElement>('div[role="region"]')!;
 
       assert.ok(closeBtn, 'Close details button renders');
       assert.ok(directionsLink, 'Directions header link renders');
-      assert.ok(scrollRegion, 'scrollable body renders with role="region" and venue-specific aria-label');
+      assert.ok(scrollRegion, 'scrollable body renders with role="region"');
+      assert.equal(
+        scrollRegion.getAttribute('aria-label'),
+        `${venueWithBooking.name} reward details`,
+        'scrollable body has venue-specific aria-label'
+      );
       assert.equal(scrollRegion.getAttribute('tabindex'), '0', 'scrollable body has tabIndex={0}');
       assert.equal(scrollRegion.tabIndex, 0, 'scrollable body tabIndex property is 0');
       assert.ok(scrollRegion.classList.contains('overflow-y-auto'), 'scrollable body keeps overflow-y-auto');
