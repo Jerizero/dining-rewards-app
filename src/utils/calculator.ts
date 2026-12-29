@@ -1,5 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
+import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 
 export interface WalletContext {
@@ -169,9 +170,9 @@ export function getPointCpp(
   return 1.0;
 }
 
-export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean): number {
+export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean, at?: Date): number {
   const raw =
-    isRentDay && card.rentDayMultiplier
+    isRentDay && card.rentDayMultiplier && isBiltRentDayDoubleActive(at)
       ? Math.max(card.diningMultiplier, card.rentDayMultiplier)
       : card.diningMultiplier;
   return clampMultiplier(raw);
@@ -180,9 +181,10 @@ export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean
 export function getCardEffectivePercent(
   card: CardProfile,
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): number {
-  return getEffectiveCardMultiplier(card, isRentDay) * getPointCpp(card.pointType, valuations);
+  return getEffectiveCardMultiplier(card, isRentDay, at) * getPointCpp(card.pointType, valuations);
 }
 
 function isPointValuations(value: PointValuations | CalculateOptions | undefined): value is PointValuations {
@@ -211,8 +213,13 @@ export function isBiltPointsCard(card: CardProfile): boolean {
   return card.pointType === 'Bilt Points';
 }
 
-export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean): boolean {
-  return Boolean(isRentDay && card?.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier);
+export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean, at?: Date): boolean {
+  return Boolean(
+    isRentDay &&
+      isBiltRentDayDoubleActive(at) &&
+      card?.rentDayMultiplier &&
+      card.rentDayMultiplier > card.diningMultiplier
+  );
 }
 
 export function pickBestAmexMrCard(
@@ -451,12 +458,13 @@ const PLATFORM_TIE_BREAK_ORDER: Record<Recommendation['primaryPlatform'], number
 export function pickBestDiningCard(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): EvaluatedCard | null {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards = activeCards.map((card) => {
-    const multiplier = getEffectiveCardMultiplier(card, isRentDay);
-    const isRentDayCapped = isRentDayBoosted(card, isRentDay);
+    const multiplier = getEffectiveCardMultiplier(card, isRentDay, at);
+    const isRentDayCapped = isRentDayBoosted(card, isRentDay, at);
     const isBiltRentDay = isBiltPointsCard(card) && isRentDayCapped;
     const exactPct = multiplier * getPointCpp(card.pointType, valuations);
     const pct = roundPercent(exactPct);
@@ -483,13 +491,14 @@ export function pickBestDiningCard(
 export function prepareWalletContext(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): WalletContext {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
-  const effectiveRentDay = isRentDay && hasRentDayCard;
+  const effectiveRentDay = isRentDay && hasRentDayCard && isBiltRentDayDoubleActive(at);
 
-  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations);
+  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, at);
   const bestCard = bestCardEntry?.card;
 
   const bestAmexEntry = pickBestAmexMrCard(activeCards);
@@ -497,7 +506,7 @@ export function prepareWalletContext(
   const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
-  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay);
+  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay, at);
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
@@ -538,7 +547,8 @@ export function calculateRankedStacks(
   const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
-  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations);
+  const walletNow = options?.now ?? ruleClock();
+  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations, walletNow);
   const {
     bestCard,
     bestCardMult,
