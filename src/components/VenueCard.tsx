@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
@@ -25,6 +25,7 @@ interface VenueCardProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -42,6 +43,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -74,6 +76,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       now,
       valuations,
       includeUnverifiedBilt,
+      tipPercent,
     });
   const mapsUrl = buildVenueMapsUrl(venue);
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
@@ -363,6 +366,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   <span className="text-slate-300">Total estimated return</span>
                   <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
                 </div>
+                <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                  {stack.primaryPlatform === 'inKind'
+                    ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                    : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                      ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                      : ''}
+                </p>
               </div>
             )}
 
