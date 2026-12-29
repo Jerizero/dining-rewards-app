@@ -295,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~36.3% back');
+    const valueIdx = text.indexOf('~36.7% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -391,6 +391,50 @@ describe('VenueCard', () => {
     await rendered.unmount();
   });
 
+  it('fails closed on missing or false bilt.verified and keeps confirmed copy when verified is true', async () => {
+    const baseBiltOnly: Venue = {
+      ...directVenue,
+      id: 'bilt-guard-check',
+      name: 'Bilt Guard Bistro',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    for (const verified of [undefined, false] as const) {
+      const venue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified } };
+      const rendered = await renderVenueCard({
+        venue,
+        userCards: defaultWallet,
+        isRentDay: false,
+        includeUnverifiedBilt: true,
+        onHideVenue: () => {},
+      });
+      try {
+        const text = rendered.container.textContent || '';
+        assert.match(text, /Confirm in Bilt App \+ Linked Card/);
+        assert.match(text, /Bilt ~6x · Unverified/);
+        assert.doesNotMatch(text, /Swipe Any Linked Card/);
+      } finally {
+        await rendered.unmount();
+      }
+    }
+
+    const verifiedVenue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified: true } };
+    const rendered = await renderVenueCard({
+      venue: verifiedVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = rendered.container.textContent || '';
+      assert.match(text, /Swipe Any Linked Card/);
+      assert.match(text, /Bilt 6x/);
+      assert.doesNotMatch(text, /Unverified|Confirm in Bilt App/);
+    } finally {
+      await rendered.unmount();
+    }
+  });
+
   it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
     const bookingRequiredVenue: Venue = {
       ...swagatVenue,
@@ -458,7 +502,7 @@ describe('VenueCard', () => {
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5% = 27%) wins and displays footer Bilt pill, Bilt conflict, and Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays footer Bilt pill, Bilt conflict, and Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -469,7 +513,7 @@ describe('VenueCard', () => {
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~6x · Unverified/);
     assert.match(optInText, /Conflict: inKind forfeits Bilt/);
-    assert.match(optInText, /27%/);
+    assert.match(optInText, /27\.4%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
