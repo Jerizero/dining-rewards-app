@@ -120,6 +120,7 @@ export interface Venue {
   address: string;
   lat: number;
   lng: number;
+  coordinatesApproximate?: boolean;
   cuisine: CuisineType;
   priceRange: '$' | '$$' | '$$$' | '$$$$';
   description: string;
@@ -151,7 +152,7 @@ export interface CardProfile {
 }
 
 export interface RecommendationWarning {
-  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms';
+  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms' | 'unverified-proxy';
   label: string;
   detail: string;
 }
@@ -177,6 +178,7 @@ export interface Recommendation {
   effectiveValue: string;
   rawPercentValue: number; // For sorting by highest yield
   recommendedCard: string;
+  recommendedCardId?: string;
   details: string[];
   breakdown: StackBreakdownLayer[];
   marginVsNextPct?: number;
