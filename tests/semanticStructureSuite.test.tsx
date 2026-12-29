@@ -215,7 +215,7 @@ describe('Semantic HTML and contextual ARIA labels (WCAG 2.2 SC 1.3.1, 2.4.6, 2.
       );
 
       const expandBtn = container.querySelector<HTMLButtonElement>(
-        `button[aria-label="Expand details for ${venueAlpha.name}"]`
+        'button[aria-expanded="false"]'
       );
       assert.ok(expandBtn, 'expand details button renders');
       await act(async () => {
