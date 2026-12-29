@@ -31,6 +31,8 @@ export interface EmptyStateRecoveryResult {
   diagnostic: string;
   actions: RecoveryAction[];
   hiddenMatchCount: number;
+  hiddenMatchIds: string[];
+  hasFilterConstraint: boolean;
 }
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
@@ -86,10 +88,12 @@ export function truncateSearchLabel(query: string, maxLength = MAX_SEARCH_LABEL_
 
 function buildSubjectPhrase(
   criteria: VenueFilterCriteria,
-  truncatedSearch: string
+  truncatedSearch: string,
+  count?: number
 ): string {
+  const spotWord = count === undefined ? 'spots' : pluralizeSpot(count);
   const parts: string[] = [
-    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} spots` : 'spots',
+    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} ${spotWord}` : spotWord,
   ];
   if (truncatedSearch) {
     parts.push(`matching "${truncatedSearch}"`);
@@ -107,25 +111,20 @@ function buildDiagnosticCopy(
   criteria: VenueFilterCriteria,
   truncatedSearch: string,
   actions: readonly RecoveryAction[],
-  hiddenMatchCount: number
+  hiddenMatchCount: number,
+  hasFilterConstraint: boolean
 ): string {
-  const hasFilterConstraint =
-    criteria.selectedCuisine !== 'All' ||
-    criteria.selectedNeighborhood !== 'All' ||
-    criteria.platformFilter !== 'all' ||
-    Boolean(truncatedSearch) ||
-    criteria.openNowOnly;
-
   const subject = buildSubjectPhrase(criteria, truncatedSearch);
 
-  if (actions.length === 1 && actions[0].kind === 'hidden') {
+  if (hiddenMatchCount > 0) {
     if (!hasFilterConstraint) {
       return `All ${hiddenMatchCount} matching ${hiddenMatchCount === 1 ? 'spot is' : 'spots are'} currently hidden. Unhide ${hiddenMatchCount === 1 ? 'it' : 'them'} to restore your list.`;
     }
+    const hiddenSubject = buildSubjectPhrase(criteria, truncatedSearch, hiddenMatchCount);
     const openSuffix = criteria.openNowOnly ? ' open right now' : '';
     const verb = hiddenMatchCount === 1 ? 'is' : 'are';
     const pronoun = hiddenMatchCount === 1 ? 'it' : 'them';
-    return `${hiddenMatchCount} ${subject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
+    return `${hiddenMatchCount} ${hiddenSubject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
   }
 
   if (actions.length > 0) {
@@ -162,6 +161,8 @@ export function computeEmptyStateRecovery(
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
+  const hasFilterConstraint =
+    hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
@@ -171,6 +172,7 @@ export function computeEmptyStateRecovery(
     search: 0,
     hidden: 0,
   };
+  const hiddenMatchIds: string[] = [];
 
   for (const venue of venues) {
     let missKind: Exclude<RecoveryActionKind, 'openNow'> | null = null;
@@ -220,6 +222,9 @@ export function computeEmptyStateRecovery(
     }
     if (missKind) {
       counts[missKind] += 1;
+      if (missKind === 'hidden') {
+        hiddenMatchIds.push(venue.id);
+      }
     }
   }
 
@@ -276,8 +281,16 @@ export function computeEmptyStateRecovery(
 
   return {
     heading: 'No spots match your filters',
-    diagnostic: buildDiagnosticCopy(criteria, truncatedSearch, actions, counts.hidden),
+    diagnostic: buildDiagnosticCopy(
+      criteria,
+      truncatedSearch,
+      actions,
+      counts.hidden,
+      hasFilterConstraint
+    ),
     actions,
     hiddenMatchCount: counts.hidden,
+    hiddenMatchIds,
+    hasFilterConstraint,
   };
 }

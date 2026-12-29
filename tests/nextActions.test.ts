@@ -88,7 +88,7 @@ test('venueNextActions reflects active wallet and Rent Day for Bilt and Resy Rew
   const emptyWallet = fullWallet.map((c) => ({ ...c, enabled: false }));
   const comboVenue = {
     ...base,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     resyRewards: { available: true, bonusMultiplier: 4 },
   } as unknown as Venue;
 
@@ -360,6 +360,21 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
   assert.doesNotMatch(curatedBilt.action, /proxy/i);
   assert.match(curatedBilt.action, /neighborhood partner/i);
   assert.match(curatedBilt.action, /5x Bilt Dining bonus/);
+
+  const missingFlagVenue = {
+    ...base,
+    bilt: {
+      available: true,
+      baseMultiplier: 3,
+      isNeighborhoodPartner: true,
+    },
+  } as unknown as Venue;
+  const missingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.ok(missingFlagBilt, 'missing undefined-verified Bilt action');
+  assert.match(missingFlagBilt.action, /Confirm enrollment in the Bilt app/i);
+  assert.match(missingFlagBilt.action, /~3x/);
+  assert.match(missingFlagBilt.action, /~6x total/);
+  assert.doesNotMatch(missingFlagBilt.action, /neighborhood partner/i);
 });
 
 test('catalog generator stores Seated ranges/activation flags and tags Bilt curated vs proxy provenance', async () => {
@@ -424,7 +439,7 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
 });
 
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
-  const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3 }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
+  const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3, verified: true }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
   const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
   const cashWallet: CardProfile[] = [
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
@@ -447,7 +462,7 @@ test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards'
 test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card under custom PointValuations matching calculateRankedStacks', () => {
   const biltVenue = {
     ...base,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
   const wallet: CardProfile[] = [
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },

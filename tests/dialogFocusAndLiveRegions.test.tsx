@@ -139,8 +139,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
       assert.equal(
         document.activeElement?.textContent?.trim(),
-        'Reset All Filters',
-        'hiding the last remaining card moves focus to Reset All Filters'
+        'Unhide 1 matching spot',
+        'hiding the last remaining card moves focus to the first recovery action button'
       );
     } finally {
       await view.unmount();
