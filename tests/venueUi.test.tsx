@@ -215,7 +215,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   });
 
   it('aligns Best way to pay and Next actions under custom valuations and custom cards', async () => {
-    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3 } };
+    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3, verified: true } };
     const resyVenue: Venue = { ...biltOnlyVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
     const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
     const cashWallet: CardProfile[] = [
@@ -237,6 +237,26 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom Amex Dining/);
         assert.match(text, /up to 9x total on Custom Amex Dining/);
+      }
+    );
+  });
+
+  it('displays total-bill normalization caption with active tip rate and F&B scope in Best way to pay and Compare all programs', async () => {
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        tipPercent={18}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Effective return on total bill \(8\.875% NYC tax \+ 18% tip\)/);
+        assert.match(text, /Seated earns on pre-tax F&B only; card & Bilt earn on total bill/i);
+        assert.match(text, /Pre-tax F&B programs \(inKind, Seated, Resy Rewards\) are normalized to total spend/i);
       }
     );
   });
