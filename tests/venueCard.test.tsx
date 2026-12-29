@@ -240,7 +240,7 @@ describe('VenueCard', () => {
     description: 'Classic Upper West Side Indian dining room.',
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
     seated: { available: true, rewardPercentage: 30, bookingRequired: false },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
 
   const resyVenue: Venue = {
@@ -295,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~43.4% back');
+    const valueIdx = text.indexOf('~36.7% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -391,6 +391,50 @@ describe('VenueCard', () => {
     await rendered.unmount();
   });
 
+  it('fails closed on missing or false bilt.verified and keeps confirmed copy when verified is true', async () => {
+    const baseBiltOnly: Venue = {
+      ...directVenue,
+      id: 'bilt-guard-check',
+      name: 'Bilt Guard Bistro',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    for (const verified of [undefined, false] as const) {
+      const venue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified } };
+      const rendered = await renderVenueCard({
+        venue,
+        userCards: defaultWallet,
+        isRentDay: false,
+        includeUnverifiedBilt: true,
+        onHideVenue: () => {},
+      });
+      try {
+        const text = rendered.container.textContent || '';
+        assert.match(text, /Confirm in Bilt App \+ Linked Card/);
+        assert.match(text, /Bilt ~6x · Unverified/);
+        assert.doesNotMatch(text, /Swipe Any Linked Card/);
+      } finally {
+        await rendered.unmount();
+      }
+    }
+
+    const verifiedVenue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified: true } };
+    const rendered = await renderVenueCard({
+      venue: verifiedVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = rendered.container.textContent || '';
+      assert.match(text, /Swipe Any Linked Card/);
+      assert.match(text, /Bilt 6x/);
+      assert.doesNotMatch(text, /Unverified|Confirm in Bilt App/);
+    } finally {
+      await rendered.unmount();
+    }
+  });
+
   it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
     const bookingRequiredVenue: Venue = {
       ...swagatVenue,
@@ -431,5 +475,66 @@ describe('VenueCard', () => {
     assert.match(monthlyText, /Activate Monthly \+ Linked Card/);
     assert.doesNotMatch(monthlyText, /Book in Seated \+ Linked Card/);
     await monthlyCard.unmount();
+  });
+
+  it('fails closed on missing or false bilt.verified and shows Proxy Listing warning only when includeUnverifiedBilt is enabled', async () => {
+    const missingVerifiedBiltVenue: Venue = {
+      ...swagatVenue,
+      id: 'proxy-bilt-venue',
+      name: 'Proxy Bilt Bistro',
+      seated: { available: true, rewardPercentage: 18, bookingRequired: false },
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~6x · Unverified, no Proxy Listing warning
+    const defaultCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: false,
+      onHideVenue: () => {},
+    });
+    const defaultText = defaultCard.container.textContent || '';
+    assert.match(defaultText, /Bilt ~6x · Unverified/);
+    assert.match(defaultText, /22%/);
+    assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
+    await defaultCard.unmount();
+
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays Proxy Listing warning
+    const optInCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: true,
+      onHideVenue: () => {},
+    });
+    const optInText = optInCard.container.textContent || '';
+    assert.match(optInText, /Bilt ~6x · Unverified/);
+    assert.match(optInText, /27\.4%/);
+    assert.match(optInText, /Unverified Bilt proxy/);
+    await optInCard.unmount();
+  });
+
+  it('displays total-bill normalization caption with active tip percentage and F&B scope in expanded breakdown', async () => {
+    const inKindVenue: Venue = {
+      ...directVenue,
+      id: 'inkind-spot',
+      name: 'inKind Bistro',
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const rendered = await renderVenueCard({
+      venue: inKindVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      tipPercent: 25,
+      onHideVenue: () => {},
+    });
+    const expandBtn = rendered.container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+    await act(async () => expandBtn.click());
+    const expandedText = rendered.container.textContent || '';
+    assert.match(expandedText, /Effective return on total bill \(8\.875% NYC tax \+ 25% tip\)/);
+    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tax & tip/i);
+    await rendered.unmount();
   });
 });
