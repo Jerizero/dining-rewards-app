@@ -75,7 +75,7 @@ describe('F3: a verified no-change week stays fresh; a failed refresh moves noth
   });
 
   it('an empty or unreadable catalog is refused, so no date is written', () => {
-    const prev = { ...meta };
+    const prev = { termsChangedAt: '2026-11-29', checkedAt: '2026-12-06', termsSha256: 'abc' };
     assert.throws(() => stampCatalogMeta(prev, [], '2026-12-13'), /empty or unreadable/);
     assert.throws(() => stampCatalogMeta(prev, null, '2026-12-13'), /empty or unreadable/);
   });
