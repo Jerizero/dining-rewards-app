@@ -322,7 +322,7 @@ export function formatCloseMarginCue(
   return summary ? `Close call · ${summary}` : null;
 }
 
-function getCardShortName(card: CardProfile): string {
+export function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
   if (card.id === 'amex-gold') return 'Amex Gold';
   if (card.id === 'csr') return 'Chase Sapphire';
@@ -653,6 +653,7 @@ export function calculateRankedStacks(
         effectiveValue: 'Re-verify',
         rawPercentValue: 0,
         recommendedCard: bestDiningCard,
+        recommendedCardId: bestCard?.id,
         details: [termsLine],
         breakdown: [],
         warnings: [
@@ -790,6 +791,7 @@ export function calculateRankedStacks(
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings,
@@ -861,6 +863,7 @@ export function calculateRankedStacks(
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(stackBilt),
@@ -926,6 +929,7 @@ export function calculateRankedStacks(
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
+      recommendedCardId: bestAmex.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(stackBilt),
@@ -994,6 +998,7 @@ export function calculateRankedStacks(
       effectiveValue,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(true),
@@ -1044,6 +1049,7 @@ export function calculateRankedStacks(
       effectiveValue: `${fly} $FLY (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(stackBilt),
@@ -1063,6 +1069,7 @@ export function calculateRankedStacks(
         effectiveValue: bestCard ? `~${formatPercent(bestDiningCardPct)}% back` : '0% back',
         rawPercentValue: bestDiningCardPct,
         recommendedCard: bestDiningCard,
+        recommendedCardId: bestCard?.id,
         details: [
           hasExcludedUnverifiedBilt
             ? 'Unverified Bilt proxy listing excluded from default ranking — confirm enrollment in the Bilt app or enable "Include unverified Bilt"'

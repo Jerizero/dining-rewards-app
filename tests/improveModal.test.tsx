@@ -977,7 +977,7 @@ describe('ImproveModal', () => {
       // Expand the first venue card and open VenueDetailModal via its "All programs" button
       const firstCard = container.querySelector<HTMLElement>('main article')!;
       const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
-      const expandBtn = firstCard.querySelector<HTMLButtonElement>(`button[aria-label="Expand details for ${venueName}"]`)!;
+      const expandBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
       assert.ok(expandBtn, 'first card expand button renders');
       await act(async () => {
         expandBtn.click();
