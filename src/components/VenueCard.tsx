@@ -13,7 +13,7 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatStackEquation, formatCloseMarginCue, getMarginTone } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatStackEquation, formatCloseMarginCue, getMarginTone, isVerifiedBilt, DEFAULT_TIP_PERCENT } from '../utils/calculator';
 import { StackMathBreakdown } from './StackMathBreakdown';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
@@ -23,7 +23,9 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -39,7 +41,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -65,7 +69,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       resyRewards: resyVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  const stack =
+    precomputedStack ??
+    calculateBestStack(venue, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      includeUnverifiedBilt,
+      tipPercent,
+    });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
@@ -102,15 +114,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       }
-      case 'Bilt':
+      case 'Bilt': {
+        const isProxy = !isVerifiedBilt(venue.bilt);
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: venue.bilt?.verified === false
+          label: isProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: isProxy
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
+      }
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
@@ -287,7 +301,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
             {capWarnings.map((w, idx) => (
               <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
+                <span className="font-semibold text-amber-300">
+                  {w.code === 'rent-day-cap'
+                    ? 'Cap & Crossover: '
+                    : w.code === 'unverified-proxy'
+                      ? 'Proxy Listing: '
+                      : 'Cap Note: '}
+                </span>
                 {w.detail}
               </p>
             ))}
@@ -308,7 +328,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               {mechanic.desc}
             </p>
 
-            <StackMathBreakdown stack={stack} surface="slate" />
+            <StackMathBreakdown stack={stack} surface="slate" tipPercent={tipPercent} />
 
             <div className="space-y-1">
               {stack.details
@@ -459,7 +479,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           })()}
 
           {biltVisible && venue.bilt && (() => {
-            const isProxy = venue.bilt.verified === false;
+            const isProxy = !isVerifiedBilt(venue.bilt);
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard

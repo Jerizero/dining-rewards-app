@@ -1,6 +1,8 @@
 import React from 'react';
 import { Recommendation } from '../types';
 import {
+  DEFAULT_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
   formatMarginLabel,
   formatPercent,
   getMarginTone,
@@ -11,6 +13,7 @@ interface StackMathBreakdownProps {
   stack: Recommendation;
   variant?: 'panel' | 'compact';
   surface?: 'slate' | 'zinc';
+  tipPercent?: number;
 }
 
 const SURFACE_STYLES = {
@@ -36,6 +39,7 @@ export const StackMathBreakdown: React.FC<StackMathBreakdownProps> = ({
   stack,
   variant = 'panel',
   surface = 'slate',
+  tipPercent = DEFAULT_TIP_PERCENT,
 }) => {
   const breakdown = stack.breakdown ?? [];
   if (breakdown.length === 0) return null;
@@ -82,6 +86,12 @@ export const StackMathBreakdown: React.FC<StackMathBreakdownProps> = ({
       ? formatMarginLabel(stack, true)
       : null;
   const marginToneClass = getMarginToneClass(getMarginTone(stack, true), 'header');
+  const hasPreTaxProgram =
+    stack.primaryPlatform === 'inKind' ||
+    stack.primaryPlatform === 'Seated' ||
+    stack.primaryPlatform === 'Resy Rewards' ||
+    stack.primaryPlatform === 'Blackbird' ||
+    breakdown.some((layer) => layer.kind !== 'card' && !layer.label.startsWith('Bilt'));
 
   return (
     <div className={tokens.container}>
@@ -102,6 +112,20 @@ export const StackMathBreakdown: React.FC<StackMathBreakdownProps> = ({
           ~{formatPercent(stack.rawPercentValue)}%
         </span>
       </div>
+      {hasPreTaxProgram ? (
+        <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+          Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+          {stack.primaryPlatform === 'inKind'
+            ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+            : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+              ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+              : ''}
+        </p>
+      ) : (
+        <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 text-pretty">
+          Earns on total bill including tax and tip.
+        </p>
+      )}
     </div>
   );
 };
