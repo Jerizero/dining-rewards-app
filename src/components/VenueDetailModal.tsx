@@ -1,10 +1,10 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
@@ -69,7 +69,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const editorialDesc = getEditorialDescription(venue.description);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const termsLine = venueRewardTermsLine(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
 
   const baseAlerts = extractRewardAlerts(stack);
   const { inKindConflictTargets } = baseAlerts;
@@ -175,7 +175,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           </button>
         </div>
 
-        <div className="overflow-y-auto p-4 space-y-4">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={`${venue.name} reward details`}
+          className="overflow-y-auto p-4 space-y-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+        >
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
             <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
@@ -223,7 +228,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     <ul className="space-y-1">
                       {(stack.breakdown ?? []).map((layer, idx) => (
                         <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                          <span className="text-zinc-300 min-w-0 break-words">
+                          <span className="text-zinc-300 min-w-0 wrap-break-word">
                             <span className="font-medium text-zinc-100">{layer.label}</span>
                             <span className="text-zinc-400"> · {layer.formula}</span>
                           </span>
@@ -320,7 +325,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           <ul className="space-y-0.5 pt-1 border-t border-white/5">
                             {(item.breakdown ?? []).map((layer, layerIdx) => (
                               <li key={`${layer.kind}-${layer.label}-${layerIdx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                                <span className="text-zinc-400 min-w-0 break-words">
+                                <span className="text-zinc-400 min-w-0 wrap-break-word">
                                   <span className="text-zinc-200 font-medium">{layer.label}</span> · {layer.formula}
                                 </span>
                                 <span className="font-mono text-zinc-200 shrink-0 tabular-nums">
@@ -365,7 +370,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             {showGroupedActions ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2 text-xs text-amber-300">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
                   <span className="text-pretty">
                     Choose one payment path: paying in-app with inKind forfeits card-linked {inKindConflictTargets.join(' & ')} rewards.
                   </span>
