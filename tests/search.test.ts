@@ -4,15 +4,22 @@ import {
   buildVenueSearchText,
   compareSearchRankedVenues,
   compareVenuesForSortMode,
+  createVenueSearchIndex,
   getVenueSearchRelevanceTier,
   matchesSearchTokens,
   matchesVenueSearch,
   normalizeSearchQuery,
+  normalizeSearchText,
   SEARCH_RELEVANCE_TIER,
   tokenizeSearchQuery,
   type SearchableVenue,
 } from '../src/utils/search';
 import { isTemplateEchoDescription } from '../src/utils/description';
+import {
+  compareClosestVenues,
+  hasReliableCoordinates,
+  PLACEHOLDER_COORDINATES,
+} from '../src/utils/location';
 import { VENUES, USER_CARDS } from '../src/data/venues';
 import { calculateBestStack } from '../src/utils/calculator';
 import { calculateDistance } from '../src/utils/calculator';
@@ -105,6 +112,62 @@ test('matchesVenueSearch preserves real catalog match counts under leading, trai
         `Expected ${JSON.stringify(variant)} to match the same ${baseline} venues as ${JSON.stringify(clean)}`
       );
     }
+  }
+});
+
+test('normalizeSearchText ASCII fast path preserves exact NFD folding for ASCII, accented, and combining-mark inputs', () => {
+  const samples = [
+    '',
+    'Via Carota',
+    'SOHO 123 !@#',
+    'Rezdôra',
+    'OLIO E PIÙ',
+    'Café Cluny',
+    '\u0301',
+    'e\u0301',
+    '  Mixed   Case\t\n ',
+  ];
+  for (const sample of samples) {
+    const expected = sample.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    assert.equal(normalizeSearchText(sample), expected, `Mismatch for ${JSON.stringify(sample)}`);
+  }
+});
+
+test('createVenueSearchIndex starts empty, caches lazily, and matches eager buildVenueSearchText across catalog', () => {
+  const lazyIndex = createVenueSearchIndex();
+  assert.equal(lazyIndex.size(), 0);
+
+  const firstVenue = VENUES[0];
+  const firstText = lazyIndex.get(firstVenue);
+  assert.equal(lazyIndex.size(), 1);
+  assert.equal(firstText, buildVenueSearchText(firstVenue));
+  // Repeated lookup hits cache without growing size
+  assert.equal(lazyIndex.get(firstVenue), firstText);
+  assert.equal(lazyIndex.size(), 1);
+
+  // Full catalog parity between lazy index and eager buildVenueSearchText
+  for (const venue of VENUES) {
+    assert.equal(lazyIndex.get(venue), buildVenueSearchText(venue), `Mismatch for venue ${venue.id}`);
+  }
+  assert.equal(lazyIndex.size(), VENUES.length);
+
+  // Query parity across diacritics, multi-token, aliased neighborhood, and single-char boundary
+  for (const query of [
+    'rezdora',
+    'Rezdôra',
+    'olio e piu',
+    'Olio e Più',
+    'cafe cluny',
+    'italian soho',
+    'soho italian',
+    'spygold hudson yards',
+    'italian w',
+    'italian s',
+  ]) {
+    const tokens = tokenizeSearchQuery(query);
+    const lazyMatches = VENUES.filter((v) => matchesSearchTokens(lazyIndex.get(v), tokens)).map((v) => v.id);
+    const eagerMatches = VENUES.filter((v) => matchesSearchTokens(buildVenueSearchText(v), tokens)).map((v) => v.id);
+    assert.deepEqual(lazyMatches, eagerMatches, `Query mismatch for ${JSON.stringify(query)}`);
   }
 });
 
@@ -336,6 +399,61 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
   for (const venue of boilerplateCatalogVenues) {
     assert.equal(matchesSearchTokens(buildVenueSearchText(venue), tokens), false);
   }
+});
+
+test('hasReliableCoordinates rejects approximate flag, Times Square placeholder, and non-finite coordinates', () => {
+  assert.equal(hasReliableCoordinates({ lat: 40.7591, lng: -73.9862 }), true);
+  assert.equal(hasReliableCoordinates({ lat: 40.758018493652344, lng: -73.9855 }), true);
+  assert.equal(hasReliableCoordinates({ lat: 40.758, lng: -73.9855, coordinatesApproximate: false }), false);
+  assert.equal(
+    hasReliableCoordinates({ lat: PLACEHOLDER_COORDINATES.lat, lng: PLACEHOLDER_COORDINATES.lng }),
+    false
+  );
+  assert.equal(
+    hasReliableCoordinates({ lat: 40.7447, lng: -73.9485, coordinatesApproximate: true }),
+    false
+  );
+  assert.equal(hasReliableCoordinates({ lat: Number.NaN, lng: -73.9855 }), false);
+  assert.equal(hasReliableCoordinates({ lat: 40.7581, lng: Number.POSITIVE_INFINITY }), false);
+  assert.equal(hasReliableCoordinates({ lat: Number.NEGATIVE_INFINITY, lng: -73.9855 }), false);
+});
+
+test('compareClosestVenues ranks defined distances before undefined and breaks ties by descending rawPercentValue', () => {
+  const entries = [
+    { id: 'unknown-low', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 12 } },
+    { id: 'same-dist-low', relevanceTier: 0, distance: 0.3, stack: { rawPercentValue: 18 } },
+    { id: 'unknown-high', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 35 } },
+    { id: 'nearest', relevanceTier: 0, distance: 0.1, stack: { rawPercentValue: 8 } },
+    { id: 'same-dist-high', relevanceTier: 0, distance: 0.3, stack: { rawPercentValue: 28 } },
+    { id: 'farther', relevanceTier: 0, distance: 1.4, stack: { rawPercentValue: 40 } },
+  ];
+
+  const sortedDirect = [...entries].sort(compareClosestVenues).map((e) => e.id);
+  assert.deepEqual(sortedDirect, [
+    'nearest',
+    'same-dist-high',
+    'same-dist-low',
+    'farther',
+    'unknown-high',
+    'unknown-low',
+  ]);
+
+  const sortedViaSearch = [...entries]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', false))
+    .map((e) => e.id);
+  assert.deepEqual(sortedViaSearch, sortedDirect);
+
+  // When search is active, relevanceTier still takes precedence over closest distance
+  const tiered = [
+    { id: 'struct-known', relevanceTier: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD, distance: 0.1, stack: { rawPercentValue: 30 } },
+    { id: 'exact-unknown-low', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: undefined, stack: { rawPercentValue: 10 } },
+    { id: 'exact-unknown-high', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: undefined, stack: { rawPercentValue: 25 } },
+    { id: 'exact-known', relevanceTier: SEARCH_RELEVANCE_TIER.EXACT_NAME, distance: 2.0, stack: { rawPercentValue: 5 } },
+  ];
+  const sortedTiered = [...tiered]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', true))
+    .map((e) => e.id);
+  assert.deepEqual(sortedTiered, ['exact-known', 'exact-unknown-high', 'exact-unknown-low', 'struct-known']);
 });
 
 test('getVenueSearchRelevanceTier with precomputedSearchText matches direct calls across the full 3,300-venue catalog', () => {

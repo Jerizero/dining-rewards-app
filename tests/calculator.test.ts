@@ -14,6 +14,7 @@ import {
   formatDistance,
   calculateBestStack,
   calculateRankedStacks,
+  pickBestDiningCard,
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
@@ -37,6 +38,7 @@ import {
   normalizeSearchText,
   tokenizeSearchQuery,
   buildVenueSearchText,
+  createVenueSearchIndex,
   matchesSearchTokens,
   matchesVenueSearch,
   getVenueSearchRelevanceTier,
@@ -204,7 +206,7 @@ test('calculateBestStack respects disabled Bilt, disabled Amex Gold, Rent Day, a
   const resyAndBiltNoAmex = calculateBestStack(resyAndBiltVenue, noBiltNoAmex, false);
   assert.equal(resyAndBiltNoAmex.primaryPlatform, 'Bilt');
   assert.equal(resyAndBiltNoAmex.recommendedCard, 'Chase Sapphire Reserve');
-  assert.equal(resyAndBiltNoAmex.rawPercentValue, 11);
+  assert.equal(resyAndBiltNoAmex.rawPercentValue, 11.4);
   assert.match(resyAndBiltNoAmex.directive, /Chase Sapphire/);
   assert.doesNotMatch(resyAndBiltNoAmex.directive, /Resy|Amex/i);
 
@@ -965,7 +967,7 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   };
   const stacked = calculateBestStack(seatedAndProxyBilt, cards, false, { includeUnverifiedBilt: true });
   assert.equal(stacked.primaryPlatform, 'Seated');
-  assert.equal(stacked.rawPercentValue, 20.8); // 10% Seated F&B (7.8%) + 8% Amex + 5% Bilt
+  assert.equal(stacked.rawPercentValue, 21.2); // 10% Seated F&B (7.8%) + 8% Amex + 5.4% Bilt
   assert.match(stacked.directive, /Activate in Seated monthly/i);
   assert.match(stacked.directive, /confirm Bilt in app/i);
   assert.ok(stacked.details.some((d) => /unverified proxy/i.test(d)));
@@ -975,7 +977,7 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   assert.equal(biltStack.primaryPlatform, 'Bilt');
   assert.match(biltStack.headline, /~3x Bilt \+ 4x Amex MR \(unverified\)/);
   assert.match(biltStack.directive, /confirm Bilt in app/i);
-  assert.equal(biltStack.effectiveValue, '~13% back');
+  assert.equal(biltStack.effectiveValue, '~13.4% back');
   assert.ok(biltStack.details.some((d) => /confirm enrollment in the Bilt app/i.test(d)));
 
   const biltCardOnly = cards.filter((c) => c.id === 'bilt');
@@ -1005,7 +1007,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
     const biltOpts = { includeUnverifiedBilt: true };
     const biltStd = calculateRankedStacks(biltOnlyVenue, cards, false, biltOpts)[0];
     assert.equal(biltStd.primaryPlatform, 'Bilt');
-    assert.equal(biltStd.rawPercentValue, 13);
+    assert.equal(biltStd.rawPercentValue, 13.4);
     assert.equal(biltStd.breakdown?.find((l) => l.label === 'Bilt Dining')?.formula.startsWith('~'), !isVerified);
     if (isVerified) {
       assert.equal(biltStd.headline, '3x Bilt + 4x Amex MR');
@@ -1019,12 +1021,12 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
 
     const biltRentDay = calculateRankedStacks(biltOnlyVenue, cards, true, biltOpts)[0];
     assert.equal(biltRentDay.primaryPlatform, 'Bilt');
-    assert.equal(biltRentDay.rawPercentValue, 15.8);
+    assert.equal(biltRentDay.rawPercentValue, 16.2);
     assert.equal(biltRentDay.headline, isVerified ? 'Rent Day Peak: 9x Bilt Points' : 'Rent Day Peak: ~9x Bilt Points (unverified)');
 
     const biltEmpty = calculateRankedStacks(biltOnlyVenue, [], false, biltOpts)[0];
     assert.equal(biltEmpty.primaryPlatform, 'Bilt');
-    assert.equal(biltEmpty.rawPercentValue, 5);
+    assert.equal(biltEmpty.rawPercentValue, 5.4);
     assert.equal(biltEmpty.headline, isVerified ? '+3x Bilt Neighborhood Dining' : '~+3x Bilt Neighborhood Dining (unverified)');
 
     // 2. Seated + Bilt
@@ -1034,7 +1036,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
       bilt: biltOffer,
     };
     const seatedStack = calculateRankedStacks(seatedBiltVenue, cards, false, biltOpts).find((s) => s.primaryPlatform === 'Seated')!;
-    assert.equal(seatedStack.rawPercentValue, 20.8); // 7.8% Seated F&B + 8% Amex + 5% Bilt
+    assert.equal(seatedStack.rawPercentValue, 21.2); // 7.8% Seated F&B + 8% Amex + 5.4% Bilt
     assert.equal(seatedStack.breakdown?.find((l) => l.label === 'Bilt')?.formula.startsWith('~'), !isVerified);
     assert.equal(/confirm Bilt in app/i.test(seatedStack.directive), !isVerified);
     assert.equal(seatedStack.details.some((d) => /unverified proxy/i.test(d)), !isVerified);
@@ -1046,7 +1048,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
       bilt: biltOffer,
     };
     const resyStack = calculateRankedStacks(resyBiltVenue, cards, false, biltOpts).find((s) => s.primaryPlatform === 'Resy Rewards')!;
-    assert.equal(resyStack.rawPercentValue, 19.2); // 6.2% Resy F&B + 8% Amex + 5% Bilt
+    assert.equal(resyStack.rawPercentValue, 19.6); // 6.2% Resy F&B + 8% Amex + 5.4% Bilt
     assert.equal(resyStack.breakdown?.find((l) => l.label === 'Bilt')?.formula.startsWith('~'), !isVerified);
     if (isVerified) {
       assert.match(resyStack.directive, /\(\+3x Bilt if linked\)/);
@@ -1065,7 +1067,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
       bilt: biltOffer,
     };
     const bbStack = calculateRankedStacks(blackbirdBiltVenue, cards, false, biltOpts).find((s) => s.primaryPlatform === 'Blackbird')!;
-    assert.equal(bbStack.rawPercentValue, 14.6); // 8% Amex + 1.6% FLY + 5% Bilt
+    assert.equal(bbStack.rawPercentValue, 15); // 8% Amex + 1.6% FLY + 5.4% Bilt
     assert.equal(bbStack.breakdown?.find((l) => l.label === 'Bilt')?.formula.startsWith('~'), !isVerified);
     if (isVerified) {
       assert.match(bbStack.directive, /linked in Bilt for \+3x/i);
@@ -1078,7 +1080,7 @@ test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Sea
     }
 
     const bbEmpty = calculateRankedStacks(blackbirdBiltVenue, [], false, biltOpts).find((s) => s.primaryPlatform === 'Blackbird')!;
-    assert.equal(bbEmpty.rawPercentValue, 6.6); // 1.6% FLY + 5% Bilt
+    assert.equal(bbEmpty.rawPercentValue, 7); // 1.6% FLY + 5.4% Bilt
     assert.equal(/confirm Bilt in app/i.test(bbEmpty.directive), !isVerified);
   }
 });
@@ -2179,6 +2181,75 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
   }
 });
 
+test('freshness helpers preserve parity for future dates, invalid dates, Date inputs, and oldest verifiedAt tie-breaking', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+
+  // Future dates clamp age to 0 and classify as fresh
+  const futureString = '2026-12-20';
+  const futureDate = new Date('2026-12-20T00:00:00Z');
+  assert.equal(catalogAgeDays(futureString, now), 0);
+  assert.equal(catalogAgeDays(futureDate, now), 0);
+  assert.equal(freshnessState(futureString, now), 'fresh');
+  assert.equal(freshnessState(futureDate, now), 'fresh');
+  assert.equal(venueFreshnessState(baseVenue, futureString, now), 'fresh');
+  assert.equal(venueFreshnessState(baseVenue, futureDate, now), 'fresh');
+  assert.equal(effectiveVerifiedAt(baseVenue, futureDate, now), futureDate);
+
+  // Invalid / NaN dates yield NaN age and classify as hidden
+  const invalidString = 'not-a-date';
+  const invalidDate = new Date('invalid');
+  assert.ok(Number.isNaN(catalogAgeDays(invalidString, now)));
+  assert.ok(Number.isNaN(catalogAgeDays(invalidDate, now)));
+  assert.equal(freshnessState(invalidString, now), 'hidden');
+  assert.equal(freshnessState(invalidDate, now), 'hidden');
+  assert.equal(venueFreshnessState(baseVenue, invalidString, now), 'hidden');
+  assert.equal(venueFreshnessState(baseVenue, invalidDate, now), 'hidden');
+  assert.equal(effectiveVerifiedAt(baseVenue, invalidString, now), invalidString);
+  assert.equal(effectiveVerifiedAt(baseVenue, invalidDate, now), invalidDate);
+
+  const invalidOfferVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: invalidString },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
+  };
+  const invalidOfferEval = evaluateVenueFreshness(invalidOfferVenue, '2026-12-06', now);
+  assert.equal(invalidOfferEval.freshness, 'fresh');
+  assert.equal(venueFreshnessState(invalidOfferVenue, '2026-12-06', now), 'fresh');
+  assert.equal(invalidOfferEval.effectiveVerifiedAt, '2026-12-10');
+  assert.equal(effectiveVerifiedAt(invalidOfferVenue, '2026-12-06', now), '2026-12-10');
+  assert.equal(invalidOfferEval.visibleOffers.inKind, false);
+  assert.equal(invalidOfferEval.visibleOffers.bilt, true);
+
+  // Date inputs across threshold boundaries (14d fresh, 15d muted, 45d muted, 46d hidden)
+  assert.equal(freshnessState(new Date('2026-11-28T12:00:00Z'), now), 'fresh');  // 14d
+  assert.equal(freshnessState(new Date('2026-11-27T12:00:00Z'), now), 'muted');  // 15d
+  assert.equal(freshnessState(new Date('2026-10-28T12:00:00Z'), now), 'muted');  // 45d
+  assert.equal(freshnessState(new Date('2026-10-27T12:00:00Z'), now), 'hidden'); // 46d
+  const dateBoundaryVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const mutedDate = new Date('2026-10-28T12:00:00Z');
+  assert.equal(venueFreshnessState(dateBoundaryVenue, mutedDate, now), 'muted');
+  assert.equal(effectiveVerifiedAt(dateBoundaryVenue, mutedDate, now), mutedDate);
+  assert.equal(
+    venueRewardTermsLine(dateBoundaryVenue, mutedDate, now),
+    evaluateVenueFreshness(dateBoundaryVenue, mutedDate, now).termsLine
+  );
+
+  // Strict < tie-breaking preserves the first offer's verifiedAt when timestamps are equal
+  const tiedVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-05T00:00:00Z' },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-05' },
+  };
+  assert.equal(effectiveVerifiedAt(tiedVenue, '2026-12-06', now), '2026-12-05T00:00:00Z');
+  assert.equal(
+    evaluateVenueFreshness(tiedVenue, '2026-12-06', now).effectiveVerifiedAt,
+    '2026-12-05T00:00:00Z'
+  );
+});
+
 test('calculateBestStack omits Rent Day cap warning when no Bilt card is enabled', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const noBiltCards: CardProfile[] = [
@@ -2300,8 +2371,10 @@ test('Rent Day with Bilt Mastercard boosts Blackbird-only and Blackbird+Bilt ove
   const cervosNormal = calculateBestStack(cervos, USER_CARDS, false);
   const abraNormal = calculateBestStack(abracadabra, USER_CARDS, false);
 
-  assert.equal(crownNormal.primaryPlatform, 'Blackbird');
-  assert.equal(crownRentDay.primaryPlatform, 'Blackbird');
+  assert.equal(crownNormal.primaryPlatform, 'Bilt');
+  assert.equal(crownRentDay.primaryPlatform, 'Bilt');
+  assert.equal(crownNormal.rawPercentValue, 24.7);
+  assert.equal(crownRentDay.rawPercentValue, 27.5);
   assert.ok(crownRentDay.rawPercentValue > crownNormal.rawPercentValue);
   assert.ok(crownNormal.rawPercentValue > cervosNormal.rawPercentValue);
   assert.ok(cervosNormal.rawPercentValue > abraNormal.rawPercentValue);
@@ -2873,15 +2946,15 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   assert.equal(amaliBlackbirdScoped.higherOverallStack?.primaryPlatform, 'Seated');
   assert.equal(amaliBlackbirdScoped.higherOverallStack?.rawPercentValue, 25.1);
 
-  // David Burke Tavern: Seated 13% F&B (10.1%) + Amex Gold 8% + Bilt 3x (5%) + Blackbird 1.6% (200 $FLY) = 24.7%
+  // David Burke Tavern: Seated 13% F&B (10.1%) + Amex Gold 8% + Bilt 3x (5.4%) + Blackbird 1.6% (200 $FLY) = 25.1%
   const rawDavidBurke = byId.get('david-burke-tavern');
   assert.ok(rawDavidBurke, 'Expected David Burke Tavern in catalog');
   const davidBurke = { ...rawDavidBurke, bilt: rawDavidBurke.bilt ? { ...rawDavidBurke.bilt, verified: true } : undefined };
   const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
   const dbtSeated = dbtRanked.find((r) => r.primaryPlatform === 'Seated');
   assert.ok(dbtSeated);
-  assert.equal(dbtSeated.rawPercentValue, 24.7);
-  assert.equal(dbtSeated.effectiveValue, '~24.7% back');
+  assert.equal(dbtSeated.rawPercentValue, 25.1);
+  assert.equal(dbtSeated.effectiveValue, '~25.1% back');
   assert.match(dbtSeated.directive, /linked in Bilt for \+3x/i);
   assert.match(dbtSeated.directive, /tap Blackbird puck at arrival/i);
   assert.ok(dbtSeated.details.some((d) => d.includes('+3x Bilt Neighborhood Dining')));
@@ -2984,10 +3057,227 @@ test('Blackbird stacking controls: omits Blackbird when absent, unavailable, sta
   };
   const emptyRes = calculateBestStack(seatedBbBiltVenue, emptyWallet, false);
   assert.equal(emptyRes.primaryPlatform, 'Seated');
-  assert.equal(emptyRes.rawPercentValue, 18.2); // 11.6% Seated + 5% Bilt + 1.6% Blackbird
+  assert.equal(emptyRes.rawPercentValue, 18.6); // 11.6% Seated + 5.4% Bilt + 1.6% Blackbird
   assert.match(emptyRes.directive, /tap Blackbird puck at arrival/i);
   assert.ok(emptyRes.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
   assert.doesNotMatch([emptyRes.recommendedCard, emptyRes.directive, ...emptyRes.details].join(' '), leakedCard);
+});
+
+test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues, removes false higher-offer banners, and restores Rent Day peak headlines', () => {
+  const byId = new Map(VENUES.map((v) => [v.id, v]));
+
+  // Concrete catalog venues: Crown Shy, L'Artusi, and Hutong New York
+  const crownShy = byId.get('crown-shy');
+  const lArtusi = byId.get('l-artusi');
+  const hutong = VENUES.find((v) => /^hutong\b/i.test(v.name));
+  assert.ok(crownShy && lArtusi && hutong, 'Expected Crown Shy, L\'Artusi, and Hutong New York in catalog');
+
+  // Crown Shy: 8x Bilt (14%) + Amex Gold (8%) + 350 $FLY (2.7% normalized) = 24.7% normal; Rent Day 14x Bilt (14% + 10.8%) + 2.7% = 27.5%
+  const crownNormalRanked = calculateRankedStacks(crownShy, USER_CARDS, false);
+  const crownRentDayRanked = calculateRankedStacks(crownShy, USER_CARDS, true);
+  assert.equal(crownNormalRanked[0].primaryPlatform, 'Bilt');
+  assert.equal(crownNormalRanked[0].rawPercentValue, 24.7);
+  assert.equal(crownNormalRanked[1].primaryPlatform, 'Blackbird');
+  assert.equal(crownNormalRanked[1].rawPercentValue, 24.7);
+  assert.match(crownNormalRanked[0].directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(crownNormalRanked[0].details.some((d) => d.includes('+350 $FLY') && d.includes('2.7%')));
+  assert.equal(selectScopedStack(crownNormalRanked, 'Bilt').higherOverallStack, undefined);
+  assert.equal(selectScopedStack(crownNormalRanked, 'Blackbird').higherOverallStack, undefined);
+
+  const crownRentDayBest = calculateBestStack(crownShy, USER_CARDS, true);
+  assert.equal(crownRentDayBest.primaryPlatform, 'Bilt');
+  assert.equal(crownRentDayBest.rawPercentValue, 27.5);
+  assert.equal(crownRentDayBest.headline, 'Rent Day Peak: 14x Bilt Points');
+  assert.equal(crownRentDayBest.effectiveValue, '14x (~27.5%)');
+  assert.match(crownRentDayBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(crownRentDayBest.details.some((d) => d.includes('+350 $FLY') && d.includes('2.7%')));
+  assert.equal(crownRentDayRanked.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 27.5);
+
+  // L'Artusi: 5x Bilt (9%) + Amex Gold (8%) + 200 $FLY (1.6% normalized) = 18.6% normal; Rent Day 11x Bilt (9% + 10.8%) + 1.6% = 21.4%
+  const lArtusiNormal = calculateRankedStacks(lArtusi, USER_CARDS, false);
+  const lArtusiRentDay = calculateRankedStacks(lArtusi, USER_CARDS, true);
+  assert.equal(lArtusiNormal[0].primaryPlatform, 'Bilt');
+  assert.equal(lArtusiNormal[0].rawPercentValue, 18.6);
+  assert.equal(lArtusiNormal[1].primaryPlatform, 'Blackbird');
+  assert.equal(lArtusiNormal[1].rawPercentValue, 18.6);
+  assert.equal(selectScopedStack(lArtusiNormal, 'Bilt').higherOverallStack, undefined);
+  assert.equal(selectScopedStack(lArtusiNormal, 'Blackbird').higherOverallStack, undefined);
+  assert.equal(lArtusiRentDay[0].primaryPlatform, 'Bilt');
+  assert.equal(lArtusiRentDay[0].rawPercentValue, 21.4);
+  assert.equal(lArtusiRentDay[0].headline, 'Rent Day Peak: 11x Bilt Points');
+  assert.equal(lArtusiRentDay[1].primaryPlatform, 'Blackbird');
+  assert.equal(lArtusiRentDay[1].rawPercentValue, 21.4);
+
+  // Hutong New York: Bilt and Blackbird both report 20.6% normal and 23.4% Rent Day
+  const hutongNormal = calculateRankedStacks(hutong, USER_CARDS, false);
+  const hutongRentDay = calculateRankedStacks(hutong, USER_CARDS, true);
+  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 20.6);
+  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 20.6);
+  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 23.4);
+  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 23.4);
+
+  // Catalog-wide invariant: every overlapping Bilt + Blackbird venue has identical Bilt and Blackbird totals
+  let overlapCount = 0;
+  let biltBlackbirdOnlyCount = 0;
+  for (const venue of VENUES) {
+    for (const isRentDay of [false, true]) {
+      const ranked = calculateRankedStacks(venue, USER_CARDS, isRentDay, { includeUnverifiedBilt: true });
+      const bilt = ranked.find((r) => r.primaryPlatform === 'Bilt');
+      const blackbird = ranked.find((r) => r.primaryPlatform === 'Blackbird');
+      if (!bilt || !blackbird) continue;
+      if (!isRentDay) overlapCount += 1;
+      assert.equal(
+        bilt.rawPercentValue,
+        blackbird.rawPercentValue,
+        `${venue.id} (rentDay=${isRentDay}): expected Bilt (${bilt.rawPercentValue}%) to match Blackbird (${blackbird.rawPercentValue}%)`
+      );
+      if (ranked.length === 2) {
+        if (!isRentDay) biltBlackbirdOnlyCount += 1;
+        assert.equal(ranked[0].primaryPlatform, 'Bilt', `${venue.id}: expected Bilt to rank first on tie`);
+        assert.equal(selectScopedStack(ranked, 'Bilt').higherOverallStack, undefined, `${venue.id}: unexpected higherOverallStack under Bilt filter`);
+        assert.equal(selectScopedStack(ranked, 'Blackbird').higherOverallStack, undefined, `${venue.id}: unexpected higherOverallStack under Blackbird filter`);
+        if (isRentDay) {
+          assert.match(calculateBestStack(venue, USER_CARDS, true, { includeUnverifiedBilt: true }).headline, /^Rent Day Peak:/);
+        }
+      }
+    }
+  }
+  assert.ok(overlapCount >= 21, `Expected at least 21 Bilt+Blackbird overlap venues, found ${overlapCount}`);
+  assert.ok(biltBlackbirdOnlyCount >= 8, `Expected at least 8 Bilt+Blackbird-only venues, found ${biltBlackbirdOnlyCount}`);
+});
+
+test('Bilt + Blackbird stacking covers Bilt card (normal & Rent Day), non-Bilt card, empty wallet, proxy listing, and negative controls', () => {
+  const biltBlackbirdVenue: Venue = {
+    ...baseVenue,
+    id: 'bilt-bb-test',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
+    blackbird: { available: true, flyEarn: 200 },
+  };
+
+  // 1. Bilt card on normal day: 5x Bilt (9%) + 3x Bilt Card (5.4%) + 200 $FLY (1.6% normalized) = 16%
+  const biltCardNormal = calculateBestStack(biltBlackbirdVenue, walletWithOnly(['bilt']), false);
+  assert.equal(biltCardNormal.primaryPlatform, 'Bilt');
+  assert.equal(biltCardNormal.rawPercentValue, 16);
+  assert.equal(biltCardNormal.effectiveValue, '8x (~16%)');
+  assert.equal(biltCardNormal.directive, 'Pay with Bilt Card (8x total Bilt pts); tap Blackbird puck at arrival');
+  assert.ok(biltCardNormal.details.some((d) => d.includes('Tap the Blackbird puck at arrival to earn +200 $FLY (~+1.6% on $100 F&B check)')));
+  assert.deepEqual(
+    biltCardNormal.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['Bilt Dining', 'program', 9], ['Bilt Card', 'card', 5.4], ['Blackbird', 'bonus', 1.6]]
+  );
+
+  // 2. Bilt card on Rent Day: 5x Bilt (9%) + 6x Bilt Card (10.8%) + 200 $FLY (1.6% normalized) = 21.4%
+  const biltCardRentDay = calculateBestStack(biltBlackbirdVenue, walletWithOnly(['bilt']), true);
+  assert.equal(biltCardRentDay.primaryPlatform, 'Bilt');
+  assert.equal(biltCardRentDay.rawPercentValue, 21.4);
+  assert.equal(biltCardRentDay.headline, 'Rent Day Peak: 11x Bilt Points');
+  assert.equal(biltCardRentDay.effectiveValue, '11x (~21.4%)');
+  assert.equal(biltCardRentDay.directive, 'Pay with Bilt Card (Rent Day 2x, 1k bonus pt cap); tap Blackbird puck at arrival');
+  assert.ok(biltCardRentDay.warnings.some((w) => w.code === 'rent-day-cap'));
+  assert.ok(biltCardRentDay.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
+  assert.deepEqual(
+    biltCardRentDay.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['Bilt Dining', 'program', 9], ['Bilt Card', 'card', 10.8], ['Blackbird', 'bonus', 1.6]]
+  );
+
+  // 3. Non-Bilt card (Amex Gold): 5x Bilt (9%) + 4x Amex MR (8%) + 200 $FLY (1.6% normalized) = 18.6%
+  const nonBilt = calculateBestStack(biltBlackbirdVenue, walletWithOnly(['amex-gold']), false);
+  assert.equal(nonBilt.primaryPlatform, 'Bilt');
+  assert.equal(nonBilt.rawPercentValue, 18.6);
+  assert.equal(nonBilt.effectiveValue, '~18.6% back');
+  assert.equal(nonBilt.directive, 'Pay with Amex Gold linked in Bilt Wallet (4x Amex MR + 5x Bilt); tap Blackbird puck at arrival');
+  assert.ok(nonBilt.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
+  assert.deepEqual(
+    nonBilt.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8], ['Blackbird', 'bonus', 1.6]]
+  );
+
+  // 4. Empty card wallet: 5x Bilt (9%) + 200 $FLY (1.6% normalized) = 10.6%, no card names leaked
+  const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+  const emptyWalletRes = calculateBestStack(biltBlackbirdVenue, [], false);
+  assert.equal(emptyWalletRes.primaryPlatform, 'Bilt');
+  assert.equal(emptyWalletRes.rawPercentValue, 10.6);
+  assert.equal(emptyWalletRes.effectiveValue, '+5x Bilt (~10.6%)');
+  assert.equal(emptyWalletRes.directive, 'Link a card in Bilt Wallet for +5x Bilt Neighborhood Dining; tap Blackbird puck at arrival');
+  assert.ok(emptyWalletRes.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
+  assert.deepEqual(
+    emptyWalletRes.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['Bilt Dining', 'program', 9], ['Blackbird', 'bonus', 1.6]]
+  );
+  assert.doesNotMatch([emptyWalletRes.recommendedCard, emptyWalletRes.directive, ...emptyWalletRes.details].join(' '), leakedCard);
+
+  // 5. Unverified Bilt proxy listing (verified: false) fails closed by default and stacks Blackbird when opted in
+  const proxyBiltBbVenue: Venue = {
+    ...baseVenue,
+    id: 'bilt-proxy-bb-test',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: false },
+    blackbird: { available: true, flyEarn: 200 },
+  };
+  const proxyDefaultRes = calculateBestStack(proxyBiltBbVenue, walletWithOnly(['amex-gold']), false);
+  assert.equal(proxyDefaultRes.primaryPlatform, 'Blackbird');
+  assert.equal(proxyDefaultRes.rawPercentValue, 9.6);
+
+  const proxyRes = calculateBestStack(proxyBiltBbVenue, walletWithOnly(['amex-gold']), false, { includeUnverifiedBilt: true });
+  assert.equal(proxyRes.primaryPlatform, 'Bilt');
+  assert.equal(proxyRes.rawPercentValue, 18.6);
+  assert.equal(proxyRes.headline, '~5x Bilt + 4x Amex MR (unverified)');
+  assert.equal(
+    proxyRes.directive,
+    'Pay with Amex Gold linked in Bilt Wallet (4x Amex MR + ~5x Bilt) (confirm Bilt in app); tap Blackbird puck at arrival'
+  );
+  assert.ok(proxyRes.details.some((d) => d.includes('unverified proxy listing')));
+  assert.ok(proxyRes.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
+
+  // 6. Negative controls: Blackbird absent, unavailable, stale, or 0 flyEarn add 0% and emit no Blackbird clause/detail/layer
+  const biltOnlyVenue: Venue = {
+    ...baseVenue,
+    id: 'bilt-no-bb',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
+  };
+  const unavailableBbVenue: Venue = {
+    ...biltOnlyVenue,
+    blackbird: { available: false, flyEarn: 200 },
+  };
+  const zeroFlyBbVenue: Venue = {
+    ...biltOnlyVenue,
+    blackbird: { available: true, flyEarn: 0 },
+  };
+  for (const [label, venue] of [
+    ['absent', biltOnlyVenue],
+    ['unavailable', unavailableBbVenue],
+    ['zero-fly', zeroFlyBbVenue],
+  ] as const) {
+    const ranked = calculateRankedStacks(venue, walletWithOnly(['amex-gold']), false);
+    const res = ranked[0];
+    assert.equal(res.primaryPlatform, 'Bilt', `${label}: expected Bilt`);
+    assert.equal(res.rawPercentValue, 17, `${label}: expected 17% (9% Bilt + 8% Amex Gold)`);
+    assert.doesNotMatch(res.directive, /Blackbird/i, `${label}: unexpected Blackbird in directive`);
+    assert.equal(res.details.some((d) => /Blackbird|\$FLY/i.test(d)), false, `${label}: unexpected Blackbird in details`);
+    assert.deepEqual(
+      res.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+      [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8]],
+      `${label}: unexpected Blackbird layer in breakdown`
+    );
+  }
+
+  // Stale (hidden by freshness) Blackbird offer does not stack onto fresh Bilt
+  const now = new Date('2026-12-06T12:00:00Z');
+  const staleBbBiltVenue: Venue = {
+    ...baseVenue,
+    id: 'bilt-stale-bb',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: '2026-12-01' },
+    blackbird: { available: true, flyEarn: 200, verifiedAt: '2026-10-01' }, // >45 days -> hidden
+  };
+  const staleRanked = calculateRankedStacks(staleBbBiltVenue, walletWithOnly(['amex-gold']), false, { asOf: '2026-12-06', now });
+  assert.equal(staleRanked.length, 1);
+  assert.equal(staleRanked[0].primaryPlatform, 'Bilt');
+  assert.equal(staleRanked[0].rawPercentValue, 17);
+  assert.doesNotMatch(staleRanked[0].directive, /Blackbird/i);
+  assert.equal(staleRanked[0].details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+  assert.deepEqual(
+    staleRanked[0].breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8]]
+  );
 });
 
 test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCards returns defaults', () => {
@@ -3097,7 +3387,7 @@ test('calculateRankedStacks populates itemized breakdown layers for all 6 platfo
   assert.deepEqual(layersOf('inKind'), [['inKind', 'program', 15.5], ['Amex Gold', 'card', 1.8]]);
   assert.deepEqual(layersOf('Resy Rewards'), [['Resy Rewards', 'program', 6.2], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 1.6]]);
   assert.deepEqual(layersOf('Blackbird'), [['Blackbird', 'program', 1.6], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9]]);
-  assert.deepEqual(layersOf('Bilt'), [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8]]);
+  assert.deepEqual(layersOf('Bilt'), [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8], ['Blackbird', 'bonus', 1.6]]);
 
   const direct = calculateRankedStacks(baseVenue, fullWallet, false)[0];
   assert.equal(direct.primaryPlatform, 'Direct Card');
@@ -3133,7 +3423,7 @@ test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tr
   assert.equal(tieRanked[1].isExactTie, true);
 
   // Scarpetta & The Deep End: normalized Seated beats runner-ups cleanly
-  // At Scarpetta, Bilt 8x (24.4% total bill) now outranks inKind (17.3% normalized).
+  // At Scarpetta, Bilt 8x (22.4% total bill) now outranks inKind (17.3% normalized).
   const expectedRunners: Record<string, string> = {
     Scarpetta: 'Bilt',
     'The Deep End': 'inKind',
@@ -3157,11 +3447,11 @@ test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tr
   const cashValuations = { 'Amex MR': 1.0, 'Chase UR': 1.0, 'Bilt Points': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 };
   const ellaDefault = calculateRankedStacks(byName.get('Ella Funt')!, USER_CARDS, false, undefined, { includeUnverifiedBilt: true });
   assert.equal(ellaDefault[0].primaryPlatform, 'Seated');
-  assert.equal(ellaDefault[0].rawPercentValue, 26.2);
-  assert.equal(ellaDefault[0].marginVsNextPct, 8.9);
+  assert.equal(ellaDefault[0].rawPercentValue, 26.6);
+  assert.equal(ellaDefault[0].marginVsNextPct, 9.3);
   assert.equal(ellaDefault[0].runnerUpPlatform, 'inKind');
   assert.equal(ellaDefault[0].isExactTie, false);
-  assert.equal(ellaDefault[1].marginVsNextPct, -8.9);
+  assert.equal(ellaDefault[1].marginVsNextPct, -9.3);
 
   // Under 1.0 cpp cash valuation, Ella Funt narrows margin while Seated stays ahead of inKind
   const ellaCash = calculateRankedStacks(byName.get('Ella Funt')!, USER_CARDS, false, cashValuations, { includeUnverifiedBilt: true });
@@ -3172,7 +3462,7 @@ test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tr
   // selectScopedStack preserves breakdown and higherOverallStack when platform filter is active
   const scoped = selectScopedStack(ellaDefault, 'inKind');
   assert.equal(scoped.stack.primaryPlatform, 'inKind');
-  assert.equal(scoped.stack.marginVsNextPct, -8.9);
+  assert.equal(scoped.stack.marginVsNextPct, -9.3);
   assert.equal(scoped.higherOverallStack?.primaryPlatform, 'Seated');
 });
 
@@ -3377,12 +3667,12 @@ test('getPointCpp and calculateRankedStacks resolve all five canonical pointType
   const [standardBilt] = calculateRankedStacks(biltVenue, biltWallet, false);
   assert.equal(standardBilt.primaryPlatform, 'Bilt');
   assert.match(standardBilt.headline, /6x Bilt Points/);
-  assert.equal(standardBilt.rawPercentValue, 10.4); // 5% Bilt Dining bonus (round(3*1.8)) + 5.4% card (3*1.8)
+  assert.equal(standardBilt.rawPercentValue, 10.8); // 5.4% Bilt Dining bonus (3*1.8) + 5.4% card (3*1.8)
 
   const [rentDayBilt] = calculateRankedStacks(biltVenue, biltWallet, true);
   assert.equal(rentDayBilt.primaryPlatform, 'Bilt');
   assert.match(rentDayBilt.headline, /Rent Day Peak: 9x Bilt Points/);
-  assert.equal(rentDayBilt.rawPercentValue, 15.8); // 5% Bilt Dining bonus + 10.8% card (6*1.8)
+  assert.equal(rentDayBilt.rawPercentValue, 16.2); // 5.4% Bilt Dining bonus + 10.8% card (6*1.8)
 
   // Disabled canonical card does not combine with Bilt Dining
   const disabledBiltWallet: CardProfile[] = [
@@ -3391,7 +3681,7 @@ test('getPointCpp and calculateRankedStacks resolve all five canonical pointType
   const [biltNoCard] = calculateRankedStacks(biltVenue, disabledBiltWallet, false);
   assert.equal(biltNoCard.primaryPlatform, 'Bilt');
   assert.match(biltNoCard.headline, /\+3x Bilt Neighborhood Dining/);
-  assert.equal(biltNoCard.rawPercentValue, 5);
+  assert.equal(biltNoCard.rawPercentValue, 5.4);
 
   // Canonical 'Amex MR' card activates Resy Rewards; non-Amex cards do not
   const resyVenue: Venue = {
@@ -3405,6 +3695,260 @@ test('getPointCpp and calculateRankedStacks resolve all five canonical pointType
   assert.equal(resyStack.primaryPlatform, 'Resy Rewards');
   assert.match(resyStack.headline, /8x Amex MR via Resy Rewards/);
   assert.equal(resyStack.rawPercentValue, 14.2); // 4x F&B (6.2%) + 4x total (8%)
+});
+
+test('pickBestDiningCard sorts by exact unrounded yield on near-ties and handles IEEE-754 equality', () => {
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const csr: CardProfile = {
+    id: 'csr',
+    name: 'Chase Sapphire Reserve',
+    diningMultiplier: 3,
+    pointType: 'Chase UR',
+    enabled: true,
+  };
+  const ventureX: CardProfile = {
+    id: 'venture-x',
+    name: 'Capital One Venture X',
+    diningMultiplier: 2,
+    pointType: 'CapOne Miles',
+    enabled: true,
+  };
+
+  // Near-tie: Amex Gold 4x * 1.37 = 5.48% vs CSR 3x * 1.84 = 5.52% (both round to 5.5%)
+  const goldVsCsrValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Amex MR': 1.37,
+    'Chase UR': 1.84,
+  };
+  const csrWinnerA = pickBestDiningCard([amexGold, csr], false, goldVsCsrValuations);
+  const csrWinnerB = pickBestDiningCard([csr, amexGold], false, goldVsCsrValuations);
+  assert.equal(csrWinnerA?.card.id, 'csr');
+  assert.equal(csrWinnerB?.card.id, 'csr');
+  assert.equal(csrWinnerA?.pct, 5.5);
+
+  // Near-tie: CSR 3x * 1.82 = 5.46% vs CapOne Venture X 2x * 2.77 = 5.54% (both round to 5.5%)
+  const csrVsVentureValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Chase UR': 1.82,
+    'CapOne Miles': 2.77,
+  };
+  const vxWinnerA = pickBestDiningCard([csr, ventureX], false, csrVsVentureValuations);
+  const vxWinnerB = pickBestDiningCard([ventureX, csr], false, csrVsVentureValuations);
+  assert.equal(vxWinnerA?.card.id, 'venture-x');
+  assert.equal(vxWinnerB?.card.id, 'venture-x');
+  assert.equal(vxWinnerA?.pct, 5.5);
+
+  // IEEE-754 floating-point equality: 3 * 1.4 = 4.199999999999999 vs 2 * 2.1 = 4.2
+  // Within FLOAT_TIE_EPSILON, both uncapped -> higher multiplier (CSR 3x) wins regardless of input order
+  const floatTieValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Chase UR': 1.4,
+    'CapOne Miles': 2.1,
+  };
+  const floatTieA = pickBestDiningCard([csr, ventureX], false, floatTieValuations);
+  const floatTieB = pickBestDiningCard([ventureX, csr], false, floatTieValuations);
+  assert.equal(floatTieA?.card.id, 'csr');
+  assert.equal(floatTieB?.card.id, 'csr');
+  assert.equal(floatTieA?.pct, 4.2);
+});
+
+test('pickBestDiningCard prefers uncapped cards over Rent Day capped cards on exact ties and handles empty/disabled wallets', () => {
+  const bilt: CardProfile = {
+    id: 'bilt',
+    name: 'Bilt Mastercard',
+    diningMultiplier: 3,
+    rentDayMultiplier: 6,
+    pointType: 'Bilt Points',
+    enabled: true,
+  };
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const csr: CardProfile = {
+    id: 'csr',
+    name: 'Chase Sapphire Reserve',
+    diningMultiplier: 3,
+    pointType: 'Chase UR',
+    enabled: true,
+  };
+
+  // Exact Rent Day tie: capped Bilt 6x * 1.0 = 6.00% vs uncapped Amex Gold 4x * 1.5 = 6.00%
+  const exactRentDayTieValuations = {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Bilt Points': 1.0,
+    'Amex MR': 1.5,
+  };
+  const rentDayA = pickBestDiningCard([bilt, amexGold], true, exactRentDayTieValuations);
+  const rentDayB = pickBestDiningCard([amexGold, bilt], true, exactRentDayTieValuations);
+  assert.equal(rentDayA?.card.id, 'amex-gold');
+  assert.equal(rentDayB?.card.id, 'amex-gold');
+  assert.equal(rentDayA?.pct, 6);
+  assert.equal(rentDayA?.isBiltRentDay, false);
+
+  const stackOnTie = calculateBestStack(baseVenue, [bilt, amexGold], true, exactRentDayTieValuations);
+  assert.equal(stackOnTie.recommendedCard, 'American Express Gold');
+  assert.equal(stackOnTie.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // Same cap status (both uncapped on non-Rent Day) exact tie: Amex Gold 4x * 1.5 = 6.0% vs CSR 3x * 2.0 = 6.0% -> higher multiplier wins
+  const uncappedTie = pickBestDiningCard([csr, amexGold], false, {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Amex MR': 1.5,
+    'Chase UR': 2.0,
+  });
+  assert.equal(uncappedTie?.card.id, 'amex-gold');
+
+  // Disabled card fallback: disabling Amex Gold lets Bilt Rent Day win
+  const disabledGold = pickBestDiningCard(
+    [bilt, { ...amexGold, enabled: false }],
+    true,
+    exactRentDayTieValuations
+  );
+  assert.equal(disabledGold?.card.id, 'bilt');
+  assert.equal(disabledGold?.isBiltRentDay, true);
+
+  // Empty wallet and all-disabled wallet return null
+  assert.equal(pickBestDiningCard([], false), null);
+  assert.equal(
+    pickBestDiningCard(
+      [
+        { ...bilt, enabled: false },
+        { ...amexGold, enabled: false },
+      ],
+      true
+    ),
+    null
+  );
+});
+
+test('calculateRankedStacks breaks exact platform ties deterministically in favor of card-linked platforms over inKind', () => {
+  const wallet: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  ];
+
+  // inKind (23% F&B + 8% card on tax+tip = 19.6%) vs Seated (15% F&B + 8% card = 19.6%) -> Seated wins
+  const inKindVsSeated = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 23 },
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsSeated.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Seated', 19.6],
+      ['inKind', 19.6],
+    ]
+  );
+
+  // inKind (16% F&B + 8% card on tax+tip = 14.2%) vs Resy Rewards (+4x MR F&B + 4x MR @ 2.0c = 14.2%) -> Resy Rewards wins
+  const inKindVsResy = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 16 },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsResy.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Resy Rewards', 14.2],
+      ['inKind', 14.2],
+    ]
+  );
+
+  // inKind (19.6% F&B + 8% card on tax+tip = 17%) vs Bilt (5x @ 1.8c = 9%, + 8% = 17%) -> Bilt wins
+  const inKindVsBilt = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 19.6 },
+      bilt: { available: true, verified: true, baseMultiplier: 5, isNeighborhoodPartner: true },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsBilt.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Bilt', 17],
+      ['inKind', 17],
+    ]
+  );
+
+  // inKind (13% F&B + 8% card on tax+tip = 11.9%) vs Blackbird (500 $FLY = 3.9% normalized, + 8% = 11.9%) -> Blackbird wins
+  const inKindVsBlackbird = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 13 },
+      blackbird: { available: true, flyEarn: 500 },
+    },
+    wallet,
+    false
+  );
+  assert.deepEqual(
+    inKindVsBlackbird.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Blackbird', 11.9],
+      ['inKind', 11.9],
+    ]
+  );
+
+  // Resy Rewards (4x MR F&B + 4x MR @ 1.0c + 3.9% Blackbird check-in = 11%) vs Blackbird (4x UR @ 1.78c = 7.1% + 3.9% = 11%) -> Resy Rewards wins
+  const resyVsBlackbird = calculateRankedStacks(
+    {
+      ...baseVenue,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      blackbird: { available: true, flyEarn: 500 },
+    },
+    [
+      ...wallet,
+      { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 4, pointType: 'Chase UR', enabled: true },
+    ],
+    false,
+    {
+      ...DEFAULT_POINT_VALUATIONS,
+      'Amex MR': 1.0,
+      'Chase UR': 1.78,
+    }
+  );
+  assert.deepEqual(
+    resyVsBlackbird.map((r) => [r.primaryPlatform, r.rawPercentValue]),
+    [
+      ['Resy Rewards', 11],
+      ['Blackbird', 11],
+    ]
+  );
+
+  // Disabled platforms fall back to Direct Card
+  const disabledPlatforms = calculateRankedStacks(
+    {
+      ...baseVenue,
+      inKind: { available: false, bonusPercentage: 20 },
+      seated: { available: false, rewardPercentage: 20, bookingRequired: false },
+      bilt: { available: false, baseMultiplier: 5, isNeighborhoodPartner: true },
+      resyRewards: { available: false, bonusMultiplier: 4 },
+      blackbird: { available: false, flyEarn: 500 },
+    },
+    wallet,
+    false
+  );
+  assert.equal(disabledPlatforms.length, 1);
+  assert.equal(disabledPlatforms[0].primaryPlatform, 'Direct Card');
+  assert.equal(disabledPlatforms[0].rawPercentValue, 8);
 });
 
 test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {
@@ -3492,6 +4036,195 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
     assert.equal(formatCalls, callsAfterInvalid, 'Expected valid cached entry to remain intact after invalid Date');
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
+
+test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
+  const index = createVenueSearchIndex();
+  assert.equal(index.size(), 0);
+
+  const searchWithLazyIndex = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    if (tokens.length === 0) return VENUES;
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v), tokens));
+  };
+
+  // Browse-only empty query does not populate the search index
+  assert.equal(searchWithLazyIndex('').length, VENUES.length);
+  assert.equal(searchWithLazyIndex('   ').length, VENUES.length);
+  assert.equal(index.size(), 0);
+
+  // First non-empty query populates index and preserves diacritic, aliased, and boundary semantics
+  const rezdoraMatches = searchWithLazyIndex('rezdora');
+  assert.equal(index.size(), VENUES.length);
+  assert.ok(rezdoraMatches.some((v) => v.name === 'Rezdôra'));
+  assert.ok(searchWithLazyIndex('olio e piu').some((v) => v.name === 'OLIO E PIÙ'));
+  assert.ok(searchWithLazyIndex('spygold hudson yards').some((v) => v.id === 'spygold'));
+});
+
+test('Bilt and Resy Rewards preserve one-decimal precision across 3x/6x/8x multipliers, stacks, Rent Day, and disabled fallbacks', () => {
+  const byName = new Map(VENUES.map((v) => [v.name, v]));
+  const biltOnlyWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const emptyWallet: CardProfile[] = USER_CARDS.map((c) => ({ ...c, enabled: false }));
+  const noAmexNoBilt: CardProfile[] = USER_CARDS.map((c) =>
+    c.id === 'amex-gold' || c.id === 'bilt' ? { ...c, enabled: false } : c
+  );
+
+  // 1. 3x (5.4%), 6x (10.8%), and 8x (14.4%) Bilt Dining rates with empty wallet and default wallet
+  for (const [mult, expectedBonusPct] of [[3, 5.4], [6, 10.8], [8, 14.4]] as const) {
+    const venue: Venue = {
+      ...baseVenue,
+      bilt: { available: true, baseMultiplier: mult, isNeighborhoodPartner: true, verified: true },
+    };
+    const [noCard] = calculateRankedStacks(venue, emptyWallet, false);
+    assert.equal(noCard.primaryPlatform, 'Bilt');
+    assert.equal(noCard.rawPercentValue, expectedBonusPct);
+    assert.equal(noCard.effectiveValue, `+${mult}x Bilt (~${expectedBonusPct}%)`);
+    assert.equal(noCard.breakdown[0].percentValue, expectedBonusPct);
+
+    const [withDefault] = calculateRankedStacks(venue, USER_CARDS, false);
+    const expectedDefault = Math.round((expectedBonusPct + 8) * 10) / 10;
+    assert.equal(withDefault.rawPercentValue, expectedDefault);
+    assert.equal(withDefault.effectiveValue, `~${expectedDefault}% back`);
+  }
+
+  // 2. Scarpetta and The Deep End: normalized Seated + one-decimal Bilt on normal days and Rent Day
+  const scarpettaVenue = byName.get('Scarpetta')!;
+  assert.ok(scarpettaVenue, 'Expected Scarpetta in catalog');
+  const scarpettaNormal = calculateRankedStacks(scarpettaVenue, USER_CARDS, false, undefined, { includeUnverifiedBilt: true });
+  assert.equal(scarpettaNormal[0].primaryPlatform, 'Seated');
+  assert.equal(scarpettaNormal[0].rawPercentValue, 27.1); // 4.7% Seated F&B + 8% Amex + 14.4% Bilt
+  assert.equal(scarpettaNormal[0].effectiveValue, '~27.1% back');
+  assert.equal(scarpettaNormal[1].primaryPlatform, 'Bilt');
+  assert.equal(scarpettaNormal[1].rawPercentValue, 22.4);
+
+  const scarpettaRentDay = calculateRankedStacks(scarpettaVenue, USER_CARDS, true, undefined, { includeUnverifiedBilt: true });
+  assert.equal(scarpettaRentDay[0].primaryPlatform, 'Seated');
+  assert.equal(scarpettaRentDay[0].rawPercentValue, 29.9); // 4.7% Seated F&B + 10.8% Bilt card + 14.4% Bilt Dining
+  assert.equal(scarpettaRentDay[0].effectiveValue, '~29.9% back');
+  assert.equal(scarpettaRentDay[1].primaryPlatform, 'Bilt');
+  assert.equal(scarpettaRentDay[1].rawPercentValue, 25.2);
+
+  const deepEndVenue = byName.get('The Deep End')!;
+  assert.ok(deepEndVenue, 'Expected The Deep End in catalog');
+  const deepEndNormal = calculateRankedStacks(deepEndVenue, USER_CARDS, false, undefined, { includeUnverifiedBilt: true });
+  assert.equal(deepEndNormal[0].primaryPlatform, 'Seated');
+  assert.equal(deepEndNormal[0].rawPercentValue, 25); // 11.6% Seated F&B + 8% Amex + 5.4% Bilt
+  assert.equal(deepEndNormal[0].effectiveValue, '~25% back');
+  assert.equal(deepEndNormal[1].primaryPlatform, 'inKind');
+  assert.equal(deepEndNormal[1].rawPercentValue, 17.3);
+
+  const deepEndRentDay = calculateRankedStacks(deepEndVenue, USER_CARDS, true, undefined, { includeUnverifiedBilt: true });
+  assert.equal(deepEndRentDay[0].primaryPlatform, 'Seated');
+  assert.equal(deepEndRentDay[0].rawPercentValue, 27.8); // 11.6% Seated F&B + 10.8% Bilt card + 5.4% Bilt Dining
+  assert.equal(deepEndRentDay[0].effectiveValue, '~27.8% back');
+  assert.equal(deepEndRentDay[1].primaryPlatform, 'inKind');
+  assert.equal(deepEndRentDay[1].rawPercentValue, 17.9);
+
+  // 3. Charlie Bird (3x Bilt) and Scarpetta (8x Bilt) exact Nx (~Y%) labels on Bilt-only normal day and default Rent Day
+  const charlieBird = byName.get('Charlie Bird')!;
+  assert.ok(charlieBird, 'Expected Charlie Bird in catalog');
+  const cbBiltOnly = calculateBestStack(charlieBird, biltOnlyWallet, false, { includeUnverifiedBilt: true });
+  assert.equal(cbBiltOnly.primaryPlatform, 'Bilt');
+  assert.equal(cbBiltOnly.rawPercentValue, 10.8);
+  assert.equal(cbBiltOnly.effectiveValue, '6x (~10.8%)');
+
+  const cbRentDay = calculateBestStack(charlieBird, USER_CARDS, true, { includeUnverifiedBilt: true });
+  assert.equal(cbRentDay.primaryPlatform, 'Bilt');
+  assert.equal(cbRentDay.rawPercentValue, 16.2);
+  assert.equal(cbRentDay.effectiveValue, '9x (~16.2%)');
+
+  const scarpetta = byName.get('Scarpetta')!;
+  const scarpettaBiltOnly = calculateRankedStacks(scarpetta, biltOnlyWallet, false, undefined, { includeUnverifiedBilt: true }).find((s) => s.primaryPlatform === 'Bilt')!;
+  assert.equal(scarpettaBiltOnly.rawPercentValue, 19.8);
+  assert.equal(scarpettaBiltOnly.effectiveValue, '11x (~19.8%)');
+
+  const scarpettaRentDayBilt = calculateRankedStacks(scarpetta, USER_CARDS, true, undefined, { includeUnverifiedBilt: true }).find((s) => s.primaryPlatform === 'Bilt')!;
+  assert.equal(scarpettaRentDayBilt.rawPercentValue, 25.2);
+  assert.equal(scarpettaRentDayBilt.effectiveValue, '14x (~25.2%)');
+
+  // Bilt-only 8x venue via calculateBestStack matches 11x (~19.8%) and 14x (~25.2%)
+  const bilt8xOnly: Venue = { ...baseVenue, bilt: { available: true, baseMultiplier: 8, isNeighborhoodPartner: true, verified: true } };
+  assert.equal(calculateBestStack(bilt8xOnly, biltOnlyWallet, false).effectiveValue, '11x (~19.8%)');
+  assert.equal(calculateBestStack(bilt8xOnly, USER_CARDS, true).effectiveValue, '14x (~25.2%)');
+
+  // 4. Resy Rewards + Bilt (6.2% Resy F&B + 8% Amex + 5.4% Bilt = 19.6%) and fractional point valuation (1.75 cpp)
+  const resyBiltVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const resyBilt = calculateBestStack(resyBiltVenue, USER_CARDS, false);
+  assert.equal(resyBilt.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyBilt.rawPercentValue, 19.6);
+  assert.equal(resyBilt.effectiveValue, '8x MR (~19.6%)');
+
+  const fractionalValuations = { ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 1.75, 'Bilt Points': 1.75 };
+  const resyFractionalVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 3 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const resyFractional = calculateBestStack(resyFractionalVenue, USER_CARDS, false, fractionalValuations);
+  // 3 * 1.75 / 1.28875 = 4.07%; 4 * 1.75 = 7%; 3 * 1.75 = 5.25 -> 5.3%; total = 16.4%
+  assert.equal(resyFractional.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyFractional.rawPercentValue, 16.4);
+  assert.equal(resyFractional.effectiveValue, '7x MR (~16.4%)');
+
+  // 5. Blackbird + Bilt (8% Amex + 1.6% Blackbird + 5.4% Bilt = 15%)
+  const bbBiltVenue: Venue = {
+    ...baseVenue,
+    blackbird: { available: true, flyEarn: 200 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const bbBilt = calculateBestStack(bbBiltVenue, USER_CARDS, false);
+  assert.equal(bbBilt.primaryPlatform, 'Blackbird');
+  assert.equal(bbBilt.rawPercentValue, 15);
+  assert.equal(bbBilt.effectiveValue, '200 $FLY (~15%)');
+
+  // 6. Disabled-card and platform-disabled fallback branches
+  const disabledCardResyBilt = calculateBestStack(resyBiltVenue, noAmexNoBilt, false);
+  assert.equal(disabledCardResyBilt.primaryPlatform, 'Bilt');
+  assert.equal(disabledCardResyBilt.rawPercentValue, 11.4); // 6% CSR + 5.4% Bilt
+  assert.equal(disabledCardResyBilt.effectiveValue, '~11.4% back');
+
+  const platformDisabledBilt: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bilt: { available: false, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const noBiltResy = calculateBestStack(platformDisabledBilt, USER_CARDS, false);
+  assert.equal(noBiltResy.primaryPlatform, 'Resy Rewards');
+  assert.equal(noBiltResy.rawPercentValue, 14.2); // 6.2% Resy F&B + 8% Amex without disabled Bilt
+
+  const platformDisabledResy: Venue = {
+    ...baseVenue,
+    resyRewards: { available: false, bonusMultiplier: 4 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const noResyBilt = calculateBestStack(platformDisabledResy, USER_CARDS, false);
+  assert.equal(noResyBilt.primaryPlatform, 'Bilt');
+  assert.equal(noResyBilt.rawPercentValue, 13.4); // 8% Amex + 5.4% Bilt
+
+  // 7. Catalog-wide consistency: zero Bilt stacks have contradictory Nx (~Y%) labels on Rent Day or Bilt-only wallet
+  const biltVenues = VENUES.filter((v) => v.bilt?.available);
+  for (const venue of biltVenues) {
+    for (const [wallet, isRentDay] of [[biltOnlyWallet, false], [USER_CARDS, true]] as const) {
+      const biltStack = calculateRankedStacks(venue, wallet, isRentDay, undefined, { includeUnverifiedBilt: true }).find((s) => s.primaryPlatform === 'Bilt');
+      if (!biltStack) continue;
+      const match = biltStack.effectiveValue.match(/^~?(\d+)x \(~([\d.]+)%\)$/);
+      assert.ok(match, `Unexpected Bilt effectiveValue format for ${venue.id}: ${biltStack.effectiveValue}`);
+      const pts = Number(match[1]);
+      const displayedPct = Number(match[2]);
+      const expectedPct = Math.round(pts * 1.8 * 10) / 10;
+      assert.equal(
+        displayedPct,
+        expectedPct,
+        `Contradictory Bilt label for ${venue.id} (rentDay=${isRentDay}): ${biltStack.effectiveValue} vs expected ${expectedPct}%`
+      );
+    }
   }
 });
 
@@ -3619,7 +4352,7 @@ test('calculateRankedStacks excludes unverified and missing-verified Bilt by def
       includeUnverifiedBilt: true,
     });
     assert.equal(optedIn[0].primaryPlatform, 'Seated');
-    assert.equal(optedIn[0].rawPercentValue, 27);
+    assert.equal(optedIn[0].rawPercentValue, 27.4);
     assert.equal(
       optedIn[0].warnings?.some((w) => w.code === 'unverified-proxy'),
       true,
@@ -3635,7 +4368,7 @@ test('calculateRankedStacks excludes unverified and missing-verified Bilt by def
     );
 
     const resyStack = optedIn.find((s) => s.primaryPlatform === 'Resy Rewards');
-    assert.equal(resyStack?.rawPercentValue, 19.2);
+    assert.equal(resyStack?.rawPercentValue, 19.6);
     assert.equal(
       resyStack?.warnings?.some((w) => w.code === 'unverified-proxy'),
       true,
@@ -3643,7 +4376,7 @@ test('calculateRankedStacks excludes unverified and missing-verified Bilt by def
     );
 
     const biltStack = optedIn.find((s) => s.primaryPlatform === 'Bilt');
-    assert.equal(biltStack?.rawPercentValue, 13);
+    assert.equal(biltStack?.rawPercentValue, 13.4);
     assert.equal(
       biltStack?.warnings?.some((w) => w.code === 'unverified-proxy'),
       true,
@@ -3651,11 +4384,11 @@ test('calculateRankedStacks excludes unverified and missing-verified Bilt by def
     );
   }
 
-  // 4. verified: true — included by default at 27% with NO unverified-proxy warning
+  // 4. verified: true — included by default at 27.4% with NO unverified-proxy warning
   const verifiedVenue = makeVenue(true);
   const defaultVerified = calculateRankedStacks(verifiedVenue, wallet, false);
   assert.equal(defaultVerified[0].primaryPlatform, 'Seated');
-  assert.equal(defaultVerified[0].rawPercentValue, 27);
+  assert.equal(defaultVerified[0].rawPercentValue, 27.4);
   assert.equal(
     defaultVerified.some((s) => s.warnings?.some((w) => w.code === 'unverified-proxy')),
     false
@@ -3886,3 +4619,31 @@ test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict 
   };
   assert.deepEqual(detectVenueConflicts(staleSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
 });
+
+test('inKind recommendations omit Costco advice and disclose pre-tax F&B scope across active and empty wallets', () => {
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-copy-scope-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  const activeRec = calculateRankedStacks(inKindVenue, USER_CARDS, false)[0];
+  const emptyWalletRec = calculateRankedStacks(inKindVenue, [], false)[0];
+  const emptyZeroTaxTipRec = calculateRankedStacks(inKindVenue, [], false, DEFAULT_POINT_VALUATIONS, {
+    taxRate: 0,
+    tipPercent: 0,
+  })[0];
+
+  for (const rec of [activeRec, emptyWalletRec, emptyZeroTaxTipRec]) {
+    const copy = [rec.directive, ...rec.details].join(' ');
+    assert.doesNotMatch(copy, /Costco/i);
+    assert.match(copy, /pre-tax food & beverage/i);
+  }
+
+  assert.equal(emptyWalletRec.recommendedCard, 'None');
+  assert.match(emptyWalletRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.match(emptyWalletRec.details[1], /tax \+ 20% tip/i);
+  assert.match(emptyZeroTaxTipRec.details[1], /Enable a card in My Card Wallet/i);
+  assert.doesNotMatch(emptyZeroTaxTipRec.details[1], /0% tip/i);
+});
+
