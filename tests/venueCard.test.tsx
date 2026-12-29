@@ -295,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~43% back');
+    const valueIdx = text.indexOf('~36.3% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -443,7 +443,7 @@ describe('VenueCard', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
     };
 
-    // Default (includeUnverifiedBilt: false): inKind (28%) wins, Bilt chip shows ~3x Bilt · Unverified, no Proxy Listing warning
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~6x · Unverified, no Proxy Listing warning
     const defaultCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -453,11 +453,11 @@ describe('VenueCard', () => {
     });
     const defaultText = defaultCard.container.textContent || '';
     assert.match(defaultText, /Bilt ~6x · Unverified/);
-    assert.match(defaultText, /28%/);
+    assert.match(defaultText, /22%/);
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31%) wins and displays Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5% = 27%) wins and displays Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -467,9 +467,31 @@ describe('VenueCard', () => {
     });
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~6x · Unverified/);
-    assert.match(optInText, /31%/);
+    assert.match(optInText, /27%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
+  });
+
+  it('displays total-bill normalization caption with active tip percentage and F&B scope in expanded breakdown', async () => {
+    const inKindVenue: Venue = {
+      ...directVenue,
+      id: 'inkind-spot',
+      name: 'inKind Bistro',
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const rendered = await renderVenueCard({
+      venue: inKindVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      tipPercent: 25,
+      onHideVenue: () => {},
+    });
+    const expandBtn = rendered.container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+    await act(async () => expandBtn.click());
+    const expandedText = rendered.container.textContent || '';
+    assert.match(expandedText, /Effective return on total bill \(8\.875% NYC tax \+ 25% tip\)/);
+    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tax & tip/i);
+    await rendered.unmount();
   });
 
   it('omits distance badge and extra bullet separator when distance is undefined for approximate-coordinate venues', async () => {
