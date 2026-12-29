@@ -13,6 +13,7 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './headerWalletChrome.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';
@@ -1698,6 +1699,10 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       });
       assert.equal(updates.length, 1, 'Escape does not commit draft');
       assert.equal(chaseInput.value, '1.8', 'Escape reverts uncommitted cpp draft');
+      assert.equal(closeCalls, 0, 'First Escape reverts uncommitted cpp draft without closing WalletModal');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
       assert.equal(closeCalls, 1, 'Escape still closes WalletModal via dialog handler');
     } finally {
       await act(async () => root.unmount());
@@ -1997,12 +2002,14 @@ describe('Cross-tab view state sync', () => {
     try {
       await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
       const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
-      const rentBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
-      const initialRent = rentBtn.getAttribute('aria-pressed') === 'true';
+      const walletBtn = container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!;
       await act(async () => { openBtn.click(); });
       assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
+      await act(async () => { walletBtn.click(); });
+      const rentBtn = container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label*="Rent Day"]')!;
+      const initialRent = rentBtn.getAttribute('aria-checked') === 'true';
       await act(async () => { rentBtn.click(); });
-      assert.deepEqual([writes, rentBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
+      assert.deepEqual([writes, rentBtn.getAttribute('aria-checked'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
     } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
   });
 
@@ -2152,11 +2159,13 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
       saveViewState({ isRentDay: true, rentDayDate: getLocalDateKey() });
       await act(async () => root.render(<App />));
       rootMounted = true;
-      const rentBtn = () => container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]')!;
-      assert.equal(rentBtn().getAttribute('aria-pressed'), 'true');
+      const headerRentPill = () => container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]');
+      const walletRentSwitch = () => container.querySelector<HTMLButtonElement>('[role="dialog"] button[role="switch"][aria-label*="Rent Day"]')!;
+      assert.ok(headerRentPill(), 'header shows active Rent Day 2x pill');
 
       // Open WalletModal, edit Bilt to 6x -> derives 12x Rent Day and ~21.6%
       await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
+      assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'true');
       await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="edit Bilt Mastercard dining multiplier"]')!.click(); });
       const multInput = container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Bilt Mastercard"]')!;
       await act(async () => {
@@ -2169,7 +2178,9 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
 
       // Disable Bilt while Rent Day is active -> turns off Rent Day and persists isRentDay: false
       await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Disable Bilt Mastercard"]')!.click(); });
-      assert.equal(rentBtn().disabled, true);
+      assert.equal(walletRentSwitch().disabled, true);
+      assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'false');
+      assert.equal(headerRentPill(), null, 'header Rent Day pill hides when Bilt is disabled');
       assert.equal(JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay, false);
 
       // Reload App -> Rent Day stays false
@@ -2178,18 +2189,18 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
       const root2 = createRoot(container);
       try {
         await act(async () => root2.render(<App />));
-        assert.equal(rentBtn().getAttribute('aria-pressed'), 'false');
-        assert.equal(rentBtn().disabled, true);
+        assert.equal(headerRentPill(), null, 'header Rent Day pill remains hidden after reload');
 
-        // Re-enable Bilt, turn Rent Day on, then block localStorage writes and edit Bilt to 20x -> disables without throwing
+        // Re-enable Bilt, turn Rent Day on in WalletModal, then block localStorage writes and edit Bilt to 20x -> disables without throwing
         await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
+        assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'false');
+        assert.equal(walletRentSwitch().disabled, true);
         await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Enable Bilt Mastercard"]')!.click(); });
-        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Close card wallet dialog"]')!.click(); });
-        await act(async () => { rentBtn().click(); });
-        assert.equal(rentBtn().getAttribute('aria-pressed'), 'true');
+        await act(async () => { walletRentSwitch().click(); });
+        assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'true');
+        assert.ok(headerRentPill(), 'header Rent Day pill reappears when enabled');
         console.error = () => {};
         setLS({ getItem: (k: string) => orig.getItem(k), setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
-        await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
         await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="edit Bilt Mastercard dining multiplier"]')!.click(); });
         const maxInput = container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Bilt Mastercard"]')!;
         await act(async () => {
@@ -2197,7 +2208,9 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
           maxInput.dispatchEvent(new window.Event('input', { bubbles: true }));
         });
         await act(async () => { maxInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-        assert.equal(rentBtn().disabled, true, '20x disables header Rent Day toggle even when localStorage throws');
+        assert.equal(walletRentSwitch().disabled, true, '20x disables WalletModal Rent Day switch even when localStorage throws');
+        assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'false');
+        assert.equal(headerRentPill(), null, '20x hides header Rent Day pill');
       } finally {
         await act(async () => root2.unmount());
       }
