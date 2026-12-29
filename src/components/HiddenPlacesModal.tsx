@@ -1,4 +1,4 @@
-import React, { RefObject, useEffect, useRef, useState } from 'react';
+import React, { RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Eye, RotateCcw, MapPin } from 'lucide-react';
 import { Venue } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -7,6 +7,7 @@ interface HiddenPlacesModalProps {
   isOpen: boolean;
   onClose: () => void;
   hiddenVenues: Venue[];
+  matchingIds?: readonly string[];
   onUnhide: (id: string) => void;
   onRestoreAll: () => void;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
@@ -16,6 +17,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   isOpen,
   onClose,
   hiddenVenues,
+  matchingIds,
   onUnhide,
   onRestoreAll,
   fallbackFocusRef,
@@ -44,16 +46,41 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     }
   }, [isOpen]);
 
+  const { matchingVenues, otherHiddenVenues, orderedVenues } = useMemo(() => {
+    if (!matchingIds || matchingIds.length === 0) {
+      return {
+        matchingVenues: [] as Venue[],
+        otherHiddenVenues: hiddenVenues,
+        orderedVenues: hiddenVenues,
+      };
+    }
+    const matchSet = new Set(matchingIds);
+    const matching: Venue[] = [];
+    const others: Venue[] = [];
+    for (const venue of hiddenVenues) {
+      if (matchSet.has(venue.id)) {
+        matching.push(venue);
+      } else {
+        others.push(venue);
+      }
+    }
+    return {
+      matchingVenues: matching,
+      otherHiddenVenues: others,
+      orderedVenues: [...matching, ...others],
+    };
+  }, [hiddenVenues, matchingIds]);
+
   useEffect(() => {
     if (!isOpen || pendingFocusIndex === null) return;
 
-    if (hiddenVenues.length === 0) {
+    if (orderedVenues.length === 0) {
       if (closeButtonRef.current?.isConnected) {
         closeButtonRef.current.focus();
       }
     } else {
-      const nextIndex = Math.min(pendingFocusIndex, hiddenVenues.length - 1);
-      const nextVenue = hiddenVenues[nextIndex];
+      const nextIndex = Math.min(pendingFocusIndex, orderedVenues.length - 1);
+      const nextVenue = orderedVenues[nextIndex];
       const targetButton = nextVenue ? unhideButtonRefs.current.get(nextVenue.id) : undefined;
       if (targetButton?.isConnected) {
         targetButton.focus();
@@ -63,7 +90,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     }
 
     setPendingFocusIndex(null);
-  }, [isOpen, pendingFocusIndex, hiddenVenues]);
+  }, [isOpen, pendingFocusIndex, orderedVenues]);
 
   if (!isOpen) return null;
 
@@ -75,6 +102,52 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     }));
     onUnhide(venue.id);
   };
+
+  const renderVenueRow = (venue: Venue, orderedIndex: number, isMatch: boolean) => (
+    <li
+      key={venue.id}
+      data-matching-filter={isMatch ? 'true' : undefined}
+      className={
+        isMatch
+          ? 'flex items-center justify-between gap-2 p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40'
+          : 'flex items-center justify-between gap-2 p-3 rounded-xl bg-zinc-950 border border-zinc-800/80'
+      }
+    >
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h3 className="text-sm font-semibold text-white break-words">{venue.name}</h3>
+          {isMatch && (
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">
+              Matches current filters
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400 mt-0.5">
+          <MapPin className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
+          <span>{venue.neighborhood}</span>
+          <span aria-hidden="true">•</span>
+          <span>{venue.cuisine}</span>
+        </div>
+      </div>
+
+      <button
+        ref={(el) => {
+          if (el) {
+            unhideButtonRefs.current.set(venue.id, el);
+          } else {
+            unhideButtonRefs.current.delete(venue.id);
+          }
+        }}
+        type="button"
+        onClick={() => handleUnhideClick(venue, orderedIndex)}
+        aria-label={`Unhide ${venue.name}`}
+        className="shrink-0 flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+      >
+        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Unhide</span>
+      </button>
+    </li>
+  );
 
   return (
     <div
@@ -115,46 +188,54 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         </div>
 
         {/* Content list */}
-        <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
+        <div className="p-4 overflow-y-auto space-y-4 flex-1">
           {hiddenVenues.length === 0 ? (
             <div className="text-center py-8 text-text-muted-neutral text-sm text-pretty">
               No hidden places right now.
             </div>
+          ) : matchingVenues.length > 0 ? (
+            <>
+              <section aria-labelledby="hidden-matches-heading" className="space-y-2">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3
+                    id="hidden-matches-heading"
+                    className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300"
+                  >
+                    Matches current filters
+                  </h3>
+                  <span className="text-[11px] font-medium text-emerald-300/80 tabular-nums">
+                    {matchingVenues.length}
+                  </span>
+                </div>
+                <ul className="list-none m-0 p-0 space-y-2.5">
+                  {matchingVenues.map((venue, index) => renderVenueRow(venue, index, true))}
+                </ul>
+              </section>
+
+              {otherHiddenVenues.length > 0 && (
+                <section aria-labelledby="hidden-others-heading" className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <h3
+                      id="hidden-others-heading"
+                      className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+                    >
+                      Other hidden places
+                    </h3>
+                    <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
+                      {otherHiddenVenues.length}
+                    </span>
+                  </div>
+                  <ul className="list-none m-0 p-0 space-y-2.5">
+                    {otherHiddenVenues.map((venue, index) =>
+                      renderVenueRow(venue, matchingVenues.length + index, false)
+                    )}
+                  </ul>
+                </section>
+              )}
+            </>
           ) : (
             <ul className="list-none m-0 p-0 space-y-2.5">
-              {hiddenVenues.map((venue, index) => (
-                <li
-                  key={venue.id}
-                  className="flex items-center justify-between p-3 rounded-xl bg-zinc-950 border border-zinc-800/80"
-                >
-                  <div>
-                    <h3 className="text-sm font-semibold text-white">{venue.name}</h3>
-                    <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-0.5">
-                      <MapPin className="w-3 h-3 text-blue-400" aria-hidden="true" />
-                      <span>{venue.neighborhood}</span>
-                      <span aria-hidden="true">•</span>
-                      <span>{venue.cuisine}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    ref={(el) => {
-                      if (el) {
-                        unhideButtonRefs.current.set(venue.id, el);
-                      } else {
-                        unhideButtonRefs.current.delete(venue.id);
-                      }
-                    }}
-                    type="button"
-                    onClick={() => handleUnhideClick(venue, index)}
-                    aria-label={`Unhide ${venue.name}`}
-                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Unhide</span>
-                  </button>
-                </li>
-              ))}
+              {hiddenVenues.map((venue, index) => renderVenueRow(venue, index, false))}
             </ul>
           )}
         </div>

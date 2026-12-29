@@ -8,20 +8,28 @@ import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
+import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
-import { buildVenueSearchText, tokenizeSearchQuery } from './utils/search';
+import {
+  buildVenueSearchText,
+  compareSearchRankedVenues,
+  getVenueSearchRelevanceTier,
+  normalizeSearchQuery,
+  tokenizeSearchQuery,
+} from './utils/search';
 import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
@@ -29,6 +37,8 @@ import {
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
+  unhideVenues,
+  restoreHiddenVenues,
   resetHiddenVenues,
   loadViewState,
   saveViewState,
@@ -37,6 +47,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadTipPercent,
+  saveTipPercent,
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
@@ -51,6 +63,24 @@ const VENUE_SEARCH_TEXT = new Map<string, string>(
 
 type ViewStateField = keyof PersistedViewState;
 
+type UndoEntry =
+  | {
+      kind: 'hide';
+      id: string;
+      name: string;
+      actionId: number;
+    }
+  | {
+      kind: 'unhide-batch';
+      ids: string[];
+      source: 'empty-state' | 'restore-all';
+      actionId: number;
+    };
+
+function formatRestoredPlacesMessage(count: number): string {
+  return `Restored ${count} hidden ${count === 1 ? 'place' : 'places'}`;
+}
+
 const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'searchQuery',
   'selectedCuisine',
@@ -58,6 +88,7 @@ const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'openNowOnly',
   'platformFilter',
   'sortMode',
+  'includeUnverifiedBilt',
 ];
 
 function readRawViewState(): string | null {
@@ -94,11 +125,15 @@ export const App: React.FC = () => {
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+  const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
+    initialViewState.includeUnverifiedBilt
+  );
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [undoStack, setUndoStack] = useState<Array<{ id: string; name: string; actionId: number }>>([]);
+  const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const undoStackRef = useRef(undoStack);
   undoStackRef.current = undoStack;
   const undoActionIdRef = useRef(0);
@@ -117,6 +152,7 @@ export const App: React.FC = () => {
   >(null);
 
   const mainRef = useRef<HTMLElement>(null);
+  const primaryRecoveryActionRef = useRef<HTMLButtonElement>(null);
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
@@ -124,6 +160,7 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
@@ -190,6 +227,7 @@ export const App: React.FC = () => {
     platformFilter,
     effectiveSortMode,
     isRentDay,
+    includeUnverifiedBilt,
   ]);
 
   // Track mount status to avoid state updates after unmount
@@ -216,6 +254,9 @@ export const App: React.FC = () => {
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
       if (shouldApply('sortMode')) setSortMode(synced.sortMode);
       if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
+      if (shouldApply('includeUnverifiedBilt')) {
+        setIncludeUnverifiedBilt(synced.includeUnverifiedBilt);
+      }
 
       lastKnownViewStateRawRef.current = readRawViewState();
     },
@@ -257,9 +298,12 @@ export const App: React.FC = () => {
         const currentUndoStack = undoStackRef.current;
         const prevTop = currentUndoStack[currentUndoStack.length - 1];
         const prunedTopOrEmptied =
-          prevTop !== undefined && !nextHiddenIdSet.has(prevTop.id);
+          prevTop !== undefined &&
+          (prevTop.kind !== 'hide' || !nextHiddenIdSet.has(prevTop.id));
         setUndoStack((prev) => {
-          const next = prev.filter((entry) => nextHiddenIdSet.has(entry.id));
+          const next = prev.filter(
+            (entry) => entry.kind === 'hide' && nextHiddenIdSet.has(entry.id)
+          );
           return next.length === prev.length ? prev : next;
         });
         if (prunedTopOrEmptied) {
@@ -283,6 +327,9 @@ export const App: React.FC = () => {
       }
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
+      }
+      if (e.key === null || e.key === TIP_PERCENT_KEY) {
+        setTipPercent(loadTipPercent());
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -329,6 +376,14 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleToggleIncludeUnverifiedBilt = () => {
+    updateViewField(
+      'includeUnverifiedBilt',
+      setIncludeUnverifiedBilt,
+      !includeUnverifiedBilt
+    );
+  };
+
   // Save cards to storage
   const updateWalletCards = (transform: (prev: CardProfile[]) => CardProfile[]) => {
     setCards((prev) => {
@@ -365,6 +420,12 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateTipPercent = (next: number) => {
+    const clamped = clampTipPercent(next);
+    setTipPercent(clamped);
+    saveTipPercent(clamped);
   };
 
   const handleConfirmWalletDefaults = useCallback(() => {
@@ -461,6 +522,7 @@ export const App: React.FC = () => {
     setOpenNowOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
+    setIncludeUnverifiedBilt(false);
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
       searchQuery: '',
@@ -469,6 +531,7 @@ export const App: React.FC = () => {
       openNowOnly: false,
       platformFilter: 'all',
       sortMode: 'top-reward',
+      includeUnverifiedBilt: false,
     });
   };
 
@@ -507,8 +570,8 @@ export const App: React.FC = () => {
       undoActionIdRef.current += 1;
       const actionId = undoActionIdRef.current;
       setUndoStack((prev) => [
-        ...prev.filter((entry) => entry.id !== id),
-        { id, name: venue.name, actionId },
+        ...prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)),
+        { kind: 'hide', id, name: venue.name, actionId },
       ]);
       announceFeedStatus(`Hidden "${venue.name}"`);
     }
@@ -522,23 +585,33 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
-  // Undo hide action (LIFO)
-  const handleUndoHide = () => {
+  // Undo action (LIFO for single-venue hides and batch unhides)
+  const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
     if (!top || lastUndoneActionIdRef.current === top.actionId) return;
-    if (!hiddenIdSet.has(top.id)) {
+    if (top.kind === 'hide' && !hiddenIdSet.has(top.id)) {
       setUndoStack((prev) => {
-        const next = prev.filter((entry) => hiddenIdSet.has(entry.id));
+        const next = prev.filter(
+          (entry) => entry.kind !== 'hide' || hiddenIdSet.has(entry.id)
+        );
         return next.length === prev.length ? prev : next;
       });
       setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
       return;
     }
     lastUndoneActionIdRef.current = top.actionId;
-    setHiddenIds((prev) => unhideVenue(top.id, prev));
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
-    announceFeedStatus(`Restored "${top.name}"`);
-    setPendingFeedFocus({ type: 'venue', id: top.id });
+    if (top.kind === 'hide') {
+      setHiddenIds((prev) => unhideVenue(top.id, prev));
+      announceFeedStatus(`Restored "${top.name}"`);
+      setPendingFeedFocus({ type: 'venue', id: top.id });
+    } else {
+      setHiddenIds((prev) => restoreHiddenVenues(top.ids, prev));
+      announceFeedStatus(
+        `Re-hid ${top.ids.length} ${top.ids.length === 1 ? 'place' : 'places'}`
+      );
+      setPendingFeedFocus({ type: 'index', index: 0 });
+    }
   };
 
   const handleDismissUndo = useCallback(() => {
@@ -549,15 +622,52 @@ export const App: React.FC = () => {
   // Unhide action
   const handleUnhideVenue = (id: string) => {
     setHiddenIds((prev) => unhideVenue(id, prev));
-    setUndoStack((prev) => prev.filter((entry) => entry.id !== id));
+    setUndoStack((prev) => prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)));
   };
 
-  // Restore all hidden action
+  const handleUnhideMatchingVenues = (ids: string[]) => {
+    const idsToUnhide = ids.filter((id) => hiddenIdSet.has(id));
+    if (idsToUnhide.length === 0) return;
+    const unhideSet = new Set(idsToUnhide);
+    setHiddenIds((prev) => unhideVenues(idsToUnhide, prev));
+    undoActionIdRef.current += 1;
+    const actionId = undoActionIdRef.current;
+    setUndoStack((prev) => [
+      ...prev.filter((entry) => !(entry.kind === 'hide' && unhideSet.has(entry.id))),
+      { kind: 'unhide-batch', ids: idsToUnhide, source: 'empty-state', actionId },
+    ]);
+    announceFeedStatus(formatRestoredPlacesMessage(idsToUnhide.length));
+    setPendingFeedFocus({ type: 'venue', id: idsToUnhide[0] });
+  };
+
+  const handleOpenHiddenModal = (matchingIds?: string[]) => {
+    setHiddenModalMatchingIds(matchingIds && matchingIds.length > 0 ? matchingIds : undefined);
+    setIsModalOpen(true);
+  };
+
+  const handleCloseHiddenModal = () => {
+    setIsModalOpen(false);
+    setHiddenModalMatchingIds(undefined);
+  };
+
+  // Restore all hidden action (undoable via UndoToast)
   const handleRestoreAll = () => {
+    const idsToRestore = hiddenIds.filter((id) => KNOWN_VENUE_IDS.has(id));
     const updated = resetHiddenVenues();
     setHiddenIds(updated);
-    setUndoStack([]);
     setIsModalOpen(false);
+    setHiddenModalMatchingIds(undefined);
+    if (idsToRestore.length > 0) {
+      undoActionIdRef.current += 1;
+      const actionId = undoActionIdRef.current;
+      setUndoStack((prev) => [
+        ...prev.filter((entry) => entry.kind !== 'hide'),
+        { kind: 'unhide-batch', ids: idsToRestore, source: 'restore-all', actionId },
+      ]);
+      announceFeedStatus(formatRestoredPlacesMessage(idsToRestore.length));
+    } else {
+      setUndoStack([]);
+    }
   };
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
@@ -565,17 +675,19 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const hasSearchQuery = searchTokens.length > 0;
+    const normalizedSearchQuery = hasSearchQuery ? normalizeSearchQuery(deferredSearchQuery) : '';
     const staticCriteria = {
       hiddenIdSet,
       selectedCuisine,
@@ -588,6 +700,7 @@ export const App: React.FC = () => {
       stack: Recommendation;
       higherOverallStack?: Recommendation;
       isOpen: boolean;
+      relevanceTier: number;
     }> = [];
 
     for (const venue of VENUES) {
@@ -611,18 +724,14 @@ export const App: React.FC = () => {
         : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
-      result.push({ venue, distance, stack, higherOverallStack, isOpen });
+      const relevanceTier = hasSearchQuery
+        ? getVenueSearchRelevanceTier(venue, normalizedSearchQuery, searchTokens)
+        : 0;
+      result.push({ venue, distance, stack, higherOverallStack, isOpen, relevanceTier });
     }
 
     // Sorting
-    result.sort((a, b) => {
-      if (effectiveSortMode === 'closest') {
-        if (a.distance !== undefined && b.distance !== undefined) {
-          return a.distance - b.distance;
-        }
-      }
-      return b.stack.rawPercentValue - a.stack.rawPercentValue;
-    });
+    result.sort((a, b) => compareSearchRankedVenues(a, b, effectiveSortMode, hasSearchQuery));
 
     return result;
   }, [
@@ -697,7 +806,9 @@ export const App: React.FC = () => {
 
     const currentVisibleIds = visibleVenueIdsRef.current;
     if (currentVisibleIds.length === 0) {
-      if (resetFiltersButtonRef.current?.isConnected) {
+      if (primaryRecoveryActionRef.current?.isConnected) {
+        primaryRecoveryActionRef.current.focus();
+      } else if (resetFiltersButtonRef.current?.isConnected) {
         resetFiltersButtonRef.current.focus();
       } else if (mainRef.current?.isConnected) {
         mainRef.current.focus();
@@ -726,8 +837,39 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
+  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);
   const stickyChromeRef = useRef<HTMLDivElement>(null);
+  const locationNoticeRef = useRef<HTMLDivElement>(null);
+  const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
+
+  const handleLocationNoticeFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    const prevTarget = e.relatedTarget as HTMLElement | null;
+    if (
+      prevTarget &&
+      typeof prevTarget.focus === 'function' &&
+      !e.currentTarget.contains(prevTarget)
+    ) {
+      locationNoticePrevFocusRef.current = prevTarget;
+    }
+  };
+
+  const handleDismissLocationNotice = () => {
+    const noticeEl = locationNoticeRef.current;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const wasFocusedInside = Boolean(noticeEl && activeEl && noticeEl.contains(activeEl));
+    const prevFocus = locationNoticePrevFocusRef.current;
+    locationNoticePrevFocusRef.current = null;
+    setLocationNotice(null);
+
+    if (wasFocusedInside) {
+      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+        prevFocus.focus({ preventScroll: true });
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus({ preventScroll: true });
+      }
+    }
+  };
 
   return (
     <div className="min-h-dvh bg-[#0B0E14] text-slate-100 flex flex-col font-sans">
@@ -738,7 +880,7 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <div ref={stickyChromeRef} className="sm:sticky sm:top-0 z-40">
+      <div ref={stickyChromeRef} data-sticky-chrome className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
           userLocation={userLocation}
@@ -748,7 +890,7 @@ export const App: React.FC = () => {
           isRentDay={isRentDay}
           onToggleRentDay={handleToggleRentDay}
           hiddenCount={hiddenVenuesList.length}
-          onOpenHiddenModal={() => setIsModalOpen(true)}
+          onOpenHiddenModal={() => handleOpenHiddenModal()}
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenImprove={() => setFeedbackTarget({ surface: 'header' })}
           activeCardCount={activeCardCount}
@@ -771,9 +913,46 @@ export const App: React.FC = () => {
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
+          includeUnverifiedBilt={includeUnverifiedBilt}
+          onToggleIncludeUnverifiedBilt={handleToggleIncludeUnverifiedBilt}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
         />
+
+        {locationNotice && (
+          <div className="px-4 py-2 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90">
+            <div
+              ref={locationNoticeRef}
+              role="status"
+              aria-live="polite"
+              onFocus={handleLocationNoticeFocus}
+              className="max-w-2xl mx-auto w-full text-xs text-amber-200/95 bg-amber-950/35 border border-amber-700/40 rounded-lg px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
+            >
+              <span className="min-w-0 leading-snug text-pretty">{locationNotice.message}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {locationNotice.canRetry && (
+                  <button
+                    type="button"
+                    onClick={handleLocateMe}
+                    disabled={locationLoading}
+                    aria-busy={locationLoading}
+                    className="shrink-0 whitespace-nowrap font-bold text-amber-200 hover:text-amber-100 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    Try again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDismissLocationNotice}
+                  aria-label="Dismiss location notice"
+                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-100 hover:bg-amber-900/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Feed */}
@@ -820,47 +999,19 @@ export const App: React.FC = () => {
               )}
             </div>
           )}
-          {locationNotice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="basis-full w-full text-[11px] text-amber-400/90 bg-amber-950/30 border border-amber-800/40 rounded-lg px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2"
-            >
-              <span className="min-w-0 text-pretty">{locationNotice.message}</span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {locationNotice.canRetry && (
-                  <button
-                    type="button"
-                    onClick={handleLocateMe}
-                    disabled={locationLoading}
-                    aria-busy={locationLoading}
-                    className="shrink-0 whitespace-nowrap font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 rounded disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    Try again
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setLocationNotice(null)}
-                  aria-label="Dismiss location notice"
-                  className="min-w-6 min-h-6 inline-flex items-center justify-center rounded text-amber-300/80 hover:text-amber-200 hover:bg-amber-900/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
         {filteredVenues.length === 0 && emptyStateRecovery ? (
           <EmptyStateRecovery
             recovery={emptyStateRecovery}
             onRelaxFilter={handleRelaxFilter}
-            onOpenHiddenModal={() => setIsModalOpen(true)}
+            onUnhideMatching={handleUnhideMatchingVenues}
+            onOpenHiddenModal={handleOpenHiddenModal}
             onResetAllFilters={() => {
               mainRef.current?.focus();
               handleResetFilters();
             }}
+            primaryActionButtonRef={primaryRecoveryActionRef}
             resetFiltersButtonRef={resetFiltersButtonRef}
           />
         ) : (
@@ -871,7 +1022,9 @@ export const App: React.FC = () => {
                 venue={venue}
                 userCards={cards}
                 isRentDay={isRentDay}
+                includeUnverifiedBilt={includeUnverifiedBilt}
                 valuations={valuations}
+                tipPercent={tipPercent}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -904,11 +1057,23 @@ export const App: React.FC = () => {
         {feedStatus.text ? <span key={feedStatus.seq}>{feedStatus.text}</span> : null}
       </div>
 
+      {/* Floating Back to top */}
+      <BackToTopButton
+        hasUndoToast={activeUndo !== null}
+        hidden={isAnyModalOpen}
+        focusTargetRef={mainRef}
+      />
+
       {/* Undo Toast */}
       {activeUndo && (
         <UndoToast
-          message={`Hidden "${activeUndo.name}"`}
-          onUndo={handleUndoHide}
+          message={
+            activeUndo.kind === 'hide'
+              ? `Hidden "${activeUndo.name}"`
+              : formatRestoredPlacesMessage(activeUndo.ids.length)
+          }
+          variant={activeUndo.kind === 'hide' ? 'hide' : 'restore'}
+          onUndo={handleUndo}
           onDismiss={handleDismissUndo}
           resetKey={activeUndo.actionId}
           announce={false}
@@ -921,15 +1086,18 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={handleCloseHiddenModal}
         hiddenVenues={hiddenVenuesList}
+        matchingIds={hiddenModalMatchingIds}
         onUnhide={handleUnhideVenue}
         onRestoreAll={handleRestoreAll}
         fallbackFocusRef={improveButtonRef}
@@ -941,11 +1109,13 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateTipPercent={handleUpdateTipPercent}
       />
 
       {/* Improve / Flag Feedback Modal */}
