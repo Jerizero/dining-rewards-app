@@ -125,6 +125,7 @@ export interface Venue {
   priceRange: '$' | '$$' | '$$$' | '$$$$';
   description: string;
   hours: OperatingHours[];
+  hoursEstimated?: boolean;
   inKind?: InKindReward;
   seated?: SeatedReward;
   bilt?: BiltReward;
