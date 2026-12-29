@@ -994,4 +994,115 @@ describe('VenueCard', () => {
       await cleanup();
     }
   });
+
+  it('shows Rent Day crossover note only on Direct Card when Rent Day is active, with tax/tip-derived F&B check threshold', async () => {
+    const activeRentDayNow = new Date('2026-12-01T17:00:00Z');
+    const expiredRentDayNow = new Date('2027-01-02T17:00:00Z');
+
+    // 1. Direct Card at $550 check (default 8.875% tax + 20% tip -> $708.81 total bill > $692.31):
+    //    Gold wins and crossover note prints the ~$537 F&B check threshold, not $692.
+    const directAt550 = await renderVenueCard({
+      venue: directVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 550,
+      now: activeRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directAt550.container.textContent || '';
+      assert.match(text, /Amex Gold beats capped Bilt above \$537 check/);
+      assert.doesNotMatch(text, /above \$692/);
+    } finally {
+      await directAt550.unmount();
+    }
+
+    // 2. Direct Card at $650 check with 0% tip (8.875% tax -> $707.69 total bill):
+    //    Threshold adjusts to $635 check.
+    const directZeroTip = await renderVenueCard({
+      venue: directVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 650,
+      tipPercent: 0,
+      now: activeRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directZeroTip.container.textContent || '';
+      assert.match(text, /Amex Gold beats capped Bilt above \$635 check/);
+    } finally {
+      await directZeroTip.unmount();
+    }
+
+    // 3. Direct Card at $500 check (default tax + tip -> $644.38 < $692.31):
+    //    Bilt still wins, so crossover note does not render.
+    const directBelowThreshold = await renderVenueCard({
+      venue: directVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 500,
+      now: activeRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directBelowThreshold.container.textContent || '';
+      assert.doesNotMatch(text, /beats capped Bilt/);
+    } finally {
+      await directBelowThreshold.unmount();
+    }
+
+    // 4. Direct Card at $750 check AFTER Rent Day double points expire (isRentDayBoosted is false):
+    //    Crossover note must not render.
+    const directExpired = await renderVenueCard({
+      venue: directVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 750,
+      now: expiredRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directExpired.container.textContent || '';
+      assert.doesNotMatch(text, /beats capped Bilt/);
+    } finally {
+      await directExpired.unmount();
+    }
+
+    // 5. Non-Direct-Card winning stacks (inKind, Seated, Blackbird) at $750 check on Rent Day:
+    //    Gold is only the leftover/attached card, not the winning Direct Card call -> note suppressed.
+    const inKindVenue: Venue = {
+      ...directVenue,
+      id: 'inkind-crossover-test',
+      name: 'inKind Crossover Spot',
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const blackbirdVenue: Venue = {
+      ...directVenue,
+      id: 'blackbird-crossover-test',
+      name: 'Blackbird Crossover Spot',
+      blackbird: { available: true, flyEarn: 200 },
+    };
+
+    for (const nonDirectVenue of [inKindVenue, swagatVenue, blackbirdVenue]) {
+      const rendered = await renderVenueCard({
+        venue: nonDirectVenue,
+        userCards: defaultWallet,
+        isRentDay: true,
+        checkDollars: 750,
+        now: activeRentDayNow,
+        onHideVenue: () => {},
+      });
+      try {
+        const text = rendered.container.textContent || '';
+        assert.doesNotMatch(
+          text,
+          /beats capped Bilt/,
+          `suppresses Rent Day crossover note when ${nonDirectVenue.name} wins via a non-Direct-Card platform`
+        );
+      } finally {
+        await rendered.unmount();
+      }
+    }
+  });
 });

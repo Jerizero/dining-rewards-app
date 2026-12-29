@@ -30,6 +30,7 @@ import {
   formatMarginLabel,
   formatRewardBadge,
   isVerifiedBilt,
+  clampTipPercent,
   DEFAULT_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
   REFERENCE_CHECK_DOLLARS,
@@ -198,16 +199,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const showBiltRentDay = Boolean(
     usingWinningBiltCard && isRentDayBoosted(winningCard, isRentDay, now)
   );
-  const hasEnabledBiltRentDayCard = activeCards.some(
-    (c) => isBiltPointsCard(c) && Boolean(c.rentDayMultiplier && c.rentDayMultiplier > c.diningMultiplier)
+  const hasBoostedBiltRentDayCard = activeCards.some(
+    (c) => isBiltPointsCard(c) && isRentDayBoosted(c, isRentDay, now)
   );
+  const resolvedTipPercent = clampTipPercent(tipPercent);
+  const billMultiplier = 1 + NYC_SALES_TAX_RATE + resolvedTipPercent / 100;
   const effectiveTotalBillDollars =
-    (stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS) *
-    (1 + NYC_SALES_TAX_RATE + tipPercent / 100);
+    (stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS) * billMultiplier;
+  const rentDayCrossoverCheckDollars = Math.floor(RENT_DAY_CROSSOVER_DOLLARS / billMultiplier);
   const showRentDayCrossoverNote = Boolean(
-    isRentDay &&
-      hasEnabledBiltRentDayCard &&
-      stack.primaryPlatform !== 'Resy Rewards' &&
+    hasBoostedBiltRentDayCard &&
+      stack.primaryPlatform === 'Direct Card' &&
       effectiveTotalBillDollars >= RENT_DAY_CROSSOVER_DOLLARS &&
       stack.recommendedCard === 'American Express Gold'
   );
@@ -268,7 +270,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   <>
                     {' '}
                     <span className="text-[11px] font-medium text-amber-300/90 leading-tight">
-                      Amex Gold beats capped Bilt above $692
+                      Amex Gold beats capped Bilt above ${rentDayCrossoverCheckDollars} check
                     </span>
                   </>
                 )}
