@@ -13,7 +13,7 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName } from './utils/calculator';
+import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -29,6 +29,7 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
@@ -46,6 +47,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadTipPercent,
+  saveTipPercent,
   isWalletConfirmed,
   markWalletConfirmed,
 } from './utils/storage';
@@ -63,6 +66,12 @@ type ViewStateField = keyof PersistedViewState;
 type UndoEntry =
   | {
       kind: 'hide';
+      id: string;
+      name: string;
+      actionId: number;
+    }
+  | {
+      kind: 'unhide-single';
       id: string;
       name: string;
       actionId: number;
@@ -142,6 +151,7 @@ export const App: React.FC = () => {
   const [pendingFeedFocus, setPendingFeedFocus] = useState<
     | { type: 'index'; index: number }
     | { type: 'venue'; id: string }
+    | { type: 'first-of'; ids: string[] }
     | null
   >(null);
 
@@ -154,6 +164,7 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
@@ -333,6 +344,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === TIP_PERCENT_KEY) {
+        setTipPercent(loadTipPercent());
+      }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
@@ -426,6 +440,12 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateTipPercent = (next: number) => {
+    const clamped = clampTipPercent(next);
+    setTipPercent(clamped);
+    saveTipPercent(clamped);
   };
 
   const handleConfirmWalletDefaults = useCallback(() => {
@@ -571,7 +591,10 @@ export const App: React.FC = () => {
       undoActionIdRef.current += 1;
       const actionId = undoActionIdRef.current;
       setUndoStack((prev) => [
-        ...prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)),
+        ...prev.filter(
+          (entry) =>
+            !((entry.kind === 'hide' || entry.kind === 'unhide-single') && entry.id === id)
+        ),
         { kind: 'hide', id, name: venue.name, actionId },
       ]);
       announceFeedStatus(`Hidden "${venue.name}"`);
@@ -586,7 +609,7 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
-  // Undo action (LIFO for single-venue hides and batch unhides)
+  // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
     if (!top) return;
@@ -595,6 +618,11 @@ export const App: React.FC = () => {
       setHiddenIds((prev) => unhideVenue(top.id, prev));
       announceFeedStatus(`Restored "${top.name}"`);
       setPendingFeedFocus({ type: 'venue', id: top.id });
+    } else if (top.kind === 'unhide-single') {
+      const hiddenIndex = visibleVenueIdsRef.current.indexOf(top.id);
+      setHiddenIds((prev) => hideVenue(top.id, prev));
+      announceFeedStatus(`Re-hid "${top.name}"`);
+      setPendingFeedFocus({ type: 'index', index: hiddenIndex !== -1 ? hiddenIndex : 0 });
     } else {
       setHiddenIds((prev) => restoreHiddenVenues(top.ids, prev));
       announceFeedStatus(
@@ -611,8 +639,31 @@ export const App: React.FC = () => {
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
+    if (!hiddenIdSet.has(id)) return;
+    const venue = VENUES.find((v) => v.id === id);
+    const remainingCount = hiddenIds.filter((hiddenId) => hiddenId !== id).length;
     setHiddenIds((prev) => unhideVenue(id, prev));
-    setUndoStack((prev) => prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)));
+    if (venue) {
+      undoActionIdRef.current += 1;
+      const actionId = undoActionIdRef.current;
+      setUndoStack((prev) => [
+        ...prev.filter(
+          (entry) =>
+            !((entry.kind === 'hide' || entry.kind === 'unhide-single') && entry.id === id)
+        ),
+        { kind: 'unhide-single', id, name: venue.name, actionId },
+      ]);
+      announceFeedStatus(`Restored "${venue.name}"`);
+    } else {
+      setUndoStack((prev) =>
+        prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id))
+      );
+    }
+    if (remainingCount === 0) {
+      setIsModalOpen(false);
+      setHiddenModalMatchingIds(undefined);
+      setPendingFeedFocus({ type: 'venue', id });
+    }
   };
 
   const handleUnhideMatchingVenues = (ids: string[]) => {
@@ -627,7 +678,7 @@ export const App: React.FC = () => {
       { kind: 'unhide-batch', ids: idsToUnhide, source: 'empty-state', actionId },
     ]);
     announceFeedStatus(formatRestoredPlacesMessage(idsToUnhide.length));
-    setPendingFeedFocus({ type: 'venue', id: idsToUnhide[0] });
+    setPendingFeedFocus({ type: 'first-of', ids: idsToUnhide });
   };
 
   const handleOpenHiddenModal = (matchingIds?: string[]) => {
@@ -655,6 +706,7 @@ export const App: React.FC = () => {
         { kind: 'unhide-batch', ids: idsToRestore, source: 'restore-all', actionId },
       ]);
       announceFeedStatus(formatRestoredPlacesMessage(idsToRestore.length));
+      setPendingFeedFocus({ type: 'first-of', ids: idsToRestore });
     } else {
       setUndoStack([]);
     }
@@ -665,13 +717,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -785,6 +837,21 @@ export const App: React.FC = () => {
 
     if (pendingFeedFocus.type === 'venue') {
       const link = findVenuePrimaryLink(pendingFeedFocus.id);
+      if (link?.isConnected) {
+        link.focus();
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus();
+      }
+      setPendingFeedFocus(null);
+      return;
+    }
+
+    if (pendingFeedFocus.type === 'first-of') {
+      const targetSet = new Set(pendingFeedFocus.ids);
+      const currentVisibleIds = visibleVenueIdsRef.current;
+      const matchedId = currentVisibleIds.find((id) => targetSet.has(id));
+      const fallbackId = matchedId ?? currentVisibleIds[0];
+      const link = fallbackId ? findVenuePrimaryLink(fallbackId) : null;
       if (link?.isConnected) {
         link.focus();
       } else if (mainRef.current?.isConnected) {
@@ -1014,6 +1081,7 @@ export const App: React.FC = () => {
                 isRentDay={isRentDay}
                 includeUnverifiedBilt={includeUnverifiedBilt}
                 valuations={valuations}
+                tipPercent={tipPercent}
                 distance={distance}
                 stack={stack}
                 higherOverallStack={higherOverallStack}
@@ -1059,7 +1127,9 @@ export const App: React.FC = () => {
           message={
             activeUndo.kind === 'hide'
               ? `Hidden "${activeUndo.name}"`
-              : formatRestoredPlacesMessage(activeUndo.ids.length)
+              : activeUndo.kind === 'unhide-single'
+                ? `Restored "${activeUndo.name}"`
+                : formatRestoredPlacesMessage(activeUndo.ids.length)
           }
           variant={activeUndo.kind === 'hide' ? 'hide' : 'restore'}
           onUndo={handleUndo}
@@ -1077,6 +1147,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
@@ -1097,11 +1168,13 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateTipPercent={handleUpdateTipPercent}
       />
 
       {/* Improve / Flag Feedback Modal */}
