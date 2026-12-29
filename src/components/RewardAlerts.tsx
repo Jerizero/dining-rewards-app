@@ -10,13 +10,13 @@ export const RewardAlertPills: React.FC<RewardAlertPillsProps> = ({ pills }) => 
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {pills.map(({ key, label }) => (
-        <span
-          key={key}
-          className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300"
-        >
-          {label}
-        </span>
+      {pills.map(({ key, label }, idx) => (
+        <React.Fragment key={key}>
+          {idx > 0 ? ' ' : null}
+          <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            {label}
+          </span>
+        </React.Fragment>
       ))}
     </div>
   );
