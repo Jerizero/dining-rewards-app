@@ -67,7 +67,12 @@ export function extractRewardAlerts(
 
   const details: RewardAlertDetail[] = capWarnings.map((w, idx) => ({
     key: `${w.code}-${idx}`,
-    label: w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: ',
+    label:
+      w.code === 'rent-day-cap'
+        ? 'Cap & Crossover: '
+        : w.code === 'unverified-proxy'
+          ? 'Proxy Listing: '
+          : 'Cap Note: ',
     text: w.detail,
     tone: 'cap',
   }));
