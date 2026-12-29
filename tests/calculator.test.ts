@@ -2623,7 +2623,7 @@ test('getSavedCards validates localStorage and merges enabled flags onto USER_CA
 });
 
 // Dynamic wallet valuations, CapOne presets, custom cards, and v1->v2 migration
-test('USER_CARDS covers all 5 pointType ecosystems including CapOne Miles presets', () => {
+test('USER_CARDS covers the 5 preset pointType ecosystems (with Citi TYP supported for custom cards)', () => {
   const covered = new Set<PointType>(USER_CARDS.map((c) => c.pointType));
   for (const pt of ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'] as PointType[]) {
     assert.ok(covered.has(pt), `Expected USER_CARDS to include preset for ${pt}`);
