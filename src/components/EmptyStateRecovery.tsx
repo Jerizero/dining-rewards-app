@@ -76,7 +76,7 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
                 className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-100 transition-colors duration-150 tabular-nums cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <Eye className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                <span className="break-words">
+                <span className="wrap-break-word">
                   Unhide {hiddenCount} matching {hiddenCount === 1 ? 'spot' : 'spots'}
                 </span>
               </button>
@@ -85,7 +85,7 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
                 onClick={() => onOpenHiddenModal(recovery.hiddenMatchIds)}
                 className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/80 text-zinc-100 transition-colors duration-150 cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <span className="break-words">Review in Hidden Places</span>
+                <span className="wrap-break-word">Review in Hidden Places</span>
               </button>
             </>
           )}
@@ -97,7 +97,7 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
               onClick={() => onRelaxFilter(action.kind)}
               className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/40 text-emerald-100 transition-colors duration-150 tabular-nums cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
-              <span className="break-words">{action.label}</span>
+              <span className="wrap-break-word">{action.label}</span>
             </button>
           ))}
         </div>
