@@ -1,7 +1,7 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act, useRef } from 'react';
+import { act, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useStickyChromeOffset } from '../src/hooks/useStickyChromeOffset';
 

@@ -232,7 +232,8 @@ async function createLinearFeedbackIssue(
   const fetchFn = deps.fetchFn ?? fetch;
   const allowModuleCache = !deps.fetchFn;
 
-  let teamId = deps.teamId ?? (allowModuleCache ? cachedTeamId : null);
+  const configuredTeamId = deps.teamId?.trim() || null;
+  let teamId = configuredTeamId ?? (allowModuleCache ? cachedTeamId : null);
   if (!teamId) {
     const teamData = await callLinearGraphQL(
       deps.apiKey,
@@ -484,11 +485,13 @@ export async function handleFeedbackRequest(
     });
   }
 
+  const resolvedTeamId = (deps.teamId !== undefined ? deps.teamId : process.env.LINEAR_TEAM_ID ?? '').trim();
+
   try {
     const issue = await createLinearFeedbackIssue(validated.data, {
       apiKey,
       fetchFn: deps.fetchFn,
-      teamId: deps.teamId,
+      teamId: resolvedTeamId || undefined,
     });
     return jsonResponse(201, {
       ok: true,

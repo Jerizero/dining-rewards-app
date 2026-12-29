@@ -1,7 +1,7 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act } from 'react';
+import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Header } from '../src/components/Header';
 import { FilterBar } from '../src/components/FilterBar';

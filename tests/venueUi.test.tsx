@@ -5,7 +5,10 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
-import type { CardProfile, Venue } from '../src/types';
+import { EmptyStateRecovery } from '../src/components/EmptyStateRecovery';
+import { extractRewardAlerts } from '../src/utils/rewardAlerts';
+import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
+import type { PointValuations } from '../src/types';
 
 const cards: CardProfile[] = [
   { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
@@ -155,6 +158,53 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     );
   });
 
+  it('deduplicates inKind exclusivity warning to once, omits chevrons on static rows, filters template-echo descriptions, and shows header Directions/Book links', async () => {
+    const boilerplateVenue: Venue = {
+      ...swagatVenue,
+      description: 'Swagat in Upper West Side offering signature Indian fare. Rated 4.3 stars.',
+    };
+    await withMounted(
+      <VenueDetailModal venue={boilerplateVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /offering signature Indian fare/i, 'template-echo description is hidden in modal');
+
+        const exclusivityMatches = text.match(/forfeits card-linked/gi) ?? [];
+        assert.equal(exclusivityMatches.length, 1, 'exclusivity warning renders exactly once');
+
+        const staticRows = Array.from(container.querySelectorAll('li > div'));
+        assert.equal(staticRows.length, 3, 'Seated, Bilt, and inKind render as static div rows');
+        for (const row of staticRows) {
+          assert.equal(row.querySelector('svg'), null, 'static action rows render without ChevronRight or any SVG');
+        }
+
+        const headerLinks = Array.from(container.querySelectorAll('a'));
+        const directionsLink = headerLinks.find((a) => a.textContent?.trim() === 'Directions');
+        const bookLink = headerLinks.find((a) => a.textContent?.trim() === 'Book');
+        assert.ok(directionsLink, 'Directions link renders in modal header');
+        assert.equal(directionsLink.getAttribute('target'), '_blank');
+        assert.equal(directionsLink.getAttribute('rel'), 'noopener noreferrer');
+        assert.ok(directionsLink.querySelector('svg'), 'Directions link displays external icon');
+        assert.ok(bookLink, 'valid Book link renders in modal header');
+        assert.equal(bookLink.getAttribute('href'), swagatVenue.bookingUrl);
+        assert.equal(bookLink.getAttribute('rel'), 'noopener noreferrer');
+      }
+    );
+
+    const invalidBookStaleVenue: Venue = {
+      ...swagatVenue,
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const links = Array.from(container.querySelectorAll('a'));
+        assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
+        assert.equal(links.some((a) => a.textContent?.trim() === 'Book'), false, 'invalid bookingUrl never renders a Book link');
+      }
+    );
+  });
+
   it('falls back to calculateRankedStacks when an empty rankedStacks array is passed', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay rankedStacks={[]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
@@ -162,6 +212,240 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Swagat/);
         assert.match(text, /1,000 pt cap/);
+      }
+    );
+  });
+
+  it('aligns Best way to pay and Next actions under custom valuations and custom cards', async () => {
+    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3, verified: true } };
+    const resyVenue: Venue = { ...biltOnlyVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
+    const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
+    const cashWallet: CardProfile[] = [
+      { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+      { id: 'custom-cash', name: 'Custom 5% Cash', diningMultiplier: 5, pointType: 'Cash Back', enabled: true },
+    ];
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cashWallet} isRentDay={false} valuations={cash1c} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Recommended card:\s*Custom 5% Cash/);
+        assert.match(text, /Pay with Custom 5% Cash linked in Bilt/);
+      }
+    );
+    const customAmex: CardProfile[] = [{ id: 'custom-amex', name: 'Custom Amex Dining', diningMultiplier: 5, pointType: 'Amex MR', enabled: true }];
+    await withMounted(
+      <VenueDetailModal venue={resyVenue} userCards={customAmex} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Recommended card:\s*Custom Amex Dining/);
+        assert.match(text, /up to 9x total on Custom Amex Dining/);
+      }
+    );
+  });
+
+  it('displays total-bill normalization caption with active tip rate and F&B scope in Best way to pay and Compare all programs', async () => {
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        tipPercent={18}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Effective return on total bill \(8\.875% NYC tax \+ 18% tip\)/);
+        assert.match(text, /Seated earns on pre-tax F&B only; card & Bilt earn on total bill/i);
+        assert.match(text, /Pre-tax F&B programs \(inKind, Seated, Resy Rewards\) are normalized to total spend/i);
+      }
+    );
+  });
+
+  it('extractRewardAlerts formats single/multi-target conflicts, booking warnings, unverified-proxy warnings, and filters stale-terms or unknown codes', () => {
+    const empty = extractRewardAlerts(undefined);
+    assert.equal(empty.hasAlerts, false);
+    assert.deepEqual(empty.pills, []);
+    assert.deepEqual(empty.details, []);
+
+    const mkStack = (warnings: Recommendation['warnings'], conflicts: ProgramConflict[]): Recommendation => ({
+      primaryPlatform: 'inKind', headline: 'Pay with inKind', directive: 'Pay in-app',
+      effectiveValue: '20% back', rawPercentValue: 20, recommendedCard: 'American Express Gold',
+      details: [], breakdown: [], warnings, conflicts,
+    });
+    const inKindConflict = (target: string): ProgramConflict => ({
+      code: 'inkind-vs-card-linked', programs: ['inKind', target],
+      label: `Conflict: inKind forfeits ${target}`, detail: `Forfeits ${target}.`,
+    });
+    const bookingConflict: ProgramConflict = {
+      code: 'seated-booking-vs-third-party', programs: ['Seated', 'Book'],
+      label: 'Conflict: Seated requires in-app booking', detail: 'Seated requires booking through the Seated app.',
+    };
+
+    const single = extractRewardAlerts(
+      mkStack(
+        [
+          { code: 'stale-terms', label: 'Stale', detail: 'Ignored' },
+          { code: 'offer-cap', label: 'Max $50', detail: 'Cap $50.' },
+          { code: 'unverified-proxy', label: 'Unverified Bilt proxy', detail: 'Confirm enrollment in the Bilt app.' },
+        ],
+        [inKindConflict('Bilt')]
+      )
+    );
+    assert.equal(single.hasAlerts, true);
+    assert.deepEqual(single.inKindConflictTargets, ['Bilt']);
+    assert.deepEqual(single.pills.map((p) => p.label), ['Max $50', 'Unverified Bilt proxy', 'Conflict: inKind forfeits Bilt']);
+    assert.equal(single.details[0].label, 'Cap Note: ');
+    assert.equal(single.details[1].label, 'Proxy Listing: ');
+    assert.equal(single.details[2].label, 'Conflict Warning: ');
+    assert.equal(single.details[2].text, 'Paying in-app with inKind forfeits card-linked Bilt rewards. Pay in-app with inKind OR swipe a linked card.');
+
+    const multi = extractRewardAlerts(mkStack([], [inKindConflict('Bilt'), inKindConflict('Seated'), inKindConflict('Resy'), bookingConflict]));
+    assert.deepEqual(multi.pills.map((p) => p.label), ['Conflict: inKind forfeits Bilt & Seated & Resy', bookingConflict.label]);
+    assert.equal(multi.details[0].text, 'Paying in-app with inKind forfeits card-linked Bilt & Seated & Resy rewards. Pay in-app with inKind OR swipe a linked card.');
+    assert.equal(multi.details[1].label, 'Booking Warning: ');
+
+    const noInKind = extractRewardAlerts(mkStack([], [inKindConflict('Bilt')]), { includeInKindConflict: false });
+    assert.deepEqual(noInKind.inKindConflictTargets, ['Bilt']);
+    assert.equal(noInKind.hasAlerts, false);
+
+    const unknown = extractRewardAlerts(
+      mkStack([{ code: 'stale-terms', label: 'Stale', detail: 'Ignored' }], [{ code: 'unknown-conflict' as ProgramConflict['code'], programs: ['A', 'B'], label: 'Unknown', detail: 'Unknown' }])
+    );
+    assert.equal(unknown.hasAlerts, false);
+  });
+
+  it('renders unified single/multi-target Conflict Warning, Booking Warning, and empty-alert gating in VenueCard and VenueDetailModal', async () => {
+    const mkStack = (warnings: Recommendation['warnings'], conflicts: ProgramConflict[]): Recommendation => ({
+      primaryPlatform: 'inKind', headline: 'Pay with inKind', directive: 'Pay in-app',
+      effectiveValue: '20% back', rawPercentValue: 20, recommendedCard: 'American Express Gold',
+      details: [], breakdown: [], warnings, conflicts,
+    });
+    const inKindConflict = (target: string): ProgramConflict => ({
+      code: 'inkind-vs-card-linked', programs: ['inKind', target],
+      label: `Conflict: inKind forfeits ${target}`, detail: `Forfeits ${target}.`,
+    });
+    const bookingConflict: ProgramConflict = {
+      code: 'seated-booking-vs-third-party', programs: ['Seated', 'Book'],
+      label: 'Conflict: Seated requires in-app booking', detail: 'Seated requires booking through the Seated app.',
+    };
+    const unknownStack = mkStack(
+      [{ code: 'stale-terms', label: 'Stale', detail: 'Ignored' }],
+      [{ code: 'unknown-conflict' as ProgramConflict['code'], programs: ['A', 'B'], label: 'Unknown conflict', detail: 'Should not render' }]
+    );
+    const singleTargetVenue: Venue = { ...swagatVenue, seated: undefined, bookingUrl: undefined };
+    const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bookingUrl: undefined };
+
+    await withMounted(
+      <VenueCard venue={singleTargetVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        assert.match(container.textContent ?? '', /Conflict: inKind forfeits Bilt/);
+        await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
+        assert.match(container.textContent ?? '', /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt rewards\. Pay in-app with inKind OR swipe a linked card\./);
+      }
+    );
+
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt & Seated rewards\. Pay in-app with inKind OR swipe a linked card\./);
+        assert.match(text, /Conflict: Seated requires in-app booking/);
+        assert.match(text, /Booking Warning:\s*Seated requires booking through the Seated app/);
+      }
+    );
+
+    await withMounted(
+      <VenueCard venue={biltOnlyVenue} userCards={cards} isRentDay={false} stack={unknownStack} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Conflict Warning:|Booking Warning:|Unknown conflict/);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[mkStack([], [inKindConflict('Bilt'), bookingConflict])]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict: inKind forfeits Bilt/);
+        assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt rewards\. Pay in-app with inKind OR swipe a linked card\./);
+        assert.match(text, /Conflict: Seated requires in-app booking/);
+        assert.match(text, /Booking Warning:\s*Seated requires booking through the Seated app\./);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[mkStack([], [inKindConflict('Bilt'), inKindConflict('Seated')])]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict: inKind forfeits Bilt & Seated/);
+        assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt & Seated rewards\. Pay in-app with inKind OR swipe a linked card\./);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[unknownStack]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        assert.equal(container.querySelector('.border-t.border-zinc-700\\/60'), null, 'modal must not render an empty alert divider when no renderable alerts exist');
+      }
+    );
+  });
+
+  it('uses canonical wrap-break-word utilities across VenueCard, VenueDetailModal, and EmptyStateRecovery', async () => {
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+        assert.ok(expandBtn, 'expand button exists');
+        await act(async () => expandBtn.click());
+
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueCard does not use legacy break-words');
+        assert.ok(
+          container.querySelectorAll('.wrap-break-word').length >= 2,
+          'VenueCard uses canonical wrap-break-word on stackEquation and breakdown rows'
+        );
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueDetailModal does not use legacy break-words');
+        assert.ok(
+          container.querySelectorAll('.wrap-break-word').length >= 2,
+          'VenueDetailModal uses canonical wrap-break-word on primary and comparison breakdown rows'
+        );
+        const warningIcon = container.querySelector('svg.lucide-triangle-alert');
+        assert.ok(warningIcon, 'VenueDetailModal renders canonical TriangleAlert icon in exclusivity banner');
+        assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'TriangleAlert icon preserves aria-hidden="true"');
+      }
+    );
+
+    await withMounted(
+      <EmptyStateRecovery
+        recovery={{
+          heading: 'No spots match your filters',
+          diagnostic: 'Try relaxing a filter.',
+          hiddenMatchCount: 1,
+          hiddenMatchIds: ['swagat'],
+          hasFilterConstraint: true,
+          actions: [{ kind: 'platform', label: 'All programs (12 spots)', count: 12 }],
+        }}
+        onRelaxFilter={() => {}}
+        onUnhideMatching={() => {}}
+        onOpenHiddenModal={() => {}}
+        onResetAllFilters={() => {}}
+      />,
+      (container) => {
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'EmptyStateRecovery does not use legacy break-words');
+        assert.equal(
+          container.querySelectorAll('.wrap-break-word').length,
+          3,
+          'EmptyStateRecovery uses canonical wrap-break-word on hidden-match and recovery action labels'
+        );
       }
     );
   });

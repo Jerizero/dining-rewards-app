@@ -24,8 +24,8 @@ const baseVenue: Venue = {
 };
 
 const sampleCards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt', enabled: true },
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
 async function renderCard(venue: Venue, distance?: number) {
@@ -146,6 +146,78 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       await withDistance.cleanup();
     }
   });
+
+  it('renders a one-click View details button when onShowDetails is provided and uses Details on single-program venues', async () => {
+    let openedVenue: Venue | null = null;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={baseVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={(v) => {
+              openedVenue = v;
+            }}
+          />
+        )
+      );
+
+      const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="View details for ${baseVenue.name}"]`
+      );
+      assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
+      assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
+      await act(async () => viewDetailsBtn.click());
+      assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    const singleProgramVenue: Venue = {
+      ...baseVenue,
+      id: 'v-single-program',
+      bilt: undefined,
+    };
+    const singleContainer = document.createElement('div');
+    document.body.appendChild(singleContainer);
+    const singleRoot = createRoot(singleContainer);
+    try {
+      await act(async () =>
+        singleRoot.render(
+          <VenueCard
+            venue={singleProgramVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={() => {}}
+          />
+        )
+      );
+
+      const toggle = singleContainer.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+      await act(async () => toggle.click());
+      const detailsBtn = Array.from(singleContainer.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Details'
+      );
+      assert.ok(detailsBtn, 'single-program venue shows Details button');
+      assert.equal(detailsBtn.getAttribute('aria-label'), `Details for ${singleProgramVenue.name}`);
+      assert.equal(
+        Array.from(singleContainer.querySelectorAll('button')).some((b) => b.textContent?.includes('All programs')),
+        false
+      );
+    } finally {
+      await act(async () => singleRoot.unmount());
+      singleContainer.remove();
+    }
+  });
 });
 
 describe('VenueCard', () => {
@@ -168,7 +240,7 @@ describe('VenueCard', () => {
     description: 'Classic Upper West Side Indian dining room.',
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
     seated: { available: true, rewardPercentage: 30, bookingRequired: false },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
 
   const resyVenue: Venue = {
@@ -223,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~43% back');
+    const valueIdx = text.indexOf('~36.7% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -316,6 +388,153 @@ describe('VenueCard', () => {
     assert.match(text, /0% back/);
     assert.match(text, /No active cards in wallet/);
     assert.doesNotMatch(text, /Amex Gold|Bilt Card|Chase Sapphire|Robinhood/);
+    await rendered.unmount();
+  });
+
+  it('fails closed on missing or false bilt.verified and keeps confirmed copy when verified is true', async () => {
+    const baseBiltOnly: Venue = {
+      ...directVenue,
+      id: 'bilt-guard-check',
+      name: 'Bilt Guard Bistro',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    for (const verified of [undefined, false] as const) {
+      const venue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified } };
+      const rendered = await renderVenueCard({
+        venue,
+        userCards: defaultWallet,
+        isRentDay: false,
+        includeUnverifiedBilt: true,
+        onHideVenue: () => {},
+      });
+      try {
+        const text = rendered.container.textContent || '';
+        assert.match(text, /Confirm in Bilt App \+ Linked Card/);
+        assert.match(text, /Bilt ~6x · Unverified/);
+        assert.doesNotMatch(text, /Swipe Any Linked Card/);
+      } finally {
+        await rendered.unmount();
+      }
+    }
+
+    const verifiedVenue: Venue = { ...baseBiltOnly, bilt: { ...baseBiltOnly.bilt!, verified: true } };
+    const rendered = await renderVenueCard({
+      venue: verifiedVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = rendered.container.textContent || '';
+      assert.match(text, /Swipe Any Linked Card/);
+      assert.match(text, /Bilt 6x/);
+      assert.doesNotMatch(text, /Unverified|Confirm in Bilt App/);
+    } finally {
+      await rendered.unmount();
+    }
+  });
+
+  it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
+    const bookingRequiredVenue: Venue = {
+      ...swagatVenue,
+      id: 'quality-bistro',
+      name: 'Quality Bistro',
+      seated: { available: true, rewardPercentage: 15, bookingRequired: true },
+      bilt: undefined,
+    };
+
+    const requiredCard = await renderVenueCard({
+      venue: bookingRequiredVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const collapsedText = requiredCard.container.textContent || '';
+    assert.match(collapsedText, /Book in Seated \+ Linked Card/);
+    assert.doesNotMatch(collapsedText, /Activate Monthly \+ Linked Card/);
+
+    const expandBtn = requiredCard.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    await act(async () => {
+      expandBtn.click();
+    });
+    const expandedText = requiredCard.container.textContent || '';
+    assert.match(expandedText, /Book in Seated \+ Linked Card/);
+    assert.match(expandedText, /Book through the Seated app and pay with a linked card/i);
+    assert.doesNotMatch(expandedText, /Activate Monthly \+ Linked Card/);
+    await requiredCard.unmount();
+
+    // Non-booking Seated venue preserves Activate Monthly + Linked Card
+    const monthlyCard = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const monthlyText = monthlyCard.container.textContent || '';
+    assert.match(monthlyText, /Activate Monthly \+ Linked Card/);
+    assert.doesNotMatch(monthlyText, /Book in Seated \+ Linked Card/);
+    await monthlyCard.unmount();
+  });
+
+  it('fails closed on missing or false bilt.verified and shows Proxy Listing warning only when includeUnverifiedBilt is enabled', async () => {
+    const missingVerifiedBiltVenue: Venue = {
+      ...swagatVenue,
+      id: 'proxy-bilt-venue',
+      name: 'Proxy Bilt Bistro',
+      seated: { available: true, rewardPercentage: 18, bookingRequired: false },
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~6x · Unverified, no Proxy Listing warning
+    const defaultCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: false,
+      onHideVenue: () => {},
+    });
+    const defaultText = defaultCard.container.textContent || '';
+    assert.match(defaultText, /Bilt ~6x · Unverified/);
+    assert.match(defaultText, /22%/);
+    assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
+    await defaultCard.unmount();
+
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays Proxy Listing warning
+    const optInCard = await renderVenueCard({
+      venue: missingVerifiedBiltVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: true,
+      onHideVenue: () => {},
+    });
+    const optInText = optInCard.container.textContent || '';
+    assert.match(optInText, /Bilt ~6x · Unverified/);
+    assert.match(optInText, /27\.4%/);
+    assert.match(optInText, /Unverified Bilt proxy/);
+    await optInCard.unmount();
+  });
+
+  it('displays total-bill normalization caption with active tip percentage and F&B scope in expanded breakdown', async () => {
+    const inKindVenue: Venue = {
+      ...directVenue,
+      id: 'inkind-spot',
+      name: 'inKind Bistro',
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const rendered = await renderVenueCard({
+      venue: inKindVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      tipPercent: 25,
+      onHideVenue: () => {},
+    });
+    const expandBtn = rendered.container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+    await act(async () => expandBtn.click());
+    const expandedText = rendered.container.textContent || '';
+    assert.match(expandedText, /Effective return on total bill \(8\.875% NYC tax \+ 25% tip\)/);
+    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tax & tip/i);
     await rendered.unmount();
   });
 });

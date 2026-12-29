@@ -73,6 +73,15 @@ describe('AppErrorBoundary', () => {
       assert.ok(reloadBtn, 'Reload button is rendered');
       assert.ok(resetBtn, 'Reset Storage & Reload button is rendered');
 
+      const reloadClasses = reloadBtn.className.split(/\s+/);
+      assert.ok(reloadClasses.includes('text-slate-950'), 'Reload button uses dark slate text');
+      assert.ok(reloadClasses.includes('bg-emerald-500'), 'Reload button uses emerald-500 fill');
+      assert.ok(reloadClasses.includes('hover:bg-emerald-400'), 'Reload button uses emerald-400 hover fill');
+      assert.ok(reloadClasses.includes('focus-visible:ring-offset-2'), 'Reload button uses 2px focus ring offset');
+      assert.ok(reloadClasses.includes('focus-visible:ring-offset-zinc-900'), 'Reload button offsets focus ring against zinc-900 card');
+      assert.ok(!reloadClasses.includes('text-white'), 'Reload button does not use low-contrast white text');
+      assert.ok(!reloadClasses.includes('bg-emerald-600'), 'Reload button does not use emerald-600 fill');
+
       // Clicking Reload reloads without clearing storage
       await act(async () => {
         reloadBtn.click();

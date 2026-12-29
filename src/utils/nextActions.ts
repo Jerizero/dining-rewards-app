@@ -6,9 +6,9 @@
 // Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
 // booking page (Resy, OpenTable...), and sending the user there skips the program.
 
-import { CardProfile, RewardTermMetadata, Venue } from '../types';
+import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { pickBestDiningCard } from './calculator';
+import { isBiltPointsCard, isRentDayBoosted, isVerifiedBilt, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 
 export interface ProgramAction {
@@ -19,7 +19,7 @@ export interface ProgramAction {
   kind: 'program' | 'venue';
   /** Programs or venue actions mutually exclusive with this action. */
   conflictsWith?: string[];
-  /** Human-readable exclusivity warning when conflictsWith is non-empty. */
+  /** Human-readable exclusivity or booking warning for this action. */
   conflictNote?: string;
   /** Grouping hint for the detail view: stackable card-linked vs mutually exclusive in-app vs venue utility. */
   exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
@@ -30,6 +30,7 @@ interface NextActionsOptions {
   now?: Date;
   userCards?: CardProfile[];
   isRentDay?: boolean;
+  valuations?: PointValuations;
 }
 
 export function validateHttpUrl(raw: unknown): string | undefined {
@@ -78,9 +79,8 @@ export function venueNextActions(
   const out: ProgramAction[] = [];
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const hasWallet = userCards !== undefined;
-  const activeCards = hasWallet ? userCards.filter((c) => c.enabled !== false) : [];
-  const activeAmexGold = hasWallet ? activeCards.find((c) => c.id === 'amex-gold') : undefined;
-  const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay) : null;
+  const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
+  const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
   const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
@@ -90,7 +90,8 @@ export function venueNextActions(
   const hasResy = isOfferVisible(venue.resyRewards);
   const hasBlackbird = isOfferVisible(venue.blackbird);
   const hasBookingLink = Boolean(safeBookingUrl);
-  const seatedBookingConflict = hasSeated && Boolean(venue.seated?.bookingRequired) && hasBookingLink;
+  const seatedRequiresBooking = hasSeated && venue.seated?.bookingRequired === true;
+  const seatedBookingLinkConflict = seatedRequiresBooking && hasBookingLink;
 
   const cardLinkedConflictsForInKind = [
     hasBilt ? 'Bilt' : null,
@@ -107,7 +108,7 @@ export function venueNextActions(
     out.push({
       program: 'inKind',
       kind: 'program',
-      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in credit.`,
+      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit on food and beverage only (excludes tax and tip).`,
       exclusivityGroup: 'in-app-exclusive',
       ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
     });
@@ -120,10 +121,11 @@ export function venueNextActions(
     const notes: string[] = [];
     if (hasInKind) {
       conflicts.push('inKind');
-      notes.push('Forfeited if you pay in-app with inKind.');
     }
-    if (seatedBookingConflict) {
+    if (seatedBookingLinkConflict) {
       conflicts.push('Book');
+    }
+    if (seatedRequiresBooking) {
       notes.push('Must book inside Seated — third-party booking links forfeit Seated rewards.');
     }
     out.push({
@@ -131,24 +133,26 @@ export function venueNextActions(
       kind: 'program',
       action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
       exclusivityGroup: 'card-linked',
-      ...(conflicts.length > 0
-        ? { conflictsWith: conflicts, conflictNote: notes.join(' ') }
-        : {}),
+      ...(conflicts.length > 0 ? { conflictsWith: conflicts } : {}),
+      ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}),
     });
   }
   if (hasBilt && venue.bilt) {
-    const isProxy = venue.bilt.verified === false;
+    const isProxy = !isVerifiedBilt(venue.bilt);
     const tilde = isProxy ? '~' : '';
     const partnerLabel = !isProxy && venue.bilt.isNeighborhoodPartner ? ' (neighborhood partner)' : '';
     const leadIn = isProxy ? 'Confirm enrollment in the Bilt app (proxy listing), then pay' : 'Pay';
     let biltAction: string;
-    if (!hasWallet || bestCardEntry?.card.id === 'bilt') {
+    if (!hasWallet || (bestCardEntry && isBiltPointsCard(bestCardEntry.card))) {
       const biltCardMult = bestCardEntry
         ? bestCardEntry.multiplier
         : (isRentDay ? 6 : 3);
       const total = venue.bilt.baseMultiplier + biltCardMult;
-      const rentDayLabel = isRentDay ? ' Rent Day' : '';
-      biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on Bilt Card${rentDayLabel} = ${tilde}${total}x total).`;
+      const rentDayLabel = (bestCardEntry ? isRentDayBoosted(bestCardEntry.card, isRentDay) : isRentDay)
+        ? ' Rent Day'
+        : '';
+      const biltCardName = !bestCardEntry || bestCardEntry.card.id === 'bilt' ? 'Bilt Card' : bestCardEntry.card.name;
+      biltAction = `${leadIn} with a Bilt-linked card${partnerLabel} to earn ${tilde}${venue.bilt.baseMultiplier}x Bilt Dining bonus (+${biltCardMult}x on ${biltCardName}${rentDayLabel} = ${tilde}${total}x total).`;
     } else if (bestCardEntry) {
       biltAction = `${leadIn} with ${bestCardEntry.card.name} linked in Bilt${partnerLabel} to earn ${tilde}+${venue.bilt.baseMultiplier}x Bilt Dining bonus on top of ${bestCardEntry.multiplier}x ${bestCardEntry.card.pointType}.`;
     } else {
@@ -162,15 +166,15 @@ export function venueNextActions(
       ...(hasInKind
         ? {
             conflictsWith: ['inKind'],
-            conflictNote: 'Forfeited if you pay in-app with inKind.',
           }
         : {}),
     });
   }
   if (hasResy && venue.resyRewards) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
-    const resyAction = !hasWallet || activeAmexGold
-      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(activeAmexGold?.diningMultiplier ?? 4) + resyBonus}x total on the Gold Card).`
+    const amexLabel = !bestAmexEntry || bestAmexEntry.card.id === 'amex-gold' ? 'the Gold Card' : bestAmexEntry.card.name;
+    const resyAction = !hasWallet || bestAmexEntry
+      ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(bestAmexEntry?.multiplier ?? 4) + resyBonus}x total on ${amexLabel}).`
       : `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for +${resyBonus}x bonus Membership Rewards on food & beverage.`;
     out.push({
       program: 'Resy Rewards',
@@ -203,7 +207,7 @@ export function venueNextActions(
       url: safeBookingUrl,
       kind: 'venue',
       exclusivityGroup: 'venue',
-      ...(seatedBookingConflict
+      ...(seatedBookingLinkConflict
         ? {
             conflictsWith: ['Seated'],
             conflictNote:

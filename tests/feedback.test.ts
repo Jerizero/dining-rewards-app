@@ -19,6 +19,11 @@ import {
   handleFeedbackRequest,
 } from '../src/utils/feedbackHandler';
 import { POST } from '../api/feedback';
+import {
+  ASYNC_FONT_LINK_SELECTOR,
+  activateAsyncFontStylesheets,
+  type AsyncFontLink,
+} from '../src/utils/fonts';
 
 describe('feedback payload formatting & sanitization', () => {
   it('builds structured payload for venue-card with quick chips and free text', () => {
@@ -915,6 +920,239 @@ describe('api/feedback serverless handler', () => {
     assert.equal(outsideFences.includes('spoofed-app'), false);
     assert.equal((outsideFences.match(/^## Context$/gm) ?? []).length, 1);
   });
+
+  it('skips teams lookup and makes 1 fetch call when process.env.LINEAR_TEAM_ID is set (trimming whitespace)', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+    process.env.LINEAR_TEAM_ID = '  team-env-jer  ';
+
+    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const parsed = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+      calls.push(parsed);
+      return new Response(
+        JSON.stringify({
+          data: {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1101', url: 'https://linear.app/jeriel/issue/JER-1101' },
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const res = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+
+      assert.equal(res.status, 201);
+      assert.equal(calls.length, 1);
+      assert.ok(calls[0].query.includes('issueCreate'));
+      assert.equal(calls[0].query.includes('teams('), false);
+      const issueInput = calls[0].variables.input as { teamId: string };
+      assert.equal(issueInput.teamId, 'team-env-jer');
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
+  it('falls back to teams lookup (2 fetch calls) when process.env.LINEAR_TEAM_ID is unset or whitespace-only', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+
+    const makeMockFetch = () => {
+      const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+      const fetchFn = (async (_url: string, init: RequestInit) => {
+        const parsed = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+        calls.push(parsed);
+        const data = parsed.query.includes('teams(')
+          ? { teams: { nodes: [{ id: 'team-jer-looked-up' }] } }
+          : {
+              issueCreate: {
+                success: true,
+                issue: { identifier: 'JER-1102', url: 'https://linear.app/jeriel/issue/JER-1102' },
+              },
+            };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }) as unknown as typeof fetch;
+      return { calls, fetchFn };
+    };
+
+    try {
+      delete process.env.LINEAR_TEAM_ID;
+      const unsetMock = makeMockFetch();
+      const unsetRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        fetchFn: unsetMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(unsetRes.status, 201);
+      assert.equal(unsetMock.calls.length, 2);
+      assert.ok(unsetMock.calls[0].query.includes('teams('));
+      assert.ok(unsetMock.calls[1].query.includes('issueCreate'));
+      assert.equal((unsetMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-looked-up');
+
+      process.env.LINEAR_TEAM_ID = '   \t\n  ';
+      const blankMock = makeMockFetch();
+      const blankRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        fetchFn: blankMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(blankRes.status, 201);
+      assert.equal(blankMock.calls.length, 2);
+      assert.ok(blankMock.calls[0].query.includes('teams('));
+      assert.ok(blankMock.calls[1].query.includes('issueCreate'));
+      assert.equal((blankMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-looked-up');
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
+  it('prefers explicit deps.teamId over process.env.LINEAR_TEAM_ID and lets empty deps.teamId force dynamic lookup', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+    process.env.LINEAR_TEAM_ID = 'team-from-env';
+
+    const makeMockFetch = () => {
+      const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+      const fetchFn = (async (_url: string, init: RequestInit) => {
+        const parsed = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+        calls.push(parsed);
+        const data = parsed.query.includes('teams(')
+          ? { teams: { nodes: [{ id: 'team-jer-dynamic' }] } }
+          : {
+              issueCreate: {
+                success: true,
+                issue: { identifier: 'JER-1103', url: 'https://linear.app/jeriel/issue/JER-1103' },
+              },
+            };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }) as unknown as typeof fetch;
+      return { calls, fetchFn };
+    };
+
+    try {
+      const overrideMock = makeMockFetch();
+      const overrideRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        teamId: '  team-from-deps  ',
+        fetchFn: overrideMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(overrideRes.status, 201);
+      assert.equal(overrideMock.calls.length, 1);
+      assert.ok(overrideMock.calls[0].query.includes('issueCreate'));
+      assert.equal((overrideMock.calls[0].variables.input as { teamId: string }).teamId, 'team-from-deps');
+
+      const bypassMock = makeMockFetch();
+      const bypassRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        teamId: '',
+        fetchFn: bypassMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(bypassRes.status, 201);
+      assert.equal(bypassMock.calls.length, 2);
+      assert.ok(bypassMock.calls[0].query.includes('teams('));
+      assert.ok(bypassMock.calls[1].query.includes('issueCreate'));
+      assert.equal((bypassMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-dynamic');
+
+      const whitespaceDepsMock = makeMockFetch();
+      const whitespaceDepsRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        teamId: '   ',
+        fetchFn: whitespaceDepsMock.fetchFn,
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(whitespaceDepsRes.status, 201);
+      assert.equal(whitespaceDepsMock.calls.length, 2);
+      assert.ok(whitespaceDepsMock.calls[0].query.includes('teams('));
+      assert.ok(whitespaceDepsMock.calls[1].query.includes('issueCreate'));
+      assert.equal((whitespaceDepsMock.calls[1].variables.input as { teamId: string }).teamId, 'team-jer-dynamic');
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
+  it('returns sanitized 502 UPSTREAM_ERROR without polluting cachedTeamId when configured LINEAR_TEAM_ID is invalid', async () => {
+    const previousTeamId = process.env.LINEAR_TEAM_ID;
+    const originalFetch = globalThis.fetch;
+    const errMock = mock.method(console, 'error', () => {});
+
+    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+      calls.push(parsed);
+      if (parsed.query.includes('teams(')) {
+        return new Response(JSON.stringify({ data: { teams: { nodes: [{ id: 'team-jer-recovered' }] } } }), {
+          status: 200,
+        });
+      }
+      const input = parsed.variables.input as { teamId?: string } | undefined;
+      if (input?.teamId === 'invalid-team-id') {
+        return new Response(JSON.stringify({ errors: [{ message: 'Entity not found: team' }] }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            issueCreate: {
+              success: true,
+              issue: { identifier: 'JER-1104', url: 'https://linear.app/jeriel/issue/JER-1104' },
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
+    try {
+      process.env.LINEAR_TEAM_ID = 'invalid-team-id';
+      const failedRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(failedRes.status, 502);
+      const failedJson = (await failedRes.json()) as { ok: boolean; code: string };
+      assert.equal(failedJson.ok, false);
+      assert.equal(failedJson.code, 'UPSTREAM_ERROR');
+      assert.equal(calls.length, 1);
+      assert.ok(calls[0].query.includes('issueCreate'));
+
+      delete process.env.LINEAR_TEAM_ID;
+      const recoveredRes = await handleFeedbackRequest(makeReq(validPayload), {
+        apiKey: 'lin_api_valid',
+        rateLimiter: createFeedbackRateLimiter(),
+      });
+      assert.equal(recoveredRes.status, 201);
+      assert.equal(calls.length, 3);
+      assert.ok(calls[1].query.includes('teams('));
+      assert.ok(calls[2].query.includes('issueCreate'));
+      assert.equal((calls[2].variables.input as { teamId: string }).teamId, 'team-jer-recovered');
+    } finally {
+      globalThis.fetch = originalFetch;
+      errMock.mock.restore();
+      if (previousTeamId === undefined) {
+        delete process.env.LINEAR_TEAM_ID;
+      } else {
+        process.env.LINEAR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
 });
 
 describe('vercel.json security headers', () => {
@@ -978,5 +1216,173 @@ describe('vercel.json security headers', () => {
       const cacheControl = rule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
       assert.equal(cacheControl?.value, 'no-cache, no-store, must-revalidate');
     }
+  });
+
+  it('sets immutable Cache-Control header for content-hashed /assets/(.*) files', () => {
+    const config = readVercelConfig();
+    assert.ok(Array.isArray(config.headers));
+
+    const assetsRule = config.headers.find((r) => r.source === '/assets/(.*)');
+    assert.ok(assetsRule, 'vercel.json must contain a /assets/(.*) header rule');
+
+    const cacheControl = assetsRule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
+    assert.equal(cacheControl?.value, 'public, max-age=31536000, immutable');
+  });
+});
+
+describe('async Google Fonts loading', () => {
+  const EXPECTED_FONTS_HREF =
+    'https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap';
+
+  it('configures non-blocking Google Fonts in index.html without inline handlers or unused weight 800', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+
+    assert.match(
+      html,
+      /<link\s+rel="preconnect"\s+href="https:\/\/fonts\.googleapis\.com"\s*\/>/,
+      'index.html must keep preconnect hint for fonts.googleapis.com'
+    );
+    assert.match(
+      html,
+      /<link\s+rel="preconnect"\s+href="https:\/\/fonts\.gstatic\.com"\s+crossorigin\s*\/>/,
+      'index.html must keep crossorigin preconnect hint for fonts.gstatic.com'
+    );
+
+    const htmlWithoutNoscript = html.replace(/<noscript>[\s\S]*?<\/noscript>/gi, '');
+    const asyncLinkMatch = htmlWithoutNoscript.match(
+      /<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/i
+    );
+    assert.ok(asyncLinkMatch, 'index.html must contain the primary Google Fonts stylesheet link');
+
+    const asyncLinkTag = asyncLinkMatch[0];
+    assert.ok(
+      asyncLinkTag.includes(`href="${EXPECTED_FONTS_HREF}"`),
+      'Google Fonts link must use updated URL without weight 800 and with display=swap'
+    );
+    assert.match(asyncLinkTag, /\brel="stylesheet"/, 'Google Fonts link must keep rel="stylesheet"');
+    assert.match(asyncLinkTag, /\bmedia="print"/, 'Google Fonts link must use media="print"');
+    assert.match(
+      asyncLinkTag,
+      /\bdata-async-fonts(?:\s|=|\/|>)/,
+      'Google Fonts link must include data-async-fonts attribute'
+    );
+    assert.doesNotMatch(
+      asyncLinkTag,
+      /\bon[a-z]+\s*=/i,
+      'Google Fonts link must not use inline event handlers blocked by script-src self'
+    );
+    assert.equal(
+      html.includes('800'),
+      false,
+      'index.html must not request unused Plus Jakarta Sans weight 800'
+    );
+
+    const noscriptMatch = html.match(/<noscript>([\s\S]*?)<\/noscript>/i);
+    assert.ok(noscriptMatch, 'index.html must include a <noscript> fallback for fonts');
+    const noscriptBody = noscriptMatch[1];
+    assert.ok(
+      noscriptBody.includes(`href="${EXPECTED_FONTS_HREF}"`),
+      '<noscript> fallback must load the updated Google Fonts URL'
+    );
+    assert.match(
+      noscriptBody,
+      /\brel="stylesheet"/,
+      '<noscript> fallback must declare rel="stylesheet"'
+    );
+    assert.doesNotMatch(
+      noscriptBody,
+      /\bmedia="print"/,
+      '<noscript> fallback must not restrict stylesheet to media="print"'
+    );
+  });
+
+  it('flips media to all immediately when link.sheet is already populated', () => {
+    let listenerCalls = 0;
+    const link: AsyncFontLink = {
+      media: 'print',
+      sheet: {},
+      addEventListener() {
+        listenerCalls += 1;
+      },
+    };
+
+    let queriedSelector = '';
+    activateAsyncFontStylesheets({
+      querySelectorAll(selector) {
+        queriedSelector = selector;
+        return [link];
+      },
+    });
+
+    assert.equal(queriedSelector, ASYNC_FONT_LINK_SELECTOR);
+    assert.equal(link.media, 'all');
+    assert.equal(listenerCalls, 0);
+  });
+
+  it('registers a one-time load listener and flips media to all when load fires asynchronously', () => {
+    const listeners: Array<{
+      type: string;
+      fn: () => void;
+      options?: { once?: boolean };
+    }> = [];
+    const link: AsyncFontLink = {
+      media: 'print',
+      sheet: null,
+      addEventListener(type, fn, options) {
+        listeners.push({ type, fn, options });
+      },
+    };
+
+    activateAsyncFontStylesheets({
+      querySelectorAll() {
+        return [link];
+      },
+    });
+
+    assert.equal(link.media, 'print');
+    assert.equal(listeners.length, 1);
+    assert.equal(listeners[0].type, 'load');
+    assert.deepEqual(listeners[0].options, { once: true });
+
+    listeners[0].fn();
+    assert.equal(link.media, 'all');
+  });
+
+  it('is idempotent when called twice before and after load', () => {
+    const listeners: Array<() => void> = [];
+    const link: AsyncFontLink = {
+      media: 'print',
+      sheet: null,
+      addEventListener(_type, fn) {
+        listeners.push(fn);
+      },
+    };
+    const root = {
+      querySelectorAll() {
+        return [link];
+      },
+    };
+
+    activateAsyncFontStylesheets(root);
+    activateAsyncFontStylesheets(root);
+    assert.equal(listeners.length, 1, 'must not register duplicate load listeners');
+
+    listeners[0]();
+    assert.equal(link.media, 'all');
+
+    activateAsyncFontStylesheets(root);
+    assert.equal(listeners.length, 1, 'must not register listeners after activation');
+    assert.equal(link.media, 'all');
+  });
+
+  it('handles missing matching links and null root without throwing', () => {
+    assert.doesNotThrow(() => {
+      activateAsyncFontStylesheets({
+        querySelectorAll() {
+          return [];
+        },
+      });
+      activateAsyncFontStylesheets(null);
+    });
   });
 });

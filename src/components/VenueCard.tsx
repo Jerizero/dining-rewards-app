@@ -13,15 +13,20 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
+import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -37,7 +42,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -62,13 +69,29 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       blackbird: blackbirdVisible,
       resyRewards: resyVisible,
     },
-  } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  } = evaluateVenueFreshness(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
+  const stack =
+    precomputedStack ??
+    calculateBestStack(venue, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      includeUnverifiedBilt,
+      tipPercent,
+    });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
   const neighborhood = (venue.neighborhood || '').trim();
 
+  const visibleProgramCount =
+    Number(inKindVisible) +
+    Number(seatedVisible) +
+    Number(biltVisible) +
+    Number(blackbirdVisible) +
+    Number(resyVisible);
+  const detailsButtonLabel =
+    visibleProgramCount >= 2 ? 'All programs' : 'Details';
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
     switch (stack.primaryPlatform) {
@@ -79,22 +102,30 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           desc: 'Open inKind when check arrives, enter check #, and pay balance',
           bg: 'bg-emerald-950/60 border-emerald-800/40 text-emerald-300',
         };
-      case 'Seated':
+      case 'Seated': {
+        const requiresBooking = venue.seated?.bookingRequired === true;
         return {
-          icon: <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: 'Activate Monthly + Linked Card',
-          desc: 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
+          icon: requiresBooking
+            ? <CalendarCheck className="w-3 h-3 text-sky-400" aria-hidden="true" />
+            : <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
+          label: requiresBooking ? 'Book in Seated + Linked Card' : 'Activate Monthly + Linked Card',
+          desc: requiresBooking
+            ? 'Book through the Seated app and pay with a linked card — third-party booking links forfeit Seated rewards'
+            : 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
-      case 'Bilt':
+      }
+      case 'Bilt': {
+        const isProxy = !isVerifiedBilt(venue.bilt);
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: venue.bilt?.verified === false
+          label: isProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: isProxy
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
+      }
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
@@ -128,38 +159,32 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
-  // Hide synthetic boilerplate descriptions that just echo name, neighborhood, cuisine, and rating.
-  const isTemplateEcho = /\boffering signature .+ fare\.\s*Rated\s+\d/i.test(venue.description || '');
   const showBiltRentDay = Boolean(
     activeBiltCard &&
       isRentDay &&
       activeBiltCard.rentDayMultiplier &&
       activeBiltCard.rentDayMultiplier > activeBiltCard.diningMultiplier
   );
-  const editorialDesc = isTemplateEcho ? '' : (venue.description || '').trim();
+  const editorialDesc = getEditorialDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
 
-  const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
-  const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = stack.conflicts.find(
-    (c) => c.code === 'seated-booking-vs-third-party'
-  );
-  const conflictPills: string[] = [];
-  if (inKindConflictTargets.length > 0) {
-    conflictPills.push(`Conflict: inKind forfeits ${inKindConflictTargets.join(' & ')}`);
-  }
-  if (seatedBookingConflict) {
-    conflictPills.push(seatedBookingConflict.label);
-  }
-  const conflictWarningSummary =
-    inKindConflictTargets.length === 2
-      ? 'Pay in-app with inKind OR swipe a linked card for Seated + Bilt.'
-      : inKindConflictTargets.length === 1
-        ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
-        : null;
+  const alerts = extractRewardAlerts(stack);
+  const breakdown = stack.breakdown ?? [];
+  const stackEquation = formatStackEquation(stack);
+  const expandedMarginSummary =
+    stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
+      ? formatMarginLabel(stack, true)
+      : null;
+  const marginCueLabel =
+    !higherOverallStack && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0 && stack.marginVsNextPct <= 2
+      ? stack.isExactTie
+        ? (expandedMarginSummary ?? 'Tied for best (0pp)')
+        : expandedMarginSummary
+          ? `Close call · ${expandedMarginSummary}`
+          : null
+      : null;
 
   return (
     <article
@@ -168,61 +193,62 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-            {freshness === 'hidden' ? (
+        {freshness === 'hidden' ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-medium text-slate-400 italic">
+              Reward terms withheld — re-verify before paying
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
+            className="w-full min-h-[44px] min-w-[44px] -m-1.5 p-1.5 rounded-lg flex items-start justify-between gap-2.5 text-left hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-medium text-slate-400 italic">
-                  Reward terms withheld — re-verify before paying
+                <span
+                  className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
+                    freshness === 'muted'
+                      ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                      : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                  }`}
+                >
+                  {stack.effectiveValue}
                 </span>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] text-slate-400 font-medium">
+                  {mechanic.label}
+                </span>
+                {marginCueLabel && (
                   <span
-                    className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
-                      freshness === 'muted'
-                        ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
-                        : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                    className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+                      stack.isExactTie
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                     }`}
                   >
-                    {stack.effectiveValue}
+                    {marginCueLabel}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-medium">
-                    {mechanic.label}
-                  </span>
-                </div>
-                <p className="text-xs font-semibold text-slate-50 leading-snug">
-                  {stack.directive}
-                </p>
-                {(capWarnings.length > 0 || conflictPills.length > 0) && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
-                      ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
-                    ].map(({ key, label }) => (
-                      <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                        {label}
-                      </span>
-                    ))}
-                  </div>
                 )}
-              </>
-            )}
-          </div>
+              </div>
+              <span className="text-xs font-semibold text-slate-50 leading-snug">
+                {stack.directive}
+              </span>
+              {stackEquation && (
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug wrap-break-word">
+                  {stackEquation}
+                </span>
+              )}
+              <RewardAlertPills pills={alerts.pills} />
+            </div>
 
-          {freshness !== 'hidden' && (
-            <button
-              type="button"
-              onClick={() => setExpanded(!expanded)}
-              aria-expanded={expanded}
-              className="text-zinc-400 hover:text-white p-1 rounded hover:bg-white/[0.05] transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-              aria-label={expanded ? `Collapse details for ${venue.name}` : `Expand details for ${venue.name}`}
-            >
+            <span className="text-zinc-400 p-1 shrink-0" aria-hidden="true">
               {expanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-            </button>
-          )}
-        </div>
+            </span>
+          </button>
+        )}
 
         {/* Compact secondary arbitrage callout when a competing program beats the filtered program */}
         {higherOverallStack && freshness !== 'hidden' && (
@@ -237,10 +263,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onShowDetails(venue)}
-                aria-label={`All programs for ${venue.name}`}
+                aria-label={`${detailsButtonLabel} for ${venue.name}`}
                 className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                All programs
+                {detailsButtonLabel}
               </button>
             )}
           </div>
@@ -256,28 +282,49 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               </span>
             </div>
 
-            {capWarnings.map((w, idx) => (
-              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
-                {w.detail}
-              </p>
-            ))}
-            {conflictWarningSummary && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Conflict Warning: </span>
-                {conflictWarningSummary}
-              </p>
-            )}
-            {seatedBookingConflict && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Booking Warning: </span>
-                {seatedBookingConflict.detail}
-              </p>
-            )}
+            <RewardAlertDetails details={alerts.details} variant="card" />
 
             <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
               {mechanic.desc}
             </p>
+
+            {breakdown.length > 0 && (
+              <div className="rounded-lg bg-slate-900/70 border border-slate-800/90 px-2.5 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span>Stack math</span>
+                  {expandedMarginSummary && (
+                    <span className="normal-case font-medium text-sky-300 tabular-nums">
+                      {expandedMarginSummary}
+                    </span>
+                  )}
+                </div>
+                <ul className="space-y-1">
+                  {breakdown.map((layer, idx) => (
+                    <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <span className="text-zinc-300 min-w-0 wrap-break-word">
+                        <span className="font-medium text-slate-100">{layer.label}</span>
+                        <span className="text-zinc-400"> · {layer.formula}</span>
+                      </span>
+                      <span className="font-mono text-emerald-300 shrink-0 tabular-nums">
+                        +{formatPercent(layer.percentValue)}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-semibold">
+                  <span className="text-slate-300">Total estimated return</span>
+                  <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
+                </div>
+                <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                  {stack.primaryPlatform === 'inKind'
+                    ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                    : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                      ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                      : ''}
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1">
               {stack.details
@@ -299,10 +346,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => onShowDetails(venue)}
-                  aria-label={`All programs for ${venue.name}`}
+                  aria-label={`${detailsButtonLabel} for ${venue.name}`}
                   className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
-                  All programs
+                  {detailsButtonLabel}
                 </button>
               )}
             </div>
@@ -360,6 +407,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
                 {open ? 'Open Now' : 'Closed'}
               </span>
+              {onShowDetails && (
+                <button
+                  type="button"
+                  onClick={() => onShowDetails(venue)}
+                  aria-label={`View details for ${venue.name}`}
+                  className="inline-flex items-center gap-1 min-h-6 min-w-6 px-2 py-0.5 rounded-md border border-slate-700/80 bg-white/[0.03] text-slate-200 hover:text-emerald-300 hover:border-slate-500/80 hover:bg-white/[0.06] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <span>View details</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -418,7 +475,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           })()}
 
           {biltVisible && venue.bilt && (() => {
-            const isProxy = venue.bilt.verified === false;
+            const isProxy = !isVerifiedBilt(venue.bilt);
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard

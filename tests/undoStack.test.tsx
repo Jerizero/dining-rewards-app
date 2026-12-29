@@ -99,7 +99,7 @@ describe('App LIFO undo stack and storage fallback', () => {
     await act(async () => root.unmount());
   });
 
-  it('removes a venue from the undo stack when unhidden via HiddenPlacesModal and clears toast on Unhide All', async () => {
+  it('removes a venue from the undo stack when unhidden via HiddenPlacesModal and offers undoable restore on Unhide All', async () => {
     const root = createRoot(container);
     await act(async () => root.render(<App />));
 
@@ -120,24 +120,42 @@ describe('App LIFO undo stack and storage fallback', () => {
     ) as HTMLButtonElement[];
     assert.equal(modalItems.length, 2, 'modal lists both hidden venues');
 
-    // Unhide the second venue individually -> toast should fall back to firstName.
+    // Unhide the second venue individually -> toast switches to single-unhide restore entry.
     const secondRowUnhide = modalItems.find((b) =>
       b.parentElement?.textContent?.includes(secondName)
     )!;
     await act(async () => secondRowUnhide.click());
     assert.ok(
-      container.textContent?.includes(`Hidden "${firstName}"`),
-      'toast falls back to first venue after unhiding second in modal'
+      container.textContent?.includes(`Restored "${secondName}"`),
+      'toast shows single-unhide restore message after unhiding second in modal'
     );
 
-    // Click Unhide All Places -> clears undo toast and hidden count.
+    // Click Unhide All Places -> closes modal, clears hidden count, and shows undoable restore toast.
     const restoreAllBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
       (b) => b.textContent?.includes('Unhide All Places')
     )!;
     await act(async () => restoreAllBtn.click());
 
+    assert.equal(container.querySelector('[role="dialog"]'), null, 'modal closes on Unhide All Places');
     assert.equal(getHiddenTrigger(), null, 'header trigger unmounted');
-    assert.equal(getUndoButton(), null, 'undo toast cleared on restore all');
+    assert.ok(
+      container.textContent?.includes('Restored 1 hidden place'),
+      'undo toast announces bulk restore count'
+    );
+    assert.ok(getUndoButton(), 'undo toast renders Undo button after Unhide All Places');
+
+    // Clicking Undo restores the prior hidden venue to React state and localStorage, revealing prior single-unhide entry.
+    await act(async () => getUndoButton()!.click());
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.ok(
+      container.textContent?.includes(`Restored "${secondName}"`),
+      'toast reveals prior single-unhide restore entry after undoing bulk restore'
+    );
+
+    // Clicking Undo again re-hides the individually unhidden venue and dismisses the toast.
+    await act(async () => getUndoButton()!.click());
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
+    assert.equal(getUndoButton(), null, 'toast dismisses after undoing all restore entries');
 
     await act(async () => root.unmount());
   });
@@ -287,6 +305,272 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit with malformed JSON');
     assert.equal(getHiddenTrigger(), null, 'malformed JSON falls back to 0 hidden venues');
     assert.ok(getHideButtons().length > 0, 'venue cards render normally with malformed JSON');
+
+    await act(async () => root.unmount());
+  });
+
+  it('hides the header badge and prunes localStorage when stored hidden IDs are all orphaned', async () => {
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify(['removed-venue-1', 'removed-venue-2'])
+    );
+
+    const phases: string[] = [];
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
+        <React.Profiler id="App" onRender={(_id, phase) => { phases.push(phase); }}>
+          <App />
+        </React.Profiler>
+      )
+    );
+
+    assert.deepEqual(phases, ['mount'], 'App should mount in a single commit when pruning orphaned IDs');
+    assert.equal(getHiddenTrigger(), null, 'header badge should be hidden when all stored IDs are orphaned');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([]),
+      'orphaned IDs should be pruned from localStorage'
+    );
+
+    await act(async () => root.unmount());
+  });
+
+  it('reconciles duplicate and orphaned stored hidden IDs and clears cleanly after unhiding', async () => {
+    const validVenue = VENUES[0];
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify([validVenue.id, 'removed-venue-1', validVenue.id])
+    );
+
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    // Header badge reflects only the single unique valid hidden venue.
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([validVenue.id])
+    );
+
+    // Open HiddenPlacesModal and verify modal count matches header badge.
+    await act(async () => getHiddenTrigger()!.click());
+    const unhideButtons = Array.from(container.querySelectorAll('[role="dialog"] button')).filter(
+      (b) => b.textContent?.trim() === 'Unhide'
+    ) as HTMLButtonElement[];
+    assert.equal(unhideButtons.length, 1, 'modal lists the single valid hidden venue');
+
+    // Unhide the valid venue -> header badge disappears cleanly.
+    await act(async () => unhideButtons[0].click());
+    assert.equal(getHiddenTrigger(), null, 'header badge disappears after unhiding the only valid venue');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([])
+    );
+
+    await act(async () => root.unmount());
+  });
+
+  it('keeps header badge aligned with modal list on cross-tab storage event with orphaned and duplicate IDs', async () => {
+    const validVenue = VENUES[0];
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    assert.equal(getHiddenTrigger(), null);
+
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify(['stale-tab-orphan', validVenue.id, validVenue.id])
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+      );
+    });
+
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([validVenue.id])
+    );
+
+    await act(async () => root.unmount());
+  });
+
+  it('directly unhides only matching hidden venues from EmptyStateRecovery with undoable toast and pins matches in HiddenPlacesModal', async () => {
+    const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
+    const otherHiddenVenue = VENUES.find((v) => v.id !== uniqueVenue.id && v.name !== uniqueVenue.name)!;
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify([otherHiddenVenue.id, uniqueVenue.id])
+    );
+
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    const searchInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search spot, dish, or neighborhood"]'
+    )!;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(searchInput, uniqueVenue.name);
+      searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+
+    // EmptyStateRecovery shows singular grammar + direct unhide + review in hidden places.
+    assert.ok(
+      container.textContent?.includes(`1 spot matching`),
+      'singular hidden match diagnostic renders'
+    );
+    const reviewBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find(
+      (b) => b.textContent?.trim() === 'Review in Hidden Places'
+    )!;
+    assert.ok(reviewBtn, 'Review in Hidden Places button renders');
+
+    // Open HiddenPlacesModal from EmptyStateRecovery -> matching venue is pinned first and badged.
+    await act(async () => reviewBtn.click());
+    const dialog = container.querySelector('[role="dialog"]')!;
+    assert.ok(dialog, 'HiddenPlacesModal opens');
+    assert.ok(dialog.textContent?.includes('Matches current filters'), 'shows Matches current filters section');
+    const pinnedRows = dialog.querySelectorAll('li[data-matching-filter="true"]');
+    assert.equal(pinnedRows.length, 1, 'pins exactly the matching hidden venue');
+    assert.ok(pinnedRows[0].textContent?.includes(uniqueVenue.name), 'pinned row is the matching venue');
+    const allRows = dialog.querySelectorAll('li');
+    assert.ok(allRows[0].textContent?.includes(uniqueVenue.name), 'matching venue is ordered first');
+
+    // Close modal, then open from Header -> standard list with no filter banner.
+    const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close hidden places dialog"]')!;
+    await act(async () => closeBtn.click());
+    await act(async () => getHiddenTrigger()!.click());
+    const headerDialog = container.querySelector('[role="dialog"]')!;
+    assert.equal(
+      headerDialog.textContent?.includes('Matches current filters'),
+      false,
+      'header-opened HiddenPlacesModal shows standard list with no filter banner'
+    );
+    await act(async () =>
+      headerDialog.querySelector<HTMLButtonElement>('button[aria-label="Close hidden places dialog"]')!.click()
+    );
+
+    // Click Unhide 1 matching spot -> unhides ONLY uniqueVenue, leaves otherHiddenVenue hidden, shows UndoToast.
+    const unhideMatchBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find(
+      (b) => b.textContent?.trim() === 'Unhide 1 matching spot'
+    )!;
+    assert.ok(unhideMatchBtn, 'Unhide 1 matching spot button renders');
+    await act(async () => unhideMatchBtn.click());
+
+    assert.equal(
+      globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1'),
+      JSON.stringify([otherHiddenVenue.id]),
+      'only the matching hidden ID is removed from localStorage'
+    );
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.ok(container.textContent?.includes('Restored 1 hidden place'), 'UndoToast announces restore');
+
+    // Click Undo -> re-hides exact restored ID and returns to empty state.
+    await act(async () => getUndoButton()!.click());
+    assert.deepEqual(
+      JSON.parse(globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1') ?? '[]'),
+      [otherHiddenVenue.id, uniqueVenue.id],
+      'Undo re-hides the exact matching venue ID'
+    );
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
+
+    await act(async () => root.unmount());
+  });
+
+  it('restores full prior hidden list on Undo after Unhide All Places and reconciles undoStack on cross-tab storage events', async () => {
+    const initialHidden = [VENUES[0].id, VENUES[1].id, VENUES[2].id];
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify(initialHidden)
+    );
+
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    await act(async () => getHiddenTrigger()!.click());
+    const restoreAllBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+      (b) => b.textContent?.includes('Unhide All Places')
+    )!;
+    await act(async () => restoreAllBtn.click());
+
+    assert.ok(container.textContent?.includes('Restored 3 hidden places'), 'toast shows bulk restore count');
+    assert.equal(getHiddenTrigger(), null, 'all venues restored');
+
+    // Cross-tab storage event updates hidden venues -> stale batch-unhide entry is dropped.
+    globalThis.localStorage.setItem(
+      'dining_arbitrage_hidden_venues_v1',
+      JSON.stringify([VENUES[4].id])
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new window.StorageEvent('storage', { key: 'dining_arbitrage_hidden_venues_v1' })
+      );
+    });
+    assert.equal(getUndoButton(), null, 'stale batch-unhide undo toast is cleared on cross-tab storage event');
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+
+    // Now test Unhide All Places followed by Undo restoring all prior hidden IDs.
+    await act(async () => getHiddenTrigger()!.click());
+    const restoreAllBtn2 = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+      (b) => b.textContent?.includes('Unhide All Places')
+    )!;
+    await act(async () => restoreAllBtn2.click());
+    assert.ok(getUndoButton(), 'Undo button renders after Unhide All Places');
+    await act(async () => getUndoButton()!.click());
+    assert.deepEqual(
+      JSON.parse(globalThis.localStorage.getItem('dining_arbitrage_hidden_venues_v1') ?? '[]'),
+      [VENUES[4].id],
+      'Undo restores prior hidden list to localStorage'
+    );
+
+    await act(async () => root.unmount());
+  });
+
+  it('pushes unhide-single restore entry, re-hides on Undo, and auto-closes HiddenPlacesModal when unhiding the final hidden spot', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
+
+    const firstBtn = getHideButtons()[0];
+    const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
+    await act(async () => firstBtn.click());
+
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+
+    // Open HiddenPlacesModal and unhide the only hidden spot.
+    await act(async () => getHiddenTrigger()!.click());
+    const unhideBtn = container.querySelector<HTMLButtonElement>(
+      `[role="dialog"] button[aria-label="Unhide ${firstName}"]`
+    )!;
+    assert.ok(unhideBtn, 'Unhide button renders inside HiddenPlacesModal');
+    await act(async () => unhideBtn.click());
+
+    assert.equal(
+      container.querySelector('[role="dialog"]'),
+      null,
+      'HiddenPlacesModal auto-closes when unhiding the final hidden spot'
+    );
+    assert.equal(getHiddenTrigger(), null, 'header hidden trigger unmounts');
+    assert.ok(
+      container.textContent?.includes(`Restored "${firstName}"`),
+      'UndoToast displays Restored "<name>" for single unhide'
+    );
+    assert.ok(
+      container.querySelector('svg.text-emerald-400'),
+      'UndoToast renders emerald restore variant icon for single unhide'
+    );
+    assert.ok(getUndoButton(), 'Undo button renders for single unhide');
+
+    // Clicking Undo re-hides the spot and announces Re-hid "<name>".
+    await act(async () => getUndoButton()!.click());
+    assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
+    assert.equal(getUndoButton(), null, 'UndoToast dismisses after undoing single unhide');
+    const statusRegion = container.querySelector(
+      '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+    );
+    assert.equal(statusRegion?.textContent, `Re-hid "${firstName}"`);
 
     await act(async () => root.unmount());
   });
