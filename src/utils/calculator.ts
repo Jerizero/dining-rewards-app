@@ -1,5 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
+import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 
 export interface WalletContext {
@@ -169,9 +170,9 @@ export function getPointCpp(
   return 1.0;
 }
 
-export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean): number {
+export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean, at?: Date): number {
   const raw =
-    isRentDay && card.rentDayMultiplier
+    isRentDay && card.rentDayMultiplier && isBiltRentDayDoubleActive(at)
       ? Math.max(card.diningMultiplier, card.rentDayMultiplier)
       : card.diningMultiplier;
   return clampMultiplier(raw);
@@ -180,9 +181,10 @@ export function getEffectiveCardMultiplier(card: CardProfile, isRentDay: boolean
 export function getCardEffectivePercent(
   card: CardProfile,
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): number {
-  return getEffectiveCardMultiplier(card, isRentDay) * getPointCpp(card.pointType, valuations);
+  return getEffectiveCardMultiplier(card, isRentDay, at) * getPointCpp(card.pointType, valuations);
 }
 
 function isPointValuations(value: PointValuations | CalculateOptions | undefined): value is PointValuations {
@@ -211,8 +213,13 @@ export function isBiltPointsCard(card: CardProfile): boolean {
   return card.pointType === 'Bilt Points';
 }
 
-export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean): boolean {
-  return Boolean(isRentDay && card?.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier);
+export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean, at?: Date): boolean {
+  return Boolean(
+    isRentDay &&
+      isBiltRentDayDoubleActive(at) &&
+      card?.rentDayMultiplier &&
+      card.rentDayMultiplier > card.diningMultiplier
+  );
 }
 
 export function pickBestAmexMrCard(
@@ -383,6 +390,57 @@ export function isOpenNow(hours: OperatingHours[], date: Date = new Date()): boo
   return false;
 }
 
+const PLACEHOLDER_OPEN_HOURS = new Set([11, 11.5, 12]);
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+const DAY_NAMES: Record<number, string> = {
+  0: 'Sun',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+};
+const TEMPLATE_ECHO_RE = /\boffering signature .+ fare\.\s*Rated\s+\d/i;
+
+export function hasEstimatedHours(venue: Pick<Venue, 'hours' | 'hoursEstimated'>): boolean {
+  if (typeof venue.hoursEstimated === 'boolean') return venue.hoursEstimated;
+  if (!venue.hours || venue.hours.length !== 1) return false;
+  const schedule = venue.hours[0];
+  return (
+    Array.isArray(schedule.days) &&
+    new Set(schedule.days).size === 7 &&
+    PLACEHOLDER_OPEN_HOURS.has(schedule.openHour) &&
+    schedule.closeHour === 23
+  );
+}
+
+function formatDayRanges(days: number[]): string {
+  const present = new Set(days);
+  const ordered = DAY_ORDER.filter((d) => present.has(d));
+  if (ordered.length === 0) return '';
+  if (ordered.length === 7) return 'Daily';
+
+  const ranges: string[] = [];
+  let start = 0;
+  while (start < ordered.length) {
+    let end = start;
+    while (
+      end + 1 < ordered.length &&
+      DAY_ORDER.indexOf(ordered[end + 1]) === DAY_ORDER.indexOf(ordered[end]) + 1
+    ) {
+      end += 1;
+    }
+    ranges.push(
+      start === end
+        ? DAY_NAMES[ordered[start]]
+        : `${DAY_NAMES[ordered[start]]}–${DAY_NAMES[ordered[end]]}`
+    );
+    start = end + 1;
+  }
+  return ranges.join(', ');
+}
+
 export function formatHours(hours: OperatingHours[]): string {
   if (!hours || hours.length === 0) return 'Hours variable';
   const first = hours[0];
@@ -395,6 +453,61 @@ export function formatHours(hours: OperatingHours[]): string {
     return `${displayHour}:${min < 10 ? '0' : ''}${min} ${period}`;
   };
   return `${fmt(first.openHour)} to ${fmt(first.closeHour)}`;
+}
+
+export function formatSchedule(hours: OperatingHours[]): string {
+  if (!hours || hours.length === 0) return 'Hours variable';
+  return hours
+    .map((schedule) => {
+      const timeRange = formatHours([schedule]);
+      const dayLabel = formatDayRanges(schedule.days || []);
+      return !dayLabel || (dayLabel === 'Daily' && hours.length === 1) ? timeRange : `${dayLabel} ${timeRange}`;
+    })
+    .join(' · ');
+}
+
+export function isTemplateEcho(description?: string): boolean {
+  return TEMPLATE_ECHO_RE.test(description || '');
+}
+
+export function sanitizeVenueDescription(description?: string): string {
+  let text = (description || '').trim();
+  if (!text || isTemplateEcho(text)) return '';
+
+  // Strip unmatched leading double or curly opening quotes
+  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
+    text = text.slice(1).trimStart();
+  }
+  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
+    text = text.slice(1).trimStart();
+  }
+
+  // Collapse four or more trailing dots (e.g. "Kitchen....") to a single period
+  if (/\.{4,}$/.test(text)) {
+    text = text.replace(/\.{4,}$/, '.');
+  } else if (text.endsWith('...')) {
+    const body = text.slice(0, -3);
+    const trimmedBody = body.trimEnd();
+    if (/[.!?]["”']?$/.test(trimmedBody)) {
+      text = trimmedBody;
+    } else if (body.length >= 145) {
+      // Hard 150-char slice: drop trailing partial word if slice did not end on whitespace
+      let clean = /\S$/.test(body) && /\s/.test(body) ? body.replace(/\s+\S+$/, '') : body;
+      clean = clean.replace(/[\s,;:–—\-("“']+$/, '');
+      text = /[.!?]["”']?$/.test(clean) ? clean : `${clean}...`;
+    } else {
+      text = `${trimmedBody}...`;
+    }
+  }
+
+  // Strip any remaining unmatched leading quote exposed after truncation cleanup
+  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
+    text = text.slice(1).trimStart();
+  }
+  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
+    text = text.slice(1).trimStart();
+  }
+  return text;
 }
 
 export function calculateDistance(
@@ -451,12 +564,13 @@ const PLATFORM_TIE_BREAK_ORDER: Record<Recommendation['primaryPlatform'], number
 export function pickBestDiningCard(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): EvaluatedCard | null {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards = activeCards.map((card) => {
-    const multiplier = getEffectiveCardMultiplier(card, isRentDay);
-    const isRentDayCapped = isRentDayBoosted(card, isRentDay);
+    const multiplier = getEffectiveCardMultiplier(card, isRentDay, at);
+    const isRentDayCapped = isRentDayBoosted(card, isRentDay, at);
     const isBiltRentDay = isBiltPointsCard(card) && isRentDayCapped;
     const exactPct = multiplier * getPointCpp(card.pointType, valuations);
     const pct = roundPercent(exactPct);
@@ -483,13 +597,14 @@ export function pickBestDiningCard(
 export function prepareWalletContext(
   cards: CardProfile[],
   isRentDay: boolean,
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): WalletContext {
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
-  const effectiveRentDay = isRentDay && hasRentDayCard;
+  const effectiveRentDay = isRentDay && hasRentDayCard && isBiltRentDayDoubleActive(at);
 
-  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations);
+  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, at);
   const bestCard = bestCardEntry?.card;
 
   const bestAmexEntry = pickBestAmexMrCard(activeCards);
@@ -497,7 +612,7 @@ export function prepareWalletContext(
   const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
-  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay);
+  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay, at);
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
@@ -538,7 +653,8 @@ export function calculateRankedStacks(
   const { valuations, options } = resolveCalculateArgs(valuationsOrOptions, maybeOptions);
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
-  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations);
+  const walletNow = options?.now ?? ruleClock();
+  const wallet = options?.walletContext ?? prepareWalletContext(cards, isRentDay, valuations, walletNow);
   const {
     bestCard,
     bestCardMult,
