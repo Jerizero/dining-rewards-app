@@ -1,4 +1,4 @@
-import React, { RefObject, useCallback, useEffect, useRef } from 'react';
+import React, { RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { Eye, EyeOff, RotateCcw, X } from 'lucide-react';
 import { restoreFocusWithFallback } from '../utils/focusRestoration';
 
@@ -73,6 +73,14 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     restoreFocusBeforeDismiss();
     onDismissRef.current();
   }, [clearTimer, restoreFocusBeforeDismiss]);
+
+  useLayoutEffect(() => {
+    return () => {
+      if (!hasDismissedRef.current) {
+        restoreFocusBeforeDismiss();
+      }
+    };
+  }, [restoreFocusBeforeDismiss]);
 
   const startTimer = useCallback(() => {
     if (

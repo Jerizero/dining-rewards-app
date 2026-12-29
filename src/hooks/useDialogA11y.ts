@@ -76,6 +76,7 @@ export function useDialogA11y({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
         e.preventDefault();
         onCloseRef.current();
         return;
