@@ -402,7 +402,7 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
     );
     const outPath = path.join(tmpDir, 'venues.json');
     execFileSync(process.execPath, [path.resolve(process.cwd(), 'scripts/generate_full_catalog.cjs')], {
-      env: { ...process.env, DINING_RAW_DIR: tmpDir, DINING_OUTPUT_PATH: outPath },
+      env: { ...process.env, DINING_RAW_DIR: tmpDir, DINING_OUTPUT_PATH: outPath, DINING_PREVIOUS_PATH: path.resolve(process.cwd(), 'tests/fixtures/catalog-sample.json') },
       stdio: 'pipe',
     });
     const generated = JSON.parse(fs.readFileSync(outPath, 'utf8')) as Venue[];
