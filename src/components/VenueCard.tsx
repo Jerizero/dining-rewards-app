@@ -32,7 +32,7 @@ import {
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueCardProps {
@@ -84,7 +84,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       blackbird: blackbirdVisible,
       resyRewards: resyVisible,
     },
-  } = evaluateVenueFreshness(venue, asOf, now);
+  } = evaluateVenueFreshness(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
   const stack =
     precomputedStack ??
     calculateBestStack(venue, userCards, isRentDay, {
@@ -264,7 +264,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 {stack.directive}
               </span>
               {stackEquation && (
-                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug break-words">
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums leading-snug wrap-break-word">
                   {stackEquation}
                 </span>
               )}
@@ -328,7 +328,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <ul className="space-y-1">
                   {breakdown.map((layer, idx) => (
                     <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                      <span className="text-zinc-300 min-w-0 break-words">
+                      <span className="text-zinc-300 min-w-0 wrap-break-word">
                         <span className="font-medium text-slate-100">{layer.label}</span>
                         <span className="text-zinc-400"> · {layer.formula}</span>
                       </span>
