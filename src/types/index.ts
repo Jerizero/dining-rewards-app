@@ -113,6 +113,7 @@ export interface Venue {
   address: string;
   lat: number;
   lng: number;
+  coordinatesApproximate?: boolean;
   cuisine: CuisineType;
   priceRange: '$' | '$$' | '$$$' | '$$$$';
   description: string;
@@ -144,7 +145,7 @@ export interface CardProfile {
 }
 
 export interface RecommendationWarning {
-  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms';
+  code: 'rent-day-cap' | 'offer-cap' | 'stale-terms' | 'unverified-proxy';
   label: string;
   detail: string;
 }
@@ -156,6 +157,13 @@ export interface ProgramConflict {
   detail: string;
 }
 
+export interface StackBreakdownLayer {
+  label: string;
+  formula: string;
+  percentValue: number;
+  kind: 'program' | 'card' | 'bonus';
+}
+
 export interface Recommendation {
   primaryPlatform: 'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards' | 'Direct Card';
   headline: string;
@@ -163,7 +171,12 @@ export interface Recommendation {
   effectiveValue: string;
   rawPercentValue: number; // For sorting by highest yield
   recommendedCard: string;
+  recommendedCardId?: string;
   details: string[];
+  breakdown: StackBreakdownLayer[];
+  marginVsNextPct?: number;
+  runnerUpPlatform?: Recommendation['primaryPlatform'];
+  isExactTie?: boolean;
   warnings: RecommendationWarning[];
   conflicts: ProgramConflict[];
   freshness?: 'fresh' | 'muted' | 'hidden';
