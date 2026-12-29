@@ -125,16 +125,16 @@ else
   record_fail "GET /sw.js -> expected HTTP 200 with Cache-Control no-cache/no-store, got HTTP $s2 (Cache-Control: ${cc2:-<missing>}; $(format_failure_detail "$b2" "$e2"))"
 fi
 
-# 3. GET /api/feedback -> HTTP 405 + application/json
+# 3. GET /api/feedback -> HTTP 200 + configured:true (503 means the Linear key is missing, so reports are lost)
 h3="$TMP_DIR/h3.txt"
 b3="$TMP_DIR/b3.txt"
 e3="$TMP_DIR/e3.txt"
 s3="$(run_request GET "/api/feedback" "" "$h3" "$b3" "$e3")"
 ct3="$(get_header_value "$h3" "content-type" | tr '[:upper:]' '[:lower:]')"
-if [ "$s3" = "405" ] && printf '%s' "$ct3" | grep -q 'application/json' && is_valid_json_error "$b3"; then
+if [ "$s3" = "200" ] && printf '%s' "$ct3" | grep -q 'application/json' && grep -q '"configured":true' "$b3"; then
   record_pass "GET /api/feedback -> HTTP $s3 ($ct3)"
 else
-  record_fail "GET /api/feedback -> expected HTTP 405 JSON, got HTTP $s3 (${ct3:-<missing>}): $(format_failure_detail "$b3" "$e3")"
+  record_fail "GET /api/feedback -> expected HTTP 200 JSON with configured:true, got HTTP $s3 (${ct3:-<missing>}): $(format_failure_detail "$b3" "$e3")"
 fi
 
 # 4. POST /api/feedback with {} -> HTTP 400 + application/json (validation without calling Linear)

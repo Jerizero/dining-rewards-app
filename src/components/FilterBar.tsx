@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, AlertTriangle } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { REFERENCE_CHECK_DOLLARS, getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -22,6 +22,8 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   checkDollars?: number;
   onCheckDollarsChange?: (amount: number) => void;
+  includeUnverifiedBilt?: boolean;
+  onToggleIncludeUnverifiedBilt?: () => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
 }
@@ -42,6 +44,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   checkDollars = REFERENCE_CHECK_DOLLARS,
   onCheckDollarsChange,
+  includeUnverifiedBilt = false,
+  onToggleIncludeUnverifiedBilt,
   locationLoading = false,
   onResetFilters,
 }) => {
@@ -92,6 +96,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
     onCheckDollarsChange?.(REFERENCE_CHECK_DOLLARS);
+    if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
+      onToggleIncludeUnverifiedBilt();
+    }
   };
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -100,7 +107,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     openNowOnly ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward' ||
-    checkDollars !== REFERENCE_CHECK_DOLLARS;
+    checkDollars !== REFERENCE_CHECK_DOLLARS ||
+    includeUnverifiedBilt;
 
   const selectBase =
     'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
@@ -231,6 +239,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
+
+          {onToggleIncludeUnverifiedBilt && (
+            <button
+              type="button"
+              aria-pressed={includeUnverifiedBilt}
+              onClick={onToggleIncludeUnverifiedBilt}
+              className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 px-2.5 py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                includeUnverifiedBilt
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+              title="Include unverified Rewards Network proxy listings in Bilt stack rankings"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Include unverified Bilt</span>
+            </button>
+          )}
 
           {hasActiveFilters && (
             <button
