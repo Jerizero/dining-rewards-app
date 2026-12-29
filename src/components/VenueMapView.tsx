@@ -332,11 +332,12 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     markUserMoved();
     if (userLocation) {
       setView({ center: { lat: userLocation.lat, lng: userLocation.lng }, zoom: 14 });
-    } else if (filtersActive && displayedVenues.length > 0) {
-      setView(fitVenuesView(displayedVenues, size.width, size.height) ?? { center: NYC_CENTER, zoom: DEFAULT_ZOOM });
+    } else if (filtersActive && venues.length > 0) {
+      setView(fitVenuesView(venues, size.width, size.height) ?? { center: NYC_CENTER, zoom: DEFAULT_ZOOM });
     } else {
       setView({ center: NYC_CENTER, zoom: DEFAULT_ZOOM });
     }
+    setAreaBounds(null);
     setShowSearchArea(false);
   };
 

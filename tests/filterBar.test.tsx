@@ -595,4 +595,83 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       container.remove();
     }
   });
+
+  it('clears areaBounds when recentering to userLocation so venues there render and the in-area pill clears', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const reportedCounts: Array<number | null> = [];
+    const midtownVenue = makeMapVenueItem('midtown-1', 'Midtown Spot', 40.758, -73.9855, 24);
+    const brooklynVenue = makeMapVenueItem('bk-1', 'Brooklyn Spot', 40.6782, -73.9442, 21);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[midtownVenue, brooklynVenue]}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={{ lat: 40.6782, lng: -73.9442 }}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="midtown-bk"
+            onAreaCountChange={(count) => reportedCounts.push(count)}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      // Zoom in and pan north to Midtown so Midtown Spot is in view and Brooklyn Spot is outside
+      const zoomInBtn = container.querySelector('button[aria-label="Zoom in"]')!;
+      const canvas = container.querySelector('[role="region"]')!;
+      await act(async () => {
+        zoomInBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      });
+
+      const searchAreaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Search this area')
+      );
+      assert.ok(searchAreaBtn, 'Search this area appears after zooming and panning');
+      await act(async () => {
+        searchAreaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(
+        Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('in area')),
+        'in-area pill appears after searching Midtown area'
+      );
+      assert.equal(reportedCounts[reportedCounts.length - 1], 1, 'area filter clips to Midtown venue');
+
+      // Tap Recenter -> jumps to Brooklyn userLocation and clears Midtown areaBounds
+      const recenterBtn = container.querySelector('button[aria-label="Recenter map"]')!;
+      assert.ok(recenterBtn, 'Recenter map button exists');
+      await act(async () => {
+        recenterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(reportedCounts[reportedCounts.length - 1], null, 'recenter clears areaBounds and resets reported area count');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('in area')),
+        undefined,
+        'in-area pill is dismissed on recenter'
+      );
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'Search this area remains hidden on recenter'
+      );
+      const brooklynPin = container.querySelector('button[aria-label="Brooklyn Spot, 21% back"]');
+      assert.ok(brooklynPin, 'Brooklyn venue pin is visible after recentering to Brooklyn');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
