@@ -126,35 +126,36 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
     setDraft(createInitialLiveOfferDraft({ venue: initialVenue, query: initialQuery }));
   };
 
+  type OfferNumericField =
+    | 'biltMultiplier'
+    | 'seatedPercentage'
+    | 'inKindPercentage'
+    | 'blackbirdFlyEarn'
+    | 'resyBonusMultiplier';
+
   const handleOfferChange = (
-    field:
-      | 'biltMultiplier'
-      | 'seatedPercentage'
-      | 'inKindPercentage'
-      | 'blackbirdFlyEarn'
-      | 'resyBonusMultiplier',
-    raw: string,
+    field: OfferNumericField,
+    e: React.ChangeEvent<HTMLInputElement>,
     max: number
   ) => {
-    const clamped = clampOfferInputValue(raw, max);
-    setDraft((prev) => ({ ...prev, [field]: clamped }));
+    const clamped = clampOfferInputValue(e.target.value, max);
+    if (e.target.value !== clamped) {
+      e.target.value = clamped;
+    }
+    setDraft((prev) => (prev[field] === clamped ? prev : { ...prev, [field]: clamped }));
   };
 
   const handleOfferBlur = (
-    field:
-      | 'biltMultiplier'
-      | 'seatedPercentage'
-      | 'inKindPercentage'
-      | 'blackbirdFlyEarn'
-      | 'resyBonusMultiplier',
+    field: OfferNumericField,
+    e: React.FocusEvent<HTMLInputElement>,
     max: number
   ) => {
-    setDraft((prev) => {
-      const clamped = clampOfferInputValue(prev[field], max);
-      if (!clamped) return prev[field] === '' ? prev : { ...prev, [field]: '' };
-      const normalized = String(Number(clamped.trim()));
-      return prev[field] === normalized ? prev : { ...prev, [field]: normalized };
-    });
+    const clamped = clampOfferInputValue(e.target.value, max);
+    const normalized = clamped ? String(Number(clamped.trim())) : '';
+    if (e.target.value !== normalized) {
+      e.target.value = normalized;
+    }
+    setDraft((prev) => (prev[field] === normalized ? prev : { ...prev, [field]: normalized }));
   };
 
   return (
@@ -273,9 +274,9 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       placeholder="—"
                       value={draft.biltMultiplier}
                       onChange={(e) =>
-                        handleOfferChange('biltMultiplier', e.target.value, MAX_MULTIPLIER_OFFER)
+                        handleOfferChange('biltMultiplier', e, MAX_MULTIPLIER_OFFER)
                       }
-                      onBlur={() => handleOfferBlur('biltMultiplier', MAX_MULTIPLIER_OFFER)}
+                      onBlur={(e) => handleOfferBlur('biltMultiplier', e, MAX_MULTIPLIER_OFFER)}
                       className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">x pts</span>
@@ -322,13 +323,9 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                         placeholder="—"
                         value={draft.seatedPercentage}
                         onChange={(e) =>
-                          handleOfferChange(
-                            'seatedPercentage',
-                            e.target.value,
-                            MAX_PERCENTAGE_OFFER
-                          )
+                          handleOfferChange('seatedPercentage', e, MAX_PERCENTAGE_OFFER)
                         }
-                        onBlur={() => handleOfferBlur('seatedPercentage', MAX_PERCENTAGE_OFFER)}
+                        onBlur={(e) => handleOfferBlur('seatedPercentage', e, MAX_PERCENTAGE_OFFER)}
                         className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                       />
                       <span className="ml-1.5 font-mono text-[11px] text-zinc-400">% back</span>
@@ -398,9 +395,9 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       placeholder="—"
                       value={draft.inKindPercentage}
                       onChange={(e) =>
-                        handleOfferChange('inKindPercentage', e.target.value, MAX_PERCENTAGE_OFFER)
+                        handleOfferChange('inKindPercentage', e, MAX_PERCENTAGE_OFFER)
                       }
-                      onBlur={() => handleOfferBlur('inKindPercentage', MAX_PERCENTAGE_OFFER)}
+                      onBlur={(e) => handleOfferBlur('inKindPercentage', e, MAX_PERCENTAGE_OFFER)}
                       className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">% back</span>
@@ -446,9 +443,9 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       placeholder="—"
                       value={draft.blackbirdFlyEarn}
                       onChange={(e) =>
-                        handleOfferChange('blackbirdFlyEarn', e.target.value, MAX_BLACKBIRD_FLY)
+                        handleOfferChange('blackbirdFlyEarn', e, MAX_BLACKBIRD_FLY)
                       }
-                      onBlur={() => handleOfferBlur('blackbirdFlyEarn', MAX_BLACKBIRD_FLY)}
+                      onBlur={(e) => handleOfferBlur('blackbirdFlyEarn', e, MAX_BLACKBIRD_FLY)}
                       className="w-14 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">$FLY</span>
@@ -501,13 +498,11 @@ export const QuickStackCheckModal: React.FC<QuickStackCheckModalProps> = ({
                       placeholder="—"
                       value={draft.resyBonusMultiplier}
                       onChange={(e) =>
-                        handleOfferChange(
-                          'resyBonusMultiplier',
-                          e.target.value,
-                          MAX_MULTIPLIER_OFFER
-                        )
+                        handleOfferChange('resyBonusMultiplier', e, MAX_MULTIPLIER_OFFER)
                       }
-                      onBlur={() => handleOfferBlur('resyBonusMultiplier', MAX_MULTIPLIER_OFFER)}
+                      onBlur={(e) =>
+                        handleOfferBlur('resyBonusMultiplier', e, MAX_MULTIPLIER_OFFER)
+                      }
                       className="w-11 bg-transparent border-0 p-0 text-right font-mono text-sm text-white placeholder:text-zinc-500 tabular-nums focus:outline-none disabled:text-zinc-500 disabled:cursor-not-allowed"
                     />
                     <span className="ml-1.5 font-mono text-[11px] text-zinc-400">x MR</span>

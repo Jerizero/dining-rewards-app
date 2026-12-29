@@ -418,4 +418,92 @@ describe('QuickStackCheckModal', () => {
       container.remove();
     }
   });
+
+  it('keeps DOM input synced to max when typing extra digits at the ceiling (e.g. 100 -> 1000)', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <QuickStackCheckModal
+            isOpen
+            onClose={() => {}}
+            userCards={USER_CARDS}
+            isRentDay={false}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            initialQuery="Atomix"
+            asOf="2026-12-26"
+            now={fixedNow}
+          />
+        )
+      );
+
+      const dialog = container.querySelector('[role="dialog"]')!;
+      const seatedToggle = container.querySelector<HTMLInputElement>('#quick-stack-seated-toggle')!;
+      const seatedInput = container.querySelector<HTMLInputElement>('#quick-stack-seated-value')!;
+      const biltToggle = container.querySelector<HTMLInputElement>('#quick-stack-bilt-toggle')!;
+      const biltInput = container.querySelector<HTMLInputElement>('#quick-stack-bilt-value')!;
+
+      await act(async () => {
+        seatedToggle.click();
+      });
+
+      // Set Seated to its max (100), then type another digit ('1000') and again ('1005')
+      await act(async () => {
+        setInputValue(seatedInput, '100');
+      });
+      assert.equal(seatedInput.value, '100');
+
+      await act(async () => {
+        setInputValue(seatedInput, '1000');
+      });
+      assert.equal(
+        seatedInput.value,
+        '100',
+        'typing an extra digit when Seated is already 100 forces DOM value back to 100'
+      );
+      assert.ok(
+        dialog.textContent?.includes('~85.6% back'),
+        'stack calculation stays at 100% Seated (~85.6% back)'
+      );
+
+      await act(async () => {
+        setInputValue(seatedInput, '1005');
+      });
+      assert.equal(
+        seatedInput.value,
+        '100',
+        'repeated over-max input after clamping still keeps DOM value at 100'
+      );
+
+      // Subsequent normal edit (e.g. backspacing to 10) still updates state & DOM cleanly
+      await act(async () => {
+        setInputValue(seatedInput, '10');
+      });
+      assert.equal(seatedInput.value, '10', 'subsequent valid edit updates input after clamping');
+
+      // Same ceiling check for multiplier input (Bilt max = 25)
+      await act(async () => {
+        biltToggle.click();
+      });
+      await act(async () => {
+        setInputValue(biltInput, '25');
+      });
+      assert.equal(biltInput.value, '25');
+
+      await act(async () => {
+        setInputValue(biltInput, '250');
+      });
+      assert.equal(
+        biltInput.value,
+        '25',
+        'typing an extra digit when Bilt is already 25 forces DOM value back to 25'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
