@@ -21,8 +21,8 @@ import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
-  buildVenueSearchText,
   compareVenuesForSortMode,
+  createVenueSearchIndex,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
@@ -65,9 +65,7 @@ import { X } from 'lucide-react';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
-const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
-);
+const venueSearchIndex = createVenueSearchIndex();
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -148,7 +146,10 @@ export const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const undoStackRef = useRef(undoStack);
+  undoStackRef.current = undoStack;
   const undoActionIdRef = useRef(0);
+  const lastUndoneActionIdRef = useRef<number | null>(null);
   const {
     announcement: feedStatus,
     announce: announceFeedStatus,
@@ -208,6 +209,7 @@ export const App: React.FC = () => {
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
+    | { surface: 'venue-detail'; venue: Venue }
     | null
   >(null);
 
@@ -368,11 +370,22 @@ export const App: React.FC = () => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
         const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
-        const nextHiddenSet = new Set(nextHiddenIds);
+        const nextHiddenIdSet = new Set(nextHiddenIds);
         setHiddenIds(nextHiddenIds);
-        setUndoStack((prev) =>
-          prev.filter((entry) => entry.kind === 'hide' && nextHiddenSet.has(entry.id))
-        );
+        const currentUndoStack = undoStackRef.current;
+        const prevTop = currentUndoStack[currentUndoStack.length - 1];
+        const prunedTopOrEmptied =
+          prevTop !== undefined &&
+          (prevTop.kind !== 'hide' || !nextHiddenIdSet.has(prevTop.id));
+        setUndoStack((prev) => {
+          const next = prev.filter(
+            (entry) => entry.kind === 'hide' && nextHiddenIdSet.has(entry.id)
+          );
+          return next.length === prev.length ? prev : next;
+        });
+        if (prunedTopOrEmptied) {
+          clearFeedStatus();
+        }
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -409,7 +422,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage, resumeClosestLocation]);
+  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -684,6 +697,11 @@ export const App: React.FC = () => {
     setFeedbackTarget({ surface: 'venue-card', venue });
   }, []);
 
+  const handleFlagVenueFromDetail = useCallback((venue: Venue) => {
+    setDetailVenue(null);
+    setFeedbackTarget({ surface: 'venue-detail', venue });
+  }, []);
+
   const handleShowDetails = useCallback((venue: Venue) => {
     setDetailVenue(venue);
   }, []);
@@ -691,7 +709,18 @@ export const App: React.FC = () => {
   // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
-    if (!top) return;
+    if (!top || lastUndoneActionIdRef.current === top.actionId) return;
+    if (top.kind === 'hide' && !hiddenIdSet.has(top.id)) {
+      setUndoStack((prev) => {
+        const next = prev.filter(
+          (entry) => entry.kind !== 'hide' || hiddenIdSet.has(entry.id)
+        );
+        return next.length === prev.length ? prev : next;
+      });
+      clearFeedStatus();
+      return;
+    }
+    lastUndoneActionIdRef.current = top.actionId;
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
     if (top.kind === 'hide') {
       setHiddenIds((prev) => unhideVenue(top.id, prev));
@@ -825,13 +854,12 @@ export const App: React.FC = () => {
     }> = [];
 
     for (const venue of VENUES) {
-      const venueSearchText = hasSearchQuery ? (VENUE_SEARCH_TEXT.get(venue.id) ?? '') : '';
       if (
         !matchesVenueStaticFilters(
           venue,
           staticCriteria,
           searchTokens,
-          venueSearchText
+          venueSearchIndex
         )
       ) {
         continue;
@@ -851,7 +879,7 @@ export const App: React.FC = () => {
             venue,
             normalizedSearchQuery,
             searchTokens,
-            venueSearchText,
+            venueSearchIndex.get(venue),
             true
           )
         : 0;
@@ -888,7 +916,7 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      VENUE_SEARCH_TEXT
+      venueSearchIndex
     );
   }, [
     filteredVenues.length,
@@ -1237,6 +1265,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        onFlagVenue={handleFlagVenueFromDetail}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
@@ -1273,15 +1302,17 @@ export const App: React.FC = () => {
         app={FEEDBACK_APP_ID}
         surface={feedbackTarget?.surface ?? 'header'}
         itemId={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? feedbackTarget.venue.id || feedbackTarget.venue.name
             : 'global'
         }
         itemLabel={
-          feedbackTarget?.surface === 'venue-card' ? feedbackTarget.venue.name : undefined
+          feedbackTarget && feedbackTarget.surface !== 'header'
+            ? feedbackTarget.venue.name
+            : undefined
         }
         itemMeta={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? `${feedbackTarget.venue.neighborhood} · ${feedbackTarget.venue.cuisine}`
             : undefined
         }

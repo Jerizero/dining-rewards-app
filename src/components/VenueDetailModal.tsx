@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
 import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
@@ -21,6 +21,7 @@ interface VenueDetailModalProps {
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
+  onFlagVenue?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
 }
@@ -36,6 +37,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
+  onFlagVenue,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -103,8 +105,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <span className="flex-1 text-zinc-300">{a.action}</span>
           {a.url && <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />}
         </div>
-        {rowNotes.map((noteText) => (
-          <p key={noteText} className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{noteText}</p>
+        {rowNotes.map((noteText, noteIdx) => (
+          <p key={`${a.program}-note-${noteIdx}`} className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{noteText}</p>
         ))}
       </>
     );
@@ -134,10 +136,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full sm:max-w-[680px] bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
+        className="w-full sm:max-w-[680px] bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
       >
         {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
+        <div className="shrink-0 p-4 border-b border-zinc-800 flex items-start justify-between gap-3">
           <div>
             <h2 id="venue-detail-title" className="font-bold text-white text-base text-balance">{venue.name}</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
@@ -191,7 +193,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           tabIndex={0}
           role="region"
           aria-label={`${venue.name} reward details`}
-          className="overflow-y-auto p-4 space-y-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+          className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
         >
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
@@ -418,6 +420,24 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
         </div>
+
+        {/* Pinned issue-reporting footer */}
+        {onFlagVenue && (
+          <div className="shrink-0 px-4 py-3 bg-zinc-950/60 border-t border-zinc-800 flex items-center justify-between gap-3">
+            <p className="text-xs text-text-muted-neutral text-pretty">
+              Spot a stale rate or broken link?
+            </p>
+            <button
+              type="button"
+              onClick={() => onFlagVenue(venue)}
+              aria-label={`Flag ${venue.name}`}
+              className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 min-h-8 px-3 py-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-800 border border-amber-500/35 hover:border-amber-500/55 text-xs font-medium text-zinc-200 hover:text-white transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Flag className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <span>Flag issue</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
