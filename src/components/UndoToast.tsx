@@ -1,5 +1,5 @@
-import React, { RefObject, useCallback, useEffect, useRef } from 'react';
-import { EyeOff, RotateCcw, X } from 'lucide-react';
+import React, { RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { Eye, EyeOff, RotateCcw, X } from 'lucide-react';
 
 interface UndoToastProps {
   message: string;
@@ -9,6 +9,7 @@ interface UndoToastProps {
   resetKey?: string | number;
   announce?: boolean;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
+  variant?: 'hide' | 'restore';
 }
 
 function isPositiveTimeout(value: number | null | undefined): value is number {
@@ -47,6 +48,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
   resetKey,
   announce = true,
   fallbackFocusRef,
+  variant = 'hide',
 }) => {
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -101,6 +103,14 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     restoreFocusBeforeDismiss();
     onDismissRef.current();
   }, [clearTimer, restoreFocusBeforeDismiss]);
+
+  useLayoutEffect(() => {
+    return () => {
+      if (!hasDismissedRef.current) {
+        restoreFocusBeforeDismiss();
+      }
+    };
+  }, [restoreFocusBeforeDismiss]);
 
   const startTimer = useCallback(() => {
     if (
@@ -206,11 +216,15 @@ export const UndoToast: React.FC<UndoToastProps> = ({
       onMouseLeave={handleMouseLeave}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-sm"
     >
       <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#141923] border border-slate-700/80 text-slate-100 shadow-2xl backdrop-blur-md">
         <div className="flex items-center gap-2 text-xs min-w-0 truncate">
-          <EyeOff className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+          {variant === 'restore' ? (
+            <Eye className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          ) : (
+            <EyeOff className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+          )}
           <span className="truncate">{message}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
