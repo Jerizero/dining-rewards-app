@@ -85,6 +85,12 @@ type UndoEntry =
       actionId: number;
     }
   | {
+      kind: 'unhide-single';
+      id: string;
+      name: string;
+      actionId: number;
+    }
+  | {
       kind: 'unhide-batch';
       ids: string[];
       source: 'empty-state' | 'restore-all';
@@ -160,6 +166,7 @@ export const App: React.FC = () => {
   const [pendingFeedFocus, setPendingFeedFocus] = useState<
     | { type: 'index'; index: number }
     | { type: 'venue'; id: string }
+    | { type: 'first-of'; ids: string[] }
     | null
   >(null);
 
@@ -613,7 +620,10 @@ export const App: React.FC = () => {
       undoActionIdRef.current += 1;
       const actionId = undoActionIdRef.current;
       setUndoStack((prev) => [
-        ...prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)),
+        ...prev.filter(
+          (entry) =>
+            !((entry.kind === 'hide' || entry.kind === 'unhide-single') && entry.id === id)
+        ),
         { kind: 'hide', id, name: venue.name, actionId },
       ]);
       announceFeedStatus(`Hidden "${venue.name}"`);
@@ -636,7 +646,7 @@ export const App: React.FC = () => {
     [handleRecordRecentSearch, handleShowDetails]
   );
 
-  // Undo action (LIFO for single-venue hides and batch unhides)
+  // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
     if (!top) return;
@@ -645,6 +655,11 @@ export const App: React.FC = () => {
       setHiddenIds((prev) => unhideVenue(top.id, prev));
       announceFeedStatus(`Restored "${top.name}"`);
       setPendingFeedFocus({ type: 'venue', id: top.id });
+    } else if (top.kind === 'unhide-single') {
+      const hiddenIndex = visibleVenueIdsRef.current.indexOf(top.id);
+      setHiddenIds((prev) => hideVenue(top.id, prev));
+      announceFeedStatus(`Re-hid "${top.name}"`);
+      setPendingFeedFocus({ type: 'index', index: hiddenIndex !== -1 ? hiddenIndex : 0 });
     } else {
       setHiddenIds((prev) => restoreHiddenVenues(top.ids, prev));
       announceFeedStatus(
@@ -661,8 +676,31 @@ export const App: React.FC = () => {
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
+    if (!hiddenIdSet.has(id)) return;
+    const venue = VENUES.find((v) => v.id === id);
+    const remainingCount = hiddenIds.filter((hiddenId) => hiddenId !== id).length;
     setHiddenIds((prev) => unhideVenue(id, prev));
-    setUndoStack((prev) => prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id)));
+    if (venue) {
+      undoActionIdRef.current += 1;
+      const actionId = undoActionIdRef.current;
+      setUndoStack((prev) => [
+        ...prev.filter(
+          (entry) =>
+            !((entry.kind === 'hide' || entry.kind === 'unhide-single') && entry.id === id)
+        ),
+        { kind: 'unhide-single', id, name: venue.name, actionId },
+      ]);
+      announceFeedStatus(`Restored "${venue.name}"`);
+    } else {
+      setUndoStack((prev) =>
+        prev.filter((entry) => !(entry.kind === 'hide' && entry.id === id))
+      );
+    }
+    if (remainingCount === 0) {
+      setIsModalOpen(false);
+      setHiddenModalMatchingIds(undefined);
+      setPendingFeedFocus({ type: 'venue', id });
+    }
   };
 
   const handleUnhideMatchingVenues = (ids: string[]) => {
@@ -677,7 +715,7 @@ export const App: React.FC = () => {
       { kind: 'unhide-batch', ids: idsToUnhide, source: 'empty-state', actionId },
     ]);
     announceFeedStatus(formatRestoredPlacesMessage(idsToUnhide.length));
-    setPendingFeedFocus({ type: 'venue', id: idsToUnhide[0] });
+    setPendingFeedFocus({ type: 'first-of', ids: idsToUnhide });
   };
 
   const handleOpenHiddenModal = (matchingIds?: string[]) => {
@@ -705,6 +743,7 @@ export const App: React.FC = () => {
         { kind: 'unhide-batch', ids: idsToRestore, source: 'restore-all', actionId },
       ]);
       announceFeedStatus(formatRestoredPlacesMessage(idsToRestore.length));
+      setPendingFeedFocus({ type: 'first-of', ids: idsToRestore });
     } else {
       setUndoStack([]);
     }
@@ -850,6 +889,21 @@ export const App: React.FC = () => {
 
     if (pendingFeedFocus.type === 'venue') {
       const link = findVenuePrimaryLink(pendingFeedFocus.id);
+      if (link?.isConnected) {
+        link.focus();
+      } else if (mainRef.current?.isConnected) {
+        mainRef.current.focus();
+      }
+      setPendingFeedFocus(null);
+      return;
+    }
+
+    if (pendingFeedFocus.type === 'first-of') {
+      const targetSet = new Set(pendingFeedFocus.ids);
+      const currentVisibleIds = visibleVenueIdsRef.current;
+      const matchedId = currentVisibleIds.find((id) => targetSet.has(id));
+      const fallbackId = matchedId ?? currentVisibleIds[0];
+      const link = fallbackId ? findVenuePrimaryLink(fallbackId) : null;
       if (link?.isConnected) {
         link.focus();
       } else if (mainRef.current?.isConnected) {
@@ -1135,7 +1189,9 @@ export const App: React.FC = () => {
           message={
             activeUndo.kind === 'hide'
               ? `Hidden "${activeUndo.name}"`
-              : formatRestoredPlacesMessage(activeUndo.ids.length)
+              : activeUndo.kind === 'unhide-single'
+                ? `Restored "${activeUndo.name}"`
+                : formatRestoredPlacesMessage(activeUndo.ids.length)
           }
           variant={activeUndo.kind === 'hide' ? 'hide' : 'restore'}
           onUndo={handleUndo}
