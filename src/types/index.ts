@@ -120,6 +120,7 @@ export interface Venue {
   priceRange: PriceTier;
   description: string;
   hours: OperatingHours[];
+  hoursEstimated?: boolean;
   inKind?: InKindReward;
   seated?: SeatedReward;
   bilt?: BiltReward;
