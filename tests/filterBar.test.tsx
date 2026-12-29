@@ -421,4 +421,81 @@ describe('FilterBar multi-select popovers and removable active chips', () => {
       localStorage.clear();
     }
   });
+
+  it('keeps focus on a checkbox when toggling options in the searchable Areas popover', async () => {
+    function Wrapper() {
+      const [areas, setAreas] = useState<Neighborhood[]>([]);
+      return (
+        <FilterBar
+          {...createFilterBarProps({
+            selectedNeighborhoods: areas,
+            onNeighborhoodsChange: setAreas,
+            neighborhoods: ['All', 'West Village', 'SoHo', 'East Village'],
+          })}
+        />
+      );
+    }
+
+    const { container, unmount } = await mountElement(<Wrapper />);
+
+    try {
+      const areasBtn = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')[0];
+      assert.ok(areasBtn, 'Areas trigger renders');
+
+      // Opening the searchable popover focuses the search input
+      await act(async () => {
+        areasBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const areaDialog = container.querySelector('[role="dialog"][aria-label="Filter areas"]');
+      assert.ok(areaDialog, 'Areas popover opens');
+      const areaSearch = areaDialog.querySelector<HTMLInputElement>('input[type="text"]');
+      assert.ok(areaSearch, 'Areas search input renders');
+      assert.equal(document.activeElement, areaSearch, 'search input is focused when popover opens');
+
+      // Focusing a checkbox and toggling it via Space keeps focus on the checkbox across re-renders
+      const wvCheckbox = areaDialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0];
+      assert.ok(wvCheckbox, 'West Village checkbox renders');
+      wvCheckbox.focus();
+      assert.equal(document.activeElement, wvCheckbox);
+
+      await act(async () => {
+        wvCheckbox.dispatchEvent(new window.KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      });
+      assert.equal(wvCheckbox.checked, true, 'first Space checks West Village');
+      assert.equal(areasBtn.textContent?.trim(), 'West Village');
+      assert.equal(
+        document.activeElement,
+        wvCheckbox,
+        'focus stays on checkbox instead of jumping back to search input'
+      );
+
+      // A second Space on the active element toggles the checkbox back off rather than typing in search
+      await act(async () => {
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new window.KeyboardEvent('keydown', { key: ' ', bubbles: true })
+        );
+      });
+      assert.equal(wvCheckbox.checked, false, 'second Space unchecks West Village');
+      assert.equal(areasBtn.textContent?.trim(), 'All Areas');
+      assert.equal(areaSearch.value, '', 'search input remains empty');
+      assert.equal(document.activeElement, wvCheckbox, 'focus remains on checkbox after second toggle');
+
+      // Closing and reopening focuses the search input again
+      await act(async () => {
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(container.querySelector('[role="dialog"]'), null, 'Escape closes popover');
+
+      await act(async () => {
+        areasBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const reopenedSearch = container.querySelector<HTMLInputElement>(
+        '[role="dialog"][aria-label="Filter areas"] input[type="text"]'
+      );
+      assert.ok(reopenedSearch, 'reopened search input renders');
+      assert.equal(document.activeElement, reopenedSearch, 'reopening popover focuses search input');
+    } finally {
+      await unmount();
+    }
+  });
 });

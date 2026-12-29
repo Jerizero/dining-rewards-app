@@ -49,14 +49,24 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
     return options.filter((opt) => opt.toLowerCase().includes(q));
   }, [options, query]);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
     if (!isOpen) {
-      setQuery('');
+      if (wasOpen) {
+        setQuery('');
+      }
       return;
     }
-    if (searchable) {
+    if (!wasOpen && searchable) {
       searchRef.current?.focus();
     }
+  }, [isOpen, searchable]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         onOpenChange(false);
@@ -76,7 +86,7 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onOpenChange, searchable]);
+  }, [isOpen, onOpenChange]);
 
   const toggleOption = (option: string) => {
     if (selectedSet.has(option)) {
