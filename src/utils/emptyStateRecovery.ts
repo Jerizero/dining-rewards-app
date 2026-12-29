@@ -107,6 +107,21 @@ function buildSubjectPhrase(
   return parts.join(' ');
 }
 
+function buildHeadingCopy(hiddenMatchCount: number, hasFilterConstraint: boolean): string {
+  if (hiddenMatchCount > 0) {
+    if (!hasFilterConstraint) {
+      return 'All spots are hidden';
+    }
+    return hiddenMatchCount === 1
+      ? '1 matching spot is hidden'
+      : `${hiddenMatchCount} matching spots are hidden`;
+  }
+  if (!hasFilterConstraint) {
+    return 'No spots available';
+  }
+  return 'No spots match your filters';
+}
+
 function buildDiagnosticCopy(
   criteria: VenueFilterCriteria,
   truncatedSearch: string,
@@ -280,7 +295,7 @@ export function computeEmptyStateRecovery(
   });
 
   return {
-    heading: 'No spots match your filters',
+    heading: buildHeadingCopy(counts.hidden, hasFilterConstraint),
     diagnostic: buildDiagnosticCopy(
       criteria,
       truncatedSearch,
