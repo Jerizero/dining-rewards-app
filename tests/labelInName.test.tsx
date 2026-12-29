@@ -149,6 +149,7 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         await act(async () =>
           root.render(
             <Header
+              isNearMeActive={state.isRentDay}
               locationLoading={false}
               onLocateMe={noop}
               isRentDay={state.isRentDay}
@@ -165,6 +166,7 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
 
         assertButtonsSatisfyLabelInName(container, 'desktop', `Header [${state.name}]`);
         assertButtonsSatisfyLabelInName(container, 'mobile', `Header [${state.name}]`);
+        assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), String(state.isRentDay));
 
         const rentDayBtn = container.querySelector<HTMLButtonElement>('button[aria-label*="Rent Day"]');
         assert.ok(rentDayBtn, `${state.name}: Rent Day button renders`);
