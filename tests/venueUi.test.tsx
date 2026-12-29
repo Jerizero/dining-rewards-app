@@ -5,6 +5,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { EmptyStateRecovery } from '../src/components/EmptyStateRecovery';
 import { extractRewardAlerts } from '../src/utils/rewardAlerts';
 import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
@@ -215,6 +216,47 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     );
   });
 
+  it('omits the reporting footer in VenueDetailModal when onFlagVenue is not provided', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Spot a stale rate or broken link\?/);
+        assert.equal(container.querySelector(`button[aria-label="Flag ${swagatVenue.name}"]`), null);
+      }
+    );
+  });
+
+  it('renders a pinned reporting footer in VenueDetailModal and invokes onFlagVenue with the venue', async () => {
+    const flagged: Venue[] = [];
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        onClose={() => {}}
+        onFlagVenue={(v) => flagged.push(v)}
+      />,
+      async (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Spot a stale rate or broken link\?/);
+
+        const flagBtn = container.querySelector<HTMLButtonElement>(
+          `button[aria-label="Flag ${swagatVenue.name}"]`
+        );
+        assert.ok(flagBtn, 'Flag issue button renders with venue aria-label');
+        assert.equal(flagBtn.textContent?.trim(), 'Flag issue');
+        assert.ok(flagBtn.className.includes('min-h-8'), 'Flag issue button enforces at least 32px height');
+
+        await act(async () => {
+          flagBtn.click();
+        });
+        assert.equal(flagged.length, 1);
+        assert.equal(flagged[0].id, swagatVenue.id);
+      }
+    );
+  });
+
   it('aligns Best way to pay and Next actions under custom valuations and custom cards', async () => {
     const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3, verified: true } };
     const resyVenue: Venue = { ...biltOnlyVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
@@ -389,6 +431,62 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[unknownStack]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => {
         assert.equal(container.querySelector('.border-t.border-zinc-700\\/60'), null, 'modal must not render an empty alert divider when no renderable alerts exist');
+      }
+    );
+  });
+
+  it('uses canonical wrap-break-word utilities across VenueCard, VenueDetailModal, and EmptyStateRecovery', async () => {
+    await withMounted(
+      <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      async (container) => {
+        const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+        assert.ok(expandBtn, 'expand button exists');
+        await act(async () => expandBtn.click());
+
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueCard does not use legacy break-words');
+        assert.ok(
+          container.querySelectorAll('.wrap-break-word').length >= 2,
+          'VenueCard uses canonical wrap-break-word on stackEquation and breakdown rows'
+        );
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueDetailModal does not use legacy break-words');
+        assert.ok(
+          container.querySelectorAll('.wrap-break-word').length >= 2,
+          'VenueDetailModal uses canonical wrap-break-word on primary and comparison breakdown rows'
+        );
+        const warningIcon = container.querySelector('svg.lucide-triangle-alert');
+        assert.ok(warningIcon, 'VenueDetailModal renders canonical TriangleAlert icon in exclusivity banner');
+        assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'TriangleAlert icon preserves aria-hidden="true"');
+      }
+    );
+
+    await withMounted(
+      <EmptyStateRecovery
+        recovery={{
+          heading: 'No spots match your filters',
+          diagnostic: 'Try relaxing a filter.',
+          hiddenMatchCount: 1,
+          hiddenMatchIds: ['swagat'],
+          hasFilterConstraint: true,
+          actions: [{ kind: 'platform', label: 'All programs (12 spots)', count: 12 }],
+        }}
+        onRelaxFilter={() => {}}
+        onUnhideMatching={() => {}}
+        onOpenHiddenModal={() => {}}
+        onResetAllFilters={() => {}}
+      />,
+      (container) => {
+        assert.equal(container.querySelectorAll('.break-words').length, 0, 'EmptyStateRecovery does not use legacy break-words');
+        assert.equal(
+          container.querySelectorAll('.wrap-break-word').length,
+          3,
+          'EmptyStateRecovery uses canonical wrap-break-word on hidden-match and recovery action labels'
+        );
       }
     );
   });
