@@ -13,7 +13,23 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  isOpenNow,
+  formatHours,
+  formatDistance,
+  calculateBestStack,
+  getPlatformDisplayName,
+  getEffectiveCardMultiplier,
+  isBiltPointsCard,
+  getCardShortName,
+  formatPercent,
+  formatStackEquation,
+  formatMarginLabel,
+  isVerifiedBilt,
+  DEFAULT_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
+} from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
@@ -83,8 +99,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       tipPercent,
     });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
-  const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
+  const activeCards = userCards.filter((c) => c.enabled !== false);
+  const winningCard = stack.recommendedCardId
+    ? activeCards.find((c) => c.id === stack.recommendedCardId)
+    : activeCards.find((c) => c.name === stack.recommendedCard);
+  const usingWinningBiltCard = Boolean(
+    winningCard &&
+      isBiltPointsCard(winningCard) &&
+      stack.primaryPlatform !== 'inKind'
+  );
   const neighborhood = (venue.neighborhood || '').trim();
 
   const visibleProgramCount =
@@ -136,15 +159,20 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
         };
-      case 'Resy Rewards':
+      case 'Resy Rewards': {
+        const resyCardName = winningCard ? getCardShortName(winningCard).trim() : '';
+        const resyCardPhrase = resyCardName
+          ? /\bcard$/i.test(resyCardName)
+            ? `your enrolled ${resyCardName}`
+            : `your enrolled ${resyCardName} card`
+          : 'an enrolled Amex card';
         return {
           icon: <CalendarCheck className="w-3 h-3 text-rose-400" aria-hidden="true" />,
           label: 'Book in Resy Rewards Tab',
-          desc: hasActiveAmexGold
-            ? 'Book through the Resy iOS Rewards tab and pay with your enrolled Amex Gold card'
-            : 'Book through the Resy iOS Rewards tab and pay with an enrolled Amex card',
+          desc: `Book through the Resy iOS Rewards tab and pay with ${resyCardPhrase}`,
           bg: 'bg-rose-950/60 border-rose-800/40 text-rose-300',
         };
+      }
       default:
         return {
           icon: <CreditCard className="w-3 h-3 text-zinc-400" aria-hidden="true" />,
@@ -163,10 +191,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
   const showBiltRentDay = Boolean(
-    activeBiltCard &&
+    usingWinningBiltCard &&
       isRentDay &&
-      activeBiltCard.rentDayMultiplier &&
-      activeBiltCard.rentDayMultiplier > activeBiltCard.diningMultiplier
+      winningCard?.rentDayMultiplier &&
+      winningCard.rentDayMultiplier > winningCard.diningMultiplier
   );
   const editorialDesc = getEditorialDescription(venue.description);
   const compactTerms = freshness === 'hidden'
@@ -479,11 +507,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
           {biltVisible && venue.bilt && (() => {
             const isProxy = !isVerifiedBilt(venue.bilt);
-            const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
-              ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
-              : activeBiltCard
-                ? `${venue.bilt.baseMultiplier + (activeBiltCard.diningMultiplier ?? 3)}x`
-                : `+${venue.bilt.baseMultiplier}x`;
+            const biltCardMultiplier =
+              usingWinningBiltCard && winningCard
+                ? getEffectiveCardMultiplier(winningCard, isRentDay)
+                : 0;
+            const rawMultText = usingWinningBiltCard && winningCard
+              ? showBiltRentDay
+                ? `${venue.bilt.baseMultiplier + biltCardMultiplier}x Rent Day`
+                : `${venue.bilt.baseMultiplier + biltCardMultiplier}x`
+              : `+${venue.bilt.baseMultiplier}x`;
             const multText = `${isProxy ? '~' : ''}${rawMultText}`;
             return (
               <span
