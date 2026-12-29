@@ -225,18 +225,20 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             ))}
           </select>
 
-          <button
-            type="button"
-            aria-pressed={includeOutsideNyc}
-            onClick={onToggleIncludeOutsideNyc}
-            className={`w-full sm:w-auto min-w-0 truncate inline-flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              includeOutsideNyc
-                ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                : 'bg-[#141923] text-slate-300 hover:text-white'
-            }`}
-          >
-            Include Outside NYC
-          </button>
+          {onToggleIncludeOutsideNyc && (
+            <button
+              type="button"
+              aria-pressed={includeOutsideNyc}
+              onClick={onToggleIncludeOutsideNyc}
+              className={`w-full sm:w-auto min-w-0 truncate inline-flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                includeOutsideNyc
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+            >
+              Include Outside NYC
+            </button>
+          )}
 
           {onToggleIncludeUnverifiedBilt && (
             <button

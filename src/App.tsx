@@ -48,6 +48,7 @@ import {
   saveViewState,
   getLocalDateKey,
   getSavedIncludeOutsideNyc,
+  getSavedIncludeOutsideNycPreference,
   saveIncludeOutsideNyc,
   loadWalletCards,
   saveWalletCards,
@@ -125,7 +126,9 @@ export const App: React.FC = () => {
     loadViewState(SELECTABLE_NEIGHBORHOODS, isActualRentDay, initialDate)
   );
   const [initialIncludeOutsideNyc] = useState(
-    () => getSavedIncludeOutsideNyc() || isOutsideNycSelection(initialViewState.selectedNeighborhood)
+    () =>
+      getSavedIncludeOutsideNycPreference() ??
+      isOutsideNycSelection(initialViewState.selectedNeighborhood)
   );
   const [initialViewStateRaw] = useState(() => readRawViewState());
   const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
@@ -418,7 +421,15 @@ export const App: React.FC = () => {
       } else if (e.key === INCLUDE_OUTSIDE_NYC_KEY) {
         const syncedInclude = getSavedIncludeOutsideNyc();
         setIncludeOutsideNyc(syncedInclude);
-        if (!syncedInclude) setSelectedNeighborhood((prev) => normalizeScopedNeighborhood(prev, false));
+        if (!syncedInclude) {
+          setSelectedNeighborhood((prev) => normalizeScopedNeighborhood(prev, false));
+          const syncDate = new Date();
+          const stored = loadViewState(SELECTABLE_NEIGHBORHOODS, isNycRentDay(syncDate), syncDate);
+          const normalizedStored = normalizeScopedNeighborhood(stored.selectedNeighborhood, false);
+          if (normalizedStored !== stored.selectedNeighborhood) {
+            persistViewDelta(['selectedNeighborhood'], { selectedNeighborhood: normalizedStored });
+          }
+        }
       }
       if (
         e.key === null ||
@@ -438,7 +449,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
+  }, [applyViewStateFromStorage, clearFeedStatus, persistViewDelta, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,

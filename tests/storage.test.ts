@@ -14,6 +14,7 @@ import {
   clearSessionLocation,
   getHiddenVenueIds,
   getSavedIncludeOutsideNyc,
+  getSavedIncludeOutsideNycPreference,
   hideVenue,
   isWalletConfirmed,
   loadSessionLocation,
@@ -138,11 +139,19 @@ describe('storage hidden venue helpers', () => {
   it('persists includeOutsideNyc preference, clears it, and handles invalid/throwing storage', () => {
     const store = createMemoryStorage();
     Object.defineProperty(globalThis, 'localStorage', { value: store, configurable: true, writable: true });
+    assert.equal(getSavedIncludeOutsideNycPreference(), null);
     assert.equal(getSavedIncludeOutsideNyc(), false);
-    saveIncludeOutsideNyc(true); assert.equal(getSavedIncludeOutsideNyc(), true);
-    saveIncludeOutsideNyc(false); assert.equal(getSavedIncludeOutsideNyc(), false);
-    saveIncludeOutsideNyc(true); clearAppStorage(); assert.equal(getSavedIncludeOutsideNyc(), false);
+    saveIncludeOutsideNyc(true);
+    assert.equal(getSavedIncludeOutsideNycPreference(), true);
+    assert.equal(getSavedIncludeOutsideNyc(), true);
+    saveIncludeOutsideNyc(false);
+    assert.equal(getSavedIncludeOutsideNycPreference(), false);
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    saveIncludeOutsideNyc(true); clearAppStorage();
+    assert.equal(getSavedIncludeOutsideNycPreference(), null);
+    assert.equal(getSavedIncludeOutsideNyc(), false);
     store.setItem('dining_arbitrage_include_outside_nyc_v1', '{bad-json');
+    assert.equal(getSavedIncludeOutsideNycPreference(), null);
     assert.equal(getSavedIncludeOutsideNyc(), false);
     Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage({ throwOnSet: true }), configurable: true, writable: true });
     assert.doesNotThrow(() => saveIncludeOutsideNyc(true));

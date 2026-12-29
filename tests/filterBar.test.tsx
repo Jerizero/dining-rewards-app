@@ -8,7 +8,7 @@ import { FilterBar } from '../src/components/FilterBar';
 import { VENUES } from '../src/data/venues';
 import { classifyOutsideNycRegion, normalizeNeighborhood } from '../src/utils/neighborhoods';
 import type { SortMode } from '../src/types';
-import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
+import { INCLUDE_OUTSIDE_NYC_KEY, VALID_CUISINES, VALID_PLATFORMS, VIEW_STATE_KEY } from '../src/utils/storage';
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
 
@@ -175,6 +175,105 @@ describe('NYC-only default scope, grouped areas, and regional recovery', () => {
       container.remove();
       localStorage.clear();
     }
+  });
+
+  it('persists normalized neighborhood on cross-tab INCLUDE_OUTSIDE_NYC_KEY opt-out and stays NYC-only after reload', async () => {
+    localStorage.clear();
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      await act(async () => fire(area, 'New Jersey', 'change'));
+      assert.equal(area.value, 'New Jersey');
+      assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY)!).selectedNeighborhood, 'New Jersey');
+
+      // Simulate another tab turning off Include Outside NYC without updating VIEW_STATE_KEY
+      localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(false));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: INCLUDE_OUTSIDE_NYC_KEY,
+            newValue: 'false',
+            storageArea: window.localStorage,
+          })
+        );
+      });
+
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(area.value, 'All');
+      assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY)!).selectedNeighborhood, 'All');
+
+      // Full remount (reload) stays NYC-only
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await act(async () => root.render(<App />));
+      const reloadedArea = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const reloadedToggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(reloadedToggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(reloadedArea.value, 'All');
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('respects explicit false INCLUDE_OUTSIDE_NYC_KEY even if stale view state has an outside neighborhood', async () => {
+    localStorage.clear();
+    localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(false));
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ selectedNeighborhood: 'Outside NYC' }));
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(area.value, 'All');
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('omits Include Outside NYC button in FilterBar when onToggleIncludeOutsideNyc is omitted and invokes callback when provided', async (t) => {
+    const { container: withoutCb, unmount: unmountWithoutCb } = await mountElement(
+      <FilterBar {...createFilterBarProps()} />
+    );
+    t.after(unmountWithoutCb);
+    const missingBtn = Array.from(withoutCb.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Include Outside NYC'
+    );
+    assert.equal(missingBtn, undefined, 'button is omitted when callback is not provided');
+
+    let toggleCalls = 0;
+    const { container: withCb, unmount: unmountWithCb } = await mountElement(
+      <FilterBar
+        {...createFilterBarProps()}
+        includeOutsideNyc={false}
+        onToggleIncludeOutsideNyc={() => {
+          toggleCalls += 1;
+        }}
+      />
+    );
+    t.after(unmountWithCb);
+    const renderedBtn = Array.from(withCb.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Include Outside NYC'
+    );
+    assert.ok(renderedBtn, 'button renders when callback is provided');
+    await act(async () => {
+      renderedBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.equal(toggleCalls, 1);
   });
 });
 

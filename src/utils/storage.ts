@@ -608,15 +608,20 @@ export function saveCards(cards: CardProfile[]): void {
 
 export const INCLUDE_OUTSIDE_NYC_KEY = 'dining_arbitrage_include_outside_nyc_v1';
 
-export function getSavedIncludeOutsideNyc(): boolean {
+export function getSavedIncludeOutsideNycPreference(): boolean | null {
   try {
     const raw = localStorage.getItem(INCLUDE_OUTSIDE_NYC_KEY);
-    if (!raw) return false;
-    return JSON.parse(raw) === true;
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'boolean' ? parsed : null;
   } catch (e) {
     console.error('Failed to read outside NYC preference from localStorage', e);
-    return false;
+    return null;
   }
+}
+
+export function getSavedIncludeOutsideNyc(): boolean {
+  return getSavedIncludeOutsideNycPreference() === true;
 }
 
 export function saveIncludeOutsideNyc(include: boolean): void {
