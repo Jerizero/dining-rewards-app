@@ -10,17 +10,19 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
+import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
+import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
-import { locationOutcome, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
-  buildVenueSearchText,
   compareVenuesForSortMode,
+  createVenueSearchIndex,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
@@ -51,15 +53,16 @@ import {
   saveTipPercent,
   isWalletConfirmed,
   markWalletConfirmed,
+  loadSessionLocation,
+  saveSessionLocation,
+  clearSessionLocation,
 } from './utils/storage';
 import { X } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
-const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
-);
+const venueSearchIndex = createVenueSearchIndex();
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -140,14 +143,15 @@ export const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const undoStackRef = useRef(undoStack);
+  undoStackRef.current = undoStack;
   const undoActionIdRef = useRef(0);
-  const [feedStatus, setFeedStatus] = useState<{ text: string; seq: number }>({
-    text: '',
-    seq: 0,
-  });
-  const announceFeedStatus = useCallback((text: string) => {
-    setFeedStatus((prev) => ({ text, seq: prev.seq + 1 }));
-  }, []);
+  const lastUndoneActionIdRef = useRef<number | null>(null);
+  const {
+    announcement: feedStatus,
+    announce: announceFeedStatus,
+    clear: clearFeedStatus,
+  } = useLiveAnnouncer();
   const [pendingFeedFocus, setPendingFeedFocus] = useState<
     | { type: 'index'; index: number }
     | { type: 'venue'; id: string }
@@ -185,7 +189,11 @@ export const App: React.FC = () => {
   }, [hasBiltCard, isRentDay]);
 
   // Geolocation
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(() =>
+    initialViewState.sortMode === 'closest' ? loadSessionLocation() : null
+  );
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
   const isMountedRef = useRef(true);
@@ -197,6 +205,7 @@ export const App: React.FC = () => {
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
+    | { surface: 'venue-detail'; venue: Venue }
     | null
   >(null);
 
@@ -256,13 +265,19 @@ export const App: React.FC = () => {
       if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
-      if (shouldApply('sortMode')) setSortMode(synced.sortMode);
+      if (shouldApply('sortMode')) {
+        setSortMode(synced.sortMode);
+        if (synced.sortMode !== 'closest') {
+          locationRequestIdRef.current += 1;
+        }
+      }
       if (shouldApply('isRentDay')) setIsRentDay(synced.isRentDay);
       if (shouldApply('includeUnverifiedBilt')) {
         setIncludeUnverifiedBilt(synced.includeUnverifiedBilt);
       }
 
       lastKnownViewStateRawRef.current = readRawViewState();
+      return { synced, appliedSortMode: shouldApply('sortMode') };
     },
     []
   );
@@ -291,23 +306,96 @@ export const App: React.FC = () => {
     []
   );
 
+  const reconcileSortModeToTopReward = useCallback(() => {
+    syncStaleViewStateBeforeWrite(['sortMode']);
+    setSortMode('top-reward');
+    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
+  }, [syncStaleViewStateBeforeWrite, persistViewDelta]);
+
+  const resumeClosestLocation = useCallback(
+    async (hasCachedLocation: boolean) => {
+      const requestId = ++locationRequestIdRef.current;
+      const clearEpoch = clearLocationEpochRef.current;
+      const isStale = () =>
+        !isMountedRef.current || requestId !== locationRequestIdRef.current || clearEpoch !== clearLocationEpochRef.current;
+      const clearAndReconcile = () => {
+        clearSessionLocation();
+        userLocationRef.current = null;
+        setUserLocation(null);
+        reconcileSortModeToTopReward();
+      };
+
+      const permission = await queryGeolocationPermission();
+      if (isStale()) return;
+      if (permission === 'denied') return clearAndReconcile();
+      if (permission !== 'granted') {
+        if (!hasCachedLocation) reconcileSortModeToTopReward();
+        return;
+      }
+
+      const result = await requestLocation(navigator.geolocation);
+      if (isStale()) return;
+      if (result.kind === 'granted') {
+        const coords = { lat: result.lat, lng: result.lng };
+        userLocationRef.current = coords;
+        setUserLocation(coords);
+        saveSessionLocation(coords);
+        setSortMode('closest');
+        setLocationNotice(null);
+      } else if (result.kind === 'denied' || result.kind === 'unavailable') {
+        clearAndReconcile();
+      } else if (!hasCachedLocation) {
+        reconcileSortModeToTopReward();
+      }
+    },
+    [reconcileSortModeToTopReward]
+  );
+
+  // Auto-resume granted geolocation or reconcile persisted closest sort on mount
+  useEffect(() => {
+    if (initialViewState.sortMode !== 'closest') return;
+    void resumeClosestLocation(userLocationRef.current !== null);
+    return () => {
+      locationRequestIdRef.current += 1;
+    };
+  }, [initialViewState.sortMode, resumeClosestLocation]);
+
   // Sync hidden venues, view state, and wallet state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
         const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
-        const nextHiddenSet = new Set(nextHiddenIds);
+        const nextHiddenIdSet = new Set(nextHiddenIds);
         setHiddenIds(nextHiddenIds);
-        setUndoStack((prev) =>
-          prev.filter((entry) => entry.kind === 'hide' && nextHiddenSet.has(entry.id))
-        );
+        const currentUndoStack = undoStackRef.current;
+        const prevTop = currentUndoStack[currentUndoStack.length - 1];
+        const prunedTopOrEmptied =
+          prevTop !== undefined &&
+          (prevTop.kind !== 'hide' || !nextHiddenIdSet.has(prevTop.id));
+        setUndoStack((prev) => {
+          const next = prev.filter(
+            (entry) => entry.kind === 'hide' && nextHiddenIdSet.has(entry.id)
+          );
+          return next.length === prev.length ? prev : next;
+        });
+        if (prunedTopOrEmptied) {
+          clearFeedStatus();
+        }
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
         applyViewStateFromStorage({ forceAll: true });
       } else if (e.key === VIEW_STATE_KEY) {
-        applyViewStateFromStorage();
+        const { synced, appliedSortMode } = applyViewStateFromStorage();
+        if (appliedSortMode && synced.sortMode === 'closest' && userLocationRef.current === null) {
+          const cached = loadSessionLocation();
+          if (cached) {
+            userLocationRef.current = cached;
+            setUserLocation(cached);
+          }
+          void resumeClosestLocation(cached !== null);
+        }
       }
       if (
         e.key === null ||
@@ -327,7 +415,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage]);
+  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -451,7 +539,9 @@ export const App: React.FC = () => {
       const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
         if (!wasCleared) {
+          userLocationRef.current = outcome.userLocation;
           setUserLocation(outcome.userLocation);
+          saveSessionLocation(outcome.userLocation);
         }
         if (isCurrent) {
           updateViewField('sortMode', setSortMode, 'closest');
@@ -459,6 +549,8 @@ export const App: React.FC = () => {
         }
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
+          clearSessionLocation();
+          userLocationRef.current = null;
           setUserLocation(null);
           updateViewField('sortMode', setSortMode, 'top-reward');
         }
@@ -477,6 +569,8 @@ export const App: React.FC = () => {
   const handleClearLocation = () => {
     locationRequestIdRef.current += 1;
     clearLocationEpochRef.current += 1;
+    clearSessionLocation();
+    userLocationRef.current = null;
     setUserLocation(null);
     updateViewField('sortMode', setSortMode, 'top-reward');
     setLocationNotice(null);
@@ -502,6 +596,8 @@ export const App: React.FC = () => {
     }
     if (nextMode === 'closest') {
       setLocationNotice(null);
+    } else {
+      locationRequestIdRef.current += 1;
     }
     updateViewField('sortMode', setSortMode, nextMode);
   };
@@ -577,6 +673,11 @@ export const App: React.FC = () => {
     setFeedbackTarget({ surface: 'venue-card', venue });
   }, []);
 
+  const handleFlagVenueFromDetail = useCallback((venue: Venue) => {
+    setDetailVenue(null);
+    setFeedbackTarget({ surface: 'venue-detail', venue });
+  }, []);
+
   const handleShowDetails = useCallback((venue: Venue) => {
     setDetailVenue(venue);
   }, []);
@@ -584,7 +685,18 @@ export const App: React.FC = () => {
   // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
-    if (!top) return;
+    if (!top || lastUndoneActionIdRef.current === top.actionId) return;
+    if (top.kind === 'hide' && !hiddenIdSet.has(top.id)) {
+      setUndoStack((prev) => {
+        const next = prev.filter(
+          (entry) => entry.kind !== 'hide' || hiddenIdSet.has(entry.id)
+        );
+        return next.length === prev.length ? prev : next;
+      });
+      clearFeedStatus();
+      return;
+    }
+    lastUndoneActionIdRef.current = top.actionId;
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
     if (top.kind === 'hide') {
       setHiddenIds((prev) => unhideVenue(top.id, prev));
@@ -606,8 +718,8 @@ export const App: React.FC = () => {
 
   const handleDismissUndo = useCallback(() => {
     setUndoStack([]);
-    setFeedStatus((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
-  }, []);
+    clearFeedStatus();
+  }, [clearFeedStatus]);
 
   // Unhide action
   const handleUnhideVenue = (id: string) => {
@@ -718,13 +830,12 @@ export const App: React.FC = () => {
     }> = [];
 
     for (const venue of VENUES) {
-      const venueSearchText = hasSearchQuery ? (VENUE_SEARCH_TEXT.get(venue.id) ?? '') : '';
       if (
         !matchesVenueStaticFilters(
           venue,
           staticCriteria,
           searchTokens,
-          venueSearchText
+          venueSearchIndex
         )
       ) {
         continue;
@@ -734,9 +845,10 @@ export const App: React.FC = () => {
       const isOpen = isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
-      const distance = userLocation
-        ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
-        : undefined;
+      const distance =
+        userLocation && hasReliableCoordinates(venue)
+          ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
+          : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
       const relevanceTier = hasSearchQuery
@@ -744,7 +856,7 @@ export const App: React.FC = () => {
             venue,
             normalizedSearchQuery,
             searchTokens,
-            venueSearchText,
+            venueSearchIndex.get(venue),
             true
           )
         : 0;
@@ -781,7 +893,7 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      VENUE_SEARCH_TEXT
+      venueSearchIndex
     );
   }, [
     filteredVenues.length,
@@ -1089,9 +1201,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Persistent polite live region for hide/undo status updates */}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {feedStatus.text ? <span key={feedStatus.seq}>{feedStatus.text}</span> : null}
-      </div>
+      <LiveRegionAnnouncer announcement={feedStatus} />
 
       {/* Floating Back to top */}
       <BackToTopButton
@@ -1130,6 +1240,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        onFlagVenue={handleFlagVenueFromDetail}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
@@ -1163,15 +1274,17 @@ export const App: React.FC = () => {
         app={FEEDBACK_APP_ID}
         surface={feedbackTarget?.surface ?? 'header'}
         itemId={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? feedbackTarget.venue.id || feedbackTarget.venue.name
             : 'global'
         }
         itemLabel={
-          feedbackTarget?.surface === 'venue-card' ? feedbackTarget.venue.name : undefined
+          feedbackTarget && feedbackTarget.surface !== 'header'
+            ? feedbackTarget.venue.name
+            : undefined
         }
         itemMeta={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? `${feedbackTarget.venue.neighborhood} · ${feedbackTarget.venue.cuisine}`
             : undefined
         }
