@@ -295,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~36.3% back');
+    const valueIdx = text.indexOf('~36.7% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -501,7 +501,7 @@ describe('VenueCard', () => {
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5% = 27%) wins and displays Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -511,7 +511,7 @@ describe('VenueCard', () => {
     });
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~6x · Unverified/);
-    assert.match(optInText, /27%/);
+    assert.match(optInText, /27\.4%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
