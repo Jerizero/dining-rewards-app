@@ -6,6 +6,7 @@ export type RelaxableFilterKind = Exclude<RecoveryActionKind, 'hidden'>;
 
 interface EmptyStateRecoveryProps {
   recovery: EmptyStateRecoveryResult;
+  hiddenCount?: number;
   onRelaxFilter: (kind: RelaxableFilterKind) => void;
   onUnhideMatching: (ids: string[]) => void;
   onOpenHiddenModal: (matchingIds?: string[]) => void;
@@ -18,6 +19,7 @@ interface EmptyStateRecoveryProps {
 
 export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
   recovery,
+  hiddenCount = 0,
   onRelaxFilter,
   onUnhideMatching,
   onOpenHiddenModal,
@@ -28,13 +30,14 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
   resetFiltersButtonRef,
 }) => {
   const hasHiddenMatches = recovery.hiddenMatchIds.length > 0;
-  const hiddenCount = recovery.hiddenMatchIds.length;
+  const hiddenMatchCount = recovery.hiddenMatchIds.length;
   const relaxActions = recovery.actions.filter(
     (action): action is typeof action & { kind: RelaxableFilterKind } => action.kind !== 'hidden'
   );
   const trimmedQuery = searchQuery?.trim() ?? '';
   const showQuickStack = Boolean(onOpenQuickStack && trimmedQuery.length > 0);
   const hasActions = showQuickStack || hasHiddenMatches || relaxActions.length > 0;
+  const showManageHiddenFallback = hiddenCount > 0 && !hasHiddenMatches;
 
   return (
     <div className="text-center py-12 px-5 sm:px-8 sm:py-14 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
@@ -77,7 +80,7 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
               >
                 <Eye className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
                 <span className="wrap-break-word">
-                  Unhide {hiddenCount} matching {hiddenCount === 1 ? 'spot' : 'spots'}
+                  Unhide {hiddenMatchCount} matching {hiddenMatchCount === 1 ? 'spot' : 'spots'}
                 </span>
               </button>
               <button
@@ -103,21 +106,33 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
         </div>
       )}
 
-      {recovery.hasFilterConstraint && (
-        <div className={hasActions ? 'mt-5 flex justify-center' : 'mt-5 flex justify-center'}>
-          <button
-            ref={resetFiltersButtonRef}
-            type="button"
-            onClick={onResetAllFilters}
-            className={
-              hasActions
-                ? 'min-h-9 px-3.5 py-1.5 bg-transparent hover:bg-zinc-800/80 text-xs font-medium text-zinc-400 hover:text-zinc-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
-                : 'min-h-9 px-4 py-2 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-xs font-semibold text-emerald-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
-            }
-          >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            Reset All Filters
-          </button>
+      {(recovery.hasFilterConstraint || showManageHiddenFallback) && (
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+          {recovery.hasFilterConstraint && (
+            <button
+              ref={resetFiltersButtonRef}
+              type="button"
+              onClick={onResetAllFilters}
+              className={
+                hasActions
+                  ? 'min-h-9 px-3.5 py-1.5 bg-transparent hover:bg-zinc-800/80 text-xs font-medium text-zinc-400 hover:text-zinc-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
+                  : 'min-h-9 px-4 py-2 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/50 text-xs font-semibold text-emerald-100 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
+              }
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              Reset All Filters
+            </button>
+          )}
+          {showManageHiddenFallback && (
+            <button
+              type="button"
+              onClick={() => onOpenHiddenModal()}
+              className="min-h-9 px-4 py-2 bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 rounded-lg transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+              Manage hidden places
+            </button>
+          )}
         </div>
       )}
     </div>
