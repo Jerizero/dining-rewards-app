@@ -619,7 +619,7 @@ export function calculateRankedStacks(
   const taxAndTipShare = (taxRate + tipPercent / 100) / totalBillMultiplier;
 
   const biltDiningBonusPts = biltEligibleForScoring && venue.bilt ? venue.bilt.baseMultiplier : 0;
-  const biltDiningBonusPct = Math.round(biltDiningBonusPts * biltCpp);
+  const biltDiningBonusPct = roundPercent(biltDiningBonusPts * biltCpp);
   const blackbirdFly =
     blackbirdActive && venue.blackbird && venue.blackbird.flyEarn > 0
       ? venue.blackbird.flyEarn
