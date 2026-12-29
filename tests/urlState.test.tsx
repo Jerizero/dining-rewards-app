@@ -523,8 +523,14 @@ describe('App URL sync and share controls', () => {
       assert.equal(programSelect.value, 'all', 'explicit program=all overrides recipient saved program');
       assert.equal(openNowBtn.getAttribute('aria-pressed'), 'false', 'explicit open=0 overrides recipient saved Open Now');
 
-      // Address-bar sync keeps omitting defaults
-      assert.equal(window.location.search, '?cuisine=Italian');
+      // Address-bar sync preserves explicit defaults so refreshing or bookmarking keeps the shared filters
+      const syncedItalianParams = new URLSearchParams(window.location.search);
+      assert.equal(syncedItalianParams.get('q'), '');
+      assert.equal(syncedItalianParams.get('area'), 'All');
+      assert.equal(syncedItalianParams.get('cuisine'), 'Italian');
+      assert.equal(syncedItalianParams.get('program'), 'all');
+      assert.equal(syncedItalianParams.get('open'), '0');
+      assert.equal(syncedItalianParams.get('sort'), 'top-reward');
 
       // Recipient's saved localStorage view state remains untouched
       const stored = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
@@ -538,7 +544,27 @@ describe('App URL sync and share controls', () => {
       container.remove();
     }
 
-    // Also verify sharing an unfiltered view (all defaults) overrides all recipient saved filters
+    // Simulating a page refresh on the synced address-bar URL preserves the shared filters
+    const refreshContainer = document.createElement('div');
+    document.body.appendChild(refreshContainer);
+    const refreshRoot = createRoot(refreshContainer);
+
+    try {
+      await act(async () => refreshRoot.render(<App />));
+      assert.equal(refreshContainer.querySelector<HTMLInputElement>('search input[type="text"]')!.value, '');
+      assert.equal(refreshContainer.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'All');
+      assert.equal(refreshContainer.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!.value, 'Italian');
+      assert.equal(refreshContainer.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!.value, 'all');
+      assert.equal(
+        refreshContainer.querySelector<HTMLButtonElement>('search button[aria-pressed]')!.getAttribute('aria-pressed'),
+        'false'
+      );
+    } finally {
+      await act(async () => refreshRoot.unmount());
+      refreshContainer.remove();
+    }
+
+    // Also verify sharing an unfiltered view (all defaults) overrides all recipient saved filters and survives refresh
     const sharedDefaultUrl = buildShareUrl('http://localhost/', {
       searchQuery: '',
       selectedNeighborhood: 'All',
@@ -564,10 +590,36 @@ describe('App URL sync and share controls', () => {
         container2.querySelector<HTMLButtonElement>('search button[aria-pressed]')!.getAttribute('aria-pressed'),
         'false'
       );
-      assert.equal(window.location.search, '');
+      const syncedDefaultParams = new URLSearchParams(window.location.search);
+      assert.equal(syncedDefaultParams.get('q'), '');
+      assert.equal(syncedDefaultParams.get('area'), 'All');
+      assert.equal(syncedDefaultParams.get('cuisine'), 'All');
+      assert.equal(syncedDefaultParams.get('program'), 'all');
+      assert.equal(syncedDefaultParams.get('open'), '0');
+      assert.equal(syncedDefaultParams.get('sort'), 'top-reward');
     } finally {
       await act(async () => root2.unmount());
       container2.remove();
+    }
+
+    // Simulating a page refresh on the unfiltered share URL still overrides recipient localStorage
+    const refreshDefaultContainer = document.createElement('div');
+    document.body.appendChild(refreshDefaultContainer);
+    const refreshDefaultRoot = createRoot(refreshDefaultContainer);
+
+    try {
+      await act(async () => refreshDefaultRoot.render(<App />));
+      assert.equal(refreshDefaultContainer.querySelector<HTMLInputElement>('search input[type="text"]')!.value, '');
+      assert.equal(refreshDefaultContainer.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'All');
+      assert.equal(refreshDefaultContainer.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!.value, 'All');
+      assert.equal(refreshDefaultContainer.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!.value, 'all');
+      assert.equal(
+        refreshDefaultContainer.querySelector<HTMLButtonElement>('search button[aria-pressed]')!.getAttribute('aria-pressed'),
+        'false'
+      );
+    } finally {
+      await act(async () => refreshDefaultRoot.unmount());
+      refreshDefaultContainer.remove();
     }
   });
 

@@ -128,6 +128,7 @@ async function mountApp(): Promise<{ container: HTMLDivElement; root: Root; unmo
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
+      window.history.replaceState(null, '', '/');
     },
   };
 }

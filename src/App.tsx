@@ -300,7 +300,8 @@ export const App: React.FC = () => {
           sortMode,
           venueId: detailVenue?.id ?? null,
         },
-        window.location.search
+        window.location.search,
+        { includeDefaults: true }
       );
       if (nextSearch !== window.location.search) {
         const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
