@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, ExternalLink, Flag, LoaderCircle, MessageSquarePlus, TriangleAlert, X } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useLiveAnnouncer } from '../hooks/useLiveAnnouncer';
+import { LiveRegionAnnouncer } from './LiveRegionAnnouncer';
 import {
   FEEDBACK_APP_ID,
   FeedbackPayload,
@@ -66,18 +68,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [failedState, setFailedState] = useState<{ reason: string; report: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const [statusAnnouncement, setStatusAnnouncement] = useState<{ text: string; seq: number }>({
-    text: '',
-    seq: 0,
-  });
+  const {
+    announcement: statusAnnouncement,
+    announce: announceStatus,
+    clear: clearStatus,
+  } = useLiveAnnouncer();
   const [showValidation, setShowValidation] = useState(false);
-
-  const announceStatus = (text: string) => {
-    setStatusAnnouncement((prev) => ({ text, seq: prev.seq + 1 }));
-  };
-  const clearStatus = () => {
-    setStatusAnnouncement((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
-  };
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -134,7 +130,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     return () => {
       cancelPendingRequest();
     };
-  }, [isOpen, surface, itemId]);
+  }, [isOpen, surface, itemId, clearStatus]);
 
   useEffect(() => {
     if (!isOpen || !submittedIssue) return;
@@ -314,7 +310,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
     announceStatus('Could not copy report. Select text above and press Cmd/Ctrl+C.');
   };
 
-  const isVenueSurface = surface === 'venue-card';
+  const isVenueSurface = surface === 'venue-card' || surface === 'venue-detail';
   const titleText = isVenueSurface ? `Flag ${itemLabel || itemId}` : 'Improve Dining Arbitrage';
   const subtitleText = isVenueSurface
     ? itemMeta || `Venue ID: ${itemId}`
@@ -333,11 +329,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
         tabIndex={-1}
         className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
       >
-        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {statusAnnouncement.text ? (
-            <span key={statusAnnouncement.seq}>{statusAnnouncement.text}</span>
-          ) : null}
-        </div>
+        <LiveRegionAnnouncer announcement={statusAnnouncement} />
 
         {/* Header */}
         <div className="px-4 py-3.5 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">

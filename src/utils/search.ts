@@ -1,5 +1,6 @@
 import type { SortMode, Venue } from '../types';
 import { getEditorialDescription } from './description';
+import { compareClosestVenues } from './location';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export type SearchableVenue = Pick<
@@ -25,12 +26,25 @@ export interface SearchRankComparable {
   stack: { rawPercentValue: number };
 }
 
+export type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
+
+export interface VenueSearchIndex {
+  get(venue: IndexableVenue): string;
+  size(): number;
+}
+
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+
 /**
  * Folds Unicode diacritics via NFD decomposition and lowercases the text
  * so ASCII queries match accented venue names and descriptions.
  */
 export function normalizeSearchText(text: string): string {
-  return (text ?? '')
+  const raw = text ?? '';
+  if (!NON_ASCII_RE.test(raw)) {
+    return raw.toLowerCase();
+  }
+  return raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
@@ -76,6 +90,27 @@ function buildStructuredSearchText(venue: SearchableVenue): string {
 export function buildVenueSearchText(venue: SearchableVenue): string {
   const editorialDescription = getEditorialDescription(venue.description);
   return `${buildStructuredSearchText(venue)}\0${normalizeSearchQuery(editorialDescription)}`;
+}
+
+/**
+ * Creates a lazily populated per-venue search text cache.
+ * Starts empty so browse-only loads skip indexing until the first search lookup.
+ */
+export function createVenueSearchIndex(): VenueSearchIndex {
+  const cache = new Map<string, string>();
+  return {
+    get(venue: IndexableVenue): string {
+      let cached = cache.get(venue.id);
+      if (cached === undefined) {
+        cached = buildVenueSearchText(venue);
+        cache.set(venue.id, cached);
+      }
+      return cached;
+    },
+    size(): number {
+      return cache.size;
+    },
+  };
 }
 
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
@@ -197,9 +232,7 @@ export function compareSearchRankedVenues(
     return a.relevanceTier - b.relevanceTier;
   }
   if (sortMode === 'closest') {
-    if (a.distance !== undefined && b.distance !== undefined) {
-      return a.distance - b.distance;
-    }
+    return compareClosestVenues(a, b);
   }
   return b.stack.rawPercentValue - a.stack.rawPercentValue;
 }
