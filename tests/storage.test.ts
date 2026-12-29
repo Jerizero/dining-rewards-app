@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CARDS_STORAGE_KEY,
   HIDDEN_KEY,
+  TIP_PERCENT_KEY,
   VALID_CUISINES,
   VALID_PLATFORMS,
   VIEW_STATE_KEY,
@@ -11,14 +12,17 @@ import {
   getHiddenVenueIds,
   hideVenue,
   isWalletConfirmed,
+  loadTipPercent,
   loadViewState,
   markWalletConfirmed,
   resetHiddenVenues,
   restoreHiddenVenues,
   saveCards,
+  saveTipPercent,
   unhideVenue,
   unhideVenues,
 } from '../src/utils/storage';
+import { DEFAULT_TIP_PERCENT, MAX_TIP_PERCENT, MIN_TIP_PERCENT } from '../src/utils/calculator';
 import { USER_CARDS } from '../src/data/venues';
 
 function createMemoryStorage(options?: { throwOnSet?: boolean; throwOnGet?: boolean; throwOnRemove?: boolean }) {
@@ -357,5 +361,93 @@ describe('storage view state option validation', () => {
     const loaded = loadViewState(['All']);
     assert.equal(loaded.selectedCuisine, 'All');
     assert.equal(loaded.platformFilter, 'all');
+  });
+});
+
+describe('storage tip percent helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('persists, loads, and clears tip percentage in localStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadTipPercent(), DEFAULT_TIP_PERCENT);
+
+    saveTipPercent(18);
+    assert.equal(storage.getItem(TIP_PERCENT_KEY), '18');
+    assert.equal(loadTipPercent(), 18);
+
+    saveTipPercent(22.5);
+    assert.equal(loadTipPercent(), 22.5);
+
+    saveTipPercent(0);
+    assert.equal(loadTipPercent(), 0);
+
+    clearAppStorage();
+    assert.equal(storage.getItem(TIP_PERCENT_KEY), null);
+    assert.equal(loadTipPercent(), DEFAULT_TIP_PERCENT);
+  });
+
+  it('clamps out-of-range values and falls back on NaN or corrupt JSON', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    saveTipPercent(-10);
+    assert.equal(loadTipPercent(), MIN_TIP_PERCENT);
+
+    saveTipPercent(99);
+    assert.equal(loadTipPercent(), MAX_TIP_PERCENT);
+
+    saveTipPercent(Number.NaN);
+    assert.equal(loadTipPercent(), DEFAULT_TIP_PERCENT);
+
+    storage.setItem(TIP_PERCENT_KEY, '75');
+    assert.equal(loadTipPercent(), MAX_TIP_PERCENT);
+
+    storage.setItem(TIP_PERCENT_KEY, '-5');
+    assert.equal(loadTipPercent(), MIN_TIP_PERCENT);
+
+    for (const bad of ['{not json', 'null', '""', '"abc"', '{}', '[]', 'true']) {
+      storage.setItem(TIP_PERCENT_KEY, bad);
+      assert.equal(loadTipPercent(), DEFAULT_TIP_PERCENT);
+    }
+  });
+
+  it('falls back to DEFAULT_TIP_PERCENT without throwing when localStorage throws', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true, throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadTipPercent(), DEFAULT_TIP_PERCENT);
+    assert.doesNotThrow(() => saveTipPercent(25));
+    assert.doesNotThrow(() => clearAppStorage());
   });
 });
