@@ -406,6 +406,11 @@ test('requestLocation maps browser outcomes, never fabricates coordinates', asyn
 // JER-788 piece 3: data-layer venue dedupe
 import { normalizeVenueName, dedupeVenues, mergeVenues, richerVenue } from '../src/utils/dedupe';
 import { VENUES, VENUE_DEDUPE_DROPS } from '../src/data/venues';
+import catalogSample from './fixtures/catalog-sample.json';
+
+// Real rows from Dec 24, 2026. Rules are checked against these: restaurants join and leave programs every week, and
+// checking them in the live catalog blocked the weekly refresh. VENUES is only for what must hold for any catalog.
+const SAMPLE = dedupeVenues(catalogSample as Venue[]);
 
 test('normalizeVenueName folds case, punctuation and a trailing nyc', () => {
   assert.equal(normalizeVenueName('Pesce lulu Seafood Kitchen NYC'), 'pesce lulu seafood kitchen');
@@ -585,16 +590,15 @@ test('dedupeVenues preserves all programs across three chained duplicates', () =
   assert.deepEqual(kept.tags, ['Late Night', 'Wine', 'Dinner']);
 });
 
-test('the shipped catalog drops the Pesce Lulu duplicate and keeps the 53rd St record', () => {
-  const ids = new Set(VENUES.map(v => v.id));
+test('dedupe drops the Pesce Lulu duplicate and keeps the 53rd St record', () => {
+  const ids = new Set(SAMPLE.venues.map(v => v.id));
   assert.ok(ids.has('pesce-lulu-seafood-kitchen'));
   assert.ok(!ids.has('pesce-lulu-seafood-kitchen-nyc'));
-  assert.ok(VENUES.length + VENUE_DEDUPE_DROPS.length > 3000);
-  assert.ok(VENUE_DEDUPE_DROPS.some(d => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
+  assert.ok(SAMPLE.dropped.some(d => d.droppedId === 'pesce-lulu-seafood-kitchen-nyc'));
 });
 
-test('shipped catalog merges duplicate programs and bookingUrl for Pesce Lulu, Salvaje Social Club, and Sip + Co', () => {
-  const byId = new Map(VENUES.map(v => [v.id, v]));
+test('dedupe merges duplicate programs and bookingUrl for Pesce Lulu, Salvaje Social Club, and Sip + Co', () => {
+  const byId = new Map(SAMPLE.venues.map(v => [v.id, v]));
 
   const pesceLulu = byId.get('pesce-lulu-seafood-kitchen');
   assert.ok(pesceLulu);
@@ -826,9 +830,9 @@ test('dedupeVenues keeps food hall vendors, shared-address neighbors, sibling ho
   assert.equal(branchAndNumberRes.dropped.length, 0);
 });
 
-test('shipped catalog collapses diacritic and same-address duplicates and surfaces merged programs and inKind conflicts', () => {
+test('dedupe collapses diacritic and same-address duplicates and surfaces merged programs and inKind conflicts', () => {
   // Diacritic pairs collapse to one venue each with combined programs
-  const animos = VENUES.filter((v) => /animo/i.test(normalizeVenueName(v.name)));
+  const animos = SAMPLE.venues.filter((v) => /animo/i.test(normalizeVenueName(v.name)));
   assert.equal(animos.length, 1);
   assert.equal(animos[0].inKind?.available, true);
   assert.equal(animos[0].seated?.available, true);
@@ -836,13 +840,13 @@ test('shipped catalog collapses diacritic and same-address duplicates and surfac
   assert.equal(animos[0].blackbird?.available, true);
   assert.ok(detectVenueConflicts(animos[0]).some((c) => c.programs.includes('inKind')));
 
-  const festivals = VENUES.filter((v) => normalizeVenueName(v.name) === 'festival');
+  const festivals = SAMPLE.venues.filter((v) => normalizeVenueName(v.name) === 'festival');
   assert.equal(festivals.length, 1);
   assert.equal(festivals[0].inKind?.available, true);
   assert.equal(festivals[0].bilt?.available, true);
 
   // Same-address cross-platform duplicates merge cleanly
-  const starchilds = VENUES.filter((v) => /starchild/i.test(v.name));
+  const starchilds = SAMPLE.venues.filter((v) => /starchild/i.test(v.name));
   assert.equal(starchilds.length, 1);
   assert.equal(starchilds[0].inKind?.available, true);
   assert.equal(starchilds[0].seated?.available, true);
@@ -850,20 +854,20 @@ test('shipped catalog collapses diacritic and same-address duplicates and surfac
   assert.equal(starchilds[0].blackbird?.available, true);
   assert.ok(detectVenueConflicts(starchilds[0]).some((c) => c.programs.includes('inKind')));
 
-  const hutongs = VENUES.filter((v) => /^hutong\b/i.test(v.name));
+  const hutongs = SAMPLE.venues.filter((v) => /^hutong\b/i.test(v.name));
   assert.equal(hutongs.length, 1);
   assert.equal(hutongs[0].seated?.available, true);
   assert.equal(hutongs[0].bilt?.available, true);
   assert.equal(hutongs[0].blackbird?.available, true);
 
-  const ivans = VENUES.filter((v) => /^ivan ramen\b/i.test(v.name));
+  const ivans = SAMPLE.venues.filter((v) => /^ivan ramen\b/i.test(v.name));
   assert.equal(ivans.length, 1);
   assert.equal(ivans[0].inKind?.available, true);
   assert.equal(ivans[0].seated?.available, true);
   assert.equal(ivans[0].bilt?.available, true);
 
   // Amelie: 2 distinct NYC branches (566 Amsterdam Ave + 22 W 8th St), each merged across platforms
-  const amelies = VENUES.filter((v) => /^amelie\b/i.test(v.name));
+  const amelies = SAMPLE.venues.filter((v) => /^amelie\b/i.test(v.name));
   assert.equal(amelies.length, 2);
   const amelieUws = amelies.find((v) => /566 amsterdam/i.test(v.address));
   assert.ok(amelieUws);
@@ -872,12 +876,12 @@ test('shipped catalog collapses diacritic and same-address duplicates and surfac
   assert.equal(amelieUws.bilt?.available, true);
 
   // Distinct concepts in multi-tenant buildings remain separate
-  assert.ok(VENUES.some((v) => v.name === 'Maman - The Hugh'));
-  assert.ok(VENUES.some((v) => v.name === 'Alidoro - The Hugh'));
-  assert.ok(VENUES.some((v) => v.name === 'Rosevale Cocktail Room'));
-  assert.ok(VENUES.some((v) => v.name === 'Rosevale Kitchen'));
-  assert.ok(VENUES.some((v) => v.name === 'Only the Wild Ones - Nolita'));
-  assert.ok(VENUES.some((v) => v.name === "The Butcher's Daughter - Nolita"));
+  assert.ok(SAMPLE.venues.some((v) => v.name === 'Maman - The Hugh'));
+  assert.ok(SAMPLE.venues.some((v) => v.name === 'Alidoro - The Hugh'));
+  assert.ok(SAMPLE.venues.some((v) => v.name === 'Rosevale Cocktail Room'));
+  assert.ok(SAMPLE.venues.some((v) => v.name === 'Rosevale Kitchen'));
+  assert.ok(SAMPLE.venues.some((v) => v.name === 'Only the Wild Ones - Nolita'));
+  assert.ok(SAMPLE.venues.some((v) => v.name === "The Butcher's Daughter - Nolita"));
 });
 
 test('isOpenNow returns consistent results when sharing a single Date instance across calls', () => {
@@ -2286,9 +2290,9 @@ test('Rent Day with Bilt Mastercard boosts Blackbird-only and Blackbird+Bilt ove
   assert.ok(rentDayOnly.rawPercentValue > normalOnly.rawPercentValue);
 
   // Catalog venues: crown-shy (350 $FLY + 8x Bilt) > cervos (250 $FLY) > abracadabra-nyc (100 $FLY)
-  const crownShy = VENUES.find((v) => v.id === 'crown-shy');
-  const cervos = VENUES.find((v) => v.id === 'cervos');
-  const abracadabra = VENUES.find((v) => v.id === 'abracadabra-nyc');
+  const crownShy = SAMPLE.venues.find((v) => v.id === 'crown-shy');
+  const cervos = SAMPLE.venues.find((v) => v.id === 'cervos');
+  const abracadabra = SAMPLE.venues.find((v) => v.id === 'abracadabra-nyc');
   assert.ok(crownShy && cervos && abracadabra);
 
   const crownNormal = calculateBestStack(crownShy, USER_CARDS, false);
@@ -2786,15 +2790,15 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
   assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora', rezdora), true);
 });
 
-test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {
-  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+test('catalog lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {
+  const index = new Map(SAMPLE.venues.map((v) => [v.id, buildVenueSearchText(v)]));
   const searchCatalog = (query: string) => {
     const tokens = tokenizeSearchQuery(query);
-    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens));
+    return SAMPLE.venues.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens));
   };
 
-  assert.equal(searchCatalog('').length, VENUES.length);
-  assert.equal(searchCatalog('   ').length, VENUES.length);
+  assert.equal(searchCatalog('').length, SAMPLE.venues.length);
+  assert.equal(searchCatalog('   ').length, SAMPLE.venues.length);
 
   const italianSoho = searchCatalog('italian soho');
   assert.ok(italianSoho.length > 0, 'Expected matches for "italian soho"');
@@ -2820,7 +2824,7 @@ test('catalog VENUES lookups match cross-field, diacritic-folded, and aliased-ne
 });
 
 test('tiered search ranking puts exact names first, indexes venue.address, and strips boilerplate descriptions', () => {
-  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const index = new Map(SAMPLE.venues.map((v) => [v.id, buildVenueSearchText(v)]));
   const exactTier = getVenueSearchRelevanceTier(
     { name: 'The Modern', cuisine: 'American', neighborhood: 'Midtown', address: '9 W 53rd St, New York, NY 10019', tags: [], description: 'Fine dining at MoMA.' },
     'the modern'
@@ -2833,7 +2837,7 @@ test('tiered search ranking puts exact names first, indexes venue.address, and s
   assert.equal(descTier, SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION);
   assert.ok(compareSearchRankedVenues({ relevanceTier: exactTier, distance: 2, stack: { rawPercentValue: 10 } }, { relevanceTier: descTier, distance: 0.2, stack: { rawPercentValue: 35 } }, 'top-reward', true) < 0);
 
-  const brooklynMatches = VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokenizeSearchQuery('Brooklyn')));
+  const brooklynMatches = SAMPLE.venues.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokenizeSearchQuery('Brooklyn')));
   assert.ok(brooklynMatches.some((v) => v.name === 'Lilia'));
   assert.ok(brooklynMatches.some((v) => v.name === 'Misi'));
 
@@ -2845,7 +2849,7 @@ test('tiered search ranking puts exact names first, indexes venue.address, and s
 });
 
 test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
-  const byId = new Map(VENUES.map((v) => [v.id, v]));
+  const byId = new Map(SAMPLE.venues.map((v) => [v.id, v]));
 
   // Amali: Seated 20% F&B (15.5%) + Amex Gold 8% + Blackbird 1.6% (200 $FLY) = 25.1% beats inKind 17.3%
   const amali = byId.get('amali');
@@ -3109,7 +3113,7 @@ test('calculateRankedStacks populates itemized breakdown layers for all 6 platfo
 });
 
 test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tracks close margins, and reflects 1.0 cpp valuation flips', () => {
-  const byName = new Map(VENUES.map((v) => [v.name, v]));
+  const byName = new Map(SAMPLE.venues.map((v) => [v.name, v]));
 
   // Exact tie at 15.5%: Seated 20% (empty wallet = 15.5%) vs inKind 20% (empty wallet = 15.5%) prefers card-linked Seated
   const exactTieVenue: Venue = {
@@ -3812,4 +3816,73 @@ test('NYC total-bill normalization computes exact percentages on $100 F&B + 8.87
   const noTaxNoTip = calculateRankedStacks(inKindVenue, amexWallet, false, { taxRate: 0, tipPercent: 0 })[0];
   assert.equal(noTaxNoTip.rawPercentValue, 20);
   assert.deepEqual(noTaxNoTip.breakdown.map((l) => [l.label, l.percentValue]), [['inKind', 20]]);
+});
+
+test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict without bookingUrl across catalog, empty wallet, walk-in, and inactive states', () => {
+  const freshOpts = { asOf: CATALOG_AS_OF, now: new Date(`${CATALOG_AS_OF}T12:00:00Z`) };
+
+  // 1. All 3 booking-required catalog venues lack bookingUrl yet must emit seated-booking-vs-third-party
+  for (const venueId of ['quality-bistro', 'stk-midtown', 'delmonicos']) {
+    const venue = VENUES.find((v) => v.id === venueId);
+    assert.ok(venue, `Expected catalog venue ${venueId} to exist`);
+    assert.equal(venue.bookingUrl, undefined, `${venue.name} has no third-party bookingUrl`);
+    assert.equal(venue.seated?.bookingRequired, true, `${venue.name} requires Seated booking`);
+
+    const conflicts = detectVenueConflicts(venue, freshOpts);
+    assert.ok(
+      conflicts.some((c) => c.code === 'seated-booking-vs-third-party'),
+      `${venue.name} should emit seated-booking-vs-third-party conflict`
+    );
+
+    const stacks = calculateRankedStacks(venue, cards, false, freshOpts);
+    const seatedStack = stacks.find((s) => s.primaryPlatform === 'Seated');
+    assert.ok(seatedStack, `${venue.name} should include a Seated stack`);
+    assert.ok(
+      seatedStack.conflicts.some((c) => c.code === 'seated-booking-vs-third-party'),
+      `${venue.name} Seated stack should carry seated-booking-vs-third-party conflict`
+    );
+  }
+
+  // 2. Empty wallet bookingRequired venue emits conflict without bookingUrl; walk-in venue with bookingUrl emits none
+  const bookingVenueNoUrl: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    blackbird: { available: true, flyEarn: 50 },
+  };
+  const emptyWalletBooking = calculateBestStack(bookingVenueNoUrl, [], false, freshOpts);
+  assert.equal(emptyWalletBooking.primaryPlatform, 'Seated');
+  assert.ok(emptyWalletBooking.conflicts.some((c) => c.code === 'seated-booking-vs-third-party'));
+
+  const walkInVenueWithUrl: Venue = {
+    ...baseVenue,
+    bookingUrl: 'https://resy.com/cities/ny/walk-in-test',
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const emptyWalletWalkIn = calculateBestStack(walkInVenueWithUrl, [], false, freshOpts);
+  assert.equal(emptyWalletWalkIn.primaryPlatform, 'Seated');
+  assert.equal(emptyWalletWalkIn.directive, 'Activate in Seated monthly and pay with a linked card');
+  assert.match(emptyWalletWalkIn.details[0], /activate restaurant monthly in Seated/i);
+  assert.deepEqual(emptyWalletWalkIn.conflicts, []);
+  assert.deepEqual(detectVenueConflicts(walkInVenueWithUrl, freshOpts), []);
+
+  // 3. Inactive, expired, or stale/hidden Seated offers must not emit seated-booking-vs-third-party
+  const unavailableSeated: Venue = {
+    ...baseVenue,
+    bookingUrl: 'https://resy.com/cities/ny/unavailable',
+    seated: { available: false, rewardPercentage: 15, bookingRequired: true },
+  };
+  assert.deepEqual(detectVenueConflicts(unavailableSeated, freshOpts), []);
+
+  const expiredSeated: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: true, expiresAt: '2026-11-01' },
+  };
+  assert.deepEqual(detectVenueConflicts(expiredSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
+
+  const staleSeated: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: true, verifiedAt: '2026-09-01' },
+  };
+  assert.deepEqual(detectVenueConflicts(staleSeated, { asOf: '2026-12-06', now: new Date('2026-12-12T12:00:00Z') }), []);
 });
