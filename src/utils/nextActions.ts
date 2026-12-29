@@ -18,6 +18,9 @@ import {
   pickBestAmexMrCard,
   pickBestDiningCard,
 } from './calculator';
+import { validateHttpUrl } from './sharedHelpers.cjs';
+
+export { validateHttpUrl };
 
 export interface ProgramAction {
   program: string;
@@ -39,21 +42,6 @@ interface NextActionsOptions {
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
-}
-
-export function validateHttpUrl(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return undefined;
-    }
-    return parsed.toString();
-  } catch {
-    return undefined;
-  }
 }
 
 export function venueNextActions(
