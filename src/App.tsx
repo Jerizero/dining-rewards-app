@@ -598,10 +598,12 @@ export const App: React.FC = () => {
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
           clearSessionLocation();
-          userLocationRef.current = null;
-          setUserLocation(null);
-          saveManualLocation(null);
-          updateViewField('sortMode', setSortMode, 'top-reward');
+          if (userLocationRef.current?.kind !== 'manual') {
+            userLocationRef.current = null;
+            setUserLocation(null);
+            saveManualLocation(null);
+            updateViewField('sortMode', setSortMode, 'top-reward');
+          }
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null

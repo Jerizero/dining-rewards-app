@@ -296,4 +296,47 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       else delete (navigator as unknown as Record<string, unknown>).permissions;
     }
   });
+
+  it('preserves manual anchor, localStorage, and closest sort when Use my location fails with denied or unavailable GPS', async () => {
+    const store = installStorage();
+    store.set(MANUAL_LOCATION_KEY, JSON.stringify({ anchorType: 'neighborhood', value: 'West Village' }));
+    store.set('dining_arbitrage_view_state_v1', JSON.stringify({ sortMode: 'closest' }));
+    installGeo((_ok, err) => err({ code: 1, PERMISSION_DENIED: 1 }));
+
+    const { container, unmount } = await mountApp();
+    try {
+      const trigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Choose starting point"]')!;
+
+      // 1. Permission denied while West Village is active
+      await act(async () => trigger.click());
+      const useMyLocDenied = Array.from(container.querySelectorAll('[role="dialog"] button')).find((b) =>
+        b.textContent?.includes('Use my location')
+      ) as HTMLButtonElement;
+      assert.ok(useMyLocDenied, 'Use my location renders inside picker');
+      await act(async () => useMyLocDenied.click());
+
+      assert.ok(container.querySelector('[data-sticky-chrome] div[role="status"]'), 'shows GPS denied notice');
+      assert.ok(container.querySelector('header button[aria-label="Near West Village"]'), 'keeps Near West Village in header');
+      assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to West Village/);
+      assert.ok(store.get(MANUAL_LOCATION_KEY)?.includes('West Village'), 'keeps manual anchor in localStorage');
+
+      // 2. Geolocation unavailable while West Village is active
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: undefined,
+      });
+      await act(async () => trigger.click());
+      const useMyLocUnavailable = Array.from(container.querySelectorAll('[role="dialog"] button')).find((b) =>
+        b.textContent?.includes('Use my location')
+      ) as HTMLButtonElement;
+      await act(async () => useMyLocUnavailable.click());
+
+      assert.ok(container.querySelector('[data-sticky-chrome] div[role="status"]'), 'shows GPS unavailable notice');
+      assert.ok(container.querySelector('header button[aria-label="Near West Village"]'), 'keeps Near West Village when GPS is unavailable');
+      assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to West Village/);
+      assert.ok(store.get(MANUAL_LOCATION_KEY)?.includes('West Village'), 'keeps manual anchor in localStorage when GPS is unavailable');
+    } finally {
+      await unmount();
+    }
+  });
 });
