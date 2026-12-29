@@ -21,6 +21,7 @@ import {
   calculateBestStack,
   getPlatformDisplayName,
   getEffectiveCardMultiplier,
+  isRentDayBoosted,
   isBiltPointsCard,
   getCardShortName,
   formatPercent,
@@ -192,10 +193,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
   const showBiltRentDay = Boolean(
-    usingWinningBiltCard &&
-      isRentDay &&
-      winningCard?.rentDayMultiplier &&
-      winningCard.rentDayMultiplier > winningCard.diningMultiplier
+    usingWinningBiltCard && isRentDayBoosted(winningCard, isRentDay, now)
   );
   const editorialDesc = getEditorialDescription(venue.description);
   const compactTerms = freshness === 'hidden'
@@ -537,7 +535,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             const isProxy = !isVerifiedBilt(venue.bilt);
             const biltCardMultiplier =
               usingWinningBiltCard && winningCard
-                ? getEffectiveCardMultiplier(winningCard, isRentDay)
+                ? getEffectiveCardMultiplier(winningCard, isRentDay, now)
                 : 0;
             const rawMultText = usingWinningBiltCard && winningCard
               ? showBiltRentDay
