@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, SlidersHorizontal } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, SlidersHorizontal, AlertTriangle } from 'lucide-react';
 import { CuisineType, Neighborhood, SortMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -18,6 +18,8 @@ interface FilterBarProps {
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
+  includeUnverifiedBilt?: boolean;
+  onToggleIncludeUnverifiedBilt?: () => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
 }
@@ -36,6 +38,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onPlatformFilterChange,
   sortMode,
   onSortModeChange,
+  includeUnverifiedBilt = false,
+  onToggleIncludeUnverifiedBilt,
   locationLoading = false,
   onResetFilters,
 }) => {
@@ -69,12 +73,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     if (openNowOnly) onToggleOpenNow();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
+    if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
+      onToggleIncludeUnverifiedBilt();
+    }
   };
 
   const activeDrawerFilterCount =
     (selectedNeighborhood !== 'All' ? 1 : 0) +
     (selectedCuisine !== 'All' ? 1 : 0) +
-    (platformFilter !== 'all' ? 1 : 0);
+    (platformFilter !== 'all' ? 1 : 0) +
+    (includeUnverifiedBilt ? 1 : 0);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -259,6 +267,22 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
+          {onToggleIncludeUnverifiedBilt && (
+            <button
+              type="button"
+              aria-pressed={includeUnverifiedBilt}
+              onClick={onToggleIncludeUnverifiedBilt}
+              className={`w-full sm:w-auto flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-xl sm:rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                includeUnverifiedBilt
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+              title="Include unverified Rewards Network proxy listings in Bilt stack rankings"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Include unverified Bilt</span>
+            </button>
+          )}
         </div>
       </div>
     </search>
