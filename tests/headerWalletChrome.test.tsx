@@ -92,6 +92,7 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
       const openBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('search button')).find((b) => b.textContent?.trim() === 'Open')!;
       await act(async () => openBtn.click());
       assert.ok(!container.querySelector('main > div')!.textContent?.includes('Open Now'), 'duplicate Open Now badge is removed');
+      await act(async () => openBtn.click());
 
       const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label^="Hide "]')!;
       await act(async () => hideBtn.click());
