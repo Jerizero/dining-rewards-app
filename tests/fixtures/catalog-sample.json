@@ -1,0 +1,2021 @@
+[
+ {
+  "id": "crown-shy",
+  "name": "Crown Shy",
+  "neighborhood": "Tribeca & FiDi",
+  "address": "70 Pine St, New York, NY 10005",
+  "lat": 40.7064,
+  "lng": -74.0076,
+  "cuisine": "American",
+  "priceRange": "$$$$",
+  "description": "Michelin-starred seasonal fine dining in an Art Deco landmark from the late Chef James Kent.",
+  "hours": [
+   {
+    "days": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     0
+    ],
+    "openHour": 17,
+    "closeHour": 22.5
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 8,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "blackbird": {
+   "available": true,
+   "flyEarn": 350,
+   "perkTitle": "Complimentary Pre-Dinner Digestif",
+   "hasResyHook": true
+  },
+  "tags": [
+   "Michelin",
+   "Upscale",
+   "Fine Dining"
+  ]
+ },
+ {
+  "id": "cervos",
+  "name": "Cervo's",
+  "neighborhood": "Chinatown & Little Italy",
+  "address": "43 Canal St, New York, NY 10002",
+  "lat": 40.7145,
+  "lng": -73.9912,
+  "cuisine": "Mediterranean",
+  "priceRange": "$$$",
+  "description": "Intimate Iberian seafood haven serving wild garlic clams, Louisiana white prawns, and natural wines.",
+  "hours": [
+   {
+    "days": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     0
+    ],
+    "openHour": 17,
+    "closeHour": 23
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 250,
+   "perkTitle": "Complimentary House Vermouth on Tap"
+  },
+  "tags": [
+   "Iberian",
+   "Prawns",
+   "Natural Wine",
+   "Cozy"
+  ]
+ },
+ {
+  "id": "abracadabra-nyc",
+  "name": "Abracadabra Magic Food",
+  "neighborhood": "East Village",
+  "address": "19 St Marks Pl, New York, NY 10003",
+  "lat": 40.7292,
+  "lng": -73.989,
+  "cuisine": "Bakery & Coffee",
+  "priceRange": "$",
+  "description": "Quirky bohemian cafe serving vegan pastries, Turkish coffee, and organic savory bites.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 9,
+    "closeHour": 20
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 100,
+   "perkTitle": "10X Breakfast Club Partner"
+  },
+  "tags": [
+   "Coffee",
+   "Pastries",
+   "Turkish",
+   "Casual"
+  ]
+ },
+ {
+  "id": "rezdora",
+  "name": "Rezdôra",
+  "neighborhood": "Flatiron & NoMad",
+  "address": "27 E 20th St, New York, NY 10003",
+  "lat": 40.7391,
+  "lng": -73.9892,
+  "cuisine": "Italian",
+  "priceRange": "$$$$",
+  "description": "Michelin-starred Emilia-Romagna pasta paradise from Chef Stefano Secchi serving traditional regional handmade noodles.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 17,
+    "closeHour": 22.5
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 6,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "tags": [
+   "Michelin",
+   "Pasta Tasting",
+   "Emilia-Romagna"
+  ]
+ },
+ {
+  "id": "scarpetta",
+  "name": "Scarpetta",
+  "neighborhood": "Flatiron & NoMad",
+  "address": "88 Madison Ave, New York, NY 10016",
+  "lat": 40.7437,
+  "lng": -73.9856,
+  "cuisine": "Italian",
+  "priceRange": "$$$$",
+  "description": "Chic fine-dining hotspot famous for its legendary handmade spaghetti with tomato and basil and buzzing lounge.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 17,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 8,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "tags": [
+   "Handmade Spaghetti",
+   "Lounge",
+   "Upscale",
+   "Date Night"
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "rating": 4.6,
+  "reviewCount": 3364,
+  "seated": {
+   "available": true,
+   "rewardPercentage": 6,
+   "bookingRequired": false,
+   "notes": "6% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.sevenrooms.com/explore/scarpettanyc/reservations/search"
+ },
+ {
+  "id": "hutong",
+  "name": "Hutong",
+  "neighborhood": "Midtown",
+  "address": "731 Lexington Ave, New York, NY 10022",
+  "lat": 40.7618,
+  "lng": -73.9688,
+  "cuisine": "Japanese",
+  "priceRange": "$$$$",
+  "description": "Glamorous Northern Chinese dining hall renowned for Red Lantern crispy soft-shell crab and Peking duck.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 22.5
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 300,
+   "perkTitle": "Chef Amuse-Bouche & 300 $FLY",
+   "hasOpenTableHook": true
+  },
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 6,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "tags": [
+   "Dim Sum",
+   "Peking Duck",
+   "Glamorous"
+  ]
+ },
+ {
+  "id": "lilia-williamsburg",
+  "name": "Lilia",
+  "neighborhood": "Williamsburg",
+  "address": "567 Union Ave, Brooklyn, NY 11222",
+  "lat": 40.7176,
+  "lng": -73.9523,
+  "cuisine": "Italian",
+  "priceRange": "$$$$",
+  "description": "Missy Robbins’s powerhouse pasta temple celebrated for sheep’s milk agnolotti, wood-fired seafood, and gelato.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 16,
+    "closeHour": 22.5
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 6,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "tags": [
+   "Agnolotti",
+   "Pasta Queen",
+   "Wood Fire",
+   "Iconic"
+  ]
+ },
+ {
+  "id": "misi-williamsburg",
+  "name": "Misi",
+  "neighborhood": "Williamsburg",
+  "address": "329 Kent Ave, Brooklyn, NY 11249",
+  "lat": 40.7135,
+  "lng": -73.9678,
+  "cuisine": "Italian",
+  "priceRange": "$$$$",
+  "description": "Missy Robbins’s sleek pasta-and-vegetable focus featuring whipped ricotta toast and eye-popping pasta shapes.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 16.5,
+    "closeHour": 22.5
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 6,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "tags": [
+   "Handmade Pasta",
+   "Vegetables",
+   "Waterfront",
+   "Sleek"
+  ]
+ },
+ {
+  "id": "ella-funt",
+  "name": "Ella Funt",
+  "neighborhood": "East Village",
+  "address": "78-80 E 4th St., New York, NY 10003",
+  "lat": 40.7262314,
+  "lng": -73.9900046,
+  "cuisine": "French",
+  "priceRange": "$$$",
+  "description": "Ella Funt in East Village offering signature French fare. Rated 4.5★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Cocktail Bar",
+   "Farm To Table",
+   "French",
+   "East Village"
+  ],
+  "rating": 4.5,
+  "reviewCount": 229,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Ella%20Funt%2078-80%20E%204th%20St.%2C%20New%20York%2C%20NY%2010003",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 17,
+   "bookingRequired": false,
+   "notes": "17% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://resy.com/cities/new-york-ny/venues/ella-funt?rwg_token=AAiGsoYteMivVMV4tyz9oPi8RQT7SNlu5LXtr-7g5Hxh3pqivqD9hm3bkJYJ0uHPVg6yqXizMSVjrmF5FQX2gOjTfp02R4SDuW-War2SVX5mKSkNgpJZNiU%3D&date=2025-03-18&seats=2",
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  }
+ },
+ {
+  "id": "rosevale-cocktail-room",
+  "name": "Rosevale Cocktail Room",
+  "neighborhood": "Hell's Kitchen",
+  "address": "305 W 48th St, New York, NY 10036",
+  "lat": 40.7613792,
+  "lng": -73.9876167,
+  "cuisine": "American",
+  "priceRange": "$$$$",
+  "description": "Rosevale Cocktail Room in Hell's Kitchen offering signature American fare. Rated 4.6★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "American Fare",
+   "Cocktail Bar",
+   "Small Bites",
+   "Hell's Kitchen"
+  ],
+  "rating": 4.6,
+  "reviewCount": 355,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Rosevale%20Cocktail%20Room%20305%20W%2048th%20St%2C%20New%20York%2C%20NY%2010036",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 17,
+   "bookingRequired": false,
+   "notes": "17% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://resy.com/cities/ny/rosevale-cocktail-lounge",
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  }
+ },
+ {
+  "id": "only-the-wild-ones-nolita",
+  "name": "Only the Wild Ones - Nolita",
+  "neighborhood": "Chinatown & Little Italy",
+  "address": "19 Kenmare Street, New York, NY 10012",
+  "lat": 40.7206739,
+  "lng": -73.9947071,
+  "cuisine": "Cocktails & Bar",
+  "priceRange": "$$",
+  "description": "Only the Wild Ones - Nolita in Chinatown & Little Italy offering signature Cocktails & Bar fare. Rated 4.7★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Wine Bar",
+   "Woman-Operated",
+   "Cocktails",
+   "Chinatown & Little Italy"
+  ],
+  "rating": 4.7,
+  "reviewCount": 23,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Only%20the%20Wild%20Ones%20-%20Nolita%2019%20Kenmare%20Street%2C%20New%20York%2C%20NY%2010012"
+ },
+ {
+  "id": "the-butcher-s-daughter-nolita",
+  "name": "The Butcher's Daughter - Nolita",
+  "neighborhood": "Chinatown & Little Italy",
+  "address": "19 Kenmare St., New York, NY 10012",
+  "lat": 40.7206907,
+  "lng": -73.9945929,
+  "cuisine": "American",
+  "priceRange": "$$",
+  "description": "The Butcher's Daughter - Nolita in Chinatown & Little Italy offering signature American fare. Rated 4★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Bar",
+   "Brunch",
+   "Casual",
+   "Chinatown & Little Italy"
+  ],
+  "rating": 4,
+  "reviewCount": 2218,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=The%20Butcher's%20Daughter%20-%20Nolita%2019%20Kenmare%20St.%2C%20New%20York%2C%20NY%2010012",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 17,
+   "bookingRequired": false,
+   "notes": "17% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.opentable.com/r/the-butchers-daughter-nolita-new-york?ref=1068"
+ },
+ {
+  "id": "the-butcher-s-daughter",
+  "name": "The Butcher's Daughter",
+  "neighborhood": "Williamsburg",
+  "address": "271 Metropolitan Ave., New York, NY 11211",
+  "lat": 40.7149216,
+  "lng": -73.9584941,
+  "cuisine": "American",
+  "priceRange": "$$",
+  "description": "The Butcher's Daughter in Williamsburg offering signature American fare. Rated 4.1★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Bar",
+   "Brunch",
+   "Casual",
+   "Williamsburg"
+  ],
+  "rating": 4.1,
+  "reviewCount": 1140,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=The%20Butcher's%20Daughter%20271%20Metropolitan%20Ave.%2C%20New%20York%2C%20NY%2011211"
+ },
+ {
+  "id": "sip-co",
+  "name": "Sip + Co",
+  "neighborhood": "Midtown",
+  "address": "41 W 58th St, New York, NY 10019",
+  "lat": 40.7647538,
+  "lng": -73.9758633,
+  "cuisine": "Bakery & Coffee",
+  "priceRange": "$",
+  "description": "Sip + Co in Midtown offering signature Bakery & Coffee fare. Rated 4.5★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Cafe",
+   "Coffee",
+   "Pastries",
+   "Midtown"
+  ],
+  "rating": 4.5,
+  "reviewCount": 781,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Sip%20%2B%20Co%2041%20W%2058th%20St%2C%20New%20York%2C%20NY%2010019",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 21,
+   "bookingRequired": false,
+   "notes": "21% back via Seated (gift cards for Amazon/Lyft)"
+  }
+ },
+ {
+  "id": "ivan-ramen",
+  "name": "Ivan Ramen",
+  "neighborhood": "Lower East Side",
+  "address": "25 Clinton Street,  New York, NY 10002",
+  "lat": 40.7205547,
+  "lng": -73.9845345,
+  "cuisine": "Japanese",
+  "priceRange": "$$$",
+  "description": "Ivan Ramen in Lower East Side offering signature Japanese fare. Rated 4.7★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Bar",
+   "Small Bites",
+   "Japanese",
+   "Lower East Side"
+  ],
+  "rating": 4.7,
+  "reviewCount": 10261,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Ivan%20Ramen%2025%20Clinton%20Street%2C%20%20New%20York%2C%20NY%2010002",
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  }
+ },
+ {
+  "id": "amelie-bistro-wine-bar-west-village",
+  "name": "Amelie Bistro & Wine Bar - West Village",
+  "neighborhood": "Greenwich Village",
+  "address": "22 West 8th Street, New York, NY 10011",
+  "lat": 40.7326534,
+  "lng": -73.9976785,
+  "cuisine": "French",
+  "priceRange": "$$",
+  "description": "Amelie Bistro & Wine Bar - West Village in Greenwich Village offering signature French fare. Rated 4.5★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Wine Bar",
+   "Salads",
+   "Brunch",
+   "Greenwich Village"
+  ],
+  "rating": 4.5,
+  "reviewCount": 1508,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amelie%20Bistro%20%26%20Wine%20Bar%20-%20West%20Village%2022%20West%208th%20Street%2C%20New%20York%2C%20NY%2010011"
+ },
+ {
+  "id": "amelie-bistro-wine-bar-upper-west-side",
+  "name": "Amelie Bistro & Wine Bar - Upper West Side",
+  "neighborhood": "Upper West Side",
+  "address": "566 Amsterdam Ave, New York, NY 10024",
+  "lat": 40.7887508,
+  "lng": -73.9746244,
+  "cuisine": "French",
+  "priceRange": "$$",
+  "description": "Amelie Bistro & Wine Bar - Upper West Side in Upper West Side offering signature French fare. Rated 4.5★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Wine Bar",
+   "Salads",
+   "Brunch",
+   "Upper West Side"
+  ],
+  "rating": 4.5,
+  "reviewCount": 623,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amelie%20Bistro%20%26%20Wine%20Bar%20-%20Upper%20West%20Side%20566%20Amsterdam%20Ave%2C%20New%20York%2C%20NY%2010024"
+ },
+ {
+  "id": "rosevale-kitchen",
+  "name": "Rosevale Kitchen",
+  "neighborhood": "Hell's Kitchen",
+  "address": "305 West 48th Street, New York, NY 10036",
+  "lat": 40.7613792,
+  "lng": -73.9876167,
+  "cuisine": "American",
+  "priceRange": "$$$$",
+  "description": "Rosevale Kitchen in Hell's Kitchen offering signature American fare. Rated 4.5★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "American Fare",
+   "Cocktail Bar",
+   "Small Bites",
+   "Hell's Kitchen"
+  ],
+  "rating": 4.5,
+  "reviewCount": 263,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Rosevale%20Kitchen%20305%20West%2048th%20Street%2C%20New%20York%2C%20NY%2010036"
+ },
+ {
+  "id": "starchild-rooftop",
+  "name": "Starchild Rooftop",
+  "neighborhood": "Hell's Kitchen",
+  "address": "305 West 48th Street, New York, NY 10036",
+  "lat": 40.7613792,
+  "lng": -73.9876167,
+  "cuisine": "Cocktails & Bar",
+  "priceRange": "$$$$",
+  "description": "Starchild Rooftop in Hell's Kitchen offering signature Cocktails & Bar fare. Rated 4.1★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Cocktail Bar",
+   "Rooftop",
+   "Small Bites",
+   "Hell's Kitchen"
+  ],
+  "rating": 4.1,
+  "reviewCount": 459,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Starchild%20Rooftop%20305%20West%2048th%20Street%2C%20New%20York%2C%20NY%2010036",
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  }
+ },
+ {
+  "id": "maman-the-hugh",
+  "name": "Maman - The Hugh",
+  "neighborhood": "Midtown",
+  "address": "601 Lexington Ave, New York, NY 10022",
+  "lat": 40.758362,
+  "lng": -73.9698216,
+  "cuisine": "French",
+  "priceRange": "$",
+  "description": "Maman - The Hugh in Midtown offering signature French fare. Rated 4.1★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Bakery",
+   "Cafe",
+   "Casual",
+   "Midtown"
+  ],
+  "rating": 4.1,
+  "reviewCount": 496,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Maman%20-%20The%20Hugh%20601%20Lexington%20Ave%2C%20New%20York%2C%20NY%2010022"
+ },
+ {
+  "id": "festiv-l",
+  "name": "Festivál",
+  "neighborhood": "Upper East Side",
+  "address": "1155 2nd Avenue, New York, NY 10065",
+  "lat": 40.7618169,
+  "lng": -73.9637369,
+  "cuisine": "American",
+  "priceRange": "$$$",
+  "description": "Festivál in Upper East Side offering signature American fare. Rated 4.5★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Farm To Table",
+   "Cocktail Bar",
+   "Coffee Shop",
+   "Upper East Side"
+  ],
+  "rating": 4.5,
+  "reviewCount": 563,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Festiv%C3%A1l%201155%202nd%20Avenue%2C%20New%20York%2C%20NY%2010065",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 26,
+   "bookingRequired": false,
+   "notes": "26% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.opentable.com/r/festival-cafe-new-york"
+ },
+ {
+  "id": "olio-e-pi",
+  "name": "OLIO E PIÙ",
+  "neighborhood": "West Village",
+  "address": "3 Greenwich Avenue, New York, NY 10014",
+  "lat": 40.7338471,
+  "lng": -73.9998667,
+  "cuisine": "Italian",
+  "priceRange": "$$$$",
+  "description": "OLIO E PIÙ in West Village offering signature Italian fare. Rated 4.7★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Italian",
+   "Cocktails",
+   "A la carte",
+   "West Village"
+  ],
+  "rating": 4.7,
+  "reviewCount": 12896,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=OLIO%20E%20PI%C3%99%203%20Greenwich%20Avenue%2C%20New%20York%2C%20NY%2010014"
+ },
+ {
+  "id": "amali",
+  "name": "Amali",
+  "neighborhood": "Upper East Side",
+  "address": "115 E 60th St, New York, NY 10022",
+  "lat": 40.7634288,
+  "lng": -73.9685299,
+  "cuisine": "Italian",
+  "priceRange": "$$$",
+  "description": "Amali in Upper East Side offering signature Italian fare. Rated 4.3★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Business Dining",
+   "Wine",
+   "Farm To Table",
+   "Upper East Side"
+  ],
+  "rating": 4.3,
+  "reviewCount": 592,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amali%20115%20E%2060th%20St%2C%20New%20York%2C%20NY%2010022",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 20,
+   "bookingRequired": false,
+   "notes": "20% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.opentable.com/restaurant/profile/18622/reserve"
+ },
+ {
+  "id": "the-deep-end",
+  "name": "The Deep End",
+  "neighborhood": "Queens",
+  "address": "10-80 Wyckoff Avenue, Queens, NY 11385",
+  "lat": 40.6941904,
+  "lng": -73.9028219,
+  "cuisine": "Cocktails & Bar",
+  "priceRange": "$$",
+  "description": "The Deep End in Queens offering signature Cocktails & Bar fare. Rated 4.6★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Bar",
+   "Comfort Food",
+   "Outdoor Seating",
+   "Queens"
+  ],
+  "rating": 4.6,
+  "reviewCount": 464,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=The%20Deep%20End%2010-80%20Wyckoff%20Avenue%2C%20Queens%2C%20NY%2011385",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 15,
+   "bookingRequired": false,
+   "notes": "15% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  }
+ },
+ {
+  "id": "nimo",
+  "name": "Ánimo!",
+  "neighborhood": "Midtown",
+  "address": "1004 2nd Avenue, New York, NY 10022",
+  "lat": 40.7567764,
+  "lng": -73.9668003,
+  "cuisine": "Mexican",
+  "priceRange": "$$",
+  "description": "Ánimo! in Midtown offering signature Mexican fare. Rated 4.8★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Mexican",
+   "Tacos",
+   "Highly Rated",
+   "Midtown"
+  ],
+  "rating": 4.8,
+  "reviewCount": 750,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=%C3%81nimo!%201004%202nd%20Avenue%2C%20New%20York%2C%20NY%2010022",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 20,
+   "bookingRequired": false,
+   "notes": "20% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.opentable.com/restaurant/profile/1421236?ref=1068"
+ },
+ {
+  "id": "david-burke-tavern",
+  "name": "David Burke Tavern",
+  "neighborhood": "Upper East Side",
+  "address": "135 East 62nd Street, New York, NY 10065",
+  "lat": 40.7644377,
+  "lng": -73.967102,
+  "cuisine": "Steakhouse",
+  "priceRange": "$$$",
+  "description": "David Burke Tavern in Upper East Side offering signature Steakhouse fare. Rated 4.3★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "American Fare",
+   "Steakhouse",
+   "Seafood",
+   "Upper East Side"
+  ],
+  "rating": 4.3,
+  "reviewCount": 701,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=David%20Burke%20Tavern%20135%20East%2062nd%20Street%2C%20New%20York%2C%20NY%2010065",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 13,
+   "bookingRequired": false,
+   "notes": "13% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.opentable.com/r/david-burke-tavern-reservations-new-york?restref=1028503&lang=en-US&ot_source=SeatedApp&ot_campaign=seated",
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  }
+ },
+ {
+  "id": "alidoro-the-hugh",
+  "name": "Alidoro - The Hugh",
+  "neighborhood": "Midtown",
+  "address": "601 Lexington Ave, New York, NY 10022",
+  "lat": 40.7586252,
+  "lng": -73.9704328,
+  "cuisine": "Italian",
+  "priceRange": "$$",
+  "description": "Alidoro - The Hugh in Midtown offering signature Italian fare. Rated 3.7★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Italian",
+   "Salads",
+   "Catering",
+   "Midtown"
+  ],
+  "rating": 3.7,
+  "reviewCount": 86,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Alidoro%20-%20The%20Hugh%20601%20Lexington%20Ave%2C%20New%20York%2C%20NY%2010022",
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  }
+ },
+ {
+  "id": "starchild-rooftop-bar-lounge",
+  "name": "Starchild Rooftop Bar & Lounge",
+  "neighborhood": "Hell's Kitchen",
+  "address": "305 W 48th St, New York, NY 10036",
+  "lat": 40.76142883300781,
+  "lng": -73.9874496459961,
+  "cuisine": "American",
+  "priceRange": "$$",
+  "description": "An elevated lounge experience with exceptional views of the New York skyline, now open atop the 27-story CIVILIAN Hotel. With two terraces offering vi...",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 12,
+    "closeHour": 23
+   }
+  ],
+  "seated": {
+   "available": true,
+   "rewardPercentage": 16,
+   "bookingRequired": false,
+   "notes": "16% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "tags": [
+   "american",
+   "cocktails",
+   "new additions",
+   "Hell's Kitchen"
+  ],
+  "rating": 4.1,
+  "reviewCount": 470,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Starchild%20Rooftop%20Bar%20%26%20Lounge%20305%20W%2048th%20St%2C%20New%20York%2C%20NY%2010036",
+  "bookingUrl": "https://resy.com/cities/ny/starchild-nyc",
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  }
+ },
+ {
+  "id": "hutong-new-york",
+  "name": "Hutong New York",
+  "neighborhood": "Midtown",
+  "address": "731 Lexington Ave, New York, NY 10022",
+  "lat": 40.761741638183594,
+  "lng": -73.96753692626953,
+  "cuisine": "Chinese",
+  "priceRange": "$$$$",
+  "description": "\"From its home in Hong Kong, Hutong brings its contemporary and occasionally fiery Northern Chinese cuisine, dim sum and cocktails, Served in an elega...",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 12,
+    "closeHour": 23
+   }
+  ],
+  "seated": {
+   "available": true,
+   "rewardPercentage": 13,
+   "bookingRequired": false,
+   "notes": "13% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "tags": [
+   "asian",
+   "chinese",
+   "dimsum",
+   "Midtown"
+  ],
+  "rating": 4.2,
+  "reviewCount": 1619,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Hutong%20New%20York%20731%20Lexington%20Ave%2C%20New%20York%2C%20NY%2010022",
+  "bookingUrl": "https://www.opentable.com/r/hutong-new-york?ref=1068",
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  }
+ },
+ {
+  "id": "amelie-wine-bar-upper-west-side",
+  "name": "Amelie Wine Bar - Upper West Side",
+  "neighborhood": "Upper West Side",
+  "address": "566 Amsterdam Ave, New York City, NY 10024",
+  "lat": 40.7886962890625,
+  "lng": -73.9744873046875,
+  "cuisine": "French",
+  "priceRange": "$$$",
+  "description": "A serene, upscale spot with a relaxed and classy vibe, this wine-focused bistro offers a well-balanced mix of small plates and full entrées, all desig...",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 12,
+    "closeHour": 23
+   }
+  ],
+  "seated": {
+   "available": true,
+   "rewardPercentage": 18,
+   "bookingRequired": false,
+   "notes": "18% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "tags": [
+   "french",
+   "wine bar",
+   "date night",
+   "Upper West Side"
+  ],
+  "rating": 4.5,
+  "reviewCount": 637,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amelie%20Wine%20Bar%20-%20Upper%20West%20Side%20566%20Amsterdam%20Ave%2C%20New%20York%20City%2C%20NY%2010024",
+  "bookingUrl": "https://resy.com/cities/new-york-ny/venues/amelie-upper-west-side?rwg_token=AAiGsoYNTiRLD2OOlY-j1j4ZVtjT3YPzx8_82RejqOOHJf9FyxMyGVbrD2dSBu80qYnVMx_qG74BfZ6J_wTd1ds1ynJoVIJDITK_m9x-tyNQxuP5GP8GJkc%3D&date=2025-05-20&seats=2"
+ },
+ {
+  "id": "amelie-wine-bar-west-village",
+  "name": "Amelie Wine Bar West Village",
+  "neighborhood": "Greenwich Village",
+  "address": "22 W 8th St, New York City, NY 10011",
+  "lat": 40.732696533203125,
+  "lng": -73.99764251708984,
+  "cuisine": "French",
+  "priceRange": "$$$",
+  "description": "A serene and stylish destination with a classy, welcoming vibe, offering a well-crafted menu of small plates and hearty full meals. Each dish is thoug...",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 12,
+    "closeHour": 23
+   }
+  ],
+  "seated": {
+   "available": true,
+   "rewardPercentage": 18,
+   "bookingRequired": false,
+   "notes": "18% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "tags": [
+   "french",
+   "date night",
+   "wine bar",
+   "Greenwich Village"
+  ],
+  "rating": 4.6,
+  "reviewCount": 1522,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amelie%20Wine%20Bar%20West%20Village%2022%20W%208th%20St%2C%20New%20York%20City%2C%20NY%2010011",
+  "bookingUrl": "https://www.opentable.com/r/amelie?ref=1068"
+ },
+ {
+  "id": "ivan-ramen-clinton-st",
+  "name": "Ivan Ramen - Clinton St.",
+  "neighborhood": "Lower East Side",
+  "address": "25 Clinton St, New York, NY 10002",
+  "lat": 40.72053146362305,
+  "lng": -73.98456573486328,
+  "cuisine": "Japanese",
+  "priceRange": "$$",
+  "description": "\"Ivan’s journey began with a dishwashing job at a sushi bar when he was 15. He discovered a culture and cuisine that would shape the rest of his life....",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 12,
+    "closeHour": 23
+   }
+  ],
+  "seated": {
+   "available": true,
+   "rewardPercentage": 13,
+   "bookingRequired": false,
+   "notes": "13% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "tags": [
+   "japanese",
+   "ramen",
+   "infatuation guide",
+   "Lower East Side"
+  ],
+  "rating": 4.8,
+  "reviewCount": 10576,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Ivan%20Ramen%20-%20Clinton%20St.%2025%20Clinton%20St%2C%20New%20York%2C%20NY%2010002",
+  "bookingUrl": "https://www.opentable.com/ivan-ramen"
+ },
+ {
+  "id": "salvaje-social-club-nyc",
+  "name": "Salvaje Social Club NYC",
+  "neighborhood": "Queens",
+  "address": "79-11 Northern Blvd, New York City, NY 11372",
+  "lat": 40.755653381347656,
+  "lng": -73.8875961303711,
+  "cuisine": "Spanish",
+  "priceRange": "$$",
+  "description": "Salvaje Social Club NYC is a lively, jungle-themed lounge known for its creative cocktails, flavorful Latin fusion small plates, and energetic, club-l...",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 12,
+    "closeHour": 23
+   }
+  ],
+  "seated": {
+   "available": true,
+   "rewardPercentage": 26,
+   "bookingRequired": false,
+   "notes": "26% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "tags": [
+   "latin american",
+   "tacos",
+   "tapas",
+   "Queens"
+  ],
+  "rating": 4.7,
+  "reviewCount": 1465,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Salvaje%20Social%20Club%20NYC%2079-11%20Northern%20Blvd%2C%20New%20York%20City%2C%20NY%2011372",
+  "bookingUrl": "https://www.opentable.com/r/salvaje-queens?ref=1068"
+ },
+ {
+  "id": "pesce-lulu-seafood-kitchen",
+  "name": "Pesce Lulu Seafood Kitchen",
+  "neighborhood": "Midtown",
+  "address": "157 E 53rd St, New York, NY 10022",
+  "lat": 40.75799,
+  "lng": -73.97008,
+  "cuisine": "Seafood",
+  "priceRange": "$$$",
+  "description": "Pesce Lulu Seafood Kitchen in Midtown offering Seafood cuisine. Earns 3x Bilt points with any linked card.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "tags": [
+   "Seafood",
+   "Midtown"
+  ],
+  "rating": 4.8,
+  "reviewCount": 19,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Pesce%20Lulu%20Seafood%20Kitchen%20157%20E%2053rd%20St%2C%20New%20York%2C%20NY%2010022"
+ },
+ {
+  "id": "animo",
+  "name": "Animo!",
+  "neighborhood": "Midtown",
+  "address": "1004 2nd Ave, New York, NY 10022",
+  "lat": 40.75691,
+  "lng": -73.96705,
+  "cuisine": "Mexican",
+  "priceRange": "$$",
+  "description": "Animo! in Midtown offering Mexican cuisine. Earns 3x Bilt points with any linked card.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "tags": [
+   "Mexican",
+   "Midtown"
+  ],
+  "rating": 4.8,
+  "reviewCount": 89,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Animo!%201004%202nd%20Ave%2C%20New%20York%2C%20NY%2010022",
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  }
+ },
+ {
+  "id": "sip-co-1",
+  "name": "Sip & Co.",
+  "neighborhood": "Midtown",
+  "address": "41 W 58th St, New York, NY 10019",
+  "lat": 40.764356,
+  "lng": -73.975184,
+  "cuisine": "Bakery & Coffee",
+  "priceRange": "$$",
+  "description": "Sip & Co. in Midtown offering Bakery & Coffee cuisine. Earns 3x Bilt points with any linked card.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "tags": [
+   "American (New)",
+   "Dessert/Bakery",
+   "Midtown"
+  ],
+  "rating": 4.8,
+  "reviewCount": 131,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Sip%20%26%20Co.%2041%20W%2058th%20St%2C%20New%20York%2C%20NY%2010019"
+ },
+ {
+  "id": "festival",
+  "name": "Festival",
+  "neighborhood": "Upper East Side",
+  "address": "1155 2nd Ave, New York, NY 10065",
+  "lat": 40.76171,
+  "lng": -73.96354,
+  "cuisine": "American",
+  "priceRange": "$$$",
+  "description": "Festival in Upper East Side offering American cuisine. Earns 3x Bilt points with any linked card.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "tags": [
+   "American (New)",
+   "Upper East Side"
+  ],
+  "rating": 4.9,
+  "reviewCount": 28,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Festival%201155%202nd%20Ave%2C%20New%20York%2C%20NY%2010065"
+ },
+ {
+  "id": "amelie-wine-bar",
+  "name": "Amelie Wine Bar",
+  "neighborhood": "Upper West Side",
+  "address": "566 Amsterdam Ave, New York, NY 10024",
+  "lat": 40.78862,
+  "lng": -73.97433,
+  "cuisine": "French",
+  "priceRange": "$$$$",
+  "description": "Amelie Wine Bar in Upper West Side offering French cuisine. Earns 3x Bilt points with any linked card.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "tags": [
+   "French",
+   "Upper West Side"
+  ],
+  "rating": 4.9,
+  "reviewCount": 67,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amelie%20Wine%20Bar%20566%20Amsterdam%20Ave%2C%20New%20York%2C%20NY%2010024"
+ },
+ {
+  "id": "salvaje-social-club",
+  "name": "Salvaje Social Club",
+  "neighborhood": "Queens",
+  "address": "7911 Northern Blvd, Jackson Heights, NY 11372",
+  "lat": 40.75532,
+  "lng": -73.88749,
+  "cuisine": "Cocktails & Bar",
+  "priceRange": "$$",
+  "description": "Salvaje Social Club in Queens offering Cocktails & Bar cuisine. Earns 3x Bilt points with any linked card.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true
+  },
+  "tags": [
+   "Bar/Club/Lounge",
+   "Queens"
+  ],
+  "rating": 5,
+  "reviewCount": 6,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Salvaje%20Social%20Club%207911%20Northern%20Blvd%2C%20Jackson%20Heights%2C%20NY%2011372"
+ },
+ {
+  "id": "amali-nyc",
+  "name": "Amali NYC",
+  "neighborhood": "Lenox Hill",
+  "address": "Amali NYC, Lenox Hill, New York, NY",
+  "lat": 40.758,
+  "lng": -73.9855,
+  "cuisine": "Italian",
+  "priceRange": "$$$",
+  "description": "Amali NYC in Lenox Hill. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  },
+  "tags": [
+   "Lenox Hill",
+   "Italian",
+   "10X Club"
+  ],
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Amali%20NYC%20Lenox%20Hill%20New%20York"
+ },
+ {
+  "id": "pesce-lulu-seafood-kitchen-nyc",
+  "name": "Pesce lulu Seafood Kitchen NYC",
+  "neighborhood": "Midtown East",
+  "address": "Pesce lulu Seafood Kitchen NYC, Midtown East, New York, NY",
+  "lat": 40.758,
+  "lng": -73.9855,
+  "cuisine": "Seafood",
+  "priceRange": "$$",
+  "description": "Pesce lulu Seafood Kitchen NYC in Midtown East. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  },
+  "tags": [
+   "Midtown East",
+   "Seafood",
+   "10X Club"
+  ],
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Pesce%20lulu%20Seafood%20Kitchen%20NYC%20Midtown%20East%20New%20York"
+ },
+ {
+  "id": "le-pavillon",
+  "name": "Le Pavillon",
+  "neighborhood": "Midtown",
+  "address": "One Vanderbilt Ave, New York, NY 10017",
+  "lat": 40.753,
+  "lng": -73.9785,
+  "cuisine": "French",
+  "priceRange": "$$$$",
+  "description": "Le Pavillon in Midtown. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  },
+  "tags": [
+   "Midtown",
+   "French",
+   "10X Club"
+  ],
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Le%20Pavillon%20One%20Vanderbilt%20Ave%2C%20New%20York%2C%20NY%2010017",
+  "resyRewards": {
+   "available": true,
+   "bonusMultiplier": 4,
+   "source": "amex-news-2026-11-17"
+  }
+ },
+ {
+  "id": "spygold",
+  "name": "Spygold",
+  "neighborhood": "Husdon Yards",
+  "address": "Spygold, Husdon Yards, New York, NY",
+  "lat": 40.758,
+  "lng": -73.9855,
+  "cuisine": "Cocktails & Bar",
+  "priceRange": "$$$",
+  "description": "Spygold in Husdon Yards. Pay or check in via Blackbird for 200 $FLY points and exclusive loyalty perks.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11,
+    "closeHour": 23
+   }
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  },
+  "tags": [
+   "Husdon Yards",
+   "Cocktails & Bar",
+   "10X Club"
+  ],
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Spygold%20Husdon%20Yards%20New%20York"
+ },
+ {
+  "id": "prince-st-pizza-1",
+  "name": "Prince St. Pizza",
+  "neighborhood": "Park Slope & Boerum Hill",
+  "address": "271 Smith Street, Brooklyn, NY 11231",
+  "lat": 40.6826032,
+  "lng": -73.99304,
+  "cuisine": "Italian",
+  "priceRange": "$",
+  "description": "Prince St. Pizza in Park Slope & Boerum Hill offering signature Italian fare. Rated 4.6★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 10,
+   "tierNote": "10% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Casual",
+   "Comfort Food",
+   "Fast Casual",
+   "Park Slope & Boerum Hill"
+  ],
+  "rating": 4.6,
+  "reviewCount": 251,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Prince%20St.%20Pizza%20271%20Smith%20Street%2C%20Brooklyn%2C%20NY%2011231"
+ },
+ {
+  "id": "charlie-bird",
+  "name": "Charlie Bird",
+  "neighborhood": "SoHo",
+  "address": "5 King St, New York, NY 10012",
+  "lat": 40.7275,
+  "lng": -74.0035,
+  "cuisine": "Italian",
+  "priceRange": "$$$",
+  "description": "Energetic corner bistro pairing hip-hop soundtracks with handmade pastas, farro salads, and deep wine cellars.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "bilt": {
+   "available": true,
+   "baseMultiplier": 3,
+   "isNeighborhoodPartner": true,
+   "source": "curated",
+   "verified": true
+  },
+  "tags": [
+   "Hip-Hop",
+   "Handmade Pasta",
+   "Wine Focus"
+  ],
+  "rating": 4.8,
+  "reviewCount": 5
+ },
+ {
+  "id": "rosa-mexicano-union-square",
+  "name": "Rosa Mexicano - Union Square",
+  "neighborhood": "Flatiron & NoMad",
+  "address": "9 E 18th St., New York, NY 10003",
+  "lat": 40.7383338,
+  "lng": -73.9907684,
+  "cuisine": "Mexican",
+  "priceRange": "$$",
+  "description": "Rosa Mexicano - Union Square in Flatiron & NoMad offering signature Mexican fare. Rated 4.3★.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 23
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on food and beverage via inKind House Account"
+  },
+  "tags": [
+   "Bar",
+   "Tacos",
+   "Agave Bar",
+   "Flatiron & NoMad"
+  ],
+  "rating": 4.3,
+  "reviewCount": 4920,
+  "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Rosa%20Mexicano%20-%20Union%20Square%209%20E%2018th%20St.%2C%20New%20York%2C%20NY%2010003",
+  "seated": {
+   "available": true,
+   "rewardPercentage": 17,
+   "bookingRequired": false,
+   "notes": "17% back via Seated (gift cards for Amazon/Lyft)"
+  },
+  "bookingUrl": "https://www.opentable.com/restaurant/profile/4946/reserve?restref=4946"
+ },
+ {
+  "id": "momofuku-noodle-bar",
+  "name": "Momofuku Noodle Bar",
+  "neighborhood": "East Village",
+  "address": "171 1st Ave, New York, NY 10003",
+  "lat": 40.7295,
+  "lng": -73.9841,
+  "cuisine": "Japanese",
+  "priceRange": "$$",
+  "description": "David Chang’s groundbreaking ramen shop that launched an empire with pork buns and smoked pork ramen.",
+  "hours": [
+   {
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "openHour": 11.5,
+    "closeHour": 22.5
+   }
+  ],
+  "inKind": {
+   "available": true,
+   "bonusPercentage": 20,
+   "tierNote": "20% bonus credit on all checks"
+  },
+  "tags": [
+   "Ramen",
+   "Pork Buns",
+   "Historic",
+   "Casual"
+  ],
+  "blackbird": {
+   "available": true,
+   "flyEarn": 200,
+   "perkTitle": "200 $FLY per visit + Tier Rewards",
+   "hasResyHook": true
+  }
+ }
+]

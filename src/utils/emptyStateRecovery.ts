@@ -1,7 +1,12 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
 import { getPlatformDisplayName, isOpenNow } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
-import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
+import {
+  buildVenueSearchText,
+  matchesSearchTokens,
+  tokenizeSearchQuery,
+  type VenueSearchIndex,
+} from './search';
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
@@ -31,6 +36,8 @@ export interface EmptyStateRecoveryResult {
   diagnostic: string;
   actions: RecoveryAction[];
   hiddenMatchCount: number;
+  hiddenMatchIds: string[];
+  hasFilterConstraint: boolean;
 }
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
@@ -53,11 +60,17 @@ export function matchesPlatformFilter(venue: Venue, platformFilter: string): boo
   return true;
 }
 
+function isVenueSearchIndex(
+  source: ReadonlyMap<string, string> | VenueSearchIndex
+): source is VenueSearchIndex {
+  return typeof source.size === 'function';
+}
+
 export function matchesVenueStaticFilters(
   venue: Venue,
   criteria: Omit<VenueFilterCriteria, 'openNowOnly' | 'searchQuery'>,
   searchTokens: readonly string[],
-  venueSearchText: string
+  venueSearchText: string | VenueSearchIndex
 ): boolean {
   if (criteria.hiddenIdSet.has(venue.id)) return false;
   if (criteria.selectedCuisine !== 'All' && venue.cuisine !== criteria.selectedCuisine) return false;
@@ -68,8 +81,12 @@ export function matchesVenueStaticFilters(
     return false;
   }
   if (!matchesPlatformFilter(venue, criteria.platformFilter)) return false;
-  if (searchTokens.length > 0 && !matchesSearchTokens(venueSearchText, searchTokens)) {
-    return false;
+  if (searchTokens.length > 0) {
+    const haystack =
+      typeof venueSearchText === 'string' ? venueSearchText : venueSearchText.get(venue);
+    if (!matchesSearchTokens(haystack, searchTokens)) {
+      return false;
+    }
   }
   return true;
 }
@@ -86,10 +103,12 @@ export function truncateSearchLabel(query: string, maxLength = MAX_SEARCH_LABEL_
 
 function buildSubjectPhrase(
   criteria: VenueFilterCriteria,
-  truncatedSearch: string
+  truncatedSearch: string,
+  count?: number
 ): string {
+  const spotWord = count === undefined ? 'spots' : pluralizeSpot(count);
   const parts: string[] = [
-    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} spots` : 'spots',
+    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} ${spotWord}` : spotWord,
   ];
   if (truncatedSearch) {
     parts.push(`matching "${truncatedSearch}"`);
@@ -103,29 +122,39 @@ function buildSubjectPhrase(
   return parts.join(' ');
 }
 
+function buildHeadingCopy(hiddenMatchCount: number, hasFilterConstraint: boolean): string {
+  if (hiddenMatchCount > 0) {
+    if (!hasFilterConstraint) {
+      return 'All spots are hidden';
+    }
+    return hiddenMatchCount === 1
+      ? '1 matching spot is hidden'
+      : `${hiddenMatchCount} matching spots are hidden`;
+  }
+  if (!hasFilterConstraint) {
+    return 'No spots available';
+  }
+  return 'No spots match your filters';
+}
+
 function buildDiagnosticCopy(
   criteria: VenueFilterCriteria,
   truncatedSearch: string,
   actions: readonly RecoveryAction[],
-  hiddenMatchCount: number
+  hiddenMatchCount: number,
+  hasFilterConstraint: boolean
 ): string {
-  const hasFilterConstraint =
-    criteria.selectedCuisine !== 'All' ||
-    criteria.selectedNeighborhood !== 'All' ||
-    criteria.platformFilter !== 'all' ||
-    Boolean(truncatedSearch) ||
-    criteria.openNowOnly;
-
   const subject = buildSubjectPhrase(criteria, truncatedSearch);
 
-  if (actions.length === 1 && actions[0].kind === 'hidden') {
+  if (hiddenMatchCount > 0) {
     if (!hasFilterConstraint) {
       return `All ${hiddenMatchCount} matching ${hiddenMatchCount === 1 ? 'spot is' : 'spots are'} currently hidden. Unhide ${hiddenMatchCount === 1 ? 'it' : 'them'} to restore your list.`;
     }
+    const hiddenSubject = buildSubjectPhrase(criteria, truncatedSearch, hiddenMatchCount);
     const openSuffix = criteria.openNowOnly ? ' open right now' : '';
     const verb = hiddenMatchCount === 1 ? 'is' : 'are';
     const pronoun = hiddenMatchCount === 1 ? 'it' : 'them';
-    return `${hiddenMatchCount} ${subject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
+    return `${hiddenMatchCount} ${hiddenSubject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
   }
 
   if (actions.length > 0) {
@@ -154,7 +183,7 @@ export function computeEmptyStateRecovery(
   venues: readonly Venue[],
   criteria: VenueFilterCriteria,
   now: Date = new Date(),
-  venueSearchTextMap?: ReadonlyMap<string, string>
+  venueSearchTextSource?: ReadonlyMap<string, string> | VenueSearchIndex
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
@@ -162,6 +191,8 @@ export function computeEmptyStateRecovery(
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
+  const hasFilterConstraint =
+    hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
@@ -171,6 +202,7 @@ export function computeEmptyStateRecovery(
     search: 0,
     hidden: 0,
   };
+  const hiddenMatchIds: string[] = [];
 
   for (const venue of venues) {
     let missKind: Exclude<RecoveryActionKind, 'openNow'> | null = null;
@@ -199,7 +231,11 @@ export function computeEmptyStateRecovery(
       cheapMissCount += 1;
     }
     if (hasSearch) {
-      const searchText = venueSearchTextMap?.get(venue.id) ?? buildVenueSearchText(venue);
+      const searchText = !venueSearchTextSource
+        ? buildVenueSearchText(venue)
+        : isVenueSearchIndex(venueSearchTextSource)
+          ? venueSearchTextSource.get(venue)
+          : venueSearchTextSource.get(venue.id) ?? buildVenueSearchText(venue);
       if (!matchesSearchTokens(searchText, searchTokens)) {
         if (cheapMissCount >= 1) continue;
         missKind = 'search';
@@ -220,6 +256,9 @@ export function computeEmptyStateRecovery(
     }
     if (missKind) {
       counts[missKind] += 1;
+      if (missKind === 'hidden') {
+        hiddenMatchIds.push(venue.id);
+      }
     }
   }
 
@@ -275,9 +314,17 @@ export function computeEmptyStateRecovery(
   });
 
   return {
-    heading: 'No spots match your filters',
-    diagnostic: buildDiagnosticCopy(criteria, truncatedSearch, actions, counts.hidden),
+    heading: buildHeadingCopy(counts.hidden, hasFilterConstraint),
+    diagnostic: buildDiagnosticCopy(
+      criteria,
+      truncatedSearch,
+      actions,
+      counts.hidden,
+      hasFilterConstraint
+    ),
     actions,
     hiddenMatchCount: counts.hidden,
+    hiddenMatchIds,
+    hasFilterConstraint,
   };
 }
