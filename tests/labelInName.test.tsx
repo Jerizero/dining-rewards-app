@@ -131,7 +131,6 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         await act(async () =>
           root.render(
             <Header
-              userLocation={null}
               locationLoading={false}
               onLocateMe={noop}
               isRentDay={state.isRentDay}

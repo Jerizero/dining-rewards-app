@@ -13,16 +13,20 @@ import {
   Check
 } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, formatDistance, calculateBestStack, getPlatformDisplayName, formatPercent, formatStackEquation, formatMarginLabel, isVerifiedBilt, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { CATALOG_AS_OF } from '../data/venues';
+import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -38,7 +42,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -64,7 +70,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       resyRewards: resyVisible,
     },
   } = evaluateVenueFreshness(venue, asOf, now);
-  const stack = precomputedStack ?? calculateBestStack(venue, userCards, isRentDay, { asOf, now, valuations });
+  const stack =
+    precomputedStack ??
+    calculateBestStack(venue, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      includeUnverifiedBilt,
+      tipPercent,
+    });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
   const hasActiveAmexGold = userCards.some((c) => c.id === 'amex-gold' && c.enabled !== false);
@@ -101,15 +115,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           bg: 'bg-sky-950/60 border-sky-800/40 text-sky-300',
         };
       }
-      case 'Bilt':
+      case 'Bilt': {
+        const isProxy = !isVerifiedBilt(venue.bilt);
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: venue.bilt?.verified === false ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
-          desc: venue.bilt?.verified === false
+          label: isProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          desc: isProxy
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
+      }
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
@@ -154,25 +170,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
 
-  const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = stack.conflicts.filter((c) => c.code === 'inkind-vs-card-linked');
-  const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = stack.conflicts.find(
-    (c) => c.code === 'seated-booking-vs-third-party'
-  );
-  const conflictPills: string[] = [];
-  if (inKindConflictTargets.length > 0) {
-    conflictPills.push(`Conflict: inKind forfeits ${inKindConflictTargets.join(' & ')}`);
-  }
-  if (seatedBookingConflict) {
-    conflictPills.push(seatedBookingConflict.label);
-  }
-  const conflictWarningSummary =
-    inKindConflictTargets.length === 2
-      ? 'Pay in-app with inKind OR swipe a linked card for Seated + Bilt.'
-      : inKindConflictTargets.length === 1
-        ? `Pay in-app with inKind OR swipe a linked card for ${inKindConflictTargets[0]}.`
-        : null;
+  const alerts = extractRewardAlerts(stack);
   const breakdown = stack.breakdown ?? [];
   const stackEquation = formatStackEquation(stack);
   const expandedMarginSummary =
@@ -243,18 +241,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   {stackEquation}
                 </span>
               )}
-              {(capWarnings.length > 0 || conflictPills.length > 0) && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    ...capWarnings.map((w, idx) => ({ key: `${w.code}-${idx}`, label: w.label })),
-                    ...conflictPills.map((label, idx) => ({ key: `conflict-${idx}`, label })),
-                  ].map(({ key, label }) => (
-                    <span key={key} className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                      {label}
-                    </span>
-                  ))}
-                </div>
-              )}
+              <RewardAlertPills pills={alerts.pills} />
             </div>
 
             <span className="text-zinc-400 p-1 shrink-0" aria-hidden="true">
@@ -295,24 +282,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               </span>
             </div>
 
-            {capWarnings.map((w, idx) => (
-              <p key={`${w.code}-${idx}`} className="text-xs leading-relaxed text-slate-300 text-pretty">
-                <span className="font-semibold text-amber-300">{w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}</span>
-                {w.detail}
-              </p>
-            ))}
-            {conflictWarningSummary && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Conflict Warning: </span>
-                {conflictWarningSummary}
-              </p>
-            )}
-            {seatedBookingConflict && (
-              <p className="text-xs leading-relaxed text-amber-200/90 text-pretty">
-                <span className="font-semibold text-amber-400">Booking Warning: </span>
-                {seatedBookingConflict.detail}
-              </p>
-            )}
+            <RewardAlertDetails details={alerts.details} variant="card" />
 
             <p className="text-zinc-200 text-xs leading-relaxed text-pretty">
               {mechanic.desc}
@@ -345,6 +315,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   <span className="text-slate-300">Total estimated return</span>
                   <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
                 </div>
+                <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                  {stack.primaryPlatform === 'inKind'
+                    ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                    : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                      ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                      : ''}
+                </p>
               </div>
             )}
 
@@ -497,7 +475,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           })()}
 
           {biltVisible && venue.bilt && (() => {
-            const isProxy = venue.bilt.verified === false;
+            const isProxy = !isVerifiedBilt(venue.bilt);
             const rawMultText = showBiltRentDay && activeBiltCard?.rentDayMultiplier
               ? `${venue.bilt.baseMultiplier + activeBiltCard.rentDayMultiplier}x Rent Day`
               : activeBiltCard

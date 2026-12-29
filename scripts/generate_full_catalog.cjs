@@ -134,6 +134,25 @@ function validateHttpUrl(raw) {
   }
 }
 
+function normalizePreservedBilt(bilt) {
+  if (!bilt || typeof bilt !== 'object') return bilt;
+  const verified = bilt.verified === true;
+  const source = bilt.source || (verified ? 'curated' : 'rewards-network-proxy');
+  return {
+    ...bilt,
+    source,
+    verified,
+  };
+}
+
+function copyMissingPrograms(target, source) {
+  for (const key of ['inKind', 'seated', 'bilt', 'blackbird']) {
+    if (!target[key] && source[key]) {
+      target[key] = key === 'bilt' ? normalizePreservedBilt(source[key]) : source[key];
+    }
+  }
+}
+
 function generateCatalog() {
   const rawDir = process.env.DINING_RAW_DIR || path.resolve(__dirname, '../../dining-rewards-re');
   const inkindPath = path.join(rawDir, 'inkind/all_locations.json');
@@ -146,11 +165,13 @@ function generateCatalog() {
   const jsonOutputPath = process.env.DINING_OUTPUT_PATH || defaultOutputPath;
   const previousVenues = fs.existsSync(defaultOutputPath) ? JSON.parse(fs.readFileSync(defaultOutputPath, 'utf8')) : [];
   const hasInkindRaw = fs.existsSync(inkindPath);
+  const hasSeatedRaw = fs.existsSync(seatedPath);
+  const hasBiltRaw = fs.existsSync(biltPath);
   const hasBlackbirdRaw = fs.existsSync(blackbirdPath);
 
   const inkindRaw = hasInkindRaw ? JSON.parse(fs.readFileSync(inkindPath, 'utf8')) : { locations: [], brands: [], tags: [] };
-  const seatedRaw = fs.existsSync(seatedPath) ? JSON.parse(fs.readFileSync(seatedPath, 'utf8')) : [];
-  const biltRaw = fs.existsSync(biltPath) ? JSON.parse(fs.readFileSync(biltPath, 'utf8')) : [];
+  const seatedRaw = hasSeatedRaw ? JSON.parse(fs.readFileSync(seatedPath, 'utf8')) : [];
+  const biltRaw = hasBiltRaw ? JSON.parse(fs.readFileSync(biltPath, 'utf8')) : [];
   const blackbirdRaw = hasBlackbirdRaw ? JSON.parse(fs.readFileSync(blackbirdPath, 'utf8')) : [];
 
   const brandsMap = new Map((inkindRaw.brands || []).map(b => [b.slug, b]));
@@ -158,6 +179,38 @@ function generateCatalog() {
 
   // 1. Initial curated venues
   const existingVenues = loadCuratedVenues(curatedPath);
+  const curatedBiltIds = new Set(existingVenues.filter(v => v.bilt?.available).map(v => v.id));
+  const curatedBiltNormNames = new Set(existingVenues.filter(v => v.bilt?.available).map(v => normalizeName(v.name)));
+
+  function normalizeBiltProvenance(venue) {
+    if (!venue.bilt?.available) return;
+    const isCurated = curatedBiltIds.has(venue.id) || curatedBiltNormNames.has(normalizeName(venue.name));
+    if (isCurated) {
+      venue.bilt = {
+        ...venue.bilt,
+        source: venue.bilt.source || 'curated',
+        verified: venue.bilt.verified ?? true,
+      };
+    } else {
+      venue.bilt = {
+        ...venue.bilt,
+        source: venue.bilt.source || 'rewards-network-proxy',
+        verified: venue.bilt.verified === true ? true : false,
+      };
+    }
+  }
+
+  if (!hasInkindRaw && !hasSeatedRaw && !hasBiltRaw && !hasBlackbirdRaw && previousVenues.length > 0) {
+    const backfilled = previousVenues.map((prev) => {
+      if (!prev.bilt?.available) return prev;
+      const clone = { ...prev, bilt: { ...prev.bilt } };
+      normalizeBiltProvenance(clone);
+      return clone;
+    });
+    fs.writeFileSync(jsonOutputPath, JSON.stringify(backfilled, null, 2), 'utf8');
+    console.log(`Backfilled Bilt provenance in place across ${backfilled.length} venues to ${jsonOutputPath}`);
+    return;
+  }
 
 const seenIds = new Set();
 const finalVenues = [];
@@ -180,11 +233,11 @@ for (const v of existingVenues) {
 function copyMissingPrograms(target, source) {
   for (const key of ['inKind', 'seated', 'bilt', 'blackbird']) {
     if (!target[key] && source[key]) {
-      target[key] = source[key];
+      target[key] = key === 'bilt' ? { ...source[key] } : source[key];
     }
   }
+  normalizeBiltProvenance(target);
 }
-
 // 2. inKind (1,306 venues) — fall back to existing catalog inKind entries if raw dump is absent
 if (!hasInkindRaw && previousVenues.length > 0) {
   let preservedInKind = 0;
@@ -196,7 +249,7 @@ if (!hasInkindRaw && previousVenues.length > 0) {
       copyMissingPrograms(match, prev);
       continue;
     }
-    const clone = { ...prev };
+    const clone = prev.bilt ? { ...prev, bilt: normalizePreservedBilt(prev.bilt) } : { ...prev };
     seenIds.add(clone.id);
     finalVenues.push(clone);
     venuesByNormName.set(norm, clone);
@@ -291,7 +344,26 @@ for (const loc of nycInKind) {
   venuesByNormName.set(norm, newV);
 }
 
-// 3. Seated (804 venues)
+// 3. Seated (804 venues) — fall back to existing catalog Seated entries if raw dump is absent
+if (!hasSeatedRaw && previousVenues.length > 0) {
+  let preservedSeated = 0;
+  for (const prev of previousVenues) {
+    if (!prev.seated?.available) continue;
+    const norm = normalizeName(prev.name);
+    const match = venuesByNormName.get(norm);
+    if (match) {
+      copyMissingPrograms(match, prev);
+      continue;
+    }
+    const clone = { ...prev, ...(prev.bilt ? { bilt: { ...prev.bilt } } : {}) };
+    normalizeBiltProvenance(clone);
+    seenIds.add(clone.id);
+    finalVenues.push(clone);
+    venuesByNormName.set(norm, clone);
+    preservedSeated++;
+  }
+  console.log(`Preserved ${preservedSeated} Seated venues from existing catalog (raw dump absent).`);
+}
 console.log(`Processing ${seatedRaw.length} Seated NYC locations...`);
 let seatedMerged = 0;
 let seatedAdded = 0;
@@ -368,7 +440,26 @@ for (const s of seatedRaw) {
   seatedAdded++;
 }
 
-// 4. Bilt Rewards (2,000 venues)
+// 4. Bilt Rewards (2,000 venues) — fall back to existing catalog Bilt entries if raw dump is absent
+if (!hasBiltRaw && previousVenues.length > 0) {
+  let preservedBilt = 0;
+  for (const prev of previousVenues) {
+    if (!prev.bilt?.available) continue;
+    const norm = normalizeName(prev.name);
+    const match = venuesByNormName.get(norm);
+    if (match) {
+      copyMissingPrograms(match, prev);
+      continue;
+    }
+    const clone = { ...prev, bilt: { ...prev.bilt } };
+    normalizeBiltProvenance(clone);
+    seenIds.add(clone.id);
+    finalVenues.push(clone);
+    venuesByNormName.set(norm, clone);
+    preservedBilt++;
+  }
+  console.log(`Preserved ${preservedBilt} Bilt venues from existing catalog (raw dump absent).`);
+}
 console.log(`Processing ${biltRaw.length} Bilt Rewards NYC locations...`);
 let biltMerged = 0;
 let biltAdded = 0;
@@ -459,7 +550,7 @@ if (!hasBlackbirdRaw && previousVenues.length > 0) {
       copyMissingPrograms(match, prev);
       continue;
     }
-    const clone = { ...prev };
+    const clone = prev.bilt ? { ...prev, bilt: normalizePreservedBilt(prev.bilt) } : { ...prev };
     seenIds.add(clone.id);
     finalVenues.push(clone);
     venuesByNormName.set(norm, clone);
@@ -628,6 +719,10 @@ const multiPlatform = finalVenues.filter(v => {
 });
 console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
+for (const v of finalVenues) {
+  normalizeBiltProvenance(v);
+}
+
 // Write final combined venues.json
 fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
@@ -637,4 +732,4 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   generateCatalog();
 }
 
-module.exports = { loadCuratedVenues, parseCuratedVenuesSource, generateCatalog };
+module.exports = { loadCuratedVenues, parseCuratedVenuesSource, normalizePreservedBilt, copyMissingPrograms, generateCatalog };
