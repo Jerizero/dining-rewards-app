@@ -9,10 +9,13 @@
 
 import { Venue } from '../types';
 import { calculateDistance } from './calculator';
+import { foldDiacritics, normalizeVenueName } from './sharedHelpers.cjs';
 
 const DUPLICATE_RADIUS_MILES = 300 / 1609.34;
 const ADDRESS_DUPLICATE_RADIUS_MILES = 0.15;
 const CENTROID_RADIUS_MILES = 2;
+
+export { normalizeVenueName };
 
 const TRAILING_BRAND_DESCRIPTORS = new Set([
   'nyc',
@@ -86,19 +89,6 @@ const GENERIC_BRAND_TOKENS = new Set([
   'trattoria',
   'steakhouse',
 ]);
-
-function foldDiacritics(value: string): string {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-}
-
-export function normalizeVenueName(name: string): string {
-  return foldDiacritics(name)
-    .toLowerCase()
-    .replace(/[^a-z0-9 ]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/ nyc$/, '');
-}
 
 function hasStreetAddress(v: Venue): boolean {
   return /^\d+\s/.test(v.address.trim());
