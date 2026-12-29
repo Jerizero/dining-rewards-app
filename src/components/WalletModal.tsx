@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X, CreditCard, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
 import {
   DEFAULT_POINT_VALUATIONS,
   DEFAULT_TIP_PERCENT,
@@ -33,6 +34,8 @@ interface WalletModalProps {
   onUpdateTipPercent?: (tipPercent: number) => void;
   isRentDay?: boolean;
   onToggleRentDay?: () => void;
+  rentDayOfferLive?: boolean;
+  now?: Date;
 }
 
 const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
@@ -79,7 +82,11 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onUpdateTipPercent,
   isRentDay = false,
   onToggleRentDay,
+  rentDayOfferLive,
+  now,
 }) => {
+  const rentDayLive = rentDayOfferLive ?? isBiltRentDayDoubleActive(now);
+  const rentDayEndLabel = formatRuleEndLabel('bilt-rent-day-double');
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const cardEditButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -374,7 +381,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       </span>
                       {card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
-                          {card.rentDayMultiplier}x Rent Day
+                          {rentDayLive
+                            ? `${card.rentDayMultiplier}x Rent Day through ${rentDayEndLabel}`
+                            : `Rent Day 2x ended ${rentDayEndLabel}`}
                         </span>
                       )}
                     </div>
@@ -494,16 +503,28 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   {hasRentDayControl && (
                     <div className="px-3.5 py-2.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 bg-zinc-950/60">
                       <span className="text-[11px] text-zinc-400">
-                        Rent Day (1st of month: 2x pts up to 1,000 bonus)
+                        {rentDayLive
+                          ? `Rent Day (1st of month: 2x pts up to 1,000 bonus). Last day ${rentDayEndLabel}`
+                          : `Bilt Rent Day 2x ended ${rentDayEndLabel}. Everyday 3x still applies.`}
                       </span>
                       <button
                         type="button"
                         role="switch"
                         onClick={onToggleRentDay}
-                        disabled={!isEnabled}
-                        aria-checked={Boolean(isRentDay && isEnabled)}
-                        aria-label={isRentDay && isEnabled ? 'Bilt Rent Day 2x enabled' : 'Enable Bilt Rent Day 2x'}
-                        title="Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts)"
+                        disabled={!isEnabled || !rentDayLive}
+                        aria-checked={Boolean(isRentDay && isEnabled && rentDayLive)}
+                        aria-label={
+                          !rentDayLive
+                            ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                            : isRentDay && isEnabled
+                              ? 'Bilt Rent Day 2x enabled'
+                              : 'Enable Bilt Rent Day 2x'
+                        }
+                        title={
+                          rentDayLive
+                            ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
+                            : `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                        }
                         className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed ${
                           isRentDay && isEnabled
                             ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
