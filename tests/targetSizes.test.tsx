@@ -2,69 +2,47 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
-import type { CardProfile, Venue } from '../src/types';
+import type { Venue } from '../src/types';
+import { hasTokens, mountElement } from './testDom';
+import { createCards, createFilterBarProps, createVenue } from './testFixtures';
 
-const sampleVenue: Venue = {
+const sampleVenue = createVenue({
   id: 'v-target-size',
   name: 'Grotta Azzurra',
   neighborhood: 'Nolita',
   cuisine: 'Italian',
-  priceRange: '$$',
   address: '177 Mulberry St, New York, NY 10013',
   lat: 40.7196,
   lng: -73.9977,
   rating: 4.2,
   reviewCount: 1555,
-  tags: [],
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
-  seated: { available: true, rewardPercentage: 30, bookingRequired: false },
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
-};
+});
 
-const sampleCards: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
-  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
-];
-
-function hasTokens(el: Element, tokens: string[]) {
-  const classList = el.className.split(/\s+/);
-  return tokens.every((token) => classList.includes(token));
-}
+const sampleCards = createCards();
 
 describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
-  it('enlarges FilterBar Clear search button to at least 24x24px and keeps input text clear', async () => {
+  it('enlarges FilterBar Clear search button to at least 24x24px and keeps input text clear', async (t) => {
     let lastQuery = 'Italian';
     function Wrapper() {
       const [query, setQuery] = useState('Italian');
       return (
         <FilterBar
-          searchQuery={query}
-          onSearchChange={(next) => {
-            lastQuery = next;
-            setQuery(next);
-          }}
-          selectedCuisine="All"
-          onCuisineChange={() => {}}
-          selectedNeighborhood="All"
-          onNeighborhoodChange={() => {}}
-          neighborhoods={['All']}
-          openNowOnly={false}
-          onToggleOpenNow={() => {}}
-          platformFilter="all"
-          onPlatformFilterChange={() => {}}
-          sortMode="top-reward"
-          onSortModeChange={() => {}}
+          {...createFilterBarProps({
+            searchQuery: query,
+            onSearchChange: (next) => {
+              lastQuery = next;
+              setQuery(next);
+            },
+          })}
         />
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Wrapper />));
+    const { container, unmount } = await mountElement(<Wrapper />);
+    t.after(unmount);
 
     const searchInput = container.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"]');
     assert.ok(searchInput, 'search input renders');
@@ -87,29 +65,22 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
       'Clear search button hides once query is empty'
     );
 
-    await act(async () => root.unmount());
-    container.remove();
   });
 
-  it('renders VenueCard neighborhood as non-interactive text and keeps All programs button at least 24x24px', async () => {
+  it('renders VenueCard neighborhood as non-interactive text and keeps All programs button at least 24x24px', async (t) => {
     let detailsVenue: Venue | null = null;
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await act(async () =>
-      root.render(
-        <VenueCard
-          venue={sampleVenue}
-          userCards={sampleCards}
-          isRentDay={false}
-          onHideVenue={() => {}}
-          onShowDetails={(v) => {
-            detailsVenue = v;
-          }}
-        />
-      )
+    const { container, unmount } = await mountElement(
+      <VenueCard
+        venue={sampleVenue}
+        userCards={sampleCards}
+        isRentDay={false}
+        onHideVenue={() => {}}
+        onShowDetails={(v) => {
+          detailsVenue = v;
+        }}
+      />
     );
+    t.after(unmount);
 
     const links = Array.from(container.querySelectorAll('a'));
     const neighborhoodLink = links.find((a) => a.textContent?.includes(sampleVenue.neighborhood));
@@ -143,7 +114,5 @@ describe('WCAG 2.2 SC 2.5.8 target size regression checks', () => {
     });
     assert.equal(detailsVenue?.id, sampleVenue.id, 'clicking All programs invokes onShowDetails');
 
-    await act(async () => root.unmount());
-    container.remove();
   });
 });

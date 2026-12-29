@@ -8,7 +8,9 @@ import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import { ImproveModal } from '../src/components/ImproveModal';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { WalletModal } from '../src/components/WalletModal';
+import { LiveRegionAnnouncer } from '../src/components/LiveRegionAnnouncer';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
+import { LiveAnnouncement, useLiveAnnouncer } from '../src/hooks/useLiveAnnouncer';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 
@@ -1304,6 +1306,124 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.equal(document.activeElement, trigger, 'Escape restores focus to the trigger button');
     } finally {
       window.requestAnimationFrame = originalRaf;
+      await view.unmount();
+    }
+  });
+});
+
+describe('useLiveAnnouncer and LiveRegionAnnouncer', () => {
+  it('mounts a persistent sr-only polite region, replaces the span on repeated identical messages, preserves seq on clear without extra commits, and keeps stable callbacks', async () => {
+    let latestAnnouncement: LiveAnnouncement = { text: '', seq: 0 };
+    let announceFn: ((text: string) => void) | null = null;
+    let clearFn: (() => void) | null = null;
+    let commitCount = 0;
+    const seenAnnounceRefs: Array<(text: string) => void> = [];
+    const seenClearRefs: Array<() => void> = [];
+
+    function Harness({ tick }: { tick: number }) {
+      const { announcement, announce, clear } = useLiveAnnouncer();
+      latestAnnouncement = announcement;
+      announceFn = announce;
+      clearFn = clear;
+      seenAnnounceRefs.push(announce);
+      seenClearRefs.push(clear);
+
+      React.useEffect(() => {
+        commitCount += 1;
+      });
+
+      return (
+        <div data-tick={tick}>
+          <LiveRegionAnnouncer announcement={announcement} />
+        </div>
+      );
+    }
+
+    const view = mount(<Harness tick={0} />);
+    await view.render();
+
+    try {
+      const region = view.container.querySelector<HTMLDivElement>(
+        'div.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+      );
+      assert.ok(region, 'LiveRegionAnnouncer mounts persistent sr-only polite status container');
+      assert.equal(region.querySelector('span'), null, 'renders no span when announcement text is empty');
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 0 });
+      assert.equal(commitCount, 1);
+
+      // Calling clear() when already empty should not commit an extra render or alter seq
+      const initialAnnouncementRef = latestAnnouncement;
+      await act(async () => {
+        clearFn!();
+      });
+      assert.equal(commitCount, 1, 'clear() on already-empty state does not commit an extra render');
+      assert.strictEqual(latestAnnouncement, initialAnnouncementRef, 'empty clear() preserves state object reference');
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 0 });
+
+      // First announcement mounts a keyed span with seq 1
+      await act(async () => {
+        announceFn!('Restored Joe\'s Pizza to feed');
+      });
+      const firstSpan = region.querySelector('span');
+      assert.ok(firstSpan, 'announce() renders a span inside the live region');
+      assert.equal(firstSpan.textContent, 'Restored Joe\'s Pizza to feed');
+      assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 1 });
+
+      // Repeated identical announcement increments seq and replaces the span DOM node
+      await act(async () => {
+        announceFn!('Restored Joe\'s Pizza to feed');
+      });
+      const secondSpan = region.querySelector('span');
+      assert.ok(secondSpan, 'repeated announce() renders a span');
+      assert.equal(secondSpan.textContent, 'Restored Joe\'s Pizza to feed');
+      assert.notEqual(
+        secondSpan,
+        firstSpan,
+        'repeated identical announcement mounts a new keyed span node'
+      );
+      assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 2 });
+
+      // Clearing text removes the span while preserving monotonic seq
+      await act(async () => {
+        clearFn!();
+      });
+      assert.equal(region.querySelector('span'), null, 'clear() removes span from the live region');
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 2 });
+
+      // Calling clear() a second time while empty is a no-op (no extra commit, same state ref, seq preserved)
+      const commitCountAfterClear = commitCount;
+      const clearedAnnouncementRef = latestAnnouncement;
+      await act(async () => {
+        clearFn!();
+      });
+      assert.equal(
+        commitCount,
+        commitCountAfterClear,
+        'repeated clear() on empty text does not commit an extra render'
+      );
+      assert.strictEqual(
+        latestAnnouncement,
+        clearedAnnouncementRef,
+        'repeated clear() on empty text returns the previous state object unchanged'
+      );
+      assert.deepEqual(latestAnnouncement, { text: '', seq: 2 });
+
+      // Subsequent announcement continues monotonic seq after clear
+      await act(async () => {
+        announceFn!('Restored Joe\'s Pizza to feed');
+      });
+      assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 3 });
+
+      // Parent re-render does not change callback identities
+      await view.render(<Harness tick={1} />);
+      assert.ok(seenAnnounceRefs.length >= 4, 'recorded callback references across multiple renders');
+      for (const fn of seenAnnounceRefs) {
+        assert.strictEqual(fn, seenAnnounceRefs[0], 'announce callback keeps a stable reference');
+      }
+      for (const fn of seenClearRefs) {
+        assert.strictEqual(fn, seenClearRefs[0], 'clear callback keeps a stable reference');
+      }
+    } finally {
       await view.unmount();
     }
   });
