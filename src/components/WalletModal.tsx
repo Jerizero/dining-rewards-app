@@ -384,7 +384,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       }
                     }}
                     placeholder="e.g. Citi Custom Cash"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white placeholder:text-zinc-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                   {nameError && (
                     <p
@@ -410,7 +410,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       required
                       value={newMultiplier}
                       onChange={(e) => setNewMultiplier(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     />
                   </div>
                   <div>
@@ -421,7 +421,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       id="custom-card-type"
                       value={newPointType}
                       onChange={(e) => setNewPointType(e.target.value as PointType)}
-                      className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 control-field text-xs text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       {POINT_TYPES.map((pt) => (
                         <option key={pt} value={pt}>
@@ -544,7 +544,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           if (e.key === 'Enter') commitCppEdit(pt);
                           if (e.key === 'Escape') clearCppDraft(pt);
                         }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-right text-white tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                        className="w-20 px-2.5 py-1.5 rounded-lg bg-zinc-900 control-field text-sm text-right text-white tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       />
                       <span id={unitHintId} className="text-xs text-zinc-400 w-8">¢/pt</span>
                     </div>

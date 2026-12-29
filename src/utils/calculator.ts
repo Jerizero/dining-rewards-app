@@ -1,7 +1,6 @@
 import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
-import { validateHttpUrl } from './nextActions';
 
 export interface WalletContext {
   activeCards: CardProfile[];
@@ -78,14 +77,22 @@ function buildVenueConflicts(
   hasSeated: boolean
 ): ProgramConflict[] {
   if (!hasInKind && !hasSeated) return [];
-  const hasSeatedBookingConflict =
-    hasSeated && Boolean(venue.seated?.bookingRequired) && Boolean(validateHttpUrl(venue.bookingUrl));
+  const hasSeatedBookingConflict = hasSeated && venue.seated?.bookingRequired === true;
 
   return PROGRAM_EXCLUSIVITY.filter(({ programs: [a, b] }) =>
     (a === 'inKind' && b === 'Bilt' && hasInKind && hasBilt) ||
     (a === 'inKind' && b === 'Seated' && hasInKind && hasSeated) ||
     (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
+}
+
+/**
+ * Returns true only when a venue's Bilt Neighborhood Dining offer is explicitly verified.
+ * Fails closed for missing (`undefined`) or `false` flags so unverified/proxy listings
+ * always render consistent app-confirmation cues across stack copy, badges, and actions.
+ */
+export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null): boolean {
+  return bilt?.verified === true;
 }
 
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
