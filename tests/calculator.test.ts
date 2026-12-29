@@ -8,8 +8,12 @@ import './search.test';
 import './emptyStateRecovery.test';
 import {
   isOpenNow,
+  hasEstimatedHours,
   isNycRentDay,
   formatHours,
+  formatSchedule,
+  isTemplateEcho,
+  sanitizeVenueDescription,
   calculateDistance,
   formatDistance,
   calculateBestStack,
@@ -2894,6 +2898,158 @@ test('catalog lookups match cross-field, diacritic-folded, and aliased-neighborh
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
   );
+});
+
+test('normalizeSearchText, tokenizeSearchQuery, and matchesSearchTokens fold apostrophe variants and dashes', () => {
+  // Unicode apostrophe variants map to ASCII '
+  for (const apos of ["'", '\u2018', '\u2019', '`', '\u02bc', '\u2032', '\uff07']) {
+    assert.equal(normalizeSearchText(`Xi${apos}an`), "xi'an");
+    assert.deepEqual(tokenizeSearchQuery(`Xi${apos}an Famous Foods`), ['xian', 'famous', 'foods']);
+  }
+
+  // ASCII hyphen and Unicode dashes map to spaces and split cleanly into tokens
+  for (const dash of ['-', '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212']) {
+    assert.equal(normalizeSearchText(`Emilia${dash}Romagna`), 'emilia romagna');
+    assert.deepEqual(tokenizeSearchQuery(`Xi\u2019an${dash}Greenpoint`), ['xian', 'greenpoint']);
+  }
+
+  // Punctuation-only queries produce empty token lists and match all venues
+  for (const punct of ["'", '\u2019', '-', '\u2013', " ' \u2019 - \u2013 "]) {
+    assert.deepEqual(tokenizeSearchQuery(punct), []);
+    assert.equal(matchesSearchTokens("l'artusi\0lartusi", tokenizeSearchQuery(punct)), true);
+  }
+
+  // Direct callers passing normalizeSearchText(...) without buildVenueSearchText still match omitted apostrophes
+  const rawJoe = normalizeSearchText("Joe\u2019s Pizza");
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery('Joes Pizza')), true);
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery("Joe's Pizza")), true);
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery("Joe\u2019s Pizza")), true);
+  assert.equal(matchesSearchTokens(rawJoe, tokenizeSearchQuery('Joes Ramen')), false);
+
+  // Single-character boundary checks remain intact alongside apostrophe folding
+  const lArtusi = buildVenueSearchText({
+    name: "L\u2019Artusi",
+    cuisine: 'Italian',
+    neighborhood: 'West Village',
+    tags: ['Pasta'],
+    description: 'West Village pasta bar.',
+  });
+  assert.equal(lArtusi.includes("l'artusi"), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery('lartusi')), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery("L'Artusi")), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery("L\u2019Artusi")), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery('italian w')), true);
+  assert.equal(matchesSearchTokens(lArtusi, tokenizeSearchQuery('italian z')), false);
+});
+
+test('catalog VENUES tokenized search achieves parity across apostrophe and dash variants', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const searchIds = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens)).map((v) => v.id);
+  };
+
+  for (const punct of ["'", '\u2019', '-', '\u2013']) {
+    assert.equal(searchIds(punct).length, VENUES.length);
+  }
+
+  const xianIds = searchIds("Xi'an Famous Foods");
+  assert.equal(xianIds.length, 19, 'Expected all 19 Xi\u2019an Famous Foods spots to match');
+  for (const variant of [
+    "Xi\u2019an Famous Foods",
+    "Xi\u02bcan Famous Foods",
+    'Xian Famous Foods',
+  ]) {
+    assert.deepEqual(searchIds(variant), xianIds, `Expected parity for ${JSON.stringify(variant)}`);
+  }
+
+  const xianGreenpoint = searchIds("Xi'an Famous Foods - Greenpoint");
+  assert.ok(xianGreenpoint.length > 0);
+  assert.deepEqual(searchIds("Xi\u2019an Famous Foods \u2013 Greenpoint"), xianGreenpoint);
+  assert.deepEqual(searchIds('Xian Famous Foods Greenpoint'), xianGreenpoint);
+
+  for (const variants of [
+    ["Joe's Pizza", "Joe\u2019s Pizza", 'Joes Pizza'],
+    ["Duke's Ramen", "Duke\u2019s Ramen", 'Dukes Ramen'],
+    ["Katz's", "Katz\u2019s", 'Katzs'],
+    ["L'Artusi", "L\u2019Artusi", 'LArtusi'],
+    ["gertrude's", "gertrude\u2019s", 'gertrudes'],
+  ] as const) {
+    const baseline = searchIds(variants[0]);
+    assert.ok(baseline.length > 0, `Expected catalog matches for ${variants[0]}`);
+    for (const variant of variants.slice(1)) {
+      assert.deepEqual(searchIds(variant), baseline, `Expected parity for ${JSON.stringify(variant)}`);
+    }
+  }
+});
+
+test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholders', () => {
+  const daily = [0, 1, 2, 3, 4, 5, 6];
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11.5, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 12, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 17, closeHour: 22 }], hoursEstimated: true }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 12, closeHour: 23 }], hoursEstimated: false }), false);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 17, closeHour: 23 }] }), false);
+  assert.equal(hasEstimatedHours({ hours: [{ days: [2, 3, 4, 5, 6, 0], openHour: 12, closeHour: 23 }] }), false);
+});
+
+test('formatSchedule renders multi-schedule entries and weekday closures cleanly', () => {
+  assert.equal(formatSchedule([]), 'Hours variable');
+  assert.equal(formatSchedule([{ days: [1], openHour: 17.5, closeHour: 23 }]), 'Mon 5:30 PM to 11:00 PM');
+  assert.equal(
+    formatSchedule([
+      { days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 },
+      { days: [0, 6], openHour: 11, closeHour: 15 },
+    ]),
+    'Daily 5:00 PM to 11:00 PM · Sat–Sun 11:00 AM to 3:00 PM'
+  );
+  assert.equal(
+    formatSchedule([
+      { days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 23 },
+      { days: [0, 6], openHour: 16, closeHour: 22.5 },
+    ]),
+    'Mon–Fri 11:30 AM to 11:00 PM · Sat–Sun 4:00 PM to 10:30 PM'
+  );
+  assert.equal(formatSchedule([{ days: [2, 3, 4, 5, 6, 0], openHour: 17, closeHour: 25 }]), 'Tue–Sun 5:00 PM to 1:00 AM');
+  assert.equal(formatSchedule([{ days: [3, 4, 5, 6, 0], openHour: 17, closeHour: 24 }]), 'Wed–Sun 5:00 PM to 12:00 AM');
+  assert.equal(formatSchedule([{ days: [1, 3, 5], openHour: 12, closeHour: 21 }]), 'Mon, Wed, Fri 12:00 PM to 9:00 PM');
+  assert.equal(formatSchedule([{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 22 }]), '5:00 PM to 10:00 PM');
+});
+
+test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, and fixes mid-word ellipses', () => {
+  assert.equal(isTemplateEcho('Foo in SoHo offering signature Italian fare. Rated 4.5★.'), true);
+  assert.equal(sanitizeVenueDescription('Foo in SoHo offering signature Italian fare. Rated 4.5★.'), '');
+  assert.equal(sanitizeVenueDescription('"Best pasta in town."'), '"Best pasta in town."');
+  assert.equal(
+    sanitizeVenueDescription('Modern ramen spot with warm vibe....'),
+    'Modern ramen spot with warm vibe.'
+  );
+
+  const swagat = VENUES.find((v) => v.name === 'Swagat');
+  const grotta = VENUES.find((v) => v.name === 'Grotta Azzurra');
+  const namkeen = VENUES.find((v) => v.name === 'Namkeen');
+  assert.ok(swagat && grotta && namkeen);
+
+  const swagatClean = sanitizeVenueDescription(swagat.description);
+  assert.ok(!swagatClean.startsWith('"') && !swagatClean.endsWith('intric...'));
+  assert.ok(swagatClean.endsWith('The rich...'));
+
+  const grottaClean = sanitizeVenueDescription(grotta.description);
+  assert.ok(!grottaClean.endsWith('earne...'));
+  assert.ok(grottaClean.endsWith('excellence...'));
+
+  const namkeenClean = sanitizeVenueDescription(namkeen.description);
+  assert.ok(!namkeenClean.startsWith('"'));
+
+  // Sweep entire catalog: no unmatched leading quotes or template echoes survive
+  for (const v of VENUES) {
+    const clean = sanitizeVenueDescription(v.description);
+    assert.equal(isTemplateEcho(clean), false, `template echo leaked for ${v.name}`);
+    if (clean.startsWith('"')) {
+      assert.equal((clean.match(/"/g)?.length ?? 0) % 2, 0, `unclosed quote for ${v.name}`);
+    }
+  }
 });
 
 test('tiered search ranking puts exact names first, indexes venue.address, and strips boilerplate descriptions', () => {
