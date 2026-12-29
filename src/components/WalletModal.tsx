@@ -186,11 +186,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   return (
     <ModalDialog
       isOpen={isOpen} onClose={onClose} titleId="wallet-modal-title"
-      title={<><CreditCard className="w-4 h-4 text-blue-400" aria-hidden="true" />My Card Wallet</>}
+      title={<><CreditCard className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />My Card Wallet</>}
       titleClassName="font-bold text-white text-base flex items-center gap-2 text-balance"
       subtitle="Select the cards you carry to optimize dining multipliers"
       closeLabel="Close card wallet dialog"
       closeButtonRef={closeButtonRef}
+      headerAlign="start"
     >
         <div className="px-5 py-3">
           <div
