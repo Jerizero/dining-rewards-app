@@ -277,7 +277,7 @@ export function formatMarginLabel(stack: Recommendation, isLeader = true): strin
   return stack.isExactTie ? 'Tied with #1 (0pp)' : `${formatPercent(stack.marginVsNextPct)}pp vs #1`;
 }
 
-function getCardShortName(card: CardProfile): string {
+export function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
   if (card.id === 'amex-gold') return 'Amex Gold';
   if (card.id === 'csr') return 'Chase Sapphire';
@@ -622,6 +622,7 @@ export function calculateRankedStacks(
         effectiveValue: 'Re-verify',
         rawPercentValue: 0,
         recommendedCard: bestDiningCard,
+        recommendedCardId: bestCard?.id,
         details: [termsLine],
         breakdown: [],
         warnings: [
@@ -749,7 +750,9 @@ export function calculateRankedStacks(
         ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
         : bestCard
           ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
-          : `Buy discounted inKind credit (e.g. Costco / promos) to stack upfront savings`,
+          : taxAndTipShare > 0
+            ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
+            : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `inKind ${bonus}%` }];
     if (bestCardComponent && showCardLayer) stackComponents.push(bestCardComponent);
@@ -760,6 +763,7 @@ export function calculateRankedStacks(
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings,
@@ -844,6 +848,7 @@ export function calculateRankedStacks(
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(stackBilt),
@@ -922,6 +927,7 @@ export function calculateRankedStacks(
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
+      recommendedCardId: bestAmex.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(stackBilt),
@@ -931,21 +937,25 @@ export function calculateRankedStacks(
     });
   }
 
-  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card)
+  // 4. Bilt Neighborhood Dining (auto-stacks with ANY linked active card + Blackbird check-in)
   if (biltEligibleForScoring && venue.bilt) {
     const basePts = venue.bilt.baseMultiplier;
     const isProxy = biltIsProxy;
     const usingBilt = bestCardIsBilt;
     const totalPts = usingBilt ? basePts + bestCardMult : basePts;
-    const rawVal = roundPercent(biltDiningBonusPct + bestDiningCardPct);
+    const stackBlackbird = blackbirdFlyPct > 0;
+    const rawVal = roundPercent(
+      biltDiningBonusPct + bestDiningCardPct + (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const proxyPrefix = isProxy ? '~' : '';
     const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const unverifiedTag = isProxy ? ' (unverified)' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const directive = !bestCard
-      ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}`
+      ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}${blackbirdSuffix}`
       : usingBilt
-        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}`
-        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}`;
+        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}${blackbirdSuffix}`
+        : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}${blackbirdSuffix}`;
     const headline = usingBilt
       ? isRentDayWinner
         ? `Rent Day Peak: ${proxyPrefix}${totalPts}x Bilt Points${unverifiedTag}`
@@ -970,6 +980,11 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
+      );
+    }
     const stackComponents: StackComponent[] = [
       {
         kind: 'platform',
@@ -977,10 +992,14 @@ export function calculateRankedStacks(
         ...(isProxy ? { unverified: true } : {}),
       },
     ];
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
     if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       buildBiltBonusLayer('program'),
       ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     candidates.push({
       primaryPlatform: 'Bilt',
@@ -989,6 +1008,7 @@ export function calculateRankedStacks(
       effectiveValue,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(true),
@@ -1049,6 +1069,7 @@ export function calculateRankedStacks(
       effectiveValue: `${fly} $FLY (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: warningsWithOptionalProxy(stackBilt),
@@ -1069,6 +1090,7 @@ export function calculateRankedStacks(
         effectiveValue: bestCard ? `~${formatPercent(bestDiningCardPct)}% back` : '0% back',
         rawPercentValue: bestDiningCardPct,
         recommendedCard: bestDiningCard,
+        recommendedCardId: bestCard?.id,
         details: [
           hasExcludedUnverifiedBilt
             ? 'Unverified Bilt proxy listing excluded from default ranking — confirm enrollment in the Bilt app or enable "Include unverified Bilt"'
