@@ -143,7 +143,10 @@ export const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const undoStackRef = useRef(undoStack);
+  undoStackRef.current = undoStack;
   const undoActionIdRef = useRef(0);
+  const lastUndoneActionIdRef = useRef<number | null>(null);
   const {
     announcement: feedStatus,
     announce: announceFeedStatus,
@@ -363,11 +366,22 @@ export const App: React.FC = () => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
         const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
-        const nextHiddenSet = new Set(nextHiddenIds);
+        const nextHiddenIdSet = new Set(nextHiddenIds);
         setHiddenIds(nextHiddenIds);
-        setUndoStack((prev) =>
-          prev.filter((entry) => entry.kind === 'hide' && nextHiddenSet.has(entry.id))
-        );
+        const currentUndoStack = undoStackRef.current;
+        const prevTop = currentUndoStack[currentUndoStack.length - 1];
+        const prunedTopOrEmptied =
+          prevTop !== undefined &&
+          (prevTop.kind !== 'hide' || !nextHiddenIdSet.has(prevTop.id));
+        setUndoStack((prev) => {
+          const next = prev.filter(
+            (entry) => entry.kind === 'hide' && nextHiddenIdSet.has(entry.id)
+          );
+          return next.length === prev.length ? prev : next;
+        });
+        if (prunedTopOrEmptied) {
+          clearFeedStatus();
+        }
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -401,7 +415,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage, resumeClosestLocation]);
+  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -671,7 +685,18 @@ export const App: React.FC = () => {
   // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
-    if (!top) return;
+    if (!top || lastUndoneActionIdRef.current === top.actionId) return;
+    if (top.kind === 'hide' && !hiddenIdSet.has(top.id)) {
+      setUndoStack((prev) => {
+        const next = prev.filter(
+          (entry) => entry.kind !== 'hide' || hiddenIdSet.has(entry.id)
+        );
+        return next.length === prev.length ? prev : next;
+      });
+      clearFeedStatus();
+      return;
+    }
+    lastUndoneActionIdRef.current = top.actionId;
     setUndoStack((prev) => prev.filter((entry) => entry.actionId !== top.actionId));
     if (top.kind === 'hide') {
       setHiddenIds((prev) => unhideVenue(top.id, prev));
