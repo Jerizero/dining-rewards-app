@@ -1,21 +1,7 @@
 import { Neighborhood, Venue } from '../types';
+import { normalizeNeighborhood } from './sharedHelpers.cjs';
 
-const NEIGHBORHOOD_ALIASES: Record<string, Neighborhood> = {
-  'Husdon Yards': 'Hudson Yards',
-  'Hudon Yards': 'Hudson Yards',
-  'Upper West Side 440': 'Upper West Side',
-  'Upper West Side (Broadway)': 'Upper West Side',
-  'Pera Mediterranean Brasserie - Bryant Park': 'Bryant Park',
-  'Thai Pavilion NYC - Midtown West': 'Midtown',
-  // Blackbird's free-text names for the Gramercy & Murray Hill polygon chip.
-  Gramercy: 'Gramercy & Murray Hill',
-  'Murray Hill': 'Gramercy & Murray Hill',
-  // Unify Flatiron / NoMad splits and clean up non-neighborhood Blackbird labels.
-  Flatiron: 'Flatiron & NoMad',
-  NoMad: 'Flatiron & NoMad',
-  'The Hugh': 'Midtown',
-  Manhatto: 'Area unknown',
-};
+export { normalizeNeighborhood };
 
 const TIMES_SQUARE_PLACEHOLDER_LAT = 40.758;
 const TIMES_SQUARE_PLACEHOLDER_LNG = -73.9855;
@@ -107,16 +93,6 @@ export function normalizeCatalogVenue(venue: Venue): Venue {
   }
 
   return updated;
-}
-
-/**
- * Trim whitespace and map known catalog typos and venue-prefixed labels to
- * canonical neighborhood names. Returns an empty string for blank inputs.
- */
-export function normalizeNeighborhood(raw: string): string {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed) return '';
-  return NEIGHBORHOOD_ALIASES[trimmed] ?? trimmed;
 }
 
 /**
