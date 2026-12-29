@@ -21,8 +21,8 @@ import { FEEDBACK_APP_ID } from './utils/feedback';
 import { locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
-  buildVenueSearchText,
   compareVenuesForSortMode,
+  createVenueSearchIndex,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
@@ -62,9 +62,7 @@ import { CheckCircle2, X } from 'lucide-react';
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
-const VENUE_SEARCH_TEXT = new Map<string, string>(
-  VENUES.map((v) => [v.id, buildVenueSearchText(v)])
-);
+const venueSearchIndex = createVenueSearchIndex();
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -204,6 +202,7 @@ export const App: React.FC = () => {
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
+    | { surface: 'venue-detail'; venue: Venue }
     | null
   >(null);
 
@@ -663,6 +662,11 @@ export const App: React.FC = () => {
     setFeedbackTarget({ surface: 'venue-card', venue });
   }, []);
 
+  const handleFlagVenueFromDetail = useCallback((venue: Venue) => {
+    setDetailVenue(null);
+    setFeedbackTarget({ surface: 'venue-detail', venue });
+  }, []);
+
   const handleShowDetails = useCallback((venue: Venue) => {
     setDetailVenue(venue);
   }, []);
@@ -812,13 +816,12 @@ export const App: React.FC = () => {
     }> = [];
 
     for (const venue of VENUES) {
-      const venueSearchText = hasSearchQuery ? (VENUE_SEARCH_TEXT.get(venue.id) ?? '') : '';
       if (
         !matchesVenueStaticFilters(
           venue,
           staticCriteria,
           searchTokens,
-          venueSearchText
+          venueSearchIndex
         )
       ) {
         continue;
@@ -838,7 +841,7 @@ export const App: React.FC = () => {
             venue,
             normalizedSearchQuery,
             searchTokens,
-            venueSearchText,
+            venueSearchIndex.get(venue),
             true
           )
         : 0;
@@ -881,7 +884,7 @@ export const App: React.FC = () => {
           venue,
           staticCriteria,
           searchTokens,
-          VENUE_SEARCH_TEXT.get(venue.id) ?? ''
+          venueSearchIndex
         )
       ) {
         continue;
@@ -918,7 +921,7 @@ export const App: React.FC = () => {
         includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
       },
       now,
-      VENUE_SEARCH_TEXT
+      venueSearchIndex
     );
   }, [
     filteredVenues.length,
@@ -1304,6 +1307,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        onFlagVenue={handleFlagVenueFromDetail}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
@@ -1337,15 +1341,17 @@ export const App: React.FC = () => {
         app={FEEDBACK_APP_ID}
         surface={feedbackTarget?.surface ?? 'header'}
         itemId={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? feedbackTarget.venue.id || feedbackTarget.venue.name
             : 'global'
         }
         itemLabel={
-          feedbackTarget?.surface === 'venue-card' ? feedbackTarget.venue.name : undefined
+          feedbackTarget && feedbackTarget.surface !== 'header'
+            ? feedbackTarget.venue.name
+            : undefined
         }
         itemMeta={
-          feedbackTarget?.surface === 'venue-card'
+          feedbackTarget && feedbackTarget.surface !== 'header'
             ? `${feedbackTarget.venue.neighborhood} · ${feedbackTarget.venue.cuisine}`
             : undefined
         }
