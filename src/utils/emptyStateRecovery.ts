@@ -36,6 +36,8 @@ export interface EmptyStateRecoveryResult {
   diagnostic: string;
   actions: RecoveryAction[];
   hiddenMatchCount: number;
+  hiddenMatchIds: string[];
+  hasFilterConstraint: boolean;
 }
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
@@ -114,14 +116,16 @@ export function truncateSearchLabel(query: string, maxLength = MAX_SEARCH_LABEL_
 
 function buildSubjectPhrase(
   criteria: VenueFilterCriteria,
-  truncatedSearch: string
+  truncatedSearch: string,
+  count?: number
 ): string {
   const effectivePlatforms = getEffectivePlatforms(criteria);
   const stackablePrefix = criteria.stackableOnly ? 'stackable ' : '';
+  const spotWord = count === undefined ? 'spots' : pluralizeSpot(count);
   const parts: string[] = [
     criteria.selectedCuisine !== 'All'
-      ? `${stackablePrefix}${criteria.selectedCuisine} spots`
-      : `${stackablePrefix}spots`,
+      ? `${stackablePrefix}${criteria.selectedCuisine} ${spotWord}`
+      : `${stackablePrefix}${spotWord}`,
   ];
   if (truncatedSearch) {
     parts.push(`matching "${truncatedSearch}"`);
@@ -136,30 +140,39 @@ function buildSubjectPhrase(
   return parts.join(' ');
 }
 
+function buildHeadingCopy(hiddenMatchCount: number, hasFilterConstraint: boolean): string {
+  if (hiddenMatchCount > 0) {
+    if (!hasFilterConstraint) {
+      return 'All spots are hidden';
+    }
+    return hiddenMatchCount === 1
+      ? '1 matching spot is hidden'
+      : `${hiddenMatchCount} matching spots are hidden`;
+  }
+  if (!hasFilterConstraint) {
+    return 'No spots available';
+  }
+  return 'No spots match your filters';
+}
+
 function buildDiagnosticCopy(
   criteria: VenueFilterCriteria,
   truncatedSearch: string,
   actions: readonly RecoveryAction[],
-  hiddenMatchCount: number
+  hiddenMatchCount: number,
+  hasFilterConstraint: boolean
 ): string {
-  const hasFilterConstraint =
-    criteria.selectedCuisine !== 'All' ||
-    criteria.selectedNeighborhood !== 'All' ||
-    getEffectivePlatforms(criteria).length > 0 ||
-    Boolean(criteria.stackableOnly) ||
-    Boolean(truncatedSearch) ||
-    criteria.openNowOnly;
-
   const subject = buildSubjectPhrase(criteria, truncatedSearch);
 
-  if (actions.length === 1 && actions[0].kind === 'hidden') {
+  if (hiddenMatchCount > 0) {
     if (!hasFilterConstraint) {
       return `All ${hiddenMatchCount} matching ${hiddenMatchCount === 1 ? 'spot is' : 'spots are'} currently hidden. Unhide ${hiddenMatchCount === 1 ? 'it' : 'them'} to restore your list.`;
     }
+    const hiddenSubject = buildSubjectPhrase(criteria, truncatedSearch, hiddenMatchCount);
     const openSuffix = criteria.openNowOnly ? ' open right now' : '';
     const verb = hiddenMatchCount === 1 ? 'is' : 'are';
     const pronoun = hiddenMatchCount === 1 ? 'it' : 'them';
-    return `${hiddenMatchCount} ${subject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
+    return `${hiddenMatchCount} ${hiddenSubject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
   }
 
   if (actions.length > 0) {
@@ -198,6 +211,8 @@ export function computeEmptyStateRecovery(
   const effectivePlatforms = getEffectivePlatforms(criteria);
   const hasPlatform = effectivePlatforms.length > 0;
   const hasStackable = Boolean(criteria.stackableOnly);
+  const hasFilterConstraint =
+    hasCuisine || hasNeighborhood || hasPlatform || hasStackable || hasSearch || criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
@@ -208,6 +223,7 @@ export function computeEmptyStateRecovery(
     search: 0,
     hidden: 0,
   };
+  const hiddenMatchIds: string[] = [];
 
   for (const venue of venues) {
     let missKind: Exclude<RecoveryActionKind, 'openNow'> | null = null;
@@ -262,6 +278,9 @@ export function computeEmptyStateRecovery(
     }
     if (missKind) {
       counts[missKind] += 1;
+      if (missKind === 'hidden') {
+        hiddenMatchIds.push(venue.id);
+      }
     }
   }
 
@@ -324,9 +343,17 @@ export function computeEmptyStateRecovery(
   });
 
   return {
-    heading: 'No spots match your filters',
-    diagnostic: buildDiagnosticCopy(criteria, truncatedSearch, actions, counts.hidden),
+    heading: buildHeadingCopy(counts.hidden, hasFilterConstraint),
+    diagnostic: buildDiagnosticCopy(
+      criteria,
+      truncatedSearch,
+      actions,
+      counts.hidden,
+      hasFilterConstraint
+    ),
     actions,
     hiddenMatchCount: counts.hidden,
+    hiddenMatchIds,
+    hasFilterConstraint,
   };
 }
