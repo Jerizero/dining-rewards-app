@@ -18,7 +18,7 @@ import { StackMathBreakdown } from './StackMathBreakdown';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueCardProps {
@@ -70,7 +70,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       blackbird: blackbirdVisible,
       resyRewards: resyVisible,
     },
-  } = evaluateVenueFreshness(venue, asOf, now);
+  } = evaluateVenueFreshness(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
   const stack =
     precomputedStack ??
     calculateBestStack(venue, userCards, isRentDay, {

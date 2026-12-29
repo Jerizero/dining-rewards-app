@@ -5,7 +5,7 @@ import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, 
 import { StackMathBreakdown } from './StackMathBreakdown';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -68,7 +68,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const editorialDesc = getEditorialDescription(venue.description);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
+  const termsLine = venueRewardTermsLine(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
 
   const baseAlerts = extractRewardAlerts(stack);
   const { inKindConflictTargets } = baseAlerts;
