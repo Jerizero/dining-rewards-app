@@ -27,6 +27,8 @@ import {
   formatCheckAmount,
   formatRewardBadge,
   REFERENCE_CHECK_DOLLARS,
+  DEFAULT_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
@@ -39,6 +41,7 @@ interface VenueCardProps {
   includeUnverifiedBilt?: boolean;
   checkDollars?: number;
   valuations?: PointValuations;
+  tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
@@ -57,6 +60,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   includeUnverifiedBilt = false,
   checkDollars,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
   higherOverallStack,
@@ -90,6 +94,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       valuations,
       includeUnverifiedBilt,
       checkDollars,
+      tipPercent,
     });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const activeBiltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
@@ -387,6 +392,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                       : `~${formatPercent(stack.rawPercentValue)}%`}
                   </span>
                 </div>
+                <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                  {stack.primaryPlatform === 'inKind'
+                    ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                    : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                      ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                      : ''}
+                </p>
               </div>
             )}
 

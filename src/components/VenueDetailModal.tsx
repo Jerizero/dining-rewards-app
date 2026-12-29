@@ -12,6 +12,8 @@ import {
   formatCheckAmount,
   formatRewardBadge,
   REFERENCE_CHECK_DOLLARS,
+  DEFAULT_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
 import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
@@ -26,6 +28,7 @@ interface VenueDetailModalProps {
   includeUnverifiedBilt?: boolean;
   checkDollars?: number;
   valuations?: PointValuations;
+  tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   onClose: () => void;
@@ -40,6 +43,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   includeUnverifiedBilt = false,
   checkDollars,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   onClose,
@@ -69,6 +73,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           valuations,
           includeUnverifiedBilt,
           checkDollars,
+          tipPercent,
         });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
@@ -254,6 +259,24 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           : `~${formatPercent(stack.rawPercentValue)}%`}
                       </span>
                     </div>
+                    {(stack.primaryPlatform === 'inKind' ||
+                      stack.primaryPlatform === 'Seated' ||
+                      stack.primaryPlatform === 'Resy Rewards' ||
+                      stack.primaryPlatform === 'Blackbird' ||
+                      (stack.breakdown ?? []).some((layer) => layer.kind !== 'card' && !layer.label.startsWith('Bilt'))) ? (
+                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                        Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                        {stack.primaryPlatform === 'inKind'
+                          ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                          : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                            ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                            : ''}
+                      </p>
+                    ) : (
+                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 text-pretty">
+                        Earns on total bill including tax and tip.
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="pt-2 flex items-center gap-2 text-xs text-zinc-400 border-t border-white/5">
@@ -304,7 +327,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* Compare all programs (multi-program venues only) */}
           {rankedStacks.length >= 2 && freshness !== 'hidden' && (
             <section className="space-y-2" aria-label="Compare all programs">
-              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+              <div className="space-y-0.5">
+                <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+                <p className="text-[11px] text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip). Pre-tax F&amp;B programs (inKind, Seated, Resy Rewards) are normalized to total spend.
+                </p>
+              </div>
               <div className={`grid grid-cols-1 ${rankedStacks.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
                 {rankedStacks.map((item, idx) => {
                   const isBest = idx === 0;

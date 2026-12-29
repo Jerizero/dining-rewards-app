@@ -295,7 +295,7 @@ describe('VenueCard', () => {
     });
 
     const text = container.textContent || '';
-    const valueIdx = text.indexOf('~43.4% back');
+    const valueIdx = text.indexOf('~36.7% back');
     const directiveIdx = text.indexOf('Activate in Seated monthly, pay with Amex Gold (linked in Bilt for +3x)');
     const nameIdx = text.indexOf('Swagat');
 
@@ -443,7 +443,7 @@ describe('VenueCard', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
     };
 
-    // Default (includeUnverifiedBilt: false): inKind (28%) wins, Bilt chip shows ~3x Bilt · Unverified, no Proxy Listing warning
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~6x · Unverified, no Proxy Listing warning
     const defaultCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -453,11 +453,11 @@ describe('VenueCard', () => {
     });
     const defaultText = defaultCard.container.textContent || '';
     assert.match(defaultText, /Bilt ~6x · Unverified/);
-    assert.match(defaultText, /28%/);
+    assert.match(defaultText, /22%/);
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (31.4%) wins and displays Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -467,7 +467,7 @@ describe('VenueCard', () => {
     });
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~6x · Unverified/);
-    assert.match(optInText, /31\.4%/);
+    assert.match(optInText, /27\.4%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
   });
@@ -481,8 +481,8 @@ describe('VenueCard', () => {
       onHideVenue: () => {},
     });
     const collapsedText = rendered.container.textContent || '';
-    // Seated 30% ($210) + Amex Gold 8% ($56) + verified Bilt 5.4% ($37.80) = $303.80 (~43.4% back)
-    assert.match(collapsedText, /~\$303\.80/);
+    // Seated 30% F&B ($162.95, 23.3%) + Amex Gold 8% ($56.00) + verified Bilt 5.4% ($37.80) = $256.75 (~36.7% back)
+    assert.match(collapsedText, /~\$256\.75/);
     assert.match(collapsedText, /Amex Gold/);
     assert.doesNotMatch(collapsedText, /1,000 pt cap/);
 
@@ -490,10 +490,32 @@ describe('VenueCard', () => {
     await act(async () => expandBtn.click());
     const expandedText = rendered.container.textContent || '';
     assert.match(expandedText, /Stack math · \$700 check/);
-    assert.match(expandedText, /\+\$210\.00 \(\+30%\)/);
+    assert.match(expandedText, /\+\$162\.95 \(\+23\.3%\)/);
     assert.match(expandedText, /\+\$56\.00 \(\+8%\)/);
     assert.match(expandedText, /\+\$37\.80 \(\+5\.4%\)/);
-    assert.match(expandedText, /~\$303\.80 \(~43\.4%\)/);
+    assert.match(expandedText, /~\$256\.75 \(~36\.7%\)/);
+    await rendered.unmount();
+  });
+
+  it('displays total-bill normalization caption with active tip percentage and F&B scope in expanded breakdown', async () => {
+    const inKindVenue: Venue = {
+      ...directVenue,
+      id: 'inkind-spot',
+      name: 'inKind Bistro',
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+    const rendered = await renderVenueCard({
+      venue: inKindVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      tipPercent: 25,
+      onHideVenue: () => {},
+    });
+    const expandBtn = rendered.container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
+    await act(async () => expandBtn.click());
+    const expandedText = rendered.container.textContent || '';
+    assert.match(expandedText, /Effective return on total bill \(8\.875% NYC tax \+ 25% tip\)/);
+    assert.match(expandedText, /inKind covers pre-tax F&B only; card earn applies to tax & tip/i);
     await rendered.unmount();
   });
 });

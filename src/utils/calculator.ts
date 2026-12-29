@@ -32,6 +32,8 @@ export interface CalculateOptions {
   valuations?: PointValuations;
   walletContext?: WalletContext;
   includeUnverifiedBilt?: boolean;
+  taxRate?: number;
+  tipPercent?: number;
 }
 
 export function isVerifiedBilt(bilt?: BiltReward): boolean {
@@ -197,10 +199,27 @@ export function formatRewardBadge(stack: Recommendation): string {
     : `${dollars} · ${stack.effectiveValue}`;
 }
 
+/**
+ * Combined NYC sales and use tax rate (4% NYS + 0.375% MCTD + 4.5% NYC local; NYS TSB-M-10(1)S).
+ */
+export const NYC_SALES_TAX_RATE = 0.08875;
+
+/**
+ * Default pre-tax tip assumption (20%) used to normalize F&B-only rewards onto total out-of-pocket spend.
+ */
+export const DEFAULT_TIP_PERCENT = 20;
+export const MIN_TIP_PERCENT = 0;
+export const MAX_TIP_PERCENT = 50;
+
 export const MIN_MULTIPLIER = 0.5;
 export const MAX_MULTIPLIER = 20;
 export const MIN_VALUATION_CPP = 0.5;
 export const MAX_VALUATION_CPP = 5.0;
+
+export function clampTipPercent(value: number, fallback = DEFAULT_TIP_PERCENT): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(MAX_TIP_PERCENT, Math.max(MIN_TIP_PERCENT, Math.round(value * 10) / 10));
+}
 
 export function clampMultiplier(value: number, fallback = 3): number {
   if (!Number.isFinite(value)) return fallback;
@@ -753,6 +772,16 @@ export function calculateRankedStacks(
   const biltEligibleForScoring =
     biltActive && Boolean(venue.bilt) && (!biltIsProxy || includeUnverifiedBilt);
 
+  const taxRate =
+    options?.taxRate !== undefined && Number.isFinite(options.taxRate) && options.taxRate >= 0
+      ? options.taxRate
+      : NYC_SALES_TAX_RATE;
+  const tipPercent = clampTipPercent(options?.tipPercent ?? DEFAULT_TIP_PERCENT);
+  const totalBillMultiplier = 1 + taxRate + tipPercent / 100;
+  const fbShare = 1 / totalBillMultiplier;
+  const taxAndTipShare = (taxRate + tipPercent / 100) / totalBillMultiplier;
+  const fbDollars = checkDollars * fbShare;
+
   const biltDiningBonusPts = biltEligibleForScoring && venue.bilt ? venue.bilt.baseMultiplier : 0;
   const rawBiltDiningBonusDollars = ((biltDiningBonusPts * biltCpp) / 100) * checkDollars;
   const {
@@ -872,44 +901,71 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawInKindDollars = (bonus / 100) * checkDollars;
+    const rawInKindDollars = (bonus / 100) * fbDollars;
     const {
       dollars: inKindDollars,
       wasCapped: inKindCapped,
       capDollars: inKindCapDollars,
     } = clampRewardDollars(rawInKindDollars, resolveRewardCapDollars(venue.inKind));
-    const inKindEffectivePct = inKindCapped
-      ? roundPercent((inKindDollars / checkDollars) * 100)
-      : bonus;
-    const exactDollars = inKindDollars + (bestCard ? bestDiningCardDollars : 0);
+    const inKindProgramPct = roundPercent((inKindDollars / checkDollars) * 100);
+    const hasCardTaxAndTipEarn = Boolean(bestCard) && taxAndTipShare > 0;
+    const inKindCardDollars = hasCardTaxAndTipEarn ? bestDiningCardDollars * taxAndTipShare : 0;
+    const exactDollars = inKindDollars + inKindCardDollars;
     const rawVal = roundPercent((exactDollars / checkDollars) * 100);
+    const inKindCardPct = hasCardTaxAndTipEarn ? roundPercent(rawVal - inKindProgramPct) : 0;
+    const showCardLayer = hasCardTaxAndTipEarn && inKindCardPct > 0;
+    const cardLegLabel =
+      taxRate > 0 && tipPercent > 0
+        ? `tax + ${formatPercent(tipPercent)}% tip`
+        : taxRate > 0
+          ? 'tax'
+          : `${formatPercent(tipPercent)}% tip`;
+    const inKindCardLayer: StackBreakdownLayer | null =
+      bestCard && showCardLayer
+        ? {
+            label: bestDiningCardShort,
+            formula: `${
+              bestCard.pointType === 'Cash Back'
+                ? `${bestCardMult}% Cash Back`
+                : `${bestCardMult}x ${bestCard.pointType} @ ${formatCpp(getPointCpp(bestCard.pointType, valuations))}¢${isRentDayWinner ? ' (Rent Day)' : ''}`
+            } on ${cardLegLabel}`,
+            percentValue: inKindCardPct,
+            estimatedDollars: roundDollars(inKindCardDollars),
+            kind: 'card',
+          }
+        : null;
     const breakdown: StackBreakdownLayer[] = [
       {
         label: 'inKind',
-        formula: `${bonus}% upfront bonus${
+        formula: `${bonus}% pre-tax F&B bonus${
           inKindCapped && inKindCapDollars !== undefined ? ` (capped at ${formatCheckAmount(inKindCapDollars)})` : ''
         }`,
-        percentValue: inKindEffectivePct,
+        percentValue: inKindProgramPct,
         estimatedDollars: roundDollars(inKindDollars),
         kind: 'program',
       },
-      ...(bestCardLayer ? [bestCardLayer] : []),
+      ...(inKindCardLayer ? [inKindCardLayer] : []),
+    ];
+    const details = [
+      `Pay pre-tax food & beverage in the inKind app for ${bonus}% bonus credit (~${formatPercent(inKindProgramPct)}% effective on total bill)`,
+      bestCard && showCardLayer
+        ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
+        : bestCard
+          ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
+          : `Buy discounted inKind credit (e.g. Costco / promos) to stack upfront savings`,
     ];
     scoredCandidates.push({
       exactDollars,
       rec: {
         primaryPlatform: 'inKind',
         headline: `Save ${bonus}% upfront with inKind`,
-        directive: `Pay in-app with inKind credit (${bonus}% bonus${bestCard ? ' + card earn on credit purchase' : ''})`,
+        directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${bestCard && showCardLayer ? ` + ${bestDiningCardShort} on ${cardLegLabel}` : ''})`,
         effectiveValue: `~${formatPercent(rawVal)}% back`,
         rawPercentValue: rawVal,
         recommendedCard: bestDiningCard,
-        details: [
-          `Pay check in the inKind app for ${bonus}% bonus credit`,
-          `Buy discounted inKind credit (e.g. Costco / promos)${bestCard ? ` with ${bestDiningCardShort}` : ''} to stack upfront savings`,
-        ],
+        details,
         breakdown,
-        warnings: buildStackWarnings({ usesRentDayBilt: isRentDayWinner, programs: ['inKind'] }),
+        warnings: buildStackWarnings({ usesRentDayBilt: isRentDayWinner && showCardLayer, programs: ['inKind'] }),
         conflicts,
         freshness,
         estimatedDollars: roundDollars(exactDollars),
@@ -926,21 +982,24 @@ export function calculateRankedStacks(
     const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
     const stackBilt = biltDiningBonusPts > 0;
     const stackBlackbird = blackbirdFly > 0;
-    const rawSeatedDollars = (baseReward / 100) * checkDollars;
+    const rawSeatedDollars = (baseReward / 100) * fbDollars;
     const {
       dollars: seatedDollars,
       wasCapped: seatedCapped,
       capDollars: seatedCapDollars,
     } = clampRewardDollars(rawSeatedDollars, resolveRewardCapDollars(venue.seated));
-    const seatedEffectivePct = seatedCapped
-      ? roundPercent((seatedDollars / checkDollars) * 100)
-      : baseReward;
     const exactDollars =
       seatedDollars +
       bestDiningCardDollars +
       (stackBilt ? biltDiningBonusDollars : 0) +
       (stackBlackbird ? flyDollars : 0);
     const rawVal = roundPercent((exactDollars / checkDollars) * 100);
+    const seatedFbPct = roundPercent(
+      rawVal -
+        bestDiningCardPct -
+        (stackBilt ? biltDiningBonusPct : 0) -
+        (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const cardClause = stackBilt
       ? biltIsProxy
         ? `${bestDiningCardShort} (confirm Bilt in app)`
@@ -956,7 +1015,7 @@ export function calculateRankedStacks(
       ? `Activate in Seated monthly, pay with ${cardClause}${blackbirdSuffix}`
       : `Activate in Seated monthly and pay with a linked card${biltSuffix}${blackbirdSuffix}`;
     const details = [
-      `${rateDisplay} back via Seated in brand gift cards — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
+      `${rateDisplay} back on pre-tax food & beverage via Seated (~${formatPercent(seatedFbPct)}% effective on total bill) — activate restaurant monthly in Seated with a linked card (no receipt upload)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
     if (stackBilt) {
@@ -974,10 +1033,10 @@ export function calculateRankedStacks(
     const breakdown: StackBreakdownLayer[] = [
       {
         label: 'Seated',
-        formula: `${hasRange ? `${baseReward}% base (up to ${maxReward}%)` : `${baseReward}% back`}${
+        formula: `${hasRange ? `${baseReward}% base pre-tax F&B (up to ${maxReward}%)` : `${baseReward}% pre-tax F&B`}${
           seatedCapped && seatedCapDollars !== undefined ? ` (capped at ${formatCheckAmount(seatedCapDollars)})` : ''
         }`,
-        percentValue: seatedEffectivePct,
+        percentValue: seatedFbPct,
         estimatedDollars: roundDollars(seatedDollars),
         kind: 'program',
       },
@@ -1019,18 +1078,13 @@ export function calculateRankedStacks(
   if (resyActive && venue.resyRewards && bestAmex) {
     const resyBonus = venue.resyRewards.bonusMultiplier || 4;
     const totalMr = bestAmexMult + resyBonus;
-    const totalMrPct = roundPercent(totalMr * amexCpp);
     const amexCardPct = roundPercent(bestAmexMult * amexCpp);
-    const resyBonusPct = roundPercent(totalMrPct - amexCardPct);
-    const rawResyBonusDollars = ((resyBonus * amexCpp) / 100) * checkDollars;
+    const rawResyBonusDollars = ((resyBonus * amexCpp) / 100) * fbDollars;
     const {
       dollars: resyBonusDollars,
       wasCapped: resyCapped,
       capDollars: resyCapDollars,
     } = clampRewardDollars(rawResyBonusDollars, resolveRewardCapDollars(venue.resyRewards));
-    const resyBonusEffectivePct = resyCapped
-      ? roundPercent((resyBonusDollars / checkDollars) * 100)
-      : resyBonusPct;
     const amexCardDollars = ((bestAmexMult * amexCpp) / 100) * checkDollars;
     const stackBilt = biltDiningBonusPts > 0;
     const stackBlackbird = blackbirdFly > 0;
@@ -1040,6 +1094,12 @@ export function calculateRankedStacks(
       (stackBilt ? biltDiningBonusDollars : 0) +
       (stackBlackbird ? flyDollars : 0);
     const rawVal = roundPercent((exactDollars / checkDollars) * 100);
+    const resyBonusPct = roundPercent(
+      rawVal -
+        amexCardPct -
+        (stackBilt ? biltDiningBonusPct : 0) -
+        (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const biltClause = stackBilt
       ? biltIsProxy
         ? ' (confirm Bilt in app)'
@@ -1048,8 +1108,8 @@ export function calculateRankedStacks(
     const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const amexShort = bestAmexShort;
     const details = [
-      `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on food & beverage`,
-      `Stacks with standard ${bestAmexMult}x ${amexShort} dining = ${totalMr}x Membership Rewards`,
+      `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on pre-tax food & beverage (~+${formatPercent(resyBonusPct)}% effective on total bill)`,
+      `Stacks with standard ${bestAmexMult}x ${amexShort} dining on total bill = up to ${totalMr}x Membership Rewards`,
     ];
     if (stackBilt) {
       details.push(
@@ -1066,10 +1126,10 @@ export function calculateRankedStacks(
     const breakdown: StackBreakdownLayer[] = [
       {
         label: 'Resy Rewards',
-        formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢${
+        formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢ (pre-tax F&B)${
           resyCapped && resyCapDollars !== undefined ? ` (capped at ${formatCheckAmount(resyCapDollars)})` : ''
         }`,
-        percentValue: resyBonusEffectivePct,
+        percentValue: resyBonusPct,
         estimatedDollars: roundDollars(resyBonusDollars),
         kind: 'program',
       },
