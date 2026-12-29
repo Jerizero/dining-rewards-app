@@ -315,4 +315,74 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
       await unmount();
     }
   });
+
+  it('falls back to EmptyStateRecovery when Resy Rewards has no Amex MR card AND another binding filter leaves 0 venues', async () => {
+    localStorage.clear();
+    saveCards(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)));
+    const { container, unmount } = await mountElement(<App />);
+
+    try {
+      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      )!;
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const setInputValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+
+      await act(async () => {
+        programSelect.value = 'Resy Rewards';
+        programSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+      assert.ok(
+        container.textContent?.includes('Resy Rewards requires an Amex MR card'),
+        'baseline shows Amex MR empty state when wallet is the sole blocker'
+      );
+
+      // Add a binding search query that would still leave 0 venues even after enabling Amex
+      await act(async () => {
+        setInputValue.call(searchInput, 'zzz-no-resy-match');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(container.querySelectorAll('article').length, 0);
+      assert.equal(
+        container.textContent?.includes('Resy Rewards requires an Amex MR card'),
+        false,
+        'does not blame wallet when search query leaves zero Resy venues'
+      );
+      assert.ok(
+        container.textContent?.includes('zzz-no-resy-match'),
+        'renders EmptyStateRecovery diagnostic referencing the binding search query'
+      );
+
+      // Clear search -> wallet is again the sole blocker
+      await act(async () => {
+        setInputValue.call(searchInput, '');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.ok(
+        container.textContent?.includes('Resy Rewards requires an Amex MR card'),
+        'clearing the other binding filter restores the Amex MR empty state'
+      );
+
+      // Add a binding cuisine filter with no Resy Rewards venues (e.g. Bakery)
+      await act(async () => {
+        cuisineSelect.value = 'Bakery';
+        cuisineSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+      assert.equal(container.querySelectorAll('article').length, 0);
+      assert.equal(
+        container.textContent?.includes('Resy Rewards requires an Amex MR card'),
+        false,
+        'does not blame wallet when cuisine filter leaves zero Resy venues'
+      );
+      assert.ok(
+        container.textContent?.includes('Reset All Filters'),
+        'renders EmptyStateRecovery actions for binding cuisine filter'
+      );
+    } finally {
+      localStorage.clear();
+      saveCards(USER_CARDS);
+      await unmount();
+    }
+  });
 });

@@ -13,9 +13,10 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
-import { VENUES, USER_CARDS } from './data/venues';
+import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter, clampTipPercent } from './utils/calculator';
+import { offerFreshnessState } from './utils/freshness';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -849,8 +850,8 @@ export const App: React.FC = () => {
       const rankedStacks = venueRankedStacks.get(venue.id)!;
       if (!matchesPlatformFilter(rankedStacks, platformFilter)) continue;
 
-      // Open now check (single Date per filter pass)
-      const isOpen = isOpenNow(venue.hours, now);
+      // Open now check (single Date per filter pass; exclude unverified placeholder hours)
+      const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
       const distance =
@@ -901,6 +902,7 @@ export const App: React.FC = () => {
       },
       now,
       venueSearchIndex,
+      (venue, currentNow) => !hasEstimatedHours(venue) && isOpenNow(venue.hours, currentNow),
       venueRankedStacks
     );
   }, [
@@ -913,6 +915,45 @@ export const App: React.FC = () => {
     openNowOnly,
     now,
     venueRankedStacks,
+  ]);
+
+  const wouldMatchResyWithAmex = useMemo(() => {
+    if (filteredVenues.length > 0 || platformFilter !== 'Resy Rewards' || hasAmexMrCard) {
+      return false;
+    }
+    const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const staticCriteria = {
+      hiddenIdSet,
+      selectedCuisine,
+      selectedNeighborhood,
+      platformFilter,
+    };
+    for (const venue of VENUES) {
+      if (!matchesVenueStaticFilters(venue, staticCriteria, searchTokens, venueSearchIndex)) {
+        continue;
+      }
+      if (
+        !venue.resyRewards?.available ||
+        offerFreshnessState(venue.resyRewards, CATALOG_AS_OF, now) === 'hidden'
+      ) {
+        continue;
+      }
+      if (openNowOnly && (hasEstimatedHours(venue) || !isOpenNow(venue.hours, now))) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }, [
+    filteredVenues.length,
+    platformFilter,
+    hasAmexMrCard,
+    hiddenIdSet,
+    selectedCuisine,
+    selectedNeighborhood,
+    deferredSearchQuery,
+    openNowOnly,
+    now,
   ]);
 
   const visibleVenues = useMemo(
@@ -1150,7 +1191,7 @@ export const App: React.FC = () => {
         </div>
 
         {filteredVenues.length === 0 ? (
-          platformFilter === 'Resy Rewards' && !hasAmexMrCard ? (
+          wouldMatchResyWithAmex ? (
             <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
               <CreditCard className="w-8 h-8 text-emerald-400/80 mx-auto mb-3" aria-hidden="true" />
               <h2 className="text-base font-semibold text-white text-balance">
@@ -1212,10 +1253,10 @@ export const App: React.FC = () => {
                 stack={stack}
                 higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
+                now={now}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
-                now={now}
               />
             ))}
 
@@ -1294,6 +1335,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        now={now}
         onFlagVenue={handleFlagVenueFromDetail}
       />
       <HiddenPlacesModal
