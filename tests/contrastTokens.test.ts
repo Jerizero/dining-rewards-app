@@ -163,3 +163,35 @@ test('primary blue wallet buttons meet WCAG 2.2 SC 1.4.3 (>= 4.5:1) at rest and 
     );
   }
 });
+
+test('WalletModal #custom-card-name placeholder meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) on bg-zinc-900', () => {
+  const ZINC_900 = '#18181b';
+  const ZINC_400 = '#a1a1aa';
+  const ZINC_500 = '#71717a';
+
+  const passingRatio = contrastRatio(ZINC_400, ZINC_900);
+  const failingRatio = contrastRatio(ZINC_500, ZINC_900);
+
+  assert.ok(
+    passingRatio >= WCAG_AA_NORMAL_TEXT_RATIO,
+    `Expected zinc-400 (${ZINC_400}) on zinc-900 (${ZINC_900}) >= ${WCAG_AA_NORMAL_TEXT_RATIO}:1, got ${passingRatio.toFixed(2)}:1`
+  );
+  assert.ok(
+    failingRatio < WCAG_AA_NORMAL_TEXT_RATIO,
+    `Sanity check: zinc-500 (${ZINC_500}) on zinc-900 (${ZINC_900}) should fail AA (${failingRatio.toFixed(2)}:1)`
+  );
+
+  const source = readFileSync(resolve(process.cwd(), 'src/components/WalletModal.tsx'), 'utf8');
+  const inputMatch = source.match(/id="custom-card-name"[\s\S]*?\/>/);
+  assert.ok(inputMatch, 'Expected #custom-card-name input in src/components/WalletModal.tsx');
+  assert.doesNotMatch(
+    inputMatch[0],
+    /placeholder:text-zinc-500/,
+    '#custom-card-name must not use placeholder:text-zinc-500 (3.67:1 fails WCAG 2.2 SC 1.4.3 on bg-zinc-900)'
+  );
+  assert.match(
+    inputMatch[0],
+    /placeholder:text-zinc-400/,
+    'Expected #custom-card-name to use placeholder:text-zinc-400 (>= 4.5:1 on bg-zinc-900)'
+  );
+});

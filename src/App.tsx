@@ -17,7 +17,8 @@ import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
+import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
@@ -185,12 +186,6 @@ export const App: React.FC = () => {
     [cards]
   );
 
-  useEffect(() => {
-    if (!hasBiltCard && isRentDay) {
-      setIsRentDay(false);
-    }
-  }, [hasBiltCard, isRentDay]);
-
   // Geolocation
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(() =>
     initialViewState.sortMode === 'closest' ? loadSessionLocation() : null
@@ -215,6 +210,14 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const rentDayOfferLive = isBiltRentDayDoubleActive(now);
+  const canUseRentDay = hasBiltCard && rentDayOfferLive;
+
+  useEffect(() => {
+    if (!canUseRentDay && isRentDay) {
+      setIsRentDay(false);
+    }
+  }, [canUseRentDay, isRentDay]);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -803,7 +806,7 @@ export const App: React.FC = () => {
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
-    const walletContext = prepareWalletContext(cards, isRentDay, valuations);
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
     const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
@@ -844,8 +847,8 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // Open now check (single Date per filter pass)
-      const isOpen = isOpenNow(venue.hours, now);
+      // Open now check (single Date per filter pass; exclude unverified placeholder hours)
+      const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
 
       const distance =
@@ -896,7 +899,8 @@ export const App: React.FC = () => {
         openNowOnly,
       },
       now,
-      venueSearchIndex
+      venueSearchIndex,
+      (venue, currentNow) => !hasEstimatedHours(venue) && isOpenNow(venue.hours, currentNow)
     );
   }, [
     filteredVenues.length,
@@ -1039,8 +1043,8 @@ export const App: React.FC = () => {
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
-          isBiltEnabled={hasBiltCard}
-          hasBiltCard={hasBiltCard}
+          isBiltEnabled={canUseRentDay}
+          hasBiltCard={canUseRentDay}
           activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
@@ -1174,6 +1178,7 @@ export const App: React.FC = () => {
                 stack={stack}
                 higherOverallStack={higherOverallStack}
                 isOpen={isOpen}
+                now={now}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
@@ -1259,6 +1264,7 @@ export const App: React.FC = () => {
           setQuickStackTarget({ venue });
         }}
         onClose={() => setDetailVenue(null)}
+        now={now}
         onFlagVenue={handleFlagVenueFromDetail}
       />
       <QuickStackCheckModal
@@ -1295,6 +1301,8 @@ export const App: React.FC = () => {
         onUpdateValuations={handleUpdateValuations}
         isRentDay={isRentDay}
         onToggleRentDay={handleToggleRentDay}
+        rentDayOfferLive={rentDayOfferLive}
+        now={now}
         onUpdateTipPercent={handleUpdateTipPercent}
       />
 
