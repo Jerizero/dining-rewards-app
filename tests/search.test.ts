@@ -117,6 +117,161 @@ test('matchesVenueSearch preserves real catalog match counts under leading, trai
   }
 });
 
+test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dashes, and punctuation-only queries', () => {
+  // Apostrophe variants fold to ASCII '
+  assert.equal(normalizeSearchQuery("Xi\u2019an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\u2018an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi`an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\u02bcan Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\u2032an Famous Foods"), "xi'an famous foods");
+  assert.equal(normalizeSearchQuery("Xi\uff07an Famous Foods"), "xi'an famous foods");
+
+  // ASCII hyphen and Unicode dashes collapse to single spaces
+  for (const dash of ['-', '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212']) {
+    assert.equal(
+      normalizeSearchQuery(`Xi\u2019an Famous Foods ${dash} Greenpoint`),
+      "xi'an famous foods greenpoint",
+      `Expected dash ${JSON.stringify(dash)} to collapse to a space`
+    );
+    assert.equal(
+      normalizeSearchQuery(`Emilia${dash}Romagna`),
+      'emilia romagna',
+      `Expected inline dash ${JSON.stringify(dash)} to fold to a space`
+    );
+  }
+
+  // Dash-only queries normalize to empty
+  assert.equal(normalizeSearchQuery('-'), '');
+  assert.equal(normalizeSearchQuery('\u2013'), '');
+  assert.equal(normalizeSearchQuery(' - \u2014 '), '');
+
+  const xianVenue: SearchableVenue = {
+    name: "Xi\u2019an Famous Foods \u2013 Long Island City (Hunter's Point)",
+    cuisine: 'Chinese',
+    neighborhood: 'Long Island City',
+    tags: ['Hand-Pulled Noodles'],
+    description: 'Spicy cumin lamb noodles.',
+  };
+  const precomputed = buildVenueSearchText(xianVenue);
+
+  for (const query of [
+    "Xi'an Famous Foods",
+    "Xi\u2019an Famous Foods",
+    "Xi\u02bcan Famous Foods",
+    'Xian Famous Foods',
+    "Xi'an Famous Foods - Long Island City",
+    "Xi\u2019an Famous Foods \u2013 Long Island City",
+    'Xian Famous Foods Long Island City',
+    "Hunter's Point",
+    "Hunter\u2019s Point",
+    'Hunters Point',
+    'hand-pulled noodles',
+    'hand\u2013pulled noodles',
+    'hand pulled noodles',
+  ]) {
+    assert.equal(matchesVenueSearch(xianVenue, query), true, `Expected match for ${JSON.stringify(query)}`);
+    assert.equal(
+      matchesVenueSearch(xianVenue, query, precomputed),
+      true,
+      `Expected precomputed match for ${JSON.stringify(query)}`
+    );
+  }
+
+  // Punctuation-only queries match all venues instead of zero
+  for (const punctQuery of ["'", '\u2019', '-', '\u2013', " ' \u2013 - "]) {
+    assert.equal(matchesVenueSearch(xianVenue, punctQuery), true, `Expected ${JSON.stringify(punctQuery)} to match`);
+    assert.equal(
+      matchesVenueSearch(xianVenue, punctQuery, precomputed),
+      true,
+      `Expected precomputed ${JSON.stringify(punctQuery)} to match`
+    );
+  }
+
+  // Direct caller passing normalized text without buildVenueSearchText still matches omitted apostrophes
+  const directHaystack = normalizeSearchQuery("Joe\u2019s Pizza");
+  assert.equal(matchesVenueSearch(xianVenue, 'Joes Pizza', directHaystack), true);
+  assert.equal(matchesVenueSearch(xianVenue, "Joe's Pizza", directHaystack), true);
+  assert.equal(matchesVenueSearch(xianVenue, "Joe\u2019s Pizza", directHaystack), true);
+
+  // Relevance tiers remain consistent across straight, curly, and omitted apostrophes and dashes
+  for (const query of ["Xi'an Famous Foods", "Xi\u2019an Famous Foods", 'Xian Famous Foods']) {
+    const normalized = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    assert.equal(
+      getVenueSearchRelevanceTier(xianVenue, query),
+      SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START
+    );
+    assert.equal(
+      getVenueSearchRelevanceTier(xianVenue, normalized, tokens, precomputed, true),
+      SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START
+    );
+  }
+  const joesVenue: SearchableVenue = {
+    name: "Joe\u2019s Pizza",
+    cuisine: 'Pizza',
+    neighborhood: 'Greenwich Village',
+    tags: [],
+    description: 'Classic NYC slice shop.',
+  };
+  const joesPrecomputed = buildVenueSearchText(joesVenue);
+  for (const query of ["Joe's Pizza", "Joe\u2019s Pizza", 'Joes Pizza']) {
+    assert.equal(getVenueSearchRelevanceTier(joesVenue, query), SEARCH_RELEVANCE_TIER.EXACT_NAME);
+    assert.equal(
+      getVenueSearchRelevanceTier(
+        joesVenue,
+        normalizeSearchQuery(query),
+        tokenizeSearchQuery(query),
+        joesPrecomputed,
+        true
+      ),
+      SEARCH_RELEVANCE_TIER.EXACT_NAME
+    );
+  }
+});
+
+test('matchesVenueSearch achieves catalog parity across apostrophe and dash variants', () => {
+  const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
+  const searchIds = (query: string) =>
+    VENUES.filter((v) => matchesVenueSearch(v, query, index.get(v.id))).map((v) => v.id);
+
+  // Punctuation-only queries return the full catalog
+  for (const punctQuery of ["'", '\u2019', '-', '\u2013']) {
+    assert.equal(searchIds(punctQuery).length, VENUES.length);
+  }
+
+  // Xi'an Famous Foods: all 19 spots across curly, straight, modifier, and omitted apostrophes
+  const xianStraight = searchIds("Xi'an Famous Foods");
+  assert.equal(xianStraight.length, 19);
+  for (const variant of [
+    "Xi\u2019an Famous Foods",
+    "Xi\u02bcan Famous Foods",
+    'Xian Famous Foods',
+  ]) {
+    assert.deepEqual(searchIds(variant), xianStraight, `Expected parity for ${JSON.stringify(variant)}`);
+  }
+
+  // Dash variants on Xi'an Famous Foods – Greenpoint
+  const xianGreenpoint = searchIds("Xi'an Famous Foods - Greenpoint");
+  assert.ok(xianGreenpoint.length > 0);
+  assert.deepEqual(searchIds("Xi\u2019an Famous Foods \u2013 Greenpoint"), xianGreenpoint);
+  assert.deepEqual(searchIds('Xian Famous Foods Greenpoint'), xianGreenpoint);
+
+  // Additional catalog venues with straight or curly apostrophes
+  for (const variants of [
+    ["Joe's Pizza", "Joe\u2019s Pizza", 'Joes Pizza'],
+    ["Duke's Ramen", "Duke\u2019s Ramen", 'Dukes Ramen'],
+    ["Katz's", "Katz\u2019s", 'Katzs'],
+    ["L'Artusi", "L\u2019Artusi", 'LArtusi'],
+    ["gertrude's", "gertrude\u2019s", 'gertrudes'],
+  ] as const) {
+    const baseline = searchIds(variants[0]);
+    assert.ok(baseline.length > 0, `Expected catalog match for ${variants[0]}`);
+    for (const variant of variants.slice(1)) {
+      assert.deepEqual(searchIds(variant), baseline, `Expected parity for ${JSON.stringify(variant)}`);
+    }
+  }
+});
+
 test('normalizeSearchText ASCII fast path preserves exact NFD folding for ASCII, accented, and combining-mark inputs', () => {
   const samples = [
     '',
@@ -442,6 +597,38 @@ test('getVenueSearchMatchContext returns cues only for hidden address or tag mat
   assert.equal(getVenueSearchMatchContext(venue, 'italian'), null);
   assert.equal(getVenueSearchMatchContext(venue, 'little italy'), null);
   assert.equal(getVenueSearchMatchContext(venue, 'homemade pastas'), null);
+
+  // Apostrophe-folded queries match visible names, hidden addresses, and hidden tags consistently
+  const apostropheVenue: SearchableVenue = {
+    name: "L'Artusi",
+    cuisine: 'Italian',
+    neighborhood: 'West Village',
+    address: "123 St. Mark's Pl, New York, NY 10003",
+    tags: ["chef's table"],
+    description: 'Bustling West Village Italian spot.',
+  };
+  assert.equal(getVenueSearchMatchContext(apostropheVenue, "l'artusi"), null);
+  assert.equal(getVenueSearchMatchContext(apostropheVenue, 'lartusi'), null);
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, "mark's"), {
+    kind: 'address',
+    label: 'Address match',
+    value: "123 St. Mark's Pl",
+  });
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, 'marks'), {
+    kind: 'address',
+    label: 'Address match',
+    value: "123 St. Mark's Pl",
+  });
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, "chef's table"), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: "Chef's Table",
+  });
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, 'chefs'), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: "Chef's Table",
+  });
 
   // Address match strips trailing city/state/ZIP when street contains the matched token
   assert.deepEqual(getVenueSearchMatchContext(venue, 'mulberry'), {

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, CreditCard, Check, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
+import { X, CreditCard, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
 import {
   DEFAULT_POINT_VALUATIONS,
   DEFAULT_TIP_PERCENT,
@@ -23,14 +24,18 @@ interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   cards: CardProfile[];
-  valuations: PointValuations;
+  valuations?: PointValuations;
   tipPercent?: number;
   onToggleCard: (id: string) => void;
-  onUpdateCardMultiplier: (id: string, multiplier: number) => void;
-  onAddCustomCard: (card: CardProfile) => void;
-  onDeleteCustomCard: (id: string) => void;
-  onUpdateValuations: (valuations: PointValuations) => void;
+  onUpdateCardMultiplier?: (id: string, multiplier: number) => void;
+  onAddCustomCard?: (card: CardProfile) => void;
+  onDeleteCustomCard?: (id: string) => void;
+  onUpdateValuations?: (valuations: PointValuations) => void;
   onUpdateTipPercent?: (tipPercent: number) => void;
+  isRentDay?: boolean;
+  onToggleRentDay?: () => void;
+  rentDayOfferLive?: boolean;
+  now?: Date;
 }
 
 const POINT_TYPES = Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[];
@@ -50,6 +55,8 @@ function formatCpp(cpp: number): string {
   return Number.isInteger(cpp * 10) ? cpp.toFixed(1) : cpp.toFixed(2);
 }
 
+const noop = () => {};
+
 function valuationsMatch(a: PointValuations, b: PointValuations): boolean {
   return POINT_TYPES.every((pt) => Math.abs((a[pt] ?? 0) - (b[pt] ?? 0)) < 0.001);
 }
@@ -65,15 +72,21 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   isOpen,
   onClose,
   cards,
-  valuations,
+  valuations = DEFAULT_POINT_VALUATIONS,
   tipPercent = DEFAULT_TIP_PERCENT,
   onToggleCard,
-  onUpdateCardMultiplier,
-  onAddCustomCard,
-  onDeleteCustomCard,
-  onUpdateValuations,
+  onUpdateCardMultiplier = noop,
+  onAddCustomCard = noop,
+  onDeleteCustomCard = noop,
+  onUpdateValuations = noop,
   onUpdateTipPercent,
+  isRentDay = false,
+  onToggleRentDay,
+  rentDayOfferLive,
+  now,
 }) => {
+  const rentDayLive = rentDayOfferLive ?? isBiltRentDayDoubleActive(now);
+  const rentDayEndLabel = formatRuleEndLabel('bilt-rent-day-double');
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const cardEditButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -349,16 +362,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               const cpp = getPointCpp(card.pointType, valuations);
               const effectivePct = (card.diningMultiplier * cpp).toFixed(1);
               const isEditing = editingCardId === card.id;
+              const hasRentDayControl = Boolean(card.rentDayMultiplier && onToggleRentDay);
 
               return (
                 <div
                   key={card.id}
-                  className={`flex items-center justify-between gap-2 p-3.5 rounded-xl border transition-[color,background-color,border-color] duration-150 ${
+                  className={`rounded-xl border transition-[color,background-color,border-color] duration-150 overflow-hidden ${
                     isEnabled
                       ? 'bg-zinc-950 border-blue-500/45 shadow-sm'
                       : 'bg-zinc-900 border-zinc-800'
                   }`}
                 >
+                  <div className="flex items-center justify-between gap-2 p-3.5">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={`font-semibold text-sm ${isEnabled ? 'text-white' : 'text-zinc-300'}`}>
@@ -366,7 +381,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       </span>
                       {card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
-                          {card.rentDayMultiplier}x Rent Day
+                          {rentDayLive
+                            ? `${card.rentDayMultiplier}x Rent Day through ${rentDayEndLabel}`
+                            : `Rent Day 2x ended ${rentDayEndLabel}`}
                         </span>
                       )}
                     </div>
@@ -481,6 +498,47 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                     </button>
                   </div>
+                  </div>
+
+                  {hasRentDayControl && (
+                    <div className="px-3.5 py-2.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 bg-zinc-950/60">
+                      <span className="text-[11px] text-zinc-400">
+                        {rentDayLive
+                          ? `Rent Day (1st of month: 2x pts up to 1,000 bonus). Last day ${rentDayEndLabel}`
+                          : `Bilt Rent Day 2x ended ${rentDayEndLabel}. Everyday 3x still applies.`}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        onClick={onToggleRentDay}
+                        disabled={!isEnabled || !rentDayLive}
+                        aria-checked={Boolean(isRentDay && isEnabled && rentDayLive)}
+                        aria-label={
+                          !rentDayLive
+                            ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                            : isRentDay && isEnabled
+                              ? 'Bilt Rent Day 2x enabled'
+                              : 'Enable Bilt Rent Day 2x'
+                        }
+                        title={
+                          rentDayLive
+                            ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
+                            : `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                        }
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed ${
+                          isRentDay && isEnabled
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : 'bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800'
+                        }`}
+                      >
+                        <Sparkles
+                          className={`w-3.5 h-3.5 ${isRentDay && isEnabled ? 'text-amber-300' : 'text-zinc-400'}`}
+                          aria-hidden="true"
+                        />
+                        <span>{isRentDay && isEnabled ? 'Rent Day 2x' : 'Rent Day'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
