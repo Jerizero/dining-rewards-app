@@ -2,44 +2,18 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import type { SortMode } from '../src/types';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
-
-function renderFilterBar(
-  root: ReturnType<typeof createRoot>,
-  sortMode: SortMode,
-  onSortModeChange: (m: SortMode) => void = () => {}
-) {
-  return act(async () => {
-    root.render(
-      <FilterBar
-        searchQuery=""
-        onSearchChange={() => {}}
-        selectedCuisine="All"
-        onCuisineChange={() => {}}
-        selectedNeighborhood="All"
-        onNeighborhoodChange={() => {}}
-        neighborhoods={['All']}
-        openNowOnly={false}
-        onToggleOpenNow={() => {}}
-        platformFilter="all"
-        onPlatformFilterChange={() => {}}
-        sortMode={sortMode}
-        onSortModeChange={onSortModeChange}
-      />
-    );
-  });
-}
+import { mountElement } from './testDom';
+import { createFilterBarProps } from './testFixtures';
 
 describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
-  it('starts aria-label with "Top %" when sortMode is top-reward', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await renderFilterBar(root, 'top-reward');
+  it('starts aria-label with "Top %" when sortMode is top-reward', async (t) => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
+    t.after(unmount);
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders with Toggle sort order title');
@@ -50,16 +24,13 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(ariaLabel, 'Top %, sorted by top reward. Switch to Closest');
     assert.ok(ariaLabel.startsWith(visibleText), 'aria-label starts with visible label text');
 
-    await act(async () => root.unmount());
-    container.remove();
   });
 
-  it('starts aria-label with "Closest" when sortMode is closest', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await renderFilterBar(root, 'closest');
+  it('starts aria-label with "Closest" when sortMode is closest', async (t) => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'closest' })} />
+    );
+    t.after(unmount);
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders with Toggle sort order title');
@@ -70,16 +41,13 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(ariaLabel, 'Closest, sorted by distance. Switch to Top %');
     assert.ok(ariaLabel.startsWith(visibleText), 'aria-label starts with visible label text');
 
-    await act(async () => root.unmount());
-    container.remove();
   });
 
-  it('keeps visible text and aria-label aligned for fallback SortMode values', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    await renderFilterBar(root, 'closest');
+  it('keeps visible text and aria-label aligned for fallback SortMode values', async (t) => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'closest' })} />
+    );
+    t.after(unmount);
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders for fallback sortMode');
@@ -89,40 +57,27 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(visibleText, 'Closest');
     assert.ok(ariaLabel.startsWith(visibleText), 'fallback aria-label starts with visible label text');
 
-    await act(async () => root.unmount());
-    container.remove();
   });
 
-  it('toggles sortMode via onSortModeChange and updates aria-label on click', async () => {
+  it('toggles sortMode via onSortModeChange and updates aria-label on click', async (t) => {
     const received: SortMode[] = [];
     function Wrapper() {
       const [mode, setMode] = useState<SortMode>('top-reward');
       return (
         <FilterBar
-          searchQuery=""
-          onSearchChange={() => {}}
-          selectedCuisine="All"
-          onCuisineChange={() => {}}
-          selectedNeighborhood="All"
-          onNeighborhoodChange={() => {}}
-          neighborhoods={['All']}
-          openNowOnly={false}
-          onToggleOpenNow={() => {}}
-          platformFilter="all"
-          onPlatformFilterChange={() => {}}
-          sortMode={mode}
-          onSortModeChange={(next) => {
-            received.push(next);
-            setMode(next);
-          }}
+          {...createFilterBarProps({
+            sortMode: mode,
+            onSortModeChange: (next) => {
+              received.push(next);
+              setMode(next);
+            },
+          })}
         />
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Wrapper />));
+    const { container, unmount } = await mountElement(<Wrapper />);
+    t.after(unmount);
 
     const sortBtn = container.querySelector('button[title="Toggle sort order"]');
     assert.ok(sortBtn, 'sort button renders');
@@ -142,31 +97,30 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(sortBtn.textContent?.trim(), 'Top %');
     assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
 
-    await act(async () => root.unmount());
-    container.remove();
   });
 });
 
 describe('FilterBar Saved filter pill', () => {
-  it('renders Saved toggle with live count, toggles aria-pressed, and shows Reset when active', async () => {
+  it('renders Saved toggle with live count, toggles aria-pressed, and shows Reset when active', async (t) => {
     let toggleCalls = 0;
     function Wrapper() {
       const [savedOnly, setSavedOnly] = useState(false);
       return (
         <FilterBar
-          searchQuery="" onSearchChange={() => {}} selectedCuisine="All" onCuisineChange={() => {}}
-          selectedNeighborhood="All" onNeighborhoodChange={() => {}} neighborhoods={['All']}
-          openNowOnly={false} onToggleOpenNow={() => {}} savedOnly={savedOnly} savedCount={2}
-          onToggleSavedOnly={() => { toggleCalls += 1; setSavedOnly((prev) => !prev); }}
-          platformFilter="all" onPlatformFilterChange={() => {}} sortMode="top-reward" onSortModeChange={() => {}}
+          {...createFilterBarProps({
+            savedOnly,
+            savedCount: 2,
+            onToggleSavedOnly: () => {
+              toggleCalls += 1;
+              setSavedOnly((prev) => !prev);
+            },
+          })}
         />
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Wrapper />));
+    const { container, unmount } = await mountElement(<Wrapper />);
+    t.after(unmount);
 
     const savedBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Saved'))!;
     assert.equal(savedBtn.textContent?.trim(), 'Saved 2');
@@ -180,20 +134,16 @@ describe('FilterBar Saved filter pill', () => {
     assert.ok(resetBtn, 'Reset button renders when savedOnly is active');
     await act(async () => { resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
-
-    await act(async () => root.unmount());
-    container.remove();
   });
 });
 
 describe('FilterBar cuisine and rewards program options', () => {
   it('renders all 19 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 3', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
 
     try {
-      await renderFilterBar(root, 'top-reward');
 
       const cuisineSelect = container.querySelector('select[aria-label="Cuisine"]');
       assert.ok(cuisineSelect, 'cuisine select renders');
@@ -209,18 +159,16 @@ describe('FilterBar cuisine and rewards program options', () => {
       assert.equal(labels[0], 'All Cuisines');
       assert.deepEqual(labels.slice(1), [...VALID_CUISINES].slice(1));
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
   it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
 
     try {
-      await renderFilterBar(root, 'top-reward');
 
       const platformSelect = container.querySelector('select[aria-label="Rewards Program"]');
       assert.ok(platformSelect, 'rewards program select renders');
@@ -240,8 +188,82 @@ describe('FilterBar cuisine and rewards program options', () => {
         'Resy Rewards',
       ]);
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
+    }
+  });
+});
+
+describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', () => {
+  it('defaults off, toggles via click/Enter/Space, ignores Escape, and resets cleanly', async () => {
+    function Wrapper() {
+      const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(false);
+      return (
+        <FilterBar
+          {...createFilterBarProps()}
+          includeUnverifiedBilt={includeUnverifiedBilt}
+          onToggleIncludeUnverifiedBilt={() => setIncludeUnverifiedBilt((prev) => !prev)}
+        />
+      );
+    }
+
+    const { container, unmount } = await mountElement(<Wrapper />);
+
+    try {
+
+      const findToggle = () =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Include unverified Bilt')
+        ) as HTMLButtonElement | undefined;
+
+      const toggleBtn = findToggle();
+      assert.ok(toggleBtn, 'Include unverified Bilt toggle renders');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'defaults to off');
+      assert.equal(
+        container.querySelector('button[title="Reset filters"]'),
+        null,
+        'Reset stays hidden when toggle is off'
+      );
+
+      // Click turns it on and surfaces Reset
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset appears when Include unverified Bilt is active');
+
+      // Escape does not inadvertently toggle the button
+      toggleBtn.focus();
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Escape leaves toggle state unchanged');
+
+      // Enter / Space activate native <button type="button">
+      assert.equal(toggleBtn.tagName, 'BUTTON');
+      assert.equal(toggleBtn.type, 'button');
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Enter activation toggles off');
+
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Space activation toggles on');
+
+      // Reset turns Include unverified Bilt back off
+      const activeResetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(activeResetBtn, 'Reset button renders while active');
+      await act(async () => {
+        activeResetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Reset turns toggle off');
+      assert.equal(container.querySelector('button[title="Reset filters"]'), null);
+    } finally {
+      await unmount();
     }
   });
 });

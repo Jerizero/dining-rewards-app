@@ -1,18 +1,22 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, AlertTriangle, CreditCard, Bookmark } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Bookmark } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel } from '../utils/calculator';
+import { isOpenNow, formatHours, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { getEditorialDescription } from '../utils/description';
-import { venueFreshnessState, venueRewardTermsLine } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { evaluateVenueFreshness } from '../utils/freshness';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
   isSaved?: boolean;
@@ -26,7 +30,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  includeUnverifiedBilt = false,
   valuations,
+  tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
   isSaved = false,
@@ -48,25 +54,31 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   if (!venue) return null;
 
   const open = isOpenNow(venue.hours);
-  const freshness = venueFreshnessState(venue, asOf, now);
+  const { freshness, termsLine } = evaluateVenueFreshness(
+    venue,
+    asOf,
+    now,
+    asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined
+  );
   const rankedStacks =
     providedRankedStacks && providedRankedStacks.length > 0
       ? providedRankedStacks
-      : calculateRankedStacks(venue, userCards, isRentDay, { asOf, now, valuations });
+      : calculateRankedStacks(venue, userCards, isRentDay, {
+          asOf,
+          now,
+          valuations,
+          includeUnverifiedBilt,
+          tipPercent,
+        });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const editorialDesc = getEditorialDescription(venue.description);
   const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
   const programActions = actions.filter((a) => a.kind === 'program');
-  const termsLine = venueRewardTermsLine(venue, asOf, now);
 
-  const capWarnings = (stack?.warnings ?? []).filter((w) => w.code !== 'stale-terms');
-  const inKindConflicts = (stack?.conflicts ?? []).filter((c) => c.code === 'inkind-vs-card-linked');
-  const inKindConflictTargets = inKindConflicts.map((c) => c.programs[1]);
-  const seatedBookingConflict = (stack?.conflicts ?? []).find(
-    (c) => c.code === 'seated-booking-vs-third-party'
-  );
+  const baseAlerts = extractRewardAlerts(stack);
+  const { inKindConflictTargets } = baseAlerts;
 
   const cardLinkedActions = programActions.filter((a) => a.exclusivityGroup === 'card-linked');
   const inAppExclusiveActions = programActions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
@@ -75,6 +87,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     inKindConflictTargets.length > 0 &&
     cardLinkedActions.length > 0 &&
     inAppExclusiveActions.length > 0;
+  const bestStackAlerts = showGroupedActions
+    ? extractRewardAlerts(stack, { includeInKindConflict: false })
+    : baseAlerts;
 
   const renderActionItem = (a: ProgramAction) => {
     const showRowConflictNote = Boolean(a.conflictNote) && !(showGroupedActions && a.program === 'inKind');
@@ -178,7 +193,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           </div>
         </div>
 
-        <div className="overflow-y-auto p-4 space-y-4">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={`${venue.name} reward details`}
+          className="overflow-y-auto p-4 space-y-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+        >
           {/* Status + hours */}
           <div className="flex items-center gap-2 text-xs">
             <span className={`inline-flex items-center gap-1 font-semibold ${open ? 'text-emerald-400' : 'text-text-muted-neutral'}`}>
@@ -226,7 +246,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     <ul className="space-y-1">
                       {(stack.breakdown ?? []).map((layer, idx) => (
                         <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                          <span className="text-zinc-300 min-w-0 break-words">
+                          <span className="text-zinc-300 min-w-0 wrap-break-word">
                             <span className="font-medium text-zinc-100">{layer.label}</span>
                             <span className="text-zinc-400"> · {layer.formula}</span>
                           </span>
@@ -240,43 +260,34 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                       <span className="text-zinc-300">Total estimated return</span>
                       <span className="font-mono text-emerald-400 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
                     </div>
+                    {(stack.primaryPlatform === 'inKind' ||
+                      stack.primaryPlatform === 'Seated' ||
+                      stack.primaryPlatform === 'Resy Rewards' ||
+                      stack.primaryPlatform === 'Blackbird' ||
+                      (stack.breakdown ?? []).some((layer) => layer.kind !== 'card' && !layer.label.startsWith('Bilt'))) ? (
+                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
+                        Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
+                        {stack.primaryPlatform === 'inKind'
+                          ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
+                          : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
+                            ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
+                            : ''}
+                      </p>
+                    ) : (
+                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 text-pretty">
+                        Earns on total bill including tax and tip.
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="pt-2 flex items-center gap-2 text-xs text-zinc-400 border-t border-white/5">
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Recommended card: <strong className="font-medium text-zinc-200">{stack.recommendedCard}</strong></span>
                 </div>
-                {(capWarnings.length > 0 || Boolean(seatedBookingConflict)) && (
+                {bestStackAlerts.hasAlerts && (
                   <div className="mt-2 pt-2 border-t border-zinc-700/60 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {capWarnings.map((w, idx) => (
-                        <span
-                          key={`${w.code}-${idx}`}
-                          className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300"
-                        >
-                          {w.label}
-                        </span>
-                      ))}
-                      {seatedBookingConflict && (
-                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                          {seatedBookingConflict.label}
-                        </span>
-                      )}
-                    </div>
-                    {capWarnings.map((w, idx) => (
-                      <p key={`${w.code}-${idx}`} className="text-[11px] text-zinc-300 leading-relaxed text-pretty">
-                        <span className="font-semibold text-amber-300">
-                          {w.code === 'rent-day-cap' ? 'Cap & Crossover: ' : 'Cap Note: '}
-                        </span>
-                        {w.detail}
-                      </p>
-                    ))}
-                    {seatedBookingConflict && (
-                      <p className="text-[11px] text-amber-200/90 leading-relaxed text-pretty">
-                        <span className="font-semibold text-amber-400">Booking Warning: </span>
-                        {seatedBookingConflict.detail}
-                      </p>
-                    )}
+                    <RewardAlertPills pills={bestStackAlerts.pills} />
+                    <RewardAlertDetails details={bestStackAlerts.details} variant="compact" />
                   </div>
                 )}
               </>
@@ -286,7 +297,12 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           {/* Compare all programs (multi-program venues only) */}
           {rankedStacks.length >= 2 && freshness !== 'hidden' && (
             <section className="space-y-2" aria-label="Compare all programs">
-              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+              <div className="space-y-0.5">
+                <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Compare all programs</h3>
+                <p className="text-[11px] text-zinc-400 tabular-nums text-pretty">
+                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip). Pre-tax F&amp;B programs (inKind, Seated, Resy Rewards) are normalized to total spend.
+                </p>
+              </div>
               <div className={`grid grid-cols-1 ${rankedStacks.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
                 {rankedStacks.map((item, idx) => {
                   const isBest = idx === 0;
@@ -327,7 +343,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           <ul className="space-y-0.5 pt-1 border-t border-white/5">
                             {(item.breakdown ?? []).map((layer, layerIdx) => (
                               <li key={`${layer.kind}-${layer.label}-${layerIdx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                                <span className="text-zinc-400 min-w-0 break-words">
+                                <span className="text-zinc-400 min-w-0 wrap-break-word">
                                   <span className="text-zinc-200 font-medium">{layer.label}</span> · {layer.formula}
                                 </span>
                                 <span className="font-mono text-zinc-200 shrink-0 tabular-nums">
@@ -340,6 +356,20 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         <div className="text-[11px] text-zinc-400">
                           Card: <span className="text-zinc-200 font-medium">{item.recommendedCard}</span>
                         </div>
+                        {item.warnings.some((w) => w.code === 'unverified-proxy') && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {item.warnings
+                              .filter((w) => w.code === 'unverified-proxy')
+                              .map((w, warnIdx) => (
+                                <span
+                                  key={`${w.code}-${warnIdx}`}
+                                  className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                                >
+                                  {w.label}
+                                </span>
+                              ))}
+                          </div>
+                        )}
                       </div>
                       <p className="text-[11px] leading-relaxed text-zinc-300 pt-1.5 border-t border-white/5 text-pretty">{item.directive}</p>
                     </article>
@@ -358,7 +388,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             {showGroupedActions ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2 text-xs text-amber-300">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
                   <span className="text-pretty">
                     Choose one payment path: paying in-app with inKind forfeits card-linked {inKindConflictTargets.join(' & ')} rewards.
                   </span>
