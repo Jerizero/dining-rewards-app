@@ -1,6 +1,6 @@
 import type { CardProfile, CuisineType, DiningCreditPreferences, Neighborhood, PointType, PointValuations, SortMode } from '../types';
 import { USER_CARDS } from '../data/venues';
-import { DEFAULT_POINT_VALUATIONS, clampMultiplier, clampValuation } from './calculator';
+import { DEFAULT_POINT_VALUATIONS, DEFAULT_TIP_PERCENT, clampMultiplier, clampTipPercent, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
@@ -9,6 +9,7 @@ export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
+export const TIP_PERCENT_KEY = 'dining_arbitrage_tip_percent_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 export const DINING_CREDITS_KEY = 'dining_arbitrage_dining_credits_v1';
 
@@ -16,6 +17,76 @@ export const DEFAULT_DINING_CREDITS: DiningCreditPreferences = {
   resy: { enabled: false, label: 'Resy credit' },
   opentable: { enabled: false, label: 'OpenTable credit' },
 };
+
+export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
+export const SESSION_LOCATION_TTL_MS = 15 * 60 * 1000;
+
+export interface SessionLocation {
+  lat: number;
+  lng: number;
+}
+
+function getSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined'
+      ? sessionStorage
+      : typeof window !== 'undefined' ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidCoordinate(lat: unknown, lng: unknown): lat is number {
+  return (
+    typeof lat === 'number' && typeof lng === 'number' &&
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+  );
+}
+
+export function loadSessionLocation(now: number = Date.now()): SessionLocation | null {
+  const storage = getSessionStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(SESSION_LOCATION_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    if (!isValidCoordinate(obj.lat, obj.lng) || typeof obj.savedAt !== 'number' || !Number.isFinite(obj.savedAt)) {
+      return null;
+    }
+    const ageMs = now - obj.savedAt;
+    if (ageMs < 0 || ageMs > SESSION_LOCATION_TTL_MS) {
+      clearSessionLocation();
+      return null;
+    }
+    return { lat: obj.lat, lng: obj.lng as number };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSessionLocation(coords: SessionLocation, now: number = Date.now()): boolean {
+  if (!isValidCoordinate(coords.lat, coords.lng) || !Number.isFinite(now)) return false;
+  const storage = getSessionStorage();
+  if (!storage) return false;
+  try {
+    storage.setItem(SESSION_LOCATION_KEY, JSON.stringify({ lat: coords.lat, lng: coords.lng, savedAt: now }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSessionLocation(): void {
+  const storage = getSessionStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(SESSION_LOCATION_KEY);
+  } catch {
+    // Ignore blocked sessionStorage errors
+  }
+}
 
 const VALID_POINT_TYPES = new Set<string>(Object.keys(DEFAULT_POINT_VALUATIONS));
 
@@ -160,6 +231,35 @@ export function saveDiningCredits(credits: DiningCreditPreferences): void {
   }
 }
 
+export function loadTipPercent(): number {
+  try {
+    const raw = localStorage.getItem(TIP_PERCENT_KEY);
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+        return clampTipPercent(parsed, DEFAULT_TIP_PERCENT);
+      }
+      if (typeof parsed === 'string' && parsed.trim() !== '') {
+        const numeric = Number(parsed);
+        if (Number.isFinite(numeric)) {
+          return clampTipPercent(numeric, DEFAULT_TIP_PERCENT);
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load tip percentage from localStorage', e);
+  }
+  return DEFAULT_TIP_PERCENT;
+}
+
+export function saveTipPercent(tipPercent: number): void {
+  try {
+    localStorage.setItem(TIP_PERCENT_KEY, JSON.stringify(clampTipPercent(tipPercent, DEFAULT_TIP_PERCENT)));
+  } catch (e) {
+    console.error('Failed to save tip percentage to localStorage', e);
+  }
+}
+
 export const VALID_CUISINES: readonly CuisineType[] = [
   'All',
   'Italian',
@@ -205,6 +305,7 @@ export interface PersistedViewState {
   platformFilter: string;
   sortMode: SortMode;
   isRentDay: boolean;
+  includeUnverifiedBilt: boolean;
 }
 
 export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
@@ -228,6 +329,7 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
     platformFilter: 'all',
     sortMode: 'top-reward',
     isRentDay: defaultIsRentDay,
+    includeUnverifiedBilt: false,
   };
 }
 
@@ -314,6 +416,10 @@ export function loadViewState(
           ? (obj.sortMode as SortMode)
           : defaults.sortMode,
       isRentDay: hasTodayRentDayOverride ? (obj.isRentDay as boolean) : defaults.isRentDay,
+      includeUnverifiedBilt:
+        typeof obj.includeUnverifiedBilt === 'boolean'
+          ? obj.includeUnverifiedBilt
+          : defaults.includeUnverifiedBilt,
     };
   } catch (e) {
     console.error('Failed to parse view state from localStorage', e);
@@ -355,6 +461,9 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
       ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
       ...(typeof state.isRentDay === 'boolean'
         ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }
+        : {}),
+      ...(typeof state.includeUnverifiedBilt === 'boolean'
+        ? { includeUnverifiedBilt: state.includeUnverifiedBilt }
         : {}),
     };
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
@@ -444,6 +553,49 @@ export function unhideVenue(
   );
 }
 
+function mergeHiddenIds(base: readonly string[], toAdd: readonly string[]): string[] {
+  const seen = new Set<string>(base);
+  const next = [...base];
+  for (const id of toAdd) {
+    if (typeof id !== 'string' || id.trim().length === 0) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    next.push(id);
+  }
+  return next;
+}
+
+export function unhideVenues(
+  venueIds: readonly string[],
+  currentIds?: readonly string[]
+): string[] {
+  const removeSet = new Set(venueIds);
+  const stored = getHiddenVenueIds();
+  const updated = stored.filter((id) => !removeSet.has(id));
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to unhide venues', e);
+    return (currentIds ?? stored).filter((id) => !removeSet.has(id));
+  }
+}
+
+export function restoreHiddenVenues(
+  venueIds: readonly string[],
+  currentIds?: readonly string[]
+): string[] {
+  const stored = getHiddenVenueIds();
+  const updated = mergeHiddenIds(stored, venueIds);
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to restore hidden venues', e);
+    return mergeHiddenIds(currentIds ?? stored, venueIds);
+  }
+}
+
 export function resetHiddenVenues(): string[] {
   try {
     localStorage.removeItem(HIDDEN_KEY);
@@ -528,10 +680,12 @@ export function clearAppStorage(): void {
     localStorage.removeItem(CARDS_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(DINING_CREDITS_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }
+  clearSessionLocation();
 }
