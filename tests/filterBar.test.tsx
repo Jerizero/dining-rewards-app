@@ -156,6 +156,30 @@ describe('FilterBar multi-program popover and Stackable (2+) toggle', () => {
       await unmount();
     }
   });
+
+  it('disables Stackable (2+) and handles clicks safely when onToggleStackableOnly is omitted', async () => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
+    try {
+      const stackableBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Stackable (2+)')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(stackableBtn, 'Stackable (2+) button renders');
+      assert.equal(stackableBtn.disabled, true, 'Stackable (2+) button is disabled without handler');
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+
+      await assert.doesNotReject(async () => {
+        await act(async () => {
+          stackableBtn.click();
+          stackableBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        });
+      });
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+    } finally {
+      await unmount();
+    }
+  });
 });
 
 describe('FilterBar cuisine and rewards program options', () => {

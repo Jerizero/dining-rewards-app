@@ -309,8 +309,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <button
             type="button"
             aria-pressed={stackableOnly}
-            onClick={onToggleStackableOnly}
-            className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+            disabled={!onToggleStackableOnly}
+            onClick={() => onToggleStackableOnly?.()}
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed ${
               stackableOnly ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200' : 'bg-[#141923] text-slate-300 hover:text-white'
             }`}
           >
