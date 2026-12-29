@@ -16,7 +16,8 @@ import {
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import {
   isOpenNow,
-  formatHours,
+  hasEstimatedHours,
+  formatSchedule,
   formatDistance,
   calculateBestStack,
   getPlatformDisplayName,
@@ -24,6 +25,7 @@ import {
   isRentDayBoosted,
   isBiltPointsCard,
   getCardShortName,
+  sanitizeVenueDescription,
   formatPercent,
   formatStackEquation,
   formatMarginLabel,
@@ -31,7 +33,6 @@ import {
   DEFAULT_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
-import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import type { VenueSearchMatchContext } from '../utils/search';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
@@ -77,7 +78,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
-  const open = isOpen ?? isOpenNow(venue.hours);
+  const estimatedHours = hasEstimatedHours(venue);
+  const open = estimatedHours ? false : (isOpen ?? isOpenNow(venue.hours, now));
   const {
     freshness,
     effectiveVerifiedAt: verifiedDate,
@@ -194,7 +196,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const showBiltRentDay = Boolean(
     usingWinningBiltCard && isRentDayBoosted(winningCard, isRentDay, now)
   );
-  const editorialDesc = getEditorialDescription(venue.description);
+  // Hide synthetic boilerplate descriptions and clean truncated Seated copy.
+  const editorialDesc = sanitizeVenueDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
@@ -381,7 +384,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
-                {formatHours(venue.hours)}
+                {estimatedHours ? 'Hours unverified' : formatSchedule(venue.hours)}
               </span>
 
               {onShowDetails && (
@@ -445,10 +448,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               {(neighborhood || distance !== undefined) && (
                 <span className="text-zinc-700" aria-hidden="true">•</span>
               )}
-              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
-                {open ? 'Open Now' : 'Closed'}
-              </span>
+              {estimatedHours ? (
+                <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                  <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                  Hours unverified
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
+                  {open ? 'Open Now' : 'Closed'}
+                </span>
+              )}
               {onShowDetails && (
                 <button
                   type="button"
