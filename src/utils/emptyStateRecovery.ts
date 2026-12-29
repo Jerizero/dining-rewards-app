@@ -1,7 +1,12 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
 import { getPlatformDisplayName, isOpenNow, isVenueStackable } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
-import { buildVenueSearchText, matchesSearchTokens, tokenizeSearchQuery } from './search';
+import {
+  buildVenueSearchText,
+  matchesSearchTokens,
+  tokenizeSearchQuery,
+  type VenueSearchIndex,
+} from './search';
 import type { PlatformMatchMode } from './storage';
 
 export interface VenueFilterCriteria {
@@ -81,11 +86,17 @@ export function matchesPlatformsFilter(
     : platforms.every((p) => matchesPlatformFilter(venue, p));
 }
 
+function isVenueSearchIndex(
+  source: ReadonlyMap<string, string> | VenueSearchIndex
+): source is VenueSearchIndex {
+  return typeof source.size === 'function';
+}
+
 export function matchesVenueStaticFilters(
   venue: Venue,
   criteria: Omit<VenueFilterCriteria, 'openNowOnly' | 'searchQuery'>,
   searchTokens: readonly string[],
-  venueSearchText: string
+  venueSearchText: string | VenueSearchIndex
 ): boolean {
   if (criteria.hiddenIdSet.has(venue.id)) return false;
   if (criteria.selectedCuisine !== 'All' && venue.cuisine !== criteria.selectedCuisine) return false;
@@ -98,8 +109,12 @@ export function matchesVenueStaticFilters(
   if (!matchesPlatformsFilter(venue, getEffectivePlatforms(criteria), criteria.platformMatchMode)) {
     return false;
   }
-  if (searchTokens.length > 0 && !matchesSearchTokens(venueSearchText, searchTokens)) {
-    return false;
+  if (searchTokens.length > 0) {
+    const haystack =
+      typeof venueSearchText === 'string' ? venueSearchText : venueSearchText.get(venue);
+    if (!matchesSearchTokens(haystack, searchTokens)) {
+      return false;
+    }
   }
   return true;
 }
@@ -201,7 +216,7 @@ export function computeEmptyStateRecovery(
   venues: readonly Venue[],
   criteria: VenueFilterCriteria,
   now: Date = new Date(),
-  venueSearchTextMap?: ReadonlyMap<string, string>
+  venueSearchTextSource?: ReadonlyMap<string, string> | VenueSearchIndex
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
@@ -257,7 +272,11 @@ export function computeEmptyStateRecovery(
       cheapMissCount += 1;
     }
     if (hasSearch) {
-      const searchText = venueSearchTextMap?.get(venue.id) ?? buildVenueSearchText(venue);
+      const searchText = !venueSearchTextSource
+        ? buildVenueSearchText(venue)
+        : isVenueSearchIndex(venueSearchTextSource)
+          ? venueSearchTextSource.get(venue)
+          : venueSearchTextSource.get(venue.id) ?? buildVenueSearchText(venue);
       if (!matchesSearchTokens(searchText, searchTokens)) {
         if (cheapMissCount >= 1) continue;
         missKind = 'search';
