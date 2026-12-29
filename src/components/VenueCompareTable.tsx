@@ -1,7 +1,7 @@
 import React from 'react';
 import { EyeOff } from 'lucide-react';
 import type { Recommendation, Venue } from '../types';
-import { formatDistance } from '../utils/calculator';
+import { formatDistance, hasEstimatedHours } from '../utils/calculator';
 
 export interface CompareTableItem {
   venue: Venue;
@@ -112,19 +112,25 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                 </td>
 
                 <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center gap-1.5 font-medium ${
-                      isOpen ? 'text-emerald-400' : 'text-slate-400'
-                    }`}
-                  >
+                  {hasEstimatedHours(venue) ? (
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-400">
+                      Hours unverified
+                    </span>
+                  ) : (
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isOpen ? 'bg-emerald-400' : 'bg-zinc-600'
+                      className={`inline-flex items-center gap-1.5 font-medium ${
+                        isOpen ? 'text-emerald-400' : 'text-slate-400'
                       }`}
-                      aria-hidden="true"
-                    />
-                    {isOpen ? 'Open' : 'Closed'}
-                  </span>
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isOpen ? 'bg-emerald-400' : 'bg-zinc-600'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {isOpen ? 'Open' : 'Closed'}
+                    </span>
+                  )}
                 </td>
 
                 <td className="px-3 py-2.5 align-top whitespace-nowrap">
