@@ -178,23 +178,23 @@ describe('WalletModal form validation, input hints, and clamping live announceme
         amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
       const liveRegion = view.container.querySelector<HTMLElement>(
-        '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+        '[role="dialog"] [role="status"][aria-live="polite"][aria-atomic="true"]'
       )!;
       assert.match(liveRegion.textContent || '', /5\.0¢\/pt/, 'clamping announces before close');
-      assert.ok(view.container.querySelector('[data-wallet-cpp-notice]'), 'visible notice renders before close');
+      assert.equal(liveRegion.classList.contains('sr-only'), false, 'live region is visible when notice is active');
 
       const toggleBtn = view.container.querySelector<HTMLButtonElement>('[data-test-toggle]')!;
       await act(async () => toggleBtn.click()); // close
       await act(async () => toggleBtn.click()); // reopen
 
       const reopenedLiveRegion = view.container.querySelector<HTMLElement>(
-        '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+        '[role="dialog"] [role="status"][aria-live="polite"][aria-atomic="true"]'
       )!;
       assert.equal(reopenedLiveRegion.textContent?.trim(), '', 'reopening modal clears stale live region text');
       assert.equal(
-        view.container.querySelector('[data-wallet-cpp-notice]'),
-        null,
-        'reopening modal clears stale visible cpp notice'
+        reopenedLiveRegion.classList.contains('sr-only'),
+        true,
+        'reopening modal hides stale visible cpp notice'
       );
     } finally {
       await view.unmount();
@@ -227,10 +227,11 @@ describe('WalletModal form validation, input hints, and clamping live announceme
     try {
       // Persistent polite live region is mounted before any edits occur
       const liveRegion = view.container.querySelector<HTMLElement>(
-        '.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]'
+        '[role="dialog"] [role="status"][aria-live="polite"][aria-atomic="true"]'
       )!;
       assert.ok(liveRegion, 'persistent polite live region is mounted inside dialog');
       assert.equal(liveRegion.textContent?.trim(), '', 'live region starts empty');
+      assert.equal(liveRegion.classList.contains('sr-only'), true, 'live region starts visually hidden when empty');
 
       // Switch to Point Values tab
       await act(async () => view.container.querySelector<HTMLButtonElement>('#wallet-tab-valuations')!.click());
@@ -265,9 +266,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       });
       assert.equal(amexInput.value, '0.5', 'clamps 0.1 up to 0.5');
       assert.match(liveRegion.textContent || '', /Amex MR.*0\.5¢\/pt/, 'announces lower bound clamp');
-      const noticeLow = panel.querySelector<HTMLElement>('[data-wallet-cpp-notice]');
-      assert.ok(noticeLow, 'renders visible clamping notice in #wallet-panel-valuations');
-      assert.match(noticeLow.textContent || '', /0\.5¢\/pt/);
+      assert.equal(liveRegion.classList.contains('sr-only'), false, 'renders visible clamping notice');
 
       // 2. Above-max clamp: 10 -> 5.0
       await act(async () => setInputValue(amexInput, '10'));
@@ -300,7 +299,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       });
       assert.equal(amexInput.value, '5', 'reverts non-numeric input to previous value');
       assert.match(liveRegion.textContent || '', /Amex MR.*5\.0¢\/pt/, 'announces reverted value on invalid text');
-      assert.match(panel.querySelector('[data-wallet-cpp-notice]')?.textContent || '', /kept at 5\.0¢\/pt/i);
+      assert.match(liveRegion.textContent || '', /reverted to 5\.0¢\/pt/i);
 
       // 5. Valid in-range edit clears previous clamping notice
       await act(async () => setInputValue(amexInput, '1.8'));
@@ -309,7 +308,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       });
       assert.equal(amexInput.value, '1.8', 'accepts valid in-range edit');
       assert.equal(liveRegion.textContent?.trim(), '', 'valid in-range edit clears live region');
-      assert.equal(panel.querySelector('[data-wallet-cpp-notice]'), null, 'valid in-range edit clears visible notice');
+      assert.equal(liveRegion.classList.contains('sr-only'), true, 'valid in-range edit hides visible notice');
     } finally {
       await view.unmount();
     }

@@ -977,7 +977,7 @@ describe('ImproveModal', () => {
       // Expand the first venue card and open VenueDetailModal via its "All programs" button
       const firstCard = container.querySelector<HTMLElement>('main article')!;
       const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
-      const expandBtn = firstCard.querySelector<HTMLButtonElement>(`button[aria-label="Expand details for ${venueName}"]`)!;
+      const expandBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
       assert.ok(expandBtn, 'first card expand button renders');
       await act(async () => {
         expandBtn.click();
@@ -1698,6 +1698,10 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       });
       assert.equal(updates.length, 1, 'Escape does not commit draft');
       assert.equal(chaseInput.value, '1.8', 'Escape reverts uncommitted cpp draft');
+      assert.equal(closeCalls, 0, 'First Escape reverts uncommitted cpp draft without closing WalletModal');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
       assert.equal(closeCalls, 1, 'Escape still closes WalletModal via dialog handler');
     } finally {
       await act(async () => root.unmount());
