@@ -157,6 +157,8 @@ test('venueNextActions flags inKind against Bilt & Seated and flags Seated booki
   const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
 
   assert.equal(byProgram.inKind.exclusivityGroup, 'in-app-exclusive');
+  assert.match(byProgram.inKind.action, /food and beverage only \(excludes tax and tip\)/i);
+  assert.doesNotMatch(byProgram.inKind.action, /Costco/i);
   assert.deepEqual(byProgram.inKind.conflictsWith, ['Bilt', 'Seated']);
   assert.match(byProgram.inKind.conflictNote ?? '', /forfeits card-linked rewards/i);
 
@@ -499,6 +501,49 @@ test('venueNextActions marks mutual inKind vs Resy Rewards conflicts alone and a
   assert.deepEqual(allActions.inKind.conflictsWith, ['Bilt', 'Seated', 'Resy Rewards']);
   assert.match(allActions.inKind.conflictNote ?? '', /Bilt & Seated & Resy Rewards/);
   assert.deepEqual(allActions['Resy Rewards'].conflictsWith, ['inKind']);
+});
+
+test('generate_full_catalog.cjs marks unmatched Blackbird venues with coordinatesApproximate: true', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-blackbird-approx-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'seated'), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, 'blackbird'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'seated/all_seated_nyc.json'),
+      JSON.stringify([
+        { id: 's1', name: 'Matched Blackbird Bistro', baseReward: 10, maxReward: 20, isDineIn: false, latitude: 40.72, longitude: -74.0, address: '1 Main St, New York, NY' },
+      ])
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'blackbird/harvested_blackbird.json'),
+      JSON.stringify([
+        { name: 'Matched Blackbird Bistro', neighborhood: 'SoHo', cuisine: 'American', price: '$$' },
+        { name: 'Unmatched LIC Blackbird Cafe', neighborhood: 'Long Island City', cuisine: 'Cafe', price: '$$' },
+      ])
+    );
+    const outPath = path.join(tmpDir, 'venues.json');
+    execFileSync(process.execPath, [path.resolve(process.cwd(), 'scripts/generate_full_catalog.cjs')], {
+      env: { ...process.env, DINING_RAW_DIR: tmpDir, DINING_OUTPUT_PATH: outPath },
+      stdio: 'pipe',
+    });
+    const generated = JSON.parse(fs.readFileSync(outPath, 'utf8')) as Venue[];
+    const unmatched = generated.find((v) => v.name === 'Unmatched LIC Blackbird Cafe');
+    assert.ok(unmatched, 'unmatched Blackbird venue should be emitted');
+    assert.equal(unmatched.lat, 40.758);
+    assert.equal(unmatched.lng, -73.9855);
+    assert.equal(unmatched.coordinatesApproximate, true);
+
+    const matched = generated.find((v) => v.name === 'Matched Blackbird Bistro');
+    assert.ok(matched, 'matched Blackbird venue should be emitted');
+    assert.equal(matched.blackbird?.available, true);
+    assert.equal(matched.coordinatesApproximate, undefined);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {

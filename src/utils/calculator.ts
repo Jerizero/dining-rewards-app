@@ -283,7 +283,7 @@ export function formatMarginLabel(stack: Recommendation, isLeader = true): strin
   return stack.isExactTie ? 'Tied with #1 (0pp)' : `${formatPercent(stack.marginVsNextPct)}pp vs #1`;
 }
 
-function getCardShortName(card: CardProfile): string {
+export function getCardShortName(card: CardProfile): string {
   if (card.id === 'bilt') return 'Bilt Card';
   if (card.id === 'amex-gold') return 'Amex Gold';
   if (card.id === 'csr') return 'Chase Sapphire';
@@ -677,6 +677,7 @@ export function calculateRankedStacks(
         effectiveValue: 'Re-verify',
         rawPercentValue: 0,
         recommendedCard: bestDiningCard,
+        recommendedCardId: bestCard?.id,
         details: [termsLine],
         breakdown: [],
         warnings: [
@@ -802,7 +803,9 @@ export function calculateRankedStacks(
         ? `Pay ${cardLegLabel} with ${bestDiningCardShort} (${defaultCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
         : bestCard
           ? `0% tax & tip assumed — $0 card earn (${bestDiningCardShort})`
-          : `Buy discounted inKind credit (e.g. Costco / promos) to stack upfront savings`,
+          : taxAndTipShare > 0
+            ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
+            : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
     candidates.push({
       primaryPlatform: 'inKind',
@@ -811,6 +814,7 @@ export function calculateRankedStacks(
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: buildStackWarnings(true, false, inKindCap),
@@ -882,6 +886,7 @@ export function calculateRankedStacks(
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: buildStackWarnings(
@@ -953,6 +958,7 @@ export function calculateRankedStacks(
       effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
+      recommendedCardId: bestAmex.id,
       details,
       breakdown,
       warnings: buildStackWarnings(
@@ -1027,6 +1033,7 @@ export function calculateRankedStacks(
       effectiveValue,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: buildStackWarnings(
@@ -1082,6 +1089,7 @@ export function calculateRankedStacks(
       effectiveValue: `${fly} $FLY (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
+      recommendedCardId: bestCard?.id,
       details,
       breakdown,
       warnings: buildStackWarnings(true, stackBilt, blackbirdCap, stackBilt ? biltCap : null),
@@ -1101,6 +1109,7 @@ export function calculateRankedStacks(
         effectiveValue: bestCard ? `~${formatPercent(bestDiningCardPct)}% back` : '0% back',
         rawPercentValue: bestDiningCardPct,
         recommendedCard: bestDiningCard,
+        recommendedCardId: bestCard?.id,
         details: [
           hasExcludedUnverifiedBilt
             ? 'Unverified Bilt proxy listing excluded from default ranking — confirm enrollment in the Bilt app or enable "Include unverified Bilt"'
