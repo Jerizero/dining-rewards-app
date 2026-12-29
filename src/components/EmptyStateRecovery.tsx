@@ -1,5 +1,5 @@
 import React, { RefObject } from 'react';
-import { Eye, RotateCcw, Utensils } from 'lucide-react';
+import { Eye, EyeOff, RotateCcw, Utensils } from 'lucide-react';
 import type { EmptyStateRecoveryResult, RecoveryActionKind } from '../utils/emptyStateRecovery';
 
 export type RelaxableFilterKind = Exclude<RecoveryActionKind, 'hidden'>;
@@ -33,7 +33,11 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
   return (
     <div className="text-center py-12 px-5 sm:px-8 sm:py-14 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
       <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto mb-3.5">
-        <Utensils className="w-5 h-5 text-zinc-400" aria-hidden="true" />
+        {hasHiddenMatches ? (
+          <EyeOff className="w-5 h-5 text-zinc-400" aria-hidden="true" />
+        ) : (
+          <Utensils className="w-5 h-5 text-zinc-400" aria-hidden="true" />
+        )}
       </div>
       <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight text-balance">
         {recovery.heading}
