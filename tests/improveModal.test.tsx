@@ -3,6 +3,7 @@ import './venueUi.test';
 import './filterFocusSuite.test';
 import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
+import './stickyLocationNoticeAndBackToTop.test';
 import './filterHeaderReflow.test';
 import './contrastTokens.test';
 import './storage.test';
@@ -16,13 +17,14 @@ import './headerWalletChrome.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';
+import './walletModalFocus.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
 import { WalletModal } from '../src/components/WalletModal';
-import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
+import { DEFAULT_POINT_VALUATIONS, calculateRankedStacks } from '../src/utils/calculator';
 import { MAX_TEXT_LENGTH, MIN_TEXT_LENGTH } from '../src/utils/feedback';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
@@ -923,6 +925,131 @@ describe('ImproveModal', () => {
       container.remove();
     }
   });
+
+  it('renders venue-scoped title, metadata, placeholder, and detail chips for surface="venue-detail"', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ImproveModal
+            isOpen
+            onClose={() => {}}
+            surface="venue-detail"
+            itemId="swagat"
+            itemLabel="Swagat"
+            itemMeta="Upper West Side · Indian"
+          />
+        )
+      );
+
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      assert.ok(dialog, 'ImproveModal dialog renders');
+      assert.equal(dialog.querySelector('#improve-modal-title')?.textContent?.trim(), 'Flag Swagat');
+      assert.ok(dialog.textContent?.includes('Upper West Side · Indian'), 'displays venue metadata subtitle');
+      assert.ok(dialog.textContent?.includes('venue-detail · swagat'), 'displays venue-detail surface metadata');
+
+      const chipLabels = Array.from(dialog.querySelectorAll<HTMLButtonElement>('fieldset button[aria-pressed]')).map(
+        (b) => b.textContent?.trim()
+      );
+      assert.deepEqual(chipLabels, ['Stale rate', 'Broken link', 'Wrong cuisine', 'Wrong area', 'Closed']);
+
+      const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
+      assert.match(textarea.placeholder, /Bilt dropped to 3x/i, 'uses venue-scoped placeholder');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('hands off cleanly from VenueDetailModal footer to ImproveModal with single-dialog a11y, overflow lock, and focus restoration', async () => {
+    localStorage.clear();
+    document.body.style.overflow = '';
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Expand the first venue card and open VenueDetailModal via its "All programs" button
+      const firstCard = container.querySelector<HTMLElement>('main article')!;
+      const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const expandBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+      assert.ok(expandBtn, 'first card expand button renders');
+      await act(async () => {
+        expandBtn.click();
+      });
+
+      const detailsTrigger = firstCard.querySelector<HTMLButtonElement>(
+        `button[aria-label="All programs for ${venueName}"]`
+      )!;
+      assert.ok(detailsTrigger, 'All programs trigger button renders');
+      detailsTrigger.focus();
+      assert.equal(document.activeElement, detailsTrigger);
+
+      await act(async () => {
+        detailsTrigger.click();
+      });
+
+      assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, 'only VenueDetailModal is open');
+      assert.equal(document.body.style.overflow, 'hidden', 'body scroll locked while VenueDetailModal is open');
+
+      const flagIssueBtn = document.querySelector<HTMLButtonElement>(
+        `[role="dialog"] button[aria-label="Flag ${venueName}"]`
+      )!;
+      assert.ok(flagIssueBtn, 'Flag issue button renders in VenueDetailModal footer');
+      flagIssueBtn.focus();
+
+      // Click Flag issue to hand off from VenueDetailModal to ImproveModal in one transition
+      await act(async () => {
+        flagIssueBtn.click();
+      });
+
+      const dialogsAfterHandoff = document.querySelectorAll('[role="dialog"]');
+      assert.equal(dialogsAfterHandoff.length, 1, 'only ImproveModal dialog is mounted after handoff');
+      const improveDialog = dialogsAfterHandoff[0] as HTMLElement;
+      assert.equal(improveDialog.getAttribute('aria-labelledby'), 'improve-modal-title');
+      assert.equal(
+        improveDialog.querySelector('#improve-modal-title')?.textContent?.trim(),
+        `Flag ${venueName}`
+      );
+      assert.ok(improveDialog.textContent?.includes('venue-detail'), 'ImproveModal uses venue-detail surface');
+      assert.ok(improveDialog.textContent?.includes('Broken link'), 'ImproveModal shows venue-detail quick chips');
+      assert.equal(document.body.style.overflow, 'hidden', 'body scroll remains locked while ImproveModal is open');
+
+      // Verify Tab focus trapping inside ImproveModal
+      const submitBtn = improveDialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submitBtn.focus();
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+      });
+      assert.ok(
+        improveDialog.contains(document.activeElement),
+        'Tab keeps focus trapped within ImproveModal'
+      );
+
+      // Press Escape to close ImproveModal -> overflow resets and focus returns to connected feed trigger
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+
+      assert.equal(document.querySelectorAll('[role="dialog"]').length, 0, 'Escape closes ImproveModal');
+      assert.equal(document.body.style.overflow, '', 'body scroll unlocks after ImproveModal closes');
+      assert.equal(
+        document.activeElement,
+        detailsTrigger,
+        'closing ImproveModal restores focus to the connected feed trigger button'
+      );
+    } finally {
+      document.body.style.overflow = '';
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('Landmarks, headings, and skip link', () => {
@@ -1139,7 +1266,7 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      const notice = container.querySelector('main div[role="status"]');
+      const notice = container.querySelector('[data-sticky-chrome] div[role="status"]');
       assert.ok(notice, 'location notice banner renders after denied geolocation');
       assert.ok(notice.textContent?.includes('Location is off'), 'notice shows location-off copy');
 
@@ -1155,7 +1282,7 @@ describe('Location notice dismiss control and retry guard', () => {
         dismissBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner is dismissed on click');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'banner is dismissed on click');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by highest reward'),
         'sort order remains intact after dismissing banner'
@@ -1168,13 +1295,15 @@ describe('Location notice dismiss control and retry guard', () => {
         nearMeAfterDismiss.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'banner stays hidden after granted lookup');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'banner stays hidden after granted lookup');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'granted lookup after dismiss switches to proximity sort'
       );
     } finally {
       restoreGeo();
+      localStorage.clear();
+      window.sessionStorage.clear();
       await act(async () => root.unmount());
       container.remove();
     }
@@ -1216,7 +1345,7 @@ describe('Location notice dismiss control and retry guard', () => {
       assert.equal(callCount, 1);
 
       const getTryAgain = () =>
-        Array.from(container.querySelectorAll('main div[role="status"] button')).find(
+        Array.from(container.querySelectorAll('[data-sticky-chrome] div[role="status"] button')).find(
           (btn) => btn.textContent?.trim() === 'Try again'
         ) as HTMLButtonElement | undefined;
 
@@ -1250,7 +1379,7 @@ describe('Location notice dismiss control and retry guard', () => {
         pending[0].err({ code: 3, PERMISSION_DENIED: 1 });
       });
 
-      assert.equal(container.querySelector('main div[role="status"]'), null, 'stale error does not reopen location notice');
+      assert.equal(container.querySelector('[data-sticky-chrome] div[role="status"]'), null, 'stale error does not reopen location notice');
       assert.ok(
         container.querySelector('main')?.textContent?.includes('sorted by proximity'),
         'proximity sort stays active after granted retry'
@@ -1342,6 +1471,47 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     container.remove();
   });
 
+  it('shows accurate 0% card earn and None card copy in WalletModal when all cards are disabled, matching calculateRankedStacks', async () => {
+    const allDisabled = USER_CARDS.map((c) => ({ ...c, enabled: false }));
+    const seatedVenue = VENUES.find((v) => v.seated?.available && !v.inKind?.available)!;
+    const [topStack] = calculateRankedStacks(seatedVenue, allDisabled, false);
+    assert.equal(topStack.recommendedCard, 'None', 'calculator recommends None when all cards are disabled');
+    assert.ok(topStack.rawPercentValue > 0, 'program-only bonus still appears when all cards are disabled');
+
+    const noop = () => {};
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <WalletModal
+            isOpen
+            onClose={noop}
+            cards={allDisabled}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={noop}
+            onUpdateCardMultiplier={noop}
+            onAddCustomCard={noop}
+            onDeleteCustomCard={noop}
+            onUpdateValuations={noop}
+          />
+        )
+      );
+      const statusBanner = container.querySelector('[role="status"]');
+      assert.ok(statusBanner, 'renders role="status" banner when activeCount === 0');
+      const bannerText = statusBanner.textContent || '';
+      assert.match(bannerText, /All cards are off/i);
+      assert.match(bannerText, /0%/);
+      assert.match(bannerText, /None/);
+      assert.match(bannerText, /program-only bonuses/i);
+      assert.doesNotMatch(bannerText, /fall back to all configured cards/i);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
     const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
     assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
@@ -1396,6 +1566,140 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
         el.textContent?.trim()
       );
       assert.deepEqual(valuationLabels, expectedPointTypes);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('applies control-field and emerald focus-visible rings to all 8 WalletModal form controls while preserving Enter and Escape behavior', async () => {
+    const updates: Array<Record<string, number>> = [];
+    const addedCards: Array<{ name: string; diningMultiplier: number; pointType: string }> = [];
+    let closeCalls = 0;
+    const noop = () => {};
+
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => {
+            closeCalls += 1;
+          }}
+          cards={USER_CARDS}
+          valuations={valuations}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={(card) => {
+            addedCards.push({
+              name: card.name,
+              diningMultiplier: card.diningMultiplier,
+              pointType: card.pointType,
+            });
+          }}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => {
+            updates.push({ ...next });
+            setValuations(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const assertControlFieldClasses = (el: Element | null, label: string) => {
+      assert.ok(el, `${label} renders`);
+      const classes = el.className.split(/\s+/);
+      assert.ok(classes.includes('control-field'), `${label} includes control-field`);
+      assert.ok(
+        classes.includes('focus-visible:outline-hidden'),
+        `${label} includes focus-visible:outline-hidden`
+      );
+      assert.ok(
+        classes.includes('focus-visible:ring-2'),
+        `${label} includes focus-visible:ring-2`
+      );
+      assert.ok(
+        classes.includes('focus-visible:ring-emerald-400'),
+        `${label} includes focus-visible:ring-emerald-400`
+      );
+      assert.ok(!classes.includes('border-zinc-700'), `${label} omits border-zinc-700`);
+      assert.ok(!classes.includes('border'), `${label} omits standalone border utility`);
+      assert.ok(!classes.includes('focus:ring-blue-500'), `${label} omits focus:ring-blue-500`);
+    };
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      );
+      assert.ok(addButton, 'Add Custom Card button renders');
+      await act(async () => addButton.click());
+
+      const nameInput = container.querySelector('#custom-card-name') as HTMLInputElement | null;
+      const multInput = container.querySelector('#custom-card-mult') as HTMLInputElement | null;
+      const typeSelect = container.querySelector('#custom-card-type') as HTMLSelectElement | null;
+
+      assertControlFieldClasses(nameInput, '#custom-card-name');
+      assertControlFieldClasses(multInput, '#custom-card-mult');
+      assertControlFieldClasses(typeSelect, '#custom-card-type');
+
+      // Verify Add Custom Card form submission still works
+      const inputSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => {
+        inputSetter.call(nameInput!, 'Citi Custom Cash');
+        nameInput!.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        nameInput!.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(addedCards.length, 1, 'Add Custom Card submits normally');
+      assert.equal(addedCards[0].name, 'Citi Custom Cash');
+
+      // Switch to Point Values tab and verify all 5 cpp-* inputs
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement;
+      await act(async () => valuationsTab.click());
+
+      const expectedCppIds = [
+        'cpp-amex-mr',
+        'cpp-bilt-points',
+        'cpp-chase-ur',
+        'cpp-capone-miles',
+        'cpp-cash-back',
+      ];
+      for (const id of expectedCppIds) {
+        const input = container.querySelector(`#${id}`) as HTMLInputElement | null;
+        assertControlFieldClasses(input, `#${id}`);
+      }
+
+      // Verify Enter commits and Escape clears draft + closes modal
+      const chaseInput = container.querySelector('#cpp-chase-ur') as HTMLInputElement;
+      await act(async () => {
+        inputSetter.call(chaseInput, '1.8');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(updates.length, 1, 'Enter commits cpp draft');
+      assert.equal(updates[0]['Chase UR'], 1.8);
+      assert.equal(chaseInput.value, '1.8');
+
+      await act(async () => {
+        inputSetter.call(chaseInput, '4.2');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      assert.equal(chaseInput.value, '4.2');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(updates.length, 1, 'Escape does not commit draft');
+      assert.equal(chaseInput.value, '1.8', 'Escape reverts uncommitted cpp draft');
+      assert.equal(closeCalls, 1, 'Escape still closes WalletModal via dialog handler');
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -1703,5 +2007,114 @@ describe('Cross-tab view state sync', () => {
       await act(async () => { rentBtn.click(); });
       assert.deepEqual([writes, rentBtn.getAttribute('aria-checked'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
     } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
+  });
+
+  it('WalletModal tip presets and numeric input commit on Enter/blur, revert on Escape, and trigger live recalculation and cross-tab sync in App', async () => {
+    localStorage.clear();
+    const updates: number[] = [];
+    let closedCount = 0;
+    const noop = () => {};
+    function TipHarness() {
+      const [tip, setTip] = useState(20);
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => { closedCount += 1; }}
+          cards={USER_CARDS}
+          valuations={DEFAULT_POINT_VALUATIONS}
+          tipPercent={tip}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={noop}
+          onUpdateTipPercent={(next) => { updates.push(next); setTip(next); }}
+        />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<TipHarness />));
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+
+      const tipInput = document.getElementById('tip-percent-input') as HTMLInputElement;
+      assert.ok(tipInput, 'tip percent input renders under Point Values tab');
+      assert.equal(tipInput.value, '20');
+      assert.match(container.textContent || '', /8\.875% NYC sales tax \+ 20% tip/);
+
+      // Preset button click updates tip immediately
+      const preset15 = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === '15%') as HTMLButtonElement;
+      assert.ok(preset15, '15% preset button renders');
+      await act(async () => preset15.click());
+      assert.equal(updates[0], 15);
+      assert.equal(tipInput.value, '15');
+      assert.equal(preset15.getAttribute('aria-pressed'), 'true');
+
+      const setTipVal = (val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(tipInput, val);
+        tipInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+
+      // Typing a draft and pressing Escape reverts draft without closing the modal
+      await act(async () => setTipVal('33'));
+      assert.equal(tipInput.value, '33');
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(tipInput.value, '15');
+      assert.equal(closedCount, 0, 'Escape while reverting tip draft must not close WalletModal');
+
+      // Typing a valid value and pressing Enter commits
+      await act(async () => setTipVal('22.5'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(updates[1], 22.5);
+      assert.equal(tipInput.value, '22.5');
+
+      // Typing an out-of-range value and blurring clamps to 50
+      await act(async () => setTipVal('90'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      });
+      assert.equal(updates[2], 50);
+      assert.equal(tipInput.value, '50');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    // Integration check in App: changing tip preset in WalletModal recalculates live and persists/syncs via TIP_PERCENT_KEY
+    const appContainer = document.createElement('div');
+    document.body.appendChild(appContainer);
+    const appRoot = createRoot(appContainer);
+    try {
+      await act(async () => appRoot.render(<App />));
+      const walletBtn = Array.from(appContainer.querySelectorAll('header button')).find((b) =>
+        /Wallet/i.test(b.textContent || b.getAttribute('aria-label') || '')
+      ) as HTMLButtonElement;
+      assert.ok(walletBtn, 'header Wallet button renders');
+      await act(async () => walletBtn.click());
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+
+      const preset25 = Array.from(appContainer.querySelectorAll('button')).find((b) => b.textContent?.trim() === '25%') as HTMLButtonElement;
+      assert.ok(preset25, '25% tip preset renders in App WalletModal');
+      await act(async () => preset25.click());
+      assert.equal(localStorage.getItem('dining_arbitrage_tip_percent_v1'), '25');
+
+      // Simulate another tab changing tip to 15%
+      localStorage.setItem('dining_arbitrage_tip_percent_v1', '15');
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: 'dining_arbitrage_tip_percent_v1' }));
+      });
+      const syncedInput = document.getElementById('tip-percent-input') as HTMLInputElement;
+      assert.equal(syncedInput.value, '15');
+    } finally {
+      localStorage.clear();
+      await act(async () => appRoot.unmount());
+      appContainer.remove();
+    }
   });
 });
