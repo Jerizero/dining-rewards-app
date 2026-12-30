@@ -179,9 +179,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
       const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]')!;
       assert.ok(programTrigger, 'Rewards Program popover trigger should exist');
-      const stackableBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('search button')).find(
+      const stackableBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
         (b) => b.textContent?.trim() === 'Stackable (2+)'
-      )!;
+      );
       assert.ok(stackableBtn, 'Stackable (2+) toggle should exist');
 
       const expectScrollReset = async (label: string, action: () => void) => {
