@@ -26,7 +26,7 @@ export const CARD_CATALOG: readonly CatalogCard[] = [
   // Chase (6)
   { id: 'csr', name: 'Chase Sapphire Reserve', issuer: 'Chase', diningMultiplier: 3, pointType: 'Chase UR' },
   { id: 'csp', name: 'Chase Sapphire Preferred', issuer: 'Chase', diningMultiplier: 3, pointType: 'Chase UR' },
-  { id: 'chase-cfu', name: 'Chase Freedom Unlimited', issuer: 'Chase', diningMultiplier: 3, pointType: 'Chase UR' },
+  { id: 'chase-cfu', name: 'Chase Freedom Unlimited', issuer: 'Chase', diningMultiplier: 1.5, pointType: 'Chase UR' },
   { id: 'chase-cff', name: 'Chase Freedom Flex', issuer: 'Chase', diningMultiplier: 3, pointType: 'Chase UR' },
   { id: 'chase-ink-cash', name: 'Chase Ink Business Cash', issuer: 'Chase', diningMultiplier: 2, pointType: 'Chase UR' },
   { id: 'chase-prime-visa', name: 'Chase Prime Visa', issuer: 'Chase', diningMultiplier: 2, pointType: 'Cash Back' },
@@ -49,7 +49,7 @@ export const CARD_CATALOG: readonly CatalogCard[] = [
   { id: 'bilt', name: 'Bilt Mastercard', issuer: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points' },
   // Wells Fargo (2)
   { id: 'wf-autograph', name: 'Wells Fargo Autograph', issuer: 'Wells Fargo', diningMultiplier: 3, pointType: 'Cash Back' },
-  { id: 'wf-autograph-journey', name: 'Wells Fargo Autograph Journey', issuer: 'Wells Fargo', diningMultiplier: 3, pointType: 'Cash Back' },
+  { id: 'wf-autograph-journey', name: 'Wells Fargo Autograph Journey', issuer: 'Wells Fargo', diningMultiplier: 4, pointType: 'Cash Back' },
   // US Bank (2)
   { id: 'usbank-altitude-go', name: 'US Bank Altitude Go', issuer: 'US Bank', diningMultiplier: 4, pointType: 'Cash Back' },
   { id: 'usbank-altitude-reserve', name: 'US Bank Altitude Reserve', issuer: 'US Bank', diningMultiplier: 3, pointType: 'Cash Back' },

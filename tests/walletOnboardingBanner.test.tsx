@@ -658,6 +658,16 @@ describe('WalletModal inline searchable card catalog', () => {
       assert.ok(issuers.has(issuer as never), `catalog covers ${issuer}`);
     }
     assert.deepEqual([...ISSUER_FILTERS], ['All', 'Chase', 'Amex', 'Citi', 'Capital One', 'Bilt', 'Other']);
+
+    const cfu = CARD_CATALOG.find((c) => c.id === 'chase-cfu');
+    const cff = CARD_CATALOG.find((c) => c.id === 'chase-cff');
+    assert.equal(cfu?.diningMultiplier, 1.5, 'Chase Freedom Unlimited earns 1.5x on dining');
+    assert.equal(cff?.diningMultiplier, 3, 'Chase Freedom Flex earns 3x on dining');
+
+    const wfAutograph = CARD_CATALOG.find((c) => c.id === 'wf-autograph');
+    const wfJourney = CARD_CATALOG.find((c) => c.id === 'wf-autograph-journey');
+    assert.equal(wfAutograph?.diningMultiplier, 3, 'Wells Fargo Autograph earns 3x on dining');
+    assert.equal(wfJourney?.diningMultiplier, 4, 'Wells Fargo Autograph Journey earns 4x on dining');
   });
 
   it('searches, filters by issuer, adds a catalog card once without duplicates, persists to CARDS_V2_KEY, and allows deletion', async () => {
@@ -702,7 +712,13 @@ describe('WalletModal inline searchable card catalog', () => {
       await act(async () => allChip.click());
       await act(async () => typeInput(searchInput, 'Freedom'));
       assert.ok(dialog.textContent?.includes('Chase Freedom Unlimited'), 'Freedom search finds Chase Freedom Unlimited');
+      assert.ok(dialog.textContent?.includes('1.5x Chase UR · ~3.0% at 2.0¢'), 'CFU displays 1.5x Chase UR (~3.0% at 2.0¢)');
       assert.ok(dialog.textContent?.includes('Chase Freedom Flex'), 'Freedom search finds Chase Freedom Flex');
+
+      await act(async () => typeInput(searchInput, 'Autograph'));
+      assert.ok(dialog.textContent?.includes('Wells Fargo Autograph Journey'), 'Autograph search finds Wells Fargo Autograph Journey');
+      assert.ok(dialog.textContent?.includes('4x Cash Back · ~4.0% at 1.0¢'), 'Autograph Journey displays 4x Cash Back (~4.0% at 1.0¢)');
+      assert.ok(dialog.textContent?.includes('3x Cash Back · ~3.0% at 1.0¢'), 'Autograph displays 3x Cash Back (~3.0% at 1.0¢)');
 
       // Escape clears non-empty search without closing modal
       await act(async () => {
