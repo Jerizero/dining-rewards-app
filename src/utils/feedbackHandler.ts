@@ -384,11 +384,6 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<Boun
   return { ok: true, text: new TextDecoder().decode(combined) };
 }
 
-function readEnvVar(name: string): string {
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  return proc?.env?.[name] ?? '';
-}
-
 export async function handleFeedbackRequest(
   request: Request,
   deps: FeedbackHandlerDeps = {}
@@ -396,7 +391,7 @@ export async function handleFeedbackRequest(
   // GET answers whether reports can be filed, so the hourly health check notices a missing
   // key before a person hits "Could not submit directly" (Dec 17: the key was never set on Vercel).
   if (request.method === 'GET') {
-    const configured = Boolean((deps.apiKey !== undefined ? deps.apiKey : readEnvVar('LINEAR_API_KEY')).trim());
+    const configured = Boolean((deps.apiKey !== undefined ? deps.apiKey : process.env.LINEAR_API_KEY ?? '').trim());
     return jsonResponse(configured ? 200 : 503, { ok: configured, configured });
   }
 
@@ -480,7 +475,7 @@ export async function handleFeedbackRequest(
     });
   }
 
-  const apiKey = (deps.apiKey !== undefined ? deps.apiKey : readEnvVar('LINEAR_API_KEY')).trim();
+  const apiKey = (deps.apiKey !== undefined ? deps.apiKey : process.env.LINEAR_API_KEY ?? '').trim();
   if (!apiKey) {
     console.error('[ERROR] feedback not filed to Linear: LINEAR_API_KEY is not configured');
     return jsonResponse(503, {
@@ -490,7 +485,7 @@ export async function handleFeedbackRequest(
     });
   }
 
-  const resolvedTeamId = (deps.teamId !== undefined ? deps.teamId : readEnvVar('LINEAR_TEAM_ID')).trim();
+  const resolvedTeamId = (deps.teamId !== undefined ? deps.teamId : process.env.LINEAR_TEAM_ID ?? '').trim();
 
   try {
     const issue = await createLinearFeedbackIssue(validated.data, {
