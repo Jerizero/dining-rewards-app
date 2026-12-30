@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CARDS_STORAGE_KEY,
+  CARDS_V2_KEY,
   HIDDEN_KEY,
   MAX_RECENT_SEARCHES,
   RECENT_SEARCHES_KEY,
@@ -29,10 +30,10 @@ import {
   removeRecentSearch,
   resetHiddenVenues,
   restoreHiddenVenues,
-  saveCards,
   saveSessionLocation,
   saveTipPercent,
   saveViewMode,
+  saveWalletCards,
   unhideVenue,
   unhideVenues,
 } from '../src/utils/storage';
@@ -285,7 +286,7 @@ describe('storage wallet confirmation helpers', () => {
     assert.equal(isWalletConfirmed(), false);
 
     // Existing user with saved cards is treated as confirmed even without the confirmation key
-    saveCards(USER_CARDS);
+    storage.setItem(CARDS_STORAGE_KEY, JSON.stringify(USER_CARDS));
     assert.notEqual(storage.getItem(CARDS_STORAGE_KEY), null);
     assert.equal(storage.getItem(WALLET_CONFIRMED_KEY), null);
     assert.equal(isWalletConfirmed(), true);
@@ -293,6 +294,11 @@ describe('storage wallet confirmation helpers', () => {
     clearAppStorage();
     assert.equal(storage.getItem(CARDS_STORAGE_KEY), null);
     assert.equal(isWalletConfirmed(), false);
+    saveWalletCards(USER_CARDS);
+    assert.notEqual(storage.getItem(CARDS_V2_KEY), null);
+    assert.equal(isWalletConfirmed(), true);
+    clearAppStorage();
+    assert.equal(storage.getItem(CARDS_V2_KEY), null);
   });
 
   it('catches localStorage errors in isWalletConfirmed, markWalletConfirmed, and clearAppStorage', () => {
