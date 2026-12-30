@@ -5,8 +5,10 @@ import { ALL_DINING_PROGRAMS } from '../utils/storage';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
 import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
   DEFAULT_TIP_PERCENT,
+  MAX_INKIND_CREDIT_DISCOUNT_PCT,
   MIN_MULTIPLIER,
   MAX_MULTIPLIER,
   MIN_VALUATION_CPP,
@@ -14,6 +16,7 @@ import {
   MIN_TIP_PERCENT,
   MAX_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
+  clampInKindDiscount,
   clampMultiplier,
   clampTipPercent,
   clampValuation,
@@ -26,6 +29,7 @@ interface WalletModalProps {
   onClose: () => void;
   cards: CardProfile[];
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   tipPercent?: number;
   onToggleCard: (id: string) => void;
   enabledPrograms?: ReadonlySet<DiningProgram>;
@@ -34,6 +38,7 @@ interface WalletModalProps {
   onAddCustomCard?: (card: CardProfile) => void;
   onDeleteCustomCard?: (id: string) => void;
   onUpdateValuations?: (valuations: PointValuations) => void;
+  onUpdateInKindCreditDiscount?: (discountPct: number) => void;
   onUpdateTipPercent?: (tipPercent: number) => void;
   isRentDay?: boolean;
   onToggleRentDay?: () => void;
@@ -85,6 +90,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onClose,
   cards,
   valuations = DEFAULT_POINT_VALUATIONS,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   onToggleCard,
   enabledPrograms = DEFAULT_ENABLED_PROGRAMS,
@@ -93,6 +99,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onAddCustomCard = NOOP,
   onDeleteCustomCard = NOOP,
   onUpdateValuations = NOOP,
+  onUpdateInKindCreditDiscount,
   onUpdateTipPercent,
   isRentDay = false,
   onToggleRentDay,
@@ -115,6 +122,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
+  const [inKindDiscountDraft, setInKindDiscountDraft] = useState<string | null>(null);
   const [tipDraft, setTipDraft] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
@@ -135,6 +143,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       setEditingCardId(null);
       setEditingMultValue('');
       setCppDrafts((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      setInKindDiscountDraft(null);
       setTipDraft(null);
       setShowAddForm(false);
       setNewName('');
@@ -303,6 +312,17 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       );
     }
     clearCppDraft(pt);
+  };
+
+  const commitInKindDiscountEdit = () => {
+    if (inKindDiscountDraft === null) return;
+    const parsed = parseFloat(inKindDiscountDraft);
+    if (Number.isFinite(parsed)) {
+      onUpdateInKindCreditDiscount?.(
+        clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT)
+      );
+    }
+    setInKindDiscountDraft(null);
   };
 
   const commitTipEdit = () => {
@@ -762,9 +782,11 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 onClick={() => {
                   setCppDrafts({});
+                  setInKindDiscountDraft(null);
                   setTipDraft(null);
                   clearFeedback();
                   onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
+                  onUpdateInKindCreditDiscount?.(DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
                   onUpdateTipPercent?.(DEFAULT_TIP_PERCENT);
                 }}
                 className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
@@ -834,6 +856,45 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 );
               })}
             </div>
+
+            {onUpdateInKindCreditDiscount && (
+              <div className="pt-2 border-t border-slate-800/90">
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#10141D] border border-slate-800/90">
+                  <div className="min-w-0">
+                    <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-slate-50">
+                      inKind Credit Discount (%)
+                    </label>
+                    <p className="text-[11px] text-text-muted text-pretty">
+                      Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default 0%)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      id="inkind-credit-discount"
+                      type="text"
+                      inputMode="decimal"
+                      value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
+                      onChange={(e) => setInKindDiscountDraft(e.target.value)}
+                      onBlur={commitInKindDiscountEdit}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitInKindDiscountEdit();
+                        }
+                        if (e.key === 'Escape' && inKindDiscountDraft !== null) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          e.nativeEvent.stopImmediatePropagation();
+                          setInKindDiscountDraft(null);
+                        }
+                      }}
+                      className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    />
+                    <span className="text-xs text-slate-400 w-8">%</span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="p-3 rounded-xl bg-[#10141D] border border-slate-800/90 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
