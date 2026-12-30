@@ -45,7 +45,6 @@ import {
   buildVenueSearchText,
   createVenueSearchIndex,
   matchesSearchTokens,
-  matchesVenueSearch,
   getVenueSearchRelevanceTier,
   compareSearchRankedVenues,
   SEARCH_RELEVANCE_TIER,
@@ -331,7 +330,7 @@ test('storage helpers hide, unhide, and reset venues in localStorage', () => {
 import {
   freshnessState,
   catalogAgeDays,
-  rewardTermsLine,
+  venueRewardTermsLine,
 } from '../src/utils/freshness';
 
 test('freshness thresholds: fresh to 14d, muted to 45d, hidden after', () => {
@@ -346,13 +345,22 @@ test('freshness thresholds: fresh to 14d, muted to 45d, hidden after', () => {
 
 test('terms line: muted flags staleness, hidden withholds numbers and names the date', () => {
   const now = new Date('2026-11-26T12:00:00Z');
-  const fresh = rewardTermsLine('2026-11-20', ['inKind', 'Bilt'], now);
+  const inKindAndBilt: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const seatedOnly: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+  };
+  const fresh = venueRewardTermsLine(inKindAndBilt, '2026-11-20', now);
   assert.match(fresh, /as of Nov 20, 2026/);
   assert.match(fresh, /inKind \/ Bilt/);
   assert.doesNotMatch(fresh, /stale/);
-  const muted = rewardTermsLine('2026-10-25', ['Seated'], now);
+  const muted = venueRewardTermsLine(seatedOnly, '2026-10-25', now);
   assert.match(muted, /may be stale/);
-  const hidden = rewardTermsLine('2026-09-01', ['Seated'], now);
+  const hidden = venueRewardTermsLine(seatedOnly, '2026-09-01', now);
   assert.match(hidden, /too stale to show/);
   assert.match(hidden, /Sep 1, 2026/);
 });
@@ -1103,25 +1111,20 @@ test('venue with no programs still gets directions, and no booking action withou
 import {
   VIEW_STATE_KEY,
   getSavedNeighborhood,
-  saveNeighborhood,
-  getSavedCards,
-  saveCards,
   clearAppStorage,
   loadViewState,
   saveViewState,
-  hasSavedRentDay,
   getLocalDateKey,
 } from '../src/utils/storage';
 import { USER_CARDS } from '../src/data/venues';
 import {
   normalizeNeighborhood,
   buildNeighborhoodOptions,
-  resolveSavedNeighborhood,
 } from '../src/utils/neighborhoods';
 
 test('neighborhood filter round-trips through storage; junk falls back to null', () => {
   assert.equal(getSavedNeighborhood(), null);
-  saveNeighborhood('West Village');
+  localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
   assert.equal(getSavedNeighborhood(), 'West Village');
   localStorage.setItem('dining_arbitrage_neighborhood_v1', '{not json');
   assert.equal(getSavedNeighborhood(), null);
@@ -1179,7 +1182,7 @@ test('loadViewState returns defaults and respects defaultIsRentDay when storage 
     });
 
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
-    assert.equal(hasSavedRentDay(), false);
+    assert.equal(storage.getItem(VIEW_STATE_KEY), null);
   });
 });
 
@@ -1196,7 +1199,9 @@ test('saveViewState and loadViewState round-trip all valid view-state fields', (
       isRentDay: true,
     });
 
-    assert.equal(hasSavedRentDay(), true);
+    const saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}');
+    assert.equal(saved.isRentDay, true);
+    assert.equal(saved.rentDayDate, getLocalDateKey());
     assert.deepEqual(loadViewState(VALID_TEST_NEIGHBORHOODS, false), {
       searchQuery: 'pasta',
       selectedCuisine: 'Italian',
@@ -1235,7 +1240,8 @@ test('saveViewState without explicit isRentDay preserves defaultIsRentDay on loa
       sortMode: 'top-reward',
     });
 
-    assert.equal(hasSavedRentDay(), false);
+    const saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}');
+    assert.equal(saved.isRentDay, undefined);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).isRentDay, false);
   });
@@ -1244,17 +1250,17 @@ test('saveViewState without explicit isRentDay preserves defaultIsRentDay on loa
 test('loadViewState migrates legacy dining_arbitrage_neighborhood_v1 when unified key is absent', () => {
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
-    saveNeighborhood('West Village');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
     const migrated = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
     assert.equal(migrated.selectedNeighborhood, 'West Village');
     assert.equal(migrated.selectedCuisine, 'All');
 
     // Invalid legacy neighborhood falls back to All
-    saveNeighborhood('Atlantis');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('Atlantis'));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false).selectedNeighborhood, 'All');
 
     // Once unified key exists (even reset to All), legacy key does not override it
-    saveNeighborhood('SoHo');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('SoHo'));
     saveViewState({
       searchQuery: '',
       selectedCuisine: 'All',
@@ -1465,11 +1471,11 @@ test('saved isRentDay override applies only on the same local date and expires o
       rentDayDate: getLocalDateKey(dec12),
     });
 
-    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(dec12));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, dec12).isRentDay, false);
 
     // On Jan 1 (actual Rent Day), the stale Dec 12 override is ignored
-    assert.equal(hasSavedRentDay(jan1), false);
+    assert.notEqual(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(jan1));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true, jan1).isRentDay, true);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, undefined, jan1).isRentDay, true);
 
@@ -1484,14 +1490,14 @@ test('saved isRentDay override applies only on the same local date and expires o
       isRentDay: true,
       rentDayDate: getLocalDateKey(dec12),
     });
-    assert.equal(hasSavedRentDay(dec12), true);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(dec12));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec12).isRentDay, true);
-    assert.equal(hasSavedRentDay(dec13), false);
+    assert.notEqual(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, getLocalDateKey(dec13));
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
 
     // Undated legacy isRentDay payload is ignored so automatic detection is never stuck
     storage.setItem(VIEW_STATE_KEY, JSON.stringify({ isRentDay: true }));
-    assert.equal(hasSavedRentDay(dec13), false);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}').rentDayDate, undefined);
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, false, dec13).isRentDay, false);
   });
 });
@@ -1523,7 +1529,9 @@ test('saveViewState merges with existing stored object so omitted Rent Day overr
       sortMode: 'top-reward',
     });
 
-    assert.equal(hasSavedRentDay(), true);
+    const saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) ?? '{}');
+    assert.equal(saved.isRentDay, true);
+    assert.equal(saved.rentDayDate, today);
     const loaded = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
     assert.equal(loaded.searchQuery, 'pasta');
     assert.equal(loaded.selectedNeighborhood, 'West Village');
@@ -1586,7 +1594,7 @@ test('saveViewState partial patch preserves other tabs filters and migrates lega
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Legacy neighborhood exists before unified key is written
-    saveNeighborhood('West Village');
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
     saveViewState({ openNowOnly: true });
     const afterFirstPatch = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
     assert.equal(afterFirstPatch.selectedNeighborhood, 'West Village');
@@ -1654,7 +1662,7 @@ test('getHiddenVenueIds validates array and string elements and tolerates storag
   }
 });
 
-test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, and preserves new defaults', () => {
+test('loadWalletCards and saveWalletCards handle missing keys, corrupt v1 payloads, preset merging, and storage errors', () => {
   const prevStorage = (globalThis as Record<string, unknown>).localStorage;
   const store = new Map<string, string>();
   const mockStorage = {
@@ -1666,29 +1674,31 @@ test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, an
 
   try {
     // Missing key returns all USER_CARDS
-    const initial = getSavedCards(USER_CARDS);
+    const initial = loadWalletCards(USER_CARDS);
     assert.equal(initial.length, USER_CARDS.length);
     assert.deepEqual(
       initial.map((c) => c.id),
       USER_CARDS.map((c) => c.id)
     );
 
-    // Malformed JSON and non-array JSON return all defaults
+    // Malformed JSON and non-array JSON in v1 key return all defaults
     for (const raw of ['{not json', '{}', '123', 'null', '"bilt"', '[]']) {
+      store.delete('dining_arbitrage_cards_v2');
       store.set('dining_arbitrage_cards_v1', raw);
-      const loaded = getSavedCards(USER_CARDS);
+      const loaded = loadWalletCards(USER_CARDS);
       assert.equal(loaded.length, USER_CARDS.length, `expected full defaults for ${raw}`);
       assert.ok(loaded.every((c) => c.enabled !== false));
     }
 
-    // Round-trip saveCards -> getSavedCards
+    // Round-trip saveWalletCards -> loadWalletCards
     const toggled = USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
-    saveCards(toggled);
-    const roundTripped = getSavedCards(USER_CARDS);
+    saveWalletCards(toggled);
+    const roundTripped = loadWalletCards(USER_CARDS);
     assert.equal(roundTripped.find((c) => c.id === 'amex-gold')?.enabled, false);
-    assert.equal(roundTripped.find((c) => c.id === 'bilt')?.enabled, undefined);
+    assert.equal(roundTripped.find((c) => c.id === 'bilt')?.enabled, true);
 
-    // Mixed invalid elements, unknown IDs, stale metadata, and new default card entries
+    // Mixed invalid elements in v1 payload and new default preset entries
+    store.delete('dining_arbitrage_cards_v2');
     store.set(
       'dining_arbitrage_cards_v1',
       JSON.stringify([
@@ -1697,23 +1707,23 @@ test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, an
         'bilt',
         { id: 42, enabled: false },
         { id: 'csr', enabled: 'false' },
-        { id: 'unknown-card', name: 'Ghost Card', diningMultiplier: 99, enabled: false },
-        { id: 'bilt', name: 'Old Bilt Name', diningMultiplier: 1, enabled: false },
+        { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, pointType: 'Bilt Points', enabled: false },
       ])
     );
     const extendedDefaults: CardProfile[] = [
       ...USER_CARDS,
-      { id: 'capone-savor', name: 'Capital One Savor', diningMultiplier: 3, pointType: 'CapOne Miles' },
+      { id: 'capone-savor-test', name: 'Capital One Savor Test', diningMultiplier: 3, pointType: 'CapOne Miles' },
     ];
-    const merged = getSavedCards(extendedDefaults);
+    const merged = loadWalletCards(extendedDefaults);
     assert.equal(merged.length, extendedDefaults.length);
     const bilt = merged.find((c) => c.id === 'bilt')!;
     assert.equal(bilt.enabled, false);
     assert.equal(bilt.name, 'Bilt Mastercard');
     assert.equal(bilt.diningMultiplier, 3);
-    assert.equal(merged.find((c) => c.id === 'csr')?.enabled, undefined);
-    assert.ok(merged.some((c) => c.id === 'capone-savor'));
-    assert.ok(!merged.some((c) => c.id === 'unknown-card'));
+    assert.equal(merged.find((c) => c.id === 'csr')?.enabled, false);
+    assert.ok(merged.some((c) => c.id === 'capone-savor-test'));
+    assert.equal(merged.find((c) => c.id === 'capone-savor-test')?.enabled, false);
+    assert.ok(store.has('dining_arbitrage_cards_v2'));
 
     // Storage throwing SecurityError / QuotaExceededError fails silently
     (globalThis as Record<string, unknown>).localStorage = {
@@ -1727,8 +1737,8 @@ test('getSavedCards merges enabled flags onto defaults, rejects corrupt data, an
         throw new Error('SecurityError');
       },
     };
-    assert.doesNotThrow(() => saveCards(USER_CARDS));
-    assert.equal(getSavedCards(USER_CARDS).length, USER_CARDS.length);
+    assert.doesNotThrow(() => saveWalletCards(USER_CARDS));
+    assert.equal(loadWalletCards(USER_CARDS).length, USER_CARDS.length);
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
@@ -1849,43 +1859,49 @@ test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alp
   }
 });
 
-test('resolveSavedNeighborhood validates valid, aliased, and invalid localStorage values', () => {
+test('loadViewState and normalizeNeighborhood validate valid, aliased, and invalid legacy neighborhood values', () => {
   const options = buildNeighborhoodOptions(VENUES);
+  const resolveLegacy = (saved: string | null | undefined) => {
+    const { storage } = createMockStorage();
+    let resolved = 'All';
+    withMockStorage(storage, () => {
+      if (saved !== undefined) {
+        storage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify(saved));
+      }
+      resolved = loadViewState(options, false).selectedNeighborhood;
+    });
+    return resolved;
+  };
 
-  assert.equal(resolveSavedNeighborhood('All', options), 'All');
-  assert.equal(resolveSavedNeighborhood('Brooklyn', options), 'Brooklyn');
-  assert.equal(resolveSavedNeighborhood('  Queens  ', options), 'Queens');
+  assert.equal(resolveLegacy('All'), 'All');
+  assert.equal(resolveLegacy('Brooklyn'), 'Brooklyn');
+  assert.equal(resolveLegacy('  Queens  '), 'Queens');
+  assert.equal(normalizeNeighborhood('  Queens  '), 'Queens');
 
   // Legacy aliased values resolve to their canonical selectable option
-  assert.equal(resolveSavedNeighborhood('Husdon Yards', options), 'Hudson Yards');
-  assert.equal(resolveSavedNeighborhood('Hudon Yards', options), 'Hudson Yards');
-  assert.equal(resolveSavedNeighborhood('Upper West Side 440', options), 'Upper West Side');
-  assert.equal(
-    resolveSavedNeighborhood('Pera Mediterranean Brasserie - Bryant Park', options),
-    'Bryant Park'
-  );
-  assert.equal(
-    resolveSavedNeighborhood('Thai Pavilion NYC - Midtown West', options),
-    'Midtown'
-  );
+  assert.equal(resolveLegacy('Husdon Yards'), 'Hudson Yards');
+  assert.equal(resolveLegacy('Hudon Yards'), 'Hudson Yards');
+  assert.equal(resolveLegacy('Upper West Side 440'), 'Upper West Side');
+  assert.equal(resolveLegacy('Pera Mediterranean Brasserie - Bryant Park'), 'Bryant Park');
+  assert.equal(resolveLegacy('Thai Pavilion NYC - Midtown West'), 'Midtown');
+  assert.equal(normalizeNeighborhood('Husdon Yards'), 'Hudson Yards');
+  assert.equal(normalizeNeighborhood('Pera Mediterranean Brasserie - Bryant Park'), 'Bryant Park');
 
   // Invalid, removed, blank, or null values fall back cleanly to 'All'
-  assert.equal(resolveSavedNeighborhood('Atlantis', options), 'All');
-  assert.equal(resolveSavedNeighborhood('', options), 'All');
-  assert.equal(resolveSavedNeighborhood('   ', options), 'All');
-  assert.equal(resolveSavedNeighborhood(null, options), 'All');
-  assert.equal(resolveSavedNeighborhood(undefined, options), 'All');
+  assert.equal(resolveLegacy('Atlantis'), 'All');
+  assert.equal(resolveLegacy(''), 'All');
+  assert.equal(resolveLegacy('   '), 'All');
+  assert.equal(resolveLegacy(null), 'All');
+  assert.equal(resolveLegacy(undefined), 'All');
 });
 
 // Engine freshness gating, Rent Day cap warnings, and program exclusivity conflicts
 import {
-  effectiveVerifiedAt,
   evaluateVenueFreshness,
   formatAsOf,
   isOfferExpired,
   offerFreshnessState,
   venueFreshnessState,
-  venueRewardTermsLine,
 } from '../src/utils/freshness';
 import { CATALOG_AS_OF } from '../src/data/venues';
 import { detectVenueConflicts } from '../src/utils/calculator';
@@ -1985,16 +2001,15 @@ test('calculateBestStack flags Rent Day 1,000 bonus-point cap, $333.33 drop, and
     assert.match(cap.detail, /Amex Gold/);
   }
 
-  const resyOnlyVenue: Venue = {
-    ...baseVenue,
-    resyRewards: { available: true, bonusMultiplier: 4 },
-  };
-  const resyRec = calculateBestStack(resyOnlyVenue, cards, true, { asOf: '2026-12-06', now });
-  assert.equal(
-    resyRec.warnings.find((w) => w.code === 'rent-day-cap'),
-    undefined,
-    'must not leak rent-day-cap warning onto Resy Rewards'
+  const resyRec = calculateBestStack(
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+    cards,
+    true,
+    { asOf: '2026-12-06', now }
   );
+  assert.equal(resyRec.primaryPlatform, 'Resy Rewards');
+  assert.equal(resyRec.recommendedCard, 'Amex Gold');
+  assert.equal(resyRec.warnings.some((w) => w.code === 'rent-day-cap'), false);
 });
 
 test('calculateBestStack surfaces per-offer capNote warnings', () => {
@@ -2062,14 +2077,14 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
   assert.deepEqual(walkInSeated, []);
 });
 
-test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer and exclude hidden offers when others are visible', () => {
+test('evaluateVenueFreshness and venueRewardTermsLine use fallbackAsOf per offer and exclude hidden offers when others are visible', () => {
   const now = new Date('2026-12-12T12:00:00Z');
   const mixedFallback: Venue = {
     ...baseVenue,
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
     seated: { available: true, rewardPercentage: 15, bookingRequired: false },
   };
-  assert.equal(effectiveVerifiedAt(mixedFallback, '2026-11-01', now), '2026-11-01');
+  assert.equal(evaluateVenueFreshness(mixedFallback, '2026-11-01', now).effectiveVerifiedAt, '2026-11-01');
   assert.match(venueRewardTermsLine(mixedFallback, '2026-11-01', now), /Nov 1, 2026 \(may be stale - re-verify\) · Seated \/ Bilt/);
 
   const hiddenAndFresh: Venue = {
@@ -2077,7 +2092,7 @@ test('effectiveVerifiedAt and venueRewardTermsLine use fallbackAsOf per offer an
     inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
   };
-  assert.equal(effectiveVerifiedAt(hiddenAndFresh, '2026-12-06', now), '2026-12-06');
+  assert.equal(evaluateVenueFreshness(hiddenAndFresh, '2026-12-06', now).effectiveVerifiedAt, '2026-12-06');
   const terms = venueRewardTermsLine(hiddenAndFresh, '2026-12-06', now);
   assert.match(terms, /Dec 6, 2026 · Bilt$/);
   assert.doesNotMatch(terms, /Sep 1|inKind/);
@@ -2121,10 +2136,12 @@ test('formatAsOf formats YYYY-MM-DD strings, ISO timestamps, Date instances, cac
 
 test('evaluateVenueFreshness matches individual freshness helpers across fresh, muted, partially expired, fully hidden, and empty venues', () => {
   const now = new Date('2026-12-12T12:00:00Z');
-  const cases: Array<{ label: string; venue: Venue; asOf: string | Date }> = [
+  const dateAsOf = new Date('2026-12-06T00:00:00Z');
+  const cases: Array<{ label: string; venue: Venue; asOf: string | Date; expectedVerifiedAt: string | Date }> = [
     {
       label: 'fresh multi-offer venue',
       asOf: '2026-12-06',
+      expectedVerifiedAt: '2026-12-06',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20 },
@@ -2137,6 +2154,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'muted venue via fallbackAsOf and newer offer',
       asOf: '2026-11-01',
+      expectedVerifiedAt: '2026-11-01',
       venue: {
         ...baseVenue,
         bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-10' },
@@ -2146,6 +2164,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'partially expired venue',
       asOf: '2026-12-06',
+      expectedVerifiedAt: '2026-12-08',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
@@ -2156,6 +2175,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'fully expired venue (hidden by expiresAt)',
       asOf: '2026-12-06',
+      expectedVerifiedAt: '2026-12-05',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01', verifiedAt: '2026-12-05' },
@@ -2165,6 +2185,7 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     {
       label: 'fully stale venue (hidden by catalog age)',
       asOf: '2026-10-01',
+      expectedVerifiedAt: '2026-10-01',
       venue: {
         ...baseVenue,
         inKind: { available: true, bonusPercentage: 20 },
@@ -2173,20 +2194,22 @@ test('evaluateVenueFreshness matches individual freshness helpers across fresh, 
     },
     {
       label: 'zero-offer fresh venue with Date asOf',
-      asOf: new Date('2026-12-06T00:00:00Z'),
+      asOf: dateAsOf,
+      expectedVerifiedAt: dateAsOf,
       venue: baseVenue,
     },
     {
       label: 'zero-offer stale venue',
       asOf: '2026-10-01',
+      expectedVerifiedAt: '2026-10-01',
       venue: baseVenue,
     },
   ];
 
-  for (const { label, venue, asOf } of cases) {
+  for (const { label, venue, asOf, expectedVerifiedAt } of cases) {
     const evaluated = evaluateVenueFreshness(venue, asOf, now);
     assert.equal(evaluated.freshness, venueFreshnessState(venue, asOf, now), `${label}: freshness`);
-    assert.equal(evaluated.effectiveVerifiedAt, effectiveVerifiedAt(venue, asOf, now), `${label}: effectiveVerifiedAt`);
+    assert.equal(evaluated.effectiveVerifiedAt, expectedVerifiedAt, `${label}: effectiveVerifiedAt`);
     assert.equal(evaluated.termsLine, venueRewardTermsLine(venue, asOf, now), `${label}: termsLine`);
     assert.deepEqual(
       evaluated.visibleOffers,
@@ -2214,7 +2237,7 @@ test('freshness helpers preserve parity for future dates, invalid dates, Date in
   assert.equal(freshnessState(futureDate, now), 'fresh');
   assert.equal(venueFreshnessState(baseVenue, futureString, now), 'fresh');
   assert.equal(venueFreshnessState(baseVenue, futureDate, now), 'fresh');
-  assert.equal(effectiveVerifiedAt(baseVenue, futureDate, now), futureDate);
+  assert.equal(evaluateVenueFreshness(baseVenue, futureDate, now).effectiveVerifiedAt, futureDate);
 
   // Invalid / NaN dates yield NaN age and classify as hidden
   const invalidString = 'not-a-date';
@@ -2225,8 +2248,8 @@ test('freshness helpers preserve parity for future dates, invalid dates, Date in
   assert.equal(freshnessState(invalidDate, now), 'hidden');
   assert.equal(venueFreshnessState(baseVenue, invalidString, now), 'hidden');
   assert.equal(venueFreshnessState(baseVenue, invalidDate, now), 'hidden');
-  assert.equal(effectiveVerifiedAt(baseVenue, invalidString, now), invalidString);
-  assert.equal(effectiveVerifiedAt(baseVenue, invalidDate, now), invalidDate);
+  assert.equal(evaluateVenueFreshness(baseVenue, invalidString, now).effectiveVerifiedAt, invalidString);
+  assert.equal(evaluateVenueFreshness(baseVenue, invalidDate, now).effectiveVerifiedAt, invalidDate);
 
   const invalidOfferVenue: Venue = {
     ...baseVenue,
@@ -2237,7 +2260,7 @@ test('freshness helpers preserve parity for future dates, invalid dates, Date in
   assert.equal(invalidOfferEval.freshness, 'fresh');
   assert.equal(venueFreshnessState(invalidOfferVenue, '2026-12-06', now), 'fresh');
   assert.equal(invalidOfferEval.effectiveVerifiedAt, '2026-12-10');
-  assert.equal(effectiveVerifiedAt(invalidOfferVenue, '2026-12-06', now), '2026-12-10');
+  assert.equal(evaluateVenueFreshness(invalidOfferVenue, '2026-12-06', now).effectiveVerifiedAt, '2026-12-10');
   assert.equal(invalidOfferEval.visibleOffers.inKind, false);
   assert.equal(invalidOfferEval.visibleOffers.bilt, true);
 
@@ -2252,7 +2275,7 @@ test('freshness helpers preserve parity for future dates, invalid dates, Date in
   };
   const mutedDate = new Date('2026-10-28T12:00:00Z');
   assert.equal(venueFreshnessState(dateBoundaryVenue, mutedDate, now), 'muted');
-  assert.equal(effectiveVerifiedAt(dateBoundaryVenue, mutedDate, now), mutedDate);
+  assert.equal(evaluateVenueFreshness(dateBoundaryVenue, mutedDate, now).effectiveVerifiedAt, mutedDate);
   assert.equal(
     venueRewardTermsLine(dateBoundaryVenue, mutedDate, now),
     evaluateVenueFreshness(dateBoundaryVenue, mutedDate, now).termsLine
@@ -2264,7 +2287,7 @@ test('freshness helpers preserve parity for future dates, invalid dates, Date in
     inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-05T00:00:00Z' },
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verifiedAt: '2026-12-05' },
   };
-  assert.equal(effectiveVerifiedAt(tiedVenue, '2026-12-06', now), '2026-12-05T00:00:00Z');
+  assert.equal(evaluateVenueFreshness(tiedVenue, '2026-12-06', now).effectiveVerifiedAt, '2026-12-05T00:00:00Z');
   assert.equal(
     evaluateVenueFreshness(tiedVenue, '2026-12-06', now).effectiveVerifiedAt,
     '2026-12-05T00:00:00Z'
@@ -2619,27 +2642,35 @@ test('empty wallet omits card names across all platforms and returns 0% Direct C
   assert.equal(calculateBestStack(baseVenue, emptyWallet, true).effectiveValue, '0% back');
 });
 
-test('getSavedCards validates localStorage and merges enabled flags onto USER_CARDS', () => {
-  const key = 'dining_arbitrage_cards_v1';
-  localStorage.removeItem(key);
-  assert.deepEqual(getSavedCards().map((c) => c.id), USER_CARDS.map((c) => c.id));
+test('loadWalletCards validates localStorage and merges saved cards onto USER_CARDS', () => {
+  const v1Key = 'dining_arbitrage_cards_v1';
+  const v2Key = 'dining_arbitrage_cards_v2';
+  localStorage.removeItem(v1Key);
+  localStorage.removeItem(v2Key);
+  assert.deepEqual(loadWalletCards(USER_CARDS).map((c) => c.id), USER_CARDS.map((c) => c.id));
 
-  saveCards(USER_CARDS.map((c) => ({ ...c, enabled: c.id !== 'bilt' && c.id !== 'amex-gold' })));
-  const loaded = getSavedCards();
+  saveWalletCards(USER_CARDS.map((c) => ({ ...c, enabled: c.id !== 'bilt' && c.id !== 'amex-gold' })));
+  const loaded = loadWalletCards(USER_CARDS);
   assert.equal(loaded.find((c) => c.id === 'bilt')?.enabled, false);
   assert.equal(loaded.find((c) => c.id === 'csr')?.enabled, true);
 
-  localStorage.setItem(key, JSON.stringify([{ id: 'csr', enabled: false }]));
-  const partial = getSavedCards();
+  localStorage.removeItem(v2Key);
+  localStorage.setItem(
+    v1Key,
+    JSON.stringify([{ id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: false }])
+  );
+  const partial = loadWalletCards(USER_CARDS);
   assert.equal(partial.length, USER_CARDS.length);
   assert.equal(partial.find((c) => c.id === 'csr')?.enabled, false);
-  assert.equal(partial.find((c) => c.id === 'bilt')?.enabled, undefined);
+  assert.equal(partial.find((c) => c.id === 'bilt')?.enabled, false);
 
   for (const bad of ['[]', 'null', '{}', '123', '"hello"', '{not json']) {
-    localStorage.setItem(key, bad);
-    assert.deepEqual(getSavedCards().map((c) => c.id), USER_CARDS.map((c) => c.id));
+    localStorage.removeItem(v2Key);
+    localStorage.setItem(v1Key, bad);
+    assert.deepEqual(loadWalletCards(USER_CARDS).map((c) => c.id), USER_CARDS.map((c) => c.id));
   }
-  localStorage.removeItem(key);
+  localStorage.removeItem(v1Key);
+  localStorage.removeItem(v2Key);
 });
 
 // Dynamic wallet valuations, CapOne presets, custom cards, and v1->v2 migration
@@ -2870,7 +2901,7 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
   assert.equal(matchesSearchTokens(olioEPiu, tokenizeSearchQuery('italian w')), true);
   assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('italian s')), false);
 
-  // matchesVenueSearch also folds diacritics via buildVenueSearchText + normalizeSearchQuery
+  // buildVenueSearchText + tokenizeSearchQuery + matchesSearchTokens also fold diacritics
   const rezdoraVenue = {
     name: 'Rezdôra',
     cuisine: 'Italian',
@@ -2878,9 +2909,9 @@ test('tokenized venue search folds diacritics for both accented queries and ASCI
     tags: ['Pasta'],
     description: 'Emilia-Romagna pasta.',
   };
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora'), true);
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'Rezdôra'), true);
-  assert.equal(matchesVenueSearch(rezdoraVenue, 'rezdora', rezdora), true);
+  assert.equal(matchesSearchTokens(buildVenueSearchText(rezdoraVenue), tokenizeSearchQuery('rezdora')), true);
+  assert.equal(matchesSearchTokens(buildVenueSearchText(rezdoraVenue), tokenizeSearchQuery('Rezdôra')), true);
+  assert.equal(matchesSearchTokens(rezdora, tokenizeSearchQuery('rezdora')), true);
 });
 
 test('catalog lookups match cross-field, diacritic-folded, and aliased-neighborhood queries', () => {
@@ -2913,6 +2944,213 @@ test('catalog lookups match cross-field, diacritic-folded, and aliased-neighborh
   assert.ok(
     hudsonYardsAliasMatches.some((v) => v.id === 'spygold'),
     'Expected "spygold hudson yards" to match aliased Husdon Yards venue'
+  );
+});
+
+test('Rent Day with USER_CARDS ranks all 6 catalog Resy Rewards venues first with Amex Gold and zero rent-day-cap warnings', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const expectedNames = ['Carne Mare', 'Hearth', 'Kiko', 'Le Crocodile', 'Le Pavillon', 'OPTO'];
+  const resyVenues = VENUES.filter((v) => v.resyRewards?.available);
+  assert.deepEqual(resyVenues.map((v) => v.name).sort(), expectedNames);
+
+  for (const venue of resyVenues) {
+    const ranked = calculateRankedStacks(venue, USER_CARDS, true, { asOf: '2026-12-06', now });
+    assert.equal(ranked[0].primaryPlatform, 'Resy Rewards', `expected Resy Rewards #1 for ${venue.name}`);
+    assert.equal(ranked[0].recommendedCard, 'American Express Gold');
+    assert.equal(
+      ranked[0].warnings.some((w) => w.code === 'rent-day-cap'),
+      false,
+      `unexpected rent-day-cap on Resy Rewards for ${venue.name}`
+    );
+  }
+});
+
+test('Rent Day with a 6x Amex MR custom card enabled alongside Bilt emits zero rent-day-cap warnings', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const customWallet: CardProfile[] = [
+    ...USER_CARDS,
+    { id: 'custom-6x-mr', name: 'Custom 6x MR', diningMultiplier: 6, pointType: 'Amex MR', enabled: true },
+  ];
+  const sampleVenues: Venue[] = [
+    baseVenue,
+    { ...baseVenue, inKind: { available: true, bonusPercentage: 20 } },
+    { ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false } },
+    { ...baseVenue, bilt: { available: true, verified: true, baseMultiplier: 3, isNeighborhoodPartner: true } },
+    { ...baseVenue, blackbird: { available: true, flyEarn: 500 } },
+    { ...baseVenue, resyRewards: { available: true, bonusMultiplier: 4 } },
+  ];
+  for (const venue of sampleVenues) {
+    const rec = calculateBestStack(venue, customWallet, true, { asOf: '2026-12-06', now });
+    assert.equal(rec.warnings.some((w) => w.code === 'rent-day-cap'), false);
+    if (rec.primaryPlatform !== 'Resy Rewards') {
+      assert.equal(rec.recommendedCard, 'Custom 6x MR');
+    }
+  }
+});
+
+test('Rent Day crossover text adapts dynamically to enabled runner-up cards and omits crossover when none beat Bilt base earn', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+
+  // Bilt (3x * 1.8 = 5.4) + CSR (3x * 2.0 = 6.0): crossover = 1800 / 0.6 = $3,000.00
+  const biltAndCsr = calculateBestStack(baseVenue, walletWithOnly(['bilt', 'csr']), true, opts);
+  const csrCap = biltAndCsr.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(csrCap);
+  assert.equal(csrCap.label, '1,000 pt cap ($333 max)');
+  assert.match(csrCap.detail, /\$333\.33/);
+  assert.match(csrCap.detail, /Chase Sapphire wins above \$3,000\.00/);
+  assert.doesNotMatch(csrCap.detail, /Amex Gold/);
+
+  // Bilt (5.4) + custom 5x Amex MR (10.0): crossover = 1800 / 4.6 = $391.30
+  const customWallet: CardProfile[] = [
+    ...walletWithOnly(['bilt']),
+    { id: 'custom-5x-mr', name: 'Dining 5x MR', diningMultiplier: 5, pointType: 'Amex MR', enabled: true },
+  ];
+  const biltAndCustom = calculateBestStack(baseVenue, customWallet, true, opts);
+  const customCap = biltAndCustom.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(customCap);
+  assert.match(customCap.detail, /Dining 5x MR wins above \$391\.30/);
+  assert.doesNotMatch(customCap.detail, /Amex Gold/);
+
+  // Bilt (5.4) + Robinhood Gold (3% = 3.0 < 5.4): no runner-up beats Bilt base earn
+  const biltAndRobinhood = calculateBestStack(baseVenue, walletWithOnly(['bilt', 'robinhood']), true, opts);
+  const noRunnerCap = biltAndRobinhood.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(noRunnerCap);
+  assert.match(noRunnerCap.detail, /1,000 bonus pts \(\$333\.33 spend\)\. Bonus earn drops after \$333\.33\.$/);
+  assert.doesNotMatch(noRunnerCap.detail, /wins above|Amex Gold|Robinhood/);
+});
+
+test('calculateRankedStacks creates distinct warnings arrays per candidate and scopes offer capNotes to stacks using them', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const multiVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, capNote: 'inKind $100 cap' },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false, capNote: 'Seated $50 cap' },
+    bilt: { available: true, verified: true, baseMultiplier: 3, isNeighborhoodPartner: true, capNote: 'Bilt dining cap' },
+    resyRewards: { available: true, bonusMultiplier: 4, capNote: 'Resy $250 cap' },
+    blackbird: { available: true, flyEarn: 500, capNote: 'Blackbird daily cap' },
+  };
+  const ranked = calculateRankedStacks(multiVenue, USER_CARDS, true, { asOf: '2026-12-06', now });
+  assert.equal(ranked.length, 5);
+
+  // Every candidate has a distinct warnings array reference
+  for (let i = 0; i < ranked.length; i++) {
+    for (let j = i + 1; j < ranked.length; j++) {
+      assert.notEqual(ranked[i].warnings, ranked[j].warnings);
+    }
+  }
+
+  const byPlatform = Object.fromEntries(ranked.map((r) => [r.primaryPlatform, r]));
+  assert.deepEqual(
+    byPlatform.inKind.warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:inKind $100 cap']
+  );
+  assert.deepEqual(
+    byPlatform.Seated.warnings.map((w) => `${w.code}:${w.label}`),
+    [
+      'rent-day-cap:1,000 pt cap ($333 max)',
+      'offer-cap:Seated $50 cap',
+      'offer-cap:Bilt dining cap',
+      'offer-cap:Blackbird daily cap',
+    ]
+  );
+  assert.deepEqual(
+    byPlatform['Resy Rewards'].warnings.map((w) => `${w.code}:${w.label}`),
+    ['offer-cap:Resy $250 cap', 'offer-cap:Bilt dining cap', 'offer-cap:Blackbird daily cap']
+  );
+  assert.deepEqual(
+    byPlatform.Bilt.warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:Bilt dining cap', 'offer-cap:Blackbird daily cap']
+  );
+  assert.deepEqual(
+    byPlatform.Blackbird.warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:Blackbird daily cap', 'offer-cap:Bilt dining cap']
+  );
+
+  // When Bilt bonus multiplier and Blackbird flyEarn are 0, Seated/Resy/Bilt/Blackbird omit their non-stacking capNotes
+  const zeroBonusVenue: Venue = {
+    ...multiVenue,
+    bilt: { available: true, verified: true, baseMultiplier: 0, isNeighborhoodPartner: false, capNote: 'Bilt zero cap' },
+    blackbird: { available: true, flyEarn: 0, capNote: 'Blackbird zero cap' },
+  };
+  const zeroRanked = Object.fromEntries(
+    calculateRankedStacks(zeroBonusVenue, USER_CARDS, false, { asOf: '2026-12-06', now }).map((r) => [r.primaryPlatform, r])
+  );
+  assert.deepEqual(zeroRanked.Seated.warnings.map((w) => w.label), ['Seated $50 cap']);
+  assert.deepEqual(zeroRanked['Resy Rewards'].warnings.map((w) => w.label), ['Resy $250 cap']);
+  assert.deepEqual(zeroRanked.Blackbird.warnings.map((w) => w.label), ['Blackbird zero cap']);
+  assert.deepEqual(zeroRanked.Bilt.warnings.map((w) => w.label), ['Bilt zero cap']);
+});
+
+test('calculateRankedStacks Direct Card fallback preserves active offer capNote warnings on Rent Day and regular days', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+  const resyCappedVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4, capNote: '  Resy $250 cap  ' },
+  };
+
+  // Without an Amex MR card enabled, Resy Rewards is skipped and Direct Card fallback is emitted
+  const nonAmexWallet = walletWithOnly(['bilt', 'csr']);
+
+  const rentDayFallback = calculateRankedStacks(resyCappedVenue, nonAmexWallet, true, opts);
+  assert.equal(rentDayFallback.length, 1);
+  assert.equal(rentDayFallback[0].primaryPlatform, 'Direct Card');
+  assert.deepEqual(
+    rentDayFallback[0].warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:Resy $250 cap']
+  );
+  assert.equal(rentDayFallback[0].warnings[1].detail, 'Resy Rewards: Resy $250 cap');
+
+  const regularDayFallback = calculateRankedStacks(resyCappedVenue, nonAmexWallet, false, opts);
+  assert.equal(regularDayFallback.length, 1);
+  assert.equal(regularDayFallback[0].primaryPlatform, 'Direct Card');
+  assert.deepEqual(
+    regularDayFallback[0].warnings.map((w) => `${w.code}:${w.label}`),
+    ['offer-cap:Resy $250 cap']
+  );
+
+  const emptyWalletFallback = calculateRankedStacks(resyCappedVenue, [], true, opts);
+  assert.equal(emptyWalletFallback.length, 1);
+  assert.equal(emptyWalletFallback[0].primaryPlatform, 'Direct Card');
+  assert.deepEqual(
+    emptyWalletFallback[0].warnings.map((w) => `${w.code}:${w.label}`),
+    ['offer-cap:Resy $250 cap']
+  );
+});
+
+test('detectVenueConflicts includes inKind vs Resy Rewards individually and alongside Bilt and Seated', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+
+  const inKindAndResy = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    },
+    opts
+  );
+  assert.deepEqual(inKindAndResy.map((c) => c.programs), [['inKind', 'Resy Rewards']]);
+  assert.equal(inKindAndResy[0].code, 'inkind-vs-card-linked');
+
+  const allCardLinked = detectVenueConflicts(
+    {
+      ...baseVenue,
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+      resyRewards: { available: true, bonusMultiplier: 4 },
+    },
+    opts
+  );
+  assert.deepEqual(
+    allCardLinked.map((c) => c.programs),
+    [
+      ['inKind', 'Bilt'],
+      ['inKind', 'Seated'],
+      ['inKind', 'Resy Rewards'],
+    ]
   );
 });
 
@@ -3096,7 +3334,7 @@ test('tiered search ranking puts exact names first, indexes venue.address, and s
 test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
   const byId = new Map(SAMPLE.venues.map((v) => [v.id, v]));
 
-  // Amali: Seated 20% F&B (15.5%) + Amex Gold 8% + Blackbird 2% (200 $FLY) = 25.5% beats inKind 17.3%
+  // Amali: Seated 20% F&B (15.5%) + Amex Gold 8% + Blackbird 2% (200 $FLY) = 25.5% beats inKind 19.3%
   const amali = byId.get('amali');
   assert.ok(amali, 'Expected Amali in catalog');
   const amaliRanked = calculateRankedStacks(amali, USER_CARDS, false);
@@ -3107,10 +3345,17 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   assert.match(amaliBest.directive, /tap Blackbird puck at arrival/i);
   assert.ok(amaliBest.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
 
+  const amaliSeated = amaliRanked.find((r) => r.primaryPlatform === 'Seated');
+  assert.ok(amaliSeated);
+  assert.equal(amaliSeated.rawPercentValue, 25.5);
+  assert.equal(amaliSeated.effectiveValue, '~25.5% back');
+  assert.match(amaliSeated.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(amaliSeated.details.some((d) => d.includes('+200 $FLY') && d.includes('2%')));
+
   const amaliInKind = amaliRanked.find((r) => r.primaryPlatform === 'inKind');
   assert.ok(amaliInKind);
-  assert.equal(amaliInKind.rawPercentValue, 17.3);
-  assert.doesNotMatch(amaliInKind.directive, /Blackbird/i);
+  assert.equal(amaliInKind.rawPercentValue, 19.3);
+  assert.match(amaliInKind.directive, /tap Blackbird puck at arrival/i);
 
   const amaliBlackbirdScoped = selectScopedStack(amaliRanked, 'Blackbird');
   assert.equal(amaliBlackbirdScoped.stack.primaryPlatform, 'Blackbird');
@@ -3508,7 +3753,7 @@ test('calculateRankedStacks populates itemized breakdown layers for all 6 platfo
 
   assert.equal(formatStackEquation(byPlatform.get('Seated')!), '11.6% Seated + 8% Amex Gold + 9% Bilt + 2% Blackbird = ~30.6%');
   assert.deepEqual(layersOf('Seated'), [['Seated', 'program', 11.6], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 2]]);
-  assert.deepEqual(layersOf('inKind'), [['inKind', 'program', 15.5], ['Amex Gold', 'card', 1.8]]);
+  assert.deepEqual(layersOf('inKind'), [['inKind', 'program', 15.5], ['Amex Gold', 'card', 1.8], ['Blackbird', 'bonus', 2]]);
   assert.deepEqual(layersOf('Resy Rewards'), [['Resy Rewards', 'program', 6.2], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 2]]);
   assert.deepEqual(layersOf('Blackbird'), [['Blackbird', 'program', 2], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9]]);
   assert.deepEqual(layersOf('Bilt'), [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8], ['Blackbird', 'bonus', 2]]);
@@ -3559,14 +3804,15 @@ test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tr
     assert.equal(ranked[0].runnerUpPlatform, expectedRunners[name]);
   }
 
-  // Amali stacks Blackbird (+2%) onto Seated (15.5%) + Amex Gold (8%) = 25.5%, beating inKind (17.3%) by +8.2pp
+  // Amali stacks Blackbird (+2%) onto Seated (15.5%) + Amex Gold (8%) = 25.5%, beating inKind (15.5% + 1.8% + 2% = 19.3%) by +6.2pp
   const amaliRanked = calculateRankedStacks(byName.get('Amali')!, USER_CARDS, false);
   assert.equal(amaliRanked[0].primaryPlatform, 'Seated');
   assert.equal(amaliRanked[0].rawPercentValue, 25.5);
-  assert.equal(amaliRanked[0].marginVsNextPct, 8.2);
+  assert.equal(amaliRanked[0].marginVsNextPct, 6.2);
   assert.equal(amaliRanked[0].runnerUpPlatform, 'inKind');
   assert.equal(amaliRanked[0].isExactTie, false);
-  assert.equal(amaliRanked[1].marginVsNextPct, -8.2);
+  assert.equal(amaliRanked[1].primaryPlatform, 'inKind');
+  assert.equal(amaliRanked[1].marginVsNextPct, -6.2);
 
   const cashValuations = { 'Amex MR': 1.0, 'Chase UR': 1.0, 'Bilt Points': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 };
   const ellaDefault = calculateRankedStacks(byName.get('Ella Funt')!, USER_CARDS, false, undefined, { includeUnverifiedBilt: true });
@@ -4163,11 +4409,11 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
     ]
   );
 
-  // inKind (14.44375% F&B + 8% card on tax+tip = exact $13.00) vs Blackbird (500 $FLY = $5, + $8 = exact $13.00) -> Blackbird wins
+  // inKind (8% F&B + 8% card on tax+tip + $5 Blackbird = exact $13.00) vs Blackbird (500 $FLY = $5, + $8 = exact $13.00) -> Blackbird wins
   const inKindVsBlackbird = calculateRankedStacks(
     {
       ...baseVenue,
-      inKind: { available: true, bonusPercentage: 14.44375 },
+      inKind: { available: true, bonusPercentage: 8 },
       blackbird: { available: true, flyEarn: 500 },
     },
     wallet,
@@ -4312,6 +4558,104 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
+});
+
+test('Blackbird check-in stacks onto inKind for Employees Only, Superiority Burger, David Burke Tavern, and Sotto La Luna', () => {
+  const byId = new Map(VENUES.map((v) => [v.id, v]));
+
+  // Employees Only: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 2.5% (250 $FLY) = 19.8%
+  const employeesOnly = byId.get('employees-only');
+  assert.ok(employeesOnly, 'Expected Employees Only in catalog');
+  const eoBest = calculateBestStack(employeesOnly, USER_CARDS, false);
+  assert.equal(eoBest.primaryPlatform, 'inKind');
+  assert.equal(eoBest.rawPercentValue, 19.8);
+  assert.equal(eoBest.effectiveValue, '~19.8% back');
+  assert.match(eoBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(eoBest.details.some((d) => d.includes('+250 $FLY') && d.includes('~+2.5%')));
+
+  // Superiority Burger: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 1.5% (150 $FLY) = 18.8%
+  const superiorityBurger = byId.get('superiority-burger');
+  assert.ok(superiorityBurger, 'Expected Superiority Burger in catalog');
+  const sbBest = calculateBestStack(superiorityBurger, USER_CARDS, false);
+  assert.equal(sbBest.primaryPlatform, 'inKind');
+  assert.equal(sbBest.rawPercentValue, 18.8);
+  assert.equal(sbBest.effectiveValue, '~18.8% back');
+  assert.match(sbBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(sbBest.details.some((d) => d.includes('+150 $FLY') && d.includes('~+1.5%')));
+
+  // David Burke Tavern: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 2% (200 $FLY) = 19.3%
+  const davidBurke = byId.get('david-burke-tavern');
+  assert.ok(davidBurke, 'Expected David Burke Tavern in catalog');
+  const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
+  const dbtInKind = dbtRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(dbtInKind, 'Expected inKind candidate for David Burke Tavern');
+  assert.equal(dbtInKind.rawPercentValue, 19.3);
+  assert.equal(dbtInKind.effectiveValue, '~19.3% back');
+  assert.match(dbtInKind.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(dbtInKind.details.some((d) => d.includes('+200 $FLY') && d.includes('~+2%')));
+
+  // Sotto La Luna: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 2% (200 $FLY) = 19.3%
+  const sottoLaLuna = byId.get('sotto-la-luna');
+  assert.ok(sottoLaLuna, 'Expected Sotto La Luna in catalog');
+  const sllRanked = calculateRankedStacks(sottoLaLuna, USER_CARDS, false);
+  const sllInKind = sllRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(sllInKind, 'Expected inKind candidate for Sotto La Luna');
+  assert.equal(sllInKind.rawPercentValue, 19.3);
+  assert.equal(sllInKind.effectiveValue, '~19.3% back');
+  assert.match(sllInKind.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(sllInKind.details.some((d) => d.includes('+200 $FLY') && d.includes('~+2%')));
+
+  // Empty wallet: inKind 20% F&B (15.5%) + Blackbird 2% (200 $FLY) = 17.5% with no leaked card names
+  const emptyWallet: CardProfile[] = [];
+  const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+  const emptyBest = calculateBestStack(sottoLaLuna, emptyWallet, false);
+  assert.equal(emptyBest.primaryPlatform, 'inKind');
+  assert.equal(emptyBest.rawPercentValue, 17.5);
+  assert.equal(emptyBest.effectiveValue, '~17.5% back');
+  assert.equal(emptyBest.directive, 'Pay in-app with inKind credit (20% F&B bonus); tap Blackbird puck at arrival');
+  assert.ok(emptyBest.details.some((d) => d.includes('+200 $FLY') && d.includes('~+2%')));
+  assert.doesNotMatch([emptyBest.recommendedCard, emptyBest.directive, ...emptyBest.details].join(' '), leakedCard);
+});
+
+test('inKind omits Blackbird when absent, unavailable, zero-earn, or hidden by staleness', () => {
+  const inKindOnlyVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const inKindOnly = calculateBestStack(inKindOnlyVenue, USER_CARDS, false);
+  assert.equal(inKindOnly.primaryPlatform, 'inKind');
+  assert.equal(inKindOnly.rawPercentValue, 17.3);
+  assert.doesNotMatch(inKindOnly.directive, /Blackbird/i);
+  assert.equal(inKindOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  const unavailableBb: Venue = {
+    ...inKindOnlyVenue,
+    blackbird: { available: false, flyEarn: 200 },
+  };
+  const unavailableRes = calculateBestStack(unavailableBb, USER_CARDS, false);
+  assert.equal(unavailableRes.rawPercentValue, 17.3);
+  assert.doesNotMatch(unavailableRes.directive, /Blackbird/i);
+
+  const zeroFlyBb: Venue = {
+    ...inKindOnlyVenue,
+    blackbird: { available: true, flyEarn: 0 },
+  };
+  const zeroFlyRes = calculateBestStack(zeroFlyBb, USER_CARDS, false);
+  assert.equal(zeroFlyRes.rawPercentValue, 17.3);
+  assert.doesNotMatch(zeroFlyRes.directive, /Blackbird/i);
+
+  const now = new Date('2026-12-06T12:00:00Z');
+  const staleBb: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-01' },
+    blackbird: { available: true, flyEarn: 200, verifiedAt: '2026-10-01' }, // >45 days -> hidden
+  };
+  const staleRanked = calculateRankedStacks(staleBb, USER_CARDS, false, { asOf: '2026-12-06', now });
+  const staleInKind = staleRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(staleInKind);
+  assert.equal(staleInKind.rawPercentValue, 17.3);
+  assert.doesNotMatch(staleInKind.directive, /Blackbird/i);
+  assert.equal(staleInKind.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
 });
 
 test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
@@ -4784,8 +5128,8 @@ test('Blackbird flat $FLY scales by checkDollars and flips HaSalon at $25 and Th
   assert.equal(hasalon25[0].estimatedDollars, 4);
   assert.equal(hasalon25[0].rawPercentValue, 16);
   assert.equal(hasalon25[1].primaryPlatform, 'inKind');
-  assert.equal(hasalon25[1].estimatedDollars, 1.42);
-  assert.equal(hasalon25[1].rawPercentValue, 5.7);
+  assert.equal(hasalon25[1].estimatedDollars, 3.42);
+  assert.equal(hasalon25[1].rawPercentValue, 13.7);
 
   for (const name of ['The History', 'David Burke Tavern']) {
     const venue = VENUES.find((v) => v.name === name);
@@ -4796,8 +5140,8 @@ test('Blackbird flat $FLY scales by checkDollars and flips HaSalon at $25 and Th
     });
     assert.equal(ranked200[0].primaryPlatform, 'Seated', `${name} ranks Seated+Bilt+Blackbird first at $200 under total-bill normalization`);
     assert.equal(ranked200[1].primaryPlatform, 'inKind', `${name} ranks inKind second at $200`);
-    assert.equal(ranked200[1].estimatedDollars, 34.62);
-    assert.equal(ranked200[1].rawPercentValue, 17.3);
+    assert.equal(ranked200[1].estimatedDollars, 36.62);
+    assert.equal(ranked200[1].rawPercentValue, 18.3);
   }
 
   for (const bad of [0, -50, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -4812,7 +5156,7 @@ test('Dynamic Rent Day cap warning adapts to disabled Amex Gold ($3,000.00 CSR c
   const csrRec = calculateBestStack(baseVenue, noAmexGold, true, { checkDollars: 100 });
   const csrWarn = csrRec.warnings.find((w) => w.code === 'rent-day-cap');
   assert.ok(csrWarn, 'expected rent-day-cap warning with Amex Gold disabled');
-  assert.match(csrWarn.detail, /Chase Sapphire Reserve/);
+  assert.match(csrWarn.detail, /Chase Sapphire/);
   assert.match(csrWarn.detail, /\$3,000\.00/);
   assert.doesNotMatch(csrWarn.detail, /Amex Gold/);
 
