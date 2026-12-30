@@ -428,6 +428,132 @@ describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
   });
 });
 
+describe('VenueCard program brand badges and rating formatting', () => {
+  it('renders tinted SVG brand marks for all five rewards programs', async () => {
+    const allProgramsVenue: Venue = {
+      ...baseVenue,
+      id: 'v-all-programs',
+      inKind: { available: true, bonusPercentage: 25 },
+      seated: { available: true, rewardPercentage: 30, bookingRequired: false },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+      blackbird: { available: true, flyEarn: 50 },
+      resyRewards: { available: true, bonusMultiplier: 2 },
+    };
+
+    const { container, cleanup } = await renderCard(allProgramsVenue);
+    try {
+      const expected: Array<{ program: string; classToken: string; text: RegExp }> = [
+        { program: 'inKind', classToken: 'bg-emerald-500/10', text: /inKind 25%/ },
+        { program: 'Seated', classToken: 'bg-sky-500/10', text: /Seated 30%/ },
+        { program: 'Bilt', classToken: 'bg-indigo-500/10', text: /Bilt \+3x/ },
+        { program: 'Blackbird', classToken: 'bg-purple-500/10', text: /Blackbird 50 FLY points/ },
+        { program: 'Resy Rewards', classToken: 'bg-rose-500/10', text: /Resy Rewards \+2x Amex points/ },
+      ];
+
+      for (const { program, classToken, text } of expected) {
+        const badge = container.querySelector<HTMLElement>(`[data-program-badge="${program}"]`);
+        assert.ok(badge, `${program} badge renders`);
+        assert.match(badge.textContent ?? '', text, `${program} badge shows expected reward label`);
+        assert.ok(badge.className.includes(classToken), `${program} badge uses ${classToken} tint`);
+        const svg = badge.querySelector('svg');
+        assert.ok(svg, `${program} badge includes an SVG brand mark`);
+        assert.equal(svg.getAttribute('aria-hidden'), 'true', `${program} SVG mark is aria-hidden`);
+      }
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('keeps Bilt Rent Day and unverified proxy badges visually distinct from standard Bilt', async () => {
+    const proxyVenue: Venue = {
+      ...baseVenue,
+      id: 'v-bilt-proxy',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+    };
+
+    const proxyRender = await renderCard(proxyVenue);
+    try {
+      const proxyBadge = proxyRender.container.querySelector<HTMLElement>('[data-program-badge="Bilt"]');
+      assert.ok(proxyBadge, 'unverified Bilt proxy badge renders');
+      assert.ok(proxyBadge.className.includes('bg-amber-950/30'), 'proxy badge uses amber-950 tint');
+      assert.match(proxyBadge.textContent ?? '', /Bilt ~\+3x · Unverified/);
+      assert.ok(proxyBadge.querySelector('svg[aria-hidden="true"]'), 'proxy badge keeps Bilt SVG mark');
+    } finally {
+      await proxyRender.cleanup();
+    }
+
+    const verifiedBiltVenue: Venue = {
+      ...baseVenue,
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={verifiedBiltVenue}
+            userCards={sampleCards}
+            isRentDay={true}
+            isOpen={true}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const rentDayBadge = container.querySelector<HTMLElement>('[data-program-badge="Bilt"]');
+      assert.ok(rentDayBadge, 'Rent Day Bilt badge renders');
+      assert.ok(rentDayBadge.className.includes('bg-amber-500/20'), 'Rent Day badge uses amber-500/20 highlight');
+      assert.match(rentDayBadge.textContent ?? '', /Bilt 9x Rent Day/);
+      assert.ok(rentDayBadge.querySelector('svg[aria-hidden="true"]'), 'Rent Day badge keeps Bilt SVG mark');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('formats integer ratings with .toFixed(1) and a Lucide Star icon, and omits zero or missing ratings', async () => {
+    const wholeNumberVenue: Venue = {
+      ...baseVenue,
+      id: 'v-rating-int',
+      rating: 4,
+      reviewCount: 120,
+    };
+    const withRating = await renderCard(wholeNumberVenue);
+    try {
+      const ratingEl = Array.from(withRating.container.querySelectorAll('span')).find(
+        (el) => el.textContent?.includes('4.0 (120)') && el.querySelector('svg') !== null
+      );
+      assert.ok(ratingEl, 'rating renders as 4.0 (120) with a Star SVG');
+      assert.doesNotMatch(ratingEl.textContent ?? '', /★/, 'does not render raw Unicode star');
+      const starSvg = ratingEl.querySelector('svg');
+      assert.ok(starSvg, 'Star SVG renders');
+      assert.equal(starSvg.getAttribute('aria-hidden'), 'true', 'Star SVG is aria-hidden');
+      assert.ok(starSvg.getAttribute('class')?.includes('fill-current'), 'Star SVG uses fill-current');
+    } finally {
+      await withRating.cleanup();
+    }
+
+    for (const rating of [0, undefined]) {
+      const noRatingVenue: Venue = {
+        ...baseVenue,
+        id: `v-rating-${String(rating)}`,
+        rating,
+        reviewCount: undefined,
+      };
+      const rendered = await renderCard(noRatingVenue);
+      try {
+        assert.doesNotMatch(rendered.container.textContent ?? '', /0\.0/, 'does not render 0.0 for zero/missing rating');
+        const filledStars = rendered.container.querySelectorAll('svg.fill-current');
+        assert.equal(filledStars.length, 0, 'omits Star icon when rating is zero or missing');
+      } finally {
+        await rendered.cleanup();
+      }
+    }
+  });
+});
+
 describe('VenueCard', () => {
   const defaultWallet: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
@@ -642,6 +768,65 @@ describe('VenueCard', () => {
     } finally {
       await rendered.unmount();
     }
+  });
+
+  it('renders inline stack breakdown pills above the fold without expanding and hides them for stale hidden venues', async () => {
+    const rendered = await renderVenueCard({
+      venue: { ...swagatVenue, bilt: { ...swagatVenue.bilt!, verified: true } },
+      userCards: defaultWallet,
+      isRentDay: false,
+      onHideVenue: () => {},
+    });
+    const pills = rendered.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(pills, 'inline stack pills render without expanding the card');
+    assert.match(pills.textContent || '', /Seated 30%/);
+    assert.match(pills.textContent || '', /Bilt 3x/);
+    assert.doesNotMatch(pills.textContent || '', /~Bilt 3x/);
+    assert.match(pills.textContent || '', /Amex Gold 4x/);
+    await rendered.unmount();
+
+    const unverifiedOmitted = await renderVenueCard({
+      venue: { ...swagatVenue, bilt: { ...swagatVenue.bilt!, verified: undefined } },
+      userCards: defaultWallet,
+      isRentDay: false,
+      includeUnverifiedBilt: true,
+      onHideVenue: () => {},
+    });
+    const unverifiedPills = unverifiedOmitted.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(unverifiedPills, 'inline stack pills fail closed when bilt.verified is omitted');
+    assert.match(unverifiedPills.textContent || '', /~Bilt 3x/);
+    await unverifiedOmitted.unmount();
+
+    const rentDayProxy = await renderVenueCard({
+      venue: {
+        ...directVenue,
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+      },
+      userCards: defaultWallet,
+      isRentDay: true,
+      includeUnverifiedBilt: true,
+      onHideVenue: () => {},
+    });
+    const rentDayPills = rentDayProxy.container.querySelector('[data-stack-pills="true"]');
+    assert.ok(rentDayPills, 'inline stack pills render for Rent Day + unverified Bilt proxy');
+    assert.match(rentDayPills.textContent || '', /~Bilt 3x/);
+    assert.match(rentDayPills.textContent || '', /Bilt Card 6x Rent Day/);
+    await rentDayProxy.unmount();
+
+    const hiddenFreshness = await renderVenueCard({
+      venue: swagatVenue,
+      userCards: defaultWallet,
+      isRentDay: false,
+      asOf: '2026-09-01',
+      now: new Date('2026-12-11T12:00:00Z'),
+      onHideVenue: () => {},
+    });
+    assert.equal(
+      hiddenFreshness.container.querySelector('[data-stack-pills="true"]'),
+      null,
+      'inline stack pills are withheld when freshness is hidden'
+    );
+    await hiddenFreshness.unmount();
   });
 
   it('branches Seated mechanic badge on bookingRequired (Book in Seated vs Activate Monthly)', async () => {
