@@ -319,30 +319,3 @@ export function compareVenuesForSortMode(
   }
   return compareSearchRankedVenues(a, b, sortMode, hasActiveSearch);
 }
-
-/**
- * Returns true if the venue matches the given search query across name, cuisine,
- * neighborhood, address, tags, or editorial description using case-, whitespace-,
- * diacritic-, apostrophe-, and dash-folded phrase matching (via normalizeSearchQuery
- * and buildVenueSearchText). Empty, whitespace-only, or punctuation-only queries
- * match all venues. If precomputedSearchText is provided, it should be the
- * normalized output of buildVenueSearchText(venue).
- */
-export function matchesVenueSearch(
-  venue: SearchableVenue,
-  query: string,
-  precomputedSearchText?: string
-): boolean {
-  const normalizedQuery = normalizeSearchQuery(query);
-  if (!normalizedQuery) return true;
-  const strippedQuery = stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ');
-  if (!strippedQuery) return true;
-  const haystack = precomputedSearchText ?? buildVenueSearchText(venue);
-  if (haystack.includes(normalizedQuery) || haystack.includes(strippedQuery)) {
-    return true;
-  }
-  if (haystack.includes("'")) {
-    return stripApostrophes(haystack).includes(strippedQuery);
-  }
-  return false;
-}
