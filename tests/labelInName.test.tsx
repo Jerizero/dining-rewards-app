@@ -104,6 +104,7 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
     const noop = () => {};
     const states: Array<{
       name: string;
+      isNearMeActive: boolean;
       isRentDay: boolean;
       hasBiltCard: boolean;
       activeCardCount: number;
@@ -112,7 +113,8 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       expectedWalletLabel: string;
     }> = [
       {
-        name: 'disabled Rent Day without Bilt card, 0 active cards',
+        name: 'disabled Rent Day without Bilt card, 0 active cards, Near Me off',
+        isNearMeActive: false,
         isRentDay: true,
         hasBiltCard: false,
         activeCardCount: 0,
@@ -121,7 +123,8 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         expectedWalletLabel: 'Wallet 0 active cards',
       },
       {
-        name: 'enabled inactive Rent Day, 1 active card (singular), 1 hidden place',
+        name: 'enabled inactive Rent Day, 1 active card (singular), 1 hidden place, Near Me on',
+        isNearMeActive: true,
         isRentDay: false,
         hasBiltCard: true,
         activeCardCount: 1,
@@ -130,7 +133,8 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         expectedWalletLabel: 'Wallet 1 active card',
       },
       {
-        name: 'enabled active Rent Day, 7 active cards (plural), 3 hidden places',
+        name: 'enabled active Rent Day, 7 active cards (plural), 3 hidden places, Near Me off',
+        isNearMeActive: false,
         isRentDay: true,
         hasBiltCard: true,
         activeCardCount: 7,
@@ -149,7 +153,7 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         await act(async () =>
           root.render(
             <Header
-              userLocation={null}
+              isNearMeActive={state.isNearMeActive}
               locationLoading={false}
               onLocateMe={noop}
               isRentDay={state.isRentDay}
@@ -166,6 +170,11 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
 
         assertButtonsSatisfyLabelInName(container, 'desktop', `Header [${state.name}]`);
         assertButtonsSatisfyLabelInName(container, 'mobile', `Header [${state.name}]`);
+        assert.equal(
+          container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'),
+          String(state.isNearMeActive),
+          `${state.name}: Near Me aria-pressed matches isNearMeActive independently of isRentDay`
+        );
 
         const rentDayBtn = container.querySelector<HTMLButtonElement>('button[aria-label*="Rent Day"]');
         assert.ok(rentDayBtn, `${state.name}: Rent Day button renders`);
