@@ -491,14 +491,19 @@ export const App: React.FC = () => {
           userLocationRef.current = next;
           setUserLocation(next);
         } else {
-          if (e.key === null) {
-            locationRequestIdRef.current += 1;
+          locationRequestIdRef.current += 1;
+          clearLocationEpochRef.current += 1;
+          if (userLocationRef.current?.kind === 'manual') {
+            userLocationRef.current = null;
           }
           setUserLocation((prev) => {
             const resolved = prev?.kind === 'manual' ? null : prev;
             userLocationRef.current = resolved;
             return resolved;
           });
+          if (e.key === MANUAL_LOCATION_KEY) {
+            applyViewStateFromStorage();
+          }
         }
       }
       if (e.key === null || e.key === VIEW_MODE_KEY) {

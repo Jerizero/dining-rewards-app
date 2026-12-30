@@ -431,4 +431,83 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       await unmount();
     }
   });
+
+  it('cancels in-flight GPS and aligns sort when another tab clears MANUAL_LOCATION_KEY', async () => {
+    const store = installStorage();
+    store.set(MANUAL_LOCATION_KEY, JSON.stringify({ anchorType: 'neighborhood', value: 'West Village' }));
+    store.set('dining_arbitrage_view_state_v1', JSON.stringify({ sortMode: 'closest' }));
+    let pendingOk: GeoSuccess | null = null;
+    installGeo((ok) => {
+      pendingOk = ok;
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      // 1. Tab A has West Village active and starts an in-flight GPS lookup via "Use my location"
+      const trigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Choose starting point"]')!;
+      await act(async () => trigger.click());
+      const useMyLocBtn = Array.from(container.querySelectorAll('[role="dialog"] button')).find((b) =>
+        b.textContent?.includes('Use my location')
+      ) as HTMLButtonElement;
+      await act(async () => useMyLocBtn.click());
+      assert.ok(pendingOk, 'handleLocateMe started GPS lookup');
+
+      // 2. Tab B runs "Clear location": removes MANUAL_LOCATION_KEY and sets view state to top-reward
+      store.delete(MANUAL_LOCATION_KEY);
+      store.set('dining_arbitrage_view_state_v1', JSON.stringify({ sortMode: 'top-reward' }));
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: MANUAL_LOCATION_KEY }));
+      });
+
+      const locatingBtnAfterClear = container.querySelector<HTMLButtonElement>('header button[aria-label="Locating nearby venues"]');
+      assert.ok(locatingBtnAfterClear, 'location button remains in loading state until in-flight GPS settles');
+      assert.equal(locatingBtnAfterClear.getAttribute('title'), 'Near Me', 'title reverts to Near Me after cross-tab manual clear');
+      assert.equal(locatingBtnAfterClear.getAttribute('aria-pressed'), 'false');
+      assert.doesNotMatch(
+        container.querySelector('main span[aria-live="polite"]')!.textContent!,
+        /sorted by proximity/,
+        'sort aligns with top-reward after cross-tab manual clear'
+      );
+
+      // 3. Stale GPS resolves on Tab A — must NOT apply GPS, switch to closest, or cache GPS in sessionStorage
+      const staleOk = pendingOk!;
+      pendingOk = null;
+      await act(async () => staleOk({ coords: { latitude: 40.7831, longitude: -73.9712 } }));
+
+      const nearMeAfterStale = container.querySelector<HTMLButtonElement>('header button[aria-label="Near Me"]');
+      assert.ok(nearMeAfterStale, 'header stays Near Me after stale GPS resolves');
+      assert.equal(nearMeAfterStale.getAttribute('aria-pressed'), 'false');
+      assert.doesNotMatch(
+        container.querySelector('main span[aria-live="polite"]')!.textContent!,
+        /sorted by proximity/,
+        'stale GPS does not re-enable closest sort after cross-tab clear'
+      );
+      assert.equal(window.sessionStorage.getItem('dining_arbitrage_session_location_v1'), null, 'stale GPS does not cache session location after cross-tab clear');
+      assert.equal(store.get(MANUAL_LOCATION_KEY), undefined, 'MANUAL_LOCATION_KEY remains unset');
+      assert.match(store.get('dining_arbitrage_view_state_v1') ?? '', /"sortMode":"top-reward"/);
+
+      // 4. Same race when Tab A had no anchor yet and started GPS via Near Me
+      await act(async () => nearMeAfterStale.click());
+      assert.ok(pendingOk, 'Near Me started a fresh GPS lookup');
+
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: MANUAL_LOCATION_KEY }));
+      });
+
+      const staleOkNoAnchor = pendingOk!;
+      await act(async () => staleOkNoAnchor({ coords: { latitude: 40.7831, longitude: -73.9712 } }));
+      assert.equal(
+        container.querySelector<HTMLButtonElement>('header button[aria-label="Near Me"]')?.getAttribute('aria-pressed'),
+        'false',
+        'stale GPS does not activate Near Me after cross-tab MANUAL_LOCATION_KEY removal'
+      );
+      assert.doesNotMatch(
+        container.querySelector('main span[aria-live="polite"]')!.textContent!,
+        /sorted by proximity/,
+        'stale GPS does not sort by proximity after cross-tab MANUAL_LOCATION_KEY removal'
+      );
+    } finally {
+      await unmount();
+    }
+  });
 });
