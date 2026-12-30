@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import { App } from '../src/App';
 import { USER_CARDS } from '../src/data/venues';
-import { saveCards } from '../src/utils/storage';
+import { saveWalletCards } from '../src/utils/storage';
 import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { calculateBestStack } from '../src/utils/calculator';
@@ -270,7 +270,7 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
 
   it('shows 0 venues and an Amex MR empty-state with working Manage Wallet when Amex Gold is disabled', async () => {
     localStorage.clear();
-    saveCards(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)));
+    saveWalletCards(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)));
     const { container, unmount } = await mountElement(<App />);
 
     try {
@@ -315,14 +315,14 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
       assert.ok(container.querySelectorAll('article').length >= 6, 're-enabling Amex Gold restores Resy Rewards venues');
     } finally {
       localStorage.clear();
-      saveCards(USER_CARDS);
+      saveWalletCards(USER_CARDS);
       await unmount();
     }
   });
 
   it('falls back to EmptyStateRecovery when Resy Rewards has no Amex MR card AND another binding filter leaves 0 venues', async () => {
     localStorage.clear();
-    saveCards(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)));
+    saveWalletCards(USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c)));
     const { container, unmount } = await mountElement(<App />);
 
     try {
@@ -385,14 +385,14 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
       );
     } finally {
       localStorage.clear();
-      saveCards(USER_CARDS);
+      saveWalletCards(USER_CARDS);
       await unmount();
     }
   });
 
   it('explains excluded unverified Bilt listings when Bilt Dining filter is active by default and lets user show them', async () => {
     localStorage.clear();
-    saveCards(USER_CARDS);
+    saveWalletCards(USER_CARDS);
     const { container, unmount } = await mountElement(<App />);
 
     try {
@@ -440,7 +440,7 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
       );
     } finally {
       localStorage.clear();
-      saveCards(USER_CARDS);
+      saveWalletCards(USER_CARDS);
       await unmount();
     }
   });
