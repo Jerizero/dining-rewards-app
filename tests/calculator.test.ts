@@ -3165,6 +3165,20 @@ test('getRentDayCrossoverInfo adapts to custom valuations, non-Amex winners, and
 
   // Expired Rent Day returns null
   assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, expiredRentDay), null);
+
+  // Boosted Bilt does not beat winner even before the cap (Bilt 1.3cpp -> 6 * 1.3 = 7.8% < Gold 8.0%) -> no crossover
+  const bilt13cpp = { ...DEFAULT_POINT_VALUATIONS, 'Bilt Points': 1.3 };
+  assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, bilt13cpp, 0.08875, 20, activeRentDay), null);
+  const direct300LowBilt = calculateBestStack(baseVenue, USER_CARDS, true, {
+    checkDollars: 300,
+    valuations: bilt13cpp,
+    now: activeRentDay,
+  });
+  assert.equal(direct300LowBilt.recommendedCard, 'American Express Gold');
+
+  // Exact tie at boosted rate (Bilt 8/6 cpp -> 8.0% === Gold 8.0%, uncapped Gold wins tie-break) -> no crossover
+  const biltTieCpp = { ...DEFAULT_POINT_VALUATIONS, 'Bilt Points': 8 / 6 };
+  assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, biltTieCpp, 0.08875, 20, activeRentDay), null);
 });
 
 test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholders', () => {

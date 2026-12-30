@@ -548,7 +548,6 @@ export function getPlatformDisplayName(platform: string): string {
 }
 
 export const BILT_RENT_DAY_BONUS_CAP_POINTS = 1000;
-export const RENT_DAY_CROSSOVER_DOLLARS = 692.31;
 
 export function normalizeCheckDollars(value?: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -607,6 +606,10 @@ export function getRentDayCrossoverInfo(
   let highestCrossoverTotalBill = 0;
   for (const biltCard of boostedBiltCards) {
     const biltCpp = getPointCpp(biltCard.pointType, valuations);
+    const biltBoostedPct = clampMultiplier(biltCard.rentDayMultiplier!) * biltCpp;
+    if (winnerPct >= biltBoostedPct - FLOAT_TIE_EPSILON) {
+      continue;
+    }
     const biltBasePct = clampMultiplier(biltCard.diningMultiplier) * biltCpp;
     if (winnerPct <= biltBasePct + FLOAT_TIE_EPSILON) {
       return null;

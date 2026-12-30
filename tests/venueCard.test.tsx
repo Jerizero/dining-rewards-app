@@ -1149,5 +1149,27 @@ describe('VenueCard', () => {
     } finally {
       await directCsr.unmount();
     }
+
+    // 8. Low Bilt valuation (1.3cpp -> boosted Bilt 7.8% < Amex Gold 8.0% at all check sizes):
+    //    At $300 check, Gold wins outright without any crossover -> note must stay hidden.
+    const lowBiltValuations = {
+      ...customValuations,
+      'Bilt Points': 1.3,
+    };
+    const directLowBilt = await renderVenueCard({
+      venue: directVenue,
+      userCards: defaultWallet,
+      isRentDay: true,
+      checkDollars: 300,
+      valuations: lowBiltValuations,
+      now: activeRentDayNow,
+      onHideVenue: () => {},
+    });
+    try {
+      const text = directLowBilt.container.textContent || '';
+      assert.doesNotMatch(text, /beats capped Bilt/);
+    } finally {
+      await directLowBilt.unmount();
+    }
   });
 });
