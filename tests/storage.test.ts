@@ -9,6 +9,7 @@ import {
   TIP_PERCENT_KEY,
   VALID_CUISINES,
   VALID_PLATFORMS,
+  VALUATIONS_KEY,
   VIEW_MODE_KEY,
   VIEW_STATE_KEY,
   WALLET_CONFIRMED_KEY,
@@ -19,6 +20,7 @@ import {
   getSavedIncludeOutsideNycPreference,
   hideVenue,
   isWalletConfirmed,
+  loadPointValuations,
   loadSessionLocation,
   loadTipPercent,
   loadViewMode,
@@ -27,6 +29,7 @@ import {
   resetHiddenVenues,
   restoreHiddenVenues,
   saveIncludeOutsideNyc,
+  savePointValuations,
   saveSessionLocation,
   saveTipPercent,
   saveViewMode,
@@ -34,7 +37,7 @@ import {
   unhideVenue,
   unhideVenues,
 } from '../src/utils/storage';
-import { DEFAULT_TIP_PERCENT, MAX_TIP_PERCENT, MIN_TIP_PERCENT } from '../src/utils/calculator';
+import { DEFAULT_POINT_VALUATIONS, DEFAULT_TIP_PERCENT, MAX_TIP_PERCENT, MIN_TIP_PERCENT } from '../src/utils/calculator';
 import { USER_CARDS } from '../src/data/venues';
 
 function createMemoryStorage(options?: { throwOnSet?: boolean; throwOnGet?: boolean; throwOnRemove?: boolean }) {
@@ -445,6 +448,104 @@ describe('storage view state option validation', () => {
     const loaded = loadViewState(['All']);
     assert.equal(loaded.selectedCuisine, 'All');
     assert.equal(loaded.platformFilter, 'all');
+  });
+});
+
+describe('storage point valuation helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('sanitizes persisted non-1.0 Cash Back valuations back to 1.0 while preserving other custom valuations', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    for (const storedCashBack of [3.0, 0.5, 5.0, 'not-a-number']) {
+      storage.setItem(
+        VALUATIONS_KEY,
+        JSON.stringify({
+          'Amex MR': 2.5,
+          'Bilt Points': 1.5,
+          'Chase UR': 2.25,
+          'CapOne Miles': 1.4,
+          'Cash Back': storedCashBack,
+        })
+      );
+
+      const loaded = loadPointValuations();
+      assert.equal(loaded['Cash Back'], 1.0);
+      assert.equal(loaded['Amex MR'], 2.5);
+      assert.equal(loaded['Bilt Points'], 1.5);
+      assert.equal(loaded['Chase UR'], 2.25);
+      assert.equal(loaded['CapOne Miles'], 1.4);
+    }
+  });
+
+  it('pins Cash Back to 1.0 in savePointValuations before writing to localStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    savePointValuations({
+      ...DEFAULT_POINT_VALUATIONS,
+      'Amex MR': 2.4,
+      'Cash Back': 3.0,
+    });
+
+    const raw = storage.getItem(VALUATIONS_KEY);
+    assert.ok(raw, 'writes serialized valuations to localStorage');
+    const parsed = JSON.parse(raw);
+    assert.equal(parsed['Cash Back'], 1.0);
+    assert.equal(parsed['Amex MR'], 2.4);
+  });
+
+  it('handles localStorage errors and corrupt JSON safely in loadPointValuations and savePointValuations', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    storage.setItem(VALUATIONS_KEY, '{corrupt json');
+    assert.deepEqual(loadPointValuations(), DEFAULT_POINT_VALUATIONS);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(loadPointValuations(), DEFAULT_POINT_VALUATIONS);
+    assert.doesNotThrow(() =>
+      savePointValuations({
+        ...DEFAULT_POINT_VALUATIONS,
+        'Cash Back': 3.0,
+      })
+    );
   });
 });
 
