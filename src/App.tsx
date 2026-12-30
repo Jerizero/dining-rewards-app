@@ -12,6 +12,12 @@ import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
 import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
+import { YourPlaces, type YourPlace } from './components/YourPlaces';
+import { VisitSheet, applyWayToPay, type WaysToPay } from './components/VisitSheet';
+import { VisitLog } from './components/VisitLog';
+import { usePlacesAndVisits } from './hooks/usePlacesAndVisits';
+import { newVisitId } from './utils/personalStorage';
+import { mealDate, middayOf, summarizeAttention, type Visit } from './utils/visits';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
@@ -61,6 +67,7 @@ import {
 import { X, MessageSquarePlus } from 'lucide-react';
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const VENUE_BY_ID = new Map(VENUES.map((v) => [v.id, v]));
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const venueSearchIndex = createVenueSearchIndex();
@@ -203,6 +210,11 @@ export const App: React.FC = () => {
     | { surface: 'venue-detail'; venue: Venue }
     | null
   >(null);
+
+  // Saved places and visits: this device only
+  const { places, visits, saveFailed, togglePlace, saveVisit, deleteVisit, importBackup } = usePlacesAndVisits();
+  const [visitSheet, setVisitSheet] = useState<{ id: string; isNew: boolean; fromLog: boolean } | null>(null);
+  const [isVisitLogOpen, setIsVisitLogOpen] = useState(false);
 
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
@@ -812,6 +824,82 @@ export const App: React.FC = () => {
     return stacks;
   }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
 
+  // Your places: ranked by today's best stack, whatever the list below is filtered to
+  const savedIdSet = useMemo(() => new Set(places.map((p) => p.id)), [places]);
+  const today = mealDate(now);
+  const yourPlaces = useMemo(() => {
+    const lastVisit = new Map<string, string>();
+    for (const visit of visits) {
+      if (visit.date > (lastVisit.get(visit.venueId) ?? '')) lastVisit.set(visit.venueId, visit.date);
+    }
+    return places
+      .flatMap(({ id }): YourPlace[] => {
+        const venue = VENUE_BY_ID.get(id);
+        if (!venue || hiddenIdSet.has(id)) return [];
+        return [
+          {
+            venue,
+            stack: venueRankedStacks.get(id)![0],
+            distance:
+              userLocation && hasReliableCoordinates(venue)
+                ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
+                : undefined,
+            lastVisit: lastVisit.get(id),
+          },
+        ];
+      })
+      .sort((a, b) => b.stack.rawPercentValue - a.stack.rawPercentValue || a.venue.name.localeCompare(b.venue.name));
+  }, [places, visits, hiddenIdSet, venueRankedStacks, userLocation]);
+  const attention = useMemo(() => summarizeAttention(visits, today), [visits, today]);
+
+  /** Ways to pay on the day of the meal, which may not be today: Rent Day follows the date. */
+  const waysToPayOn = useCallback(
+    (venue: Venue, date: string): WaysToPay => {
+      const at = middayOf(date);
+      const rentDay = isNycRentDay(at) && isBiltRentDayDoubleActive(at) && hasBiltCard;
+      return {
+        stacks: calculateRankedStacks(venue, cards, rentDay, { now: at, valuations, tipPercent, includeUnverifiedBilt }),
+        isRentDay: rentDay,
+      };
+    },
+    [cards, hasBiltCard, valuations, tipPercent, includeUnverifiedBilt]
+  );
+
+  /** One tap logs the meal the recommended way. The sheet that opens is for corrections. */
+  const logVisit = (venue: Venue) => {
+    const date = mealDate(new Date());
+    const already = visits.find((v) => v.venueId === venue.id && v.date === date);
+    if (already) {
+      setVisitSheet({ id: already.id, isNew: false, fromLog: false });
+      return;
+    }
+    const ways = waysToPayOn(venue, date);
+    const blank: Visit = {
+      id: newVisitId(),
+      venueId: venue.id,
+      venueName: venue.name,
+      date,
+      platform: 'none',
+      cardName: '',
+      bill: null,
+      tipPercent,
+      rewards: [],
+    };
+    saveVisit(applyWayToPay(blank, venue, cards, ways.stacks[0].primaryPlatform, date, ways));
+    setVisitSheet({ id: blank.id, isNew: true, fromLog: false });
+  };
+  const logVisitRef = useRef(logVisit);
+  logVisitRef.current = logVisit;
+  const handleWent = useCallback((venue: Venue) => {
+    setDetailVenue(null);
+    logVisitRef.current(venue);
+  }, []);
+  const sheetVisit = visitSheet ? visits.find((v) => v.id === visitSheet.id) : undefined;
+  const closeVisitSheet = () => {
+    if (visitSheet?.fromLog) setIsVisitLogOpen(true);
+    setVisitSheet(null);
+  };
+
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
@@ -989,7 +1077,9 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);
+  const isAnyModalOpen = Boolean(
+    detailVenue || isModalOpen || isWalletOpen || feedbackTarget || sheetVisit || isVisitLogOpen
+  );
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
@@ -1119,6 +1209,22 @@ export const App: React.FC = () => {
             onConfirmDefaults={handleConfirmWalletDefaults}
           />
         )}
+        {/* Out of the way while searching: standing at a door, the match comes first */}
+        {searchQuery.trim() === '' && (
+          <YourPlaces
+            places={yourPlaces}
+            missingPlaces={places.filter((p) => !VENUE_BY_ID.has(p.id))}
+            hiddenCount={places.filter((p) => VENUE_BY_ID.has(p.id) && hiddenIdSet.has(p.id)).length}
+            visitCount={visits.length}
+            attention={attention}
+            today={today}
+            onWent={handleWent}
+            onToggleSave={togglePlace}
+            onShowDetails={handleShowDetails}
+            onOpenVisits={() => setIsVisitLogOpen(true)}
+            onAnnounce={announceFeedStatus}
+          />
+        )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
             Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
@@ -1176,6 +1282,9 @@ export const App: React.FC = () => {
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
+                isSaved={savedIdSet.has(venue.id)}
+                onToggleSave={togglePlace}
+                onWent={handleWent}
               />
             ))}
 
@@ -1256,7 +1365,40 @@ export const App: React.FC = () => {
         onClose={() => setDetailVenue(null)}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}
+        isSaved={detailVenue ? savedIdSet.has(detailVenue.id) : false}
+        onToggleSave={togglePlace}
+        onWent={handleWent}
       />
+      {isVisitLogOpen && (
+        <VisitLog
+          visits={visits}
+          places={places}
+          today={today}
+          saveFailed={saveFailed}
+          onSave={saveVisit}
+          onEdit={(visit) => {
+            setIsVisitLogOpen(false);
+            setVisitSheet({ id: visit.id, isNew: false, fromLog: true });
+          }}
+          onImport={importBackup}
+          onClose={() => setIsVisitLogOpen(false)}
+        />
+      )}
+      {visitSheet && sheetVisit && (
+        <VisitSheet
+          key={sheetVisit.id}
+          visit={sheetVisit}
+          isNew={visitSheet.isNew}
+          venue={VENUE_BY_ID.get(sheetVisit.venueId)}
+          cards={cards}
+          today={mealDate(now)}
+          waysToPayOn={waysToPayOn}
+          saveFailed={saveFailed}
+          onSave={saveVisit}
+          onDelete={deleteVisit}
+          onClose={closeVisitSheet}
+        />
+      )}
       <HiddenPlacesModal
         isOpen={isModalOpen}
         onClose={handleCloseHiddenModal}

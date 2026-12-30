@@ -195,3 +195,20 @@ test('WalletModal #custom-card-name placeholder meets WCAG 2.2 SC 1.4.3 (>= 4.5:
     'Expected #custom-card-name to use placeholder:text-zinc-400 (>= 4.5:1 on bg-zinc-900)'
   );
 });
+
+test('personal surface tokens meet contrast in dark and light', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const blocks = [...css.matchAll(/:root\s*\{([^}]*--paper:[^}]*)\}/g)].map(
+    (m) => Object.fromEntries([...m[1].matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6});/g)].map((t) => [t[1], t[2]]))
+  );
+  assert.equal(blocks.length, 2, 'one dark and one light set');
+  for (const t of blocks) {
+    for (const text of ['ink', 'ink-soft', 'status-good', 'status-check']) {
+      assert.ok(contrastRatio(t[text], t.paper) >= 5.4, `--${text} on ${t.paper}`);
+    }
+    assert.ok(contrastRatio(t['action-on'], t.action) >= WCAG_AA_NORMAL_TEXT_RATIO, `button label on ${t.action}`);
+    for (const edge of ['edge', 'action']) {
+      assert.ok(contrastRatio(t[edge], t.paper) >= WCAG_AA_NON_TEXT_RATIO, `--${edge} on ${t.paper}`);
+    }
+  }
+});
