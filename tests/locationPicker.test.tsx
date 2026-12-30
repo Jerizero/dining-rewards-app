@@ -339,4 +339,67 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       await unmount();
     }
   });
+
+  it('cancels in-flight GPS from cross-tab view-state sync or handleLocateMe when MANUAL_LOCATION_KEY syncs', async () => {
+    const store = installStorage();
+    const origPerms = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted' }) },
+    });
+    let pendingOk: GeoSuccess | null = null;
+    installGeo((ok) => {
+      pendingOk = ok;
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      // 1. Cross-tab race: VIEW_STATE_KEY ('closest') arrives first, starting resumeClosestLocation GPS
+      store.set('dining_arbitrage_view_state_v1', JSON.stringify({ sortMode: 'closest' }));
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: 'dining_arbitrage_view_state_v1' }));
+      });
+      assert.ok(pendingOk, 'resumeClosestLocation started GPS lookup');
+
+      // 2. MANUAL_LOCATION_KEY ('West Village') arrives before GPS finishes
+      store.set(MANUAL_LOCATION_KEY, JSON.stringify({ anchorType: 'neighborhood', value: 'West Village' }));
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: MANUAL_LOCATION_KEY }));
+      });
+      assert.ok(container.querySelector('header button[aria-label="Near West Village"]'), 'applies synced manual anchor');
+
+      // 3. Stale resumeClosestLocation GPS resolves — must NOT overwrite West Village or clear localStorage
+      const staleResumeOk = pendingOk!;
+      pendingOk = null;
+      await act(async () => staleResumeOk({ coords: { latitude: 40.7831, longitude: -73.9712 } }));
+      assert.ok(container.querySelector('header button[aria-label="Near West Village"]'), 'keeps Near West Village after stale resumeClosestLocation GPS');
+      assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to West Village/);
+      assert.ok(store.get(MANUAL_LOCATION_KEY)?.includes('West Village'), 'preserves manual anchor in localStorage after stale resumeClosestLocation GPS');
+
+      // 4. Cross-tab race during explicit handleLocateMe: start GPS, then another tab writes Williamsburg
+      const trigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Choose starting point"]')!;
+      await act(async () => trigger.click());
+      const useMyLocBtn = Array.from(container.querySelectorAll('[role="dialog"] button')).find((b) =>
+        b.textContent?.includes('Use my location')
+      ) as HTMLButtonElement;
+      await act(async () => useMyLocBtn.click());
+      assert.ok(pendingOk, 'handleLocateMe started GPS lookup');
+
+      store.set(MANUAL_LOCATION_KEY, JSON.stringify({ anchorType: 'neighborhood', value: 'Williamsburg' }));
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: MANUAL_LOCATION_KEY }));
+      });
+      assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to Williamsburg/);
+
+      const staleLocateOk = pendingOk!;
+      await act(async () => staleLocateOk({ coords: { latitude: 40.7831, longitude: -73.9712 } }));
+      assert.ok(container.querySelector('header button[aria-label="Near Williamsburg"]'), 'keeps Near Williamsburg after stale handleLocateMe GPS');
+      assert.match(container.querySelector('main span[aria-live="polite"]')!.textContent!, /sorted by proximity to Williamsburg/);
+      assert.ok(store.get(MANUAL_LOCATION_KEY)?.includes('Williamsburg'), 'preserves Williamsburg in localStorage after stale handleLocateMe GPS');
+    } finally {
+      await unmount();
+      if (origPerms) Object.defineProperty(navigator, 'permissions', origPerms);
+      else delete (navigator as unknown as Record<string, unknown>).permissions;
+    }
+  });
 });

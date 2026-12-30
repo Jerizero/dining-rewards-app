@@ -418,22 +418,38 @@ export const App: React.FC = () => {
       } else if (e.key === VIEW_STATE_KEY) {
         const { synced, appliedSortMode } = applyViewStateFromStorage();
         if (appliedSortMode && synced.sortMode === 'closest' && userLocationRef.current === null) {
-          const cached = loadSessionLocation();
-          if (cached) {
-            const gpsAnchor = toGpsAnchor(cached);
-            userLocationRef.current = gpsAnchor;
-            setUserLocation(gpsAnchor);
+          const savedManual = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
+          if (savedManual) {
+            locationRequestIdRef.current += 1;
+            userLocationRef.current = savedManual;
+            setUserLocation(savedManual);
+          } else {
+            const cached = loadSessionLocation();
+            if (cached) {
+              const gpsAnchor = toGpsAnchor(cached);
+              userLocationRef.current = gpsAnchor;
+              setUserLocation(gpsAnchor);
+            }
+            void resumeClosestLocation(cached !== null);
           }
-          void resumeClosestLocation(cached !== null);
         }
       }
       if (e.key === null || e.key === MANUAL_LOCATION_KEY) {
         const next = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
-        setUserLocation((prev) => {
-          const resolved = next ?? (prev?.kind === 'manual' ? null : prev);
-          userLocationRef.current = resolved;
-          return resolved;
-        });
+        if (next) {
+          locationRequestIdRef.current += 1;
+          userLocationRef.current = next;
+          setUserLocation(next);
+        } else {
+          if (e.key === null) {
+            locationRequestIdRef.current += 1;
+          }
+          setUserLocation((prev) => {
+            const resolved = prev?.kind === 'manual' ? null : prev;
+            userLocationRef.current = resolved;
+            return resolved;
+          });
+        }
       }
       if (
         e.key === null ||
@@ -625,12 +641,12 @@ export const App: React.FC = () => {
       userLocationRef.current = anchor;
       setUserLocation(anchor);
       setSortMode('closest');
-      persistViewDelta(['sortMode'], { sortMode: 'closest' });
-      setLocationNotice(null);
-      setIsLocationPickerOpen(false);
       if (anchor.kind === 'manual') {
         saveManualLocation({ anchorType: anchor.anchorType, value: anchor.label });
       }
+      persistViewDelta(['sortMode'], { sortMode: 'closest' });
+      setLocationNotice(null);
+      setIsLocationPickerOpen(false);
     },
     [persistViewDelta, syncStaleViewStateBeforeWrite]
   );
