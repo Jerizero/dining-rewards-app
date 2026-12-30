@@ -17,6 +17,7 @@ export interface VenueFilterCriteria {
   selectedPlatforms?: readonly string[];
   platformMatchMode?: PlatformMatchMode;
   stackableOnly?: boolean;
+  includeUnverifiedBilt?: boolean;
   searchQuery: string;
   openNowOnly: boolean;
 }
@@ -268,7 +269,7 @@ export function computeEmptyStateRecovery(
       missKind = 'platform';
       cheapMissCount += 1;
     }
-    if (hasStackable && !isVenueStackable(venue, { now })) {
+    if (hasStackable && !isVenueStackable(venue, { now, includeUnverifiedBilt: criteria.includeUnverifiedBilt })) {
       if (cheapMissCount >= 1) continue;
       missKind = 'stackable';
       cheapMissCount += 1;

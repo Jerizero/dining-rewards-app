@@ -82,8 +82,11 @@ export function isVenueStackable(venue: Venue, options?: CalculateOptions): bool
   const now = options?.now ?? new Date();
   const isFresh = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
+  const biltIsProxy = !isVerifiedBilt(venue.bilt);
+  const biltEligible = isFresh(venue.bilt) && (!biltIsProxy || includeUnverifiedBilt);
   const active: Record<string, boolean> = {
-    inKind: isFresh(venue.inKind), Seated: isFresh(venue.seated), Bilt: isFresh(venue.bilt),
+    inKind: isFresh(venue.inKind), Seated: isFresh(venue.seated), Bilt: biltEligible,
     Blackbird: isFresh(venue.blackbird), 'Resy Rewards': isFresh(venue.resyRewards),
   };
   return STACKABLE_PROGRAM_PAIRS.some(([a, b]) => active[a] && active[b]);

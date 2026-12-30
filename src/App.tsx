@@ -916,7 +916,7 @@ export const App: React.FC = () => {
         continue;
       }
 
-      if (stackableOnly && !isVenueStackable(venue, { now })) continue;
+      if (stackableOnly && !isVenueStackable(venue, { now, includeUnverifiedBilt })) continue;
 
       // Open now check (single Date per filter pass; exclude unverified placeholder hours)
       const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
@@ -952,6 +952,7 @@ export const App: React.FC = () => {
     selectedPlatforms,
     platformMatchMode,
     stackableOnly,
+    includeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -971,6 +972,7 @@ export const App: React.FC = () => {
         selectedPlatforms,
         platformMatchMode,
         stackableOnly,
+        includeUnverifiedBilt,
         searchQuery: deferredSearchQuery,
         openNowOnly,
       },
@@ -986,6 +988,7 @@ export const App: React.FC = () => {
     selectedPlatforms,
     platformMatchMode,
     stackableOnly,
+    includeUnverifiedBilt,
     deferredSearchQuery,
     openNowOnly,
     now,

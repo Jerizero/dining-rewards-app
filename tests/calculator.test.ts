@@ -3493,18 +3493,61 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   }
 });
 
-test('isVenueStackable classifies genuinely stackable pairs, excludes inKind-only conflicts, and gates expired offers', () => {
+test('isVenueStackable classifies genuinely stackable pairs, respects includeUnverifiedBilt, excludes inKind-only conflicts, and gates expired offers', () => {
   const freshNow = new Date('2026-12-10T12:00:00Z');
-  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }, { now: freshNow }), false);
-  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: { available: true, rewardPercentage: 15, bookingRequired: false } }, { now: freshNow }), false);
-  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }, { now: freshNow }), true);
-  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 100 } }, { now: freshNow }), true);
-  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false, expiresAt: '2026-12-01' }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }, { now: freshNow }), false);
+  const verifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true };
+  const unverifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false };
+  const missingVerifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true };
 
-  const stackableVenues = VENUES.filter((v) => isVenueStackable(v, { now: freshNow }));
-  assert.ok(stackableVenues.length >= 430);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, bilt: verifiedBilt }, { now: freshNow }), false);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: { available: true, rewardPercentage: 15, bookingRequired: false } }, { now: freshNow }), false);
+  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: verifiedBilt }, { now: freshNow }), true);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 100 } }, { now: freshNow }), true);
+  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false, expiresAt: '2026-12-01' }, bilt: verifiedBilt }, { now: freshNow }), false);
+
+  // Unverified Bilt (verified: false or omitted) fails closed unless includeUnverifiedBilt is enabled
+  const seatedUnverifiedBilt: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: unverifiedBilt,
+  };
+  const seatedMissingVerifiedBilt: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: missingVerifiedBilt,
+  };
+  assert.equal(isVenueStackable(seatedUnverifiedBilt, { now: freshNow }), false);
+  assert.equal(isVenueStackable(seatedUnverifiedBilt, { now: freshNow, includeUnverifiedBilt: false }), false);
+  assert.equal(isVenueStackable(seatedUnverifiedBilt, { now: freshNow, includeUnverifiedBilt: true }), true);
+  assert.equal(isVenueStackable(seatedMissingVerifiedBilt, { now: freshNow, includeUnverifiedBilt: false }), false);
+  assert.equal(isVenueStackable(seatedMissingVerifiedBilt, { now: freshNow, includeUnverifiedBilt: true }), true);
+
+  // A venue with a non-Bilt stackable pair remains stackable even when its Bilt listing is unverified
   assert.equal(
-    stackableVenues.some((v) => Boolean(v.inKind?.available) && !v.blackbird?.available && !v.resyRewards?.available && !(v.seated?.available && v.bilt?.available)),
+    isVenueStackable(
+      {
+        ...baseVenue,
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+        blackbird: { available: true, flyEarn: 100 },
+        bilt: unverifiedBilt,
+      },
+      { now: freshNow, includeUnverifiedBilt: false }
+    ),
+    true
+  );
+
+  // Catalog check for both settings
+  const stackableVerifiedOnly = VENUES.filter((v) => isVenueStackable(v, { now: freshNow, includeUnverifiedBilt: false }));
+  const stackableWithUnverified = VENUES.filter((v) => isVenueStackable(v, { now: freshNow, includeUnverifiedBilt: true }));
+  assert.ok(stackableVerifiedOnly.length > 0);
+  assert.ok(stackableWithUnverified.length >= 430);
+  assert.ok(stackableVerifiedOnly.length < stackableWithUnverified.length);
+  assert.equal(
+    stackableVerifiedOnly.some((v) => !v.blackbird?.available && !(v.bilt?.available && v.bilt?.verified === true)),
+    false
+  );
+  assert.equal(
+    stackableWithUnverified.some((v) => Boolean(v.inKind?.available) && !v.blackbird?.available && !v.resyRewards?.available && !(v.seated?.available && v.bilt?.available)),
     false
   );
   assert.match(getSelectedProgramConflict(['inKind', 'Bilt']) ?? '', /inKind forfeits Bilt/);
