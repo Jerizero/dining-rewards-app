@@ -1,8 +1,10 @@
 import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
 import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
   DEFAULT_TIP_PERCENT,
   REFERENCE_CHECK_DOLLARS,
+  clampInKindDiscount,
   clampMultiplier,
   clampTipPercent,
   clampValuation,
@@ -17,6 +19,7 @@ export const VIEW_MODE_KEY = 'dining_arbitrage_view_mode_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
+export const INKIND_DISCOUNT_KEY = 'dining_arbitrage_inkind_discount_v1';
 export const TIP_PERCENT_KEY = 'dining_arbitrage_tip_percent_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
@@ -190,6 +193,32 @@ export function savePointValuations(valuations: PointValuations): void {
     localStorage.setItem(VALUATIONS_KEY, JSON.stringify(valuations));
   } catch (e) {
     console.error('Failed to save point valuations to localStorage', e);
+  }
+}
+
+export function loadInKindCreditDiscount(): number {
+  try {
+    const raw = localStorage.getItem(INKIND_DISCOUNT_KEY);
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'number') {
+        return clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load inKind credit discount from localStorage', e);
+  }
+  return DEFAULT_INKIND_CREDIT_DISCOUNT_PCT;
+}
+
+export function saveInKindCreditDiscount(discountPct: number): void {
+  try {
+    localStorage.setItem(
+      INKIND_DISCOUNT_KEY,
+      JSON.stringify(clampInKindDiscount(discountPct, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT))
+    );
+  } catch (e) {
+    console.error('Failed to save inKind credit discount to localStorage', e);
   }
 }
 
@@ -634,6 +663,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(CARDS_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
