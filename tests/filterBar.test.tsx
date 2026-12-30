@@ -498,4 +498,35 @@ describe('FilterBar multi-select popovers and removable active chips', () => {
       await unmount();
     }
   });
+
+  it('positions each option label relatively so sr-only checkboxes stay inside their own row', async () => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
+
+    try {
+      const cuisinesBtn = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')[1];
+      assert.ok(cuisinesBtn, 'Cuisines trigger renders');
+
+      await act(async () => {
+        cuisinesBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const dialog = container.querySelector('[role="dialog"][aria-label="Filter cuisines"]');
+      assert.ok(dialog, 'Cuisines popover renders');
+
+      const labels = Array.from(dialog.querySelectorAll('label'));
+      assert.equal(labels.length, 18, 'all 18 cuisine option labels render');
+      for (const label of labels) {
+        assert.ok(
+          label.classList.contains('relative'),
+          `option label "${label.textContent?.trim()}" has relative class for sr-only checkbox positioning`
+        );
+        const checkbox = label.querySelector<HTMLInputElement>('input[type="checkbox"]');
+        assert.ok(checkbox?.classList.contains('sr-only'), 'option label wraps an sr-only checkbox');
+      }
+    } finally {
+      await unmount();
+    }
+  });
 });

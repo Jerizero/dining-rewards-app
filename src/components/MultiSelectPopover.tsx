@@ -162,7 +162,7 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
                 return (
                   <label
                     key={option}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-slate-800/60 cursor-pointer"
+                    className="relative flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-slate-800/60 cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <input
