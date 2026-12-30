@@ -7,7 +7,6 @@ import {
   createVenueSearchIndex,
   getVenueSearchRelevanceTier,
   matchesSearchTokens,
-  matchesVenueSearch,
   normalizeSearchQuery,
   normalizeSearchText,
   SEARCH_RELEVANCE_TIER,
@@ -44,7 +43,7 @@ test('normalizeSearchQuery trims outer spaces, collapses repeated whitespace, an
   assert.equal(normalizeSearchQuery(' \t\n '), '');
 });
 
-test('matchesVenueSearch matches across all five venue fields with whitespace and case normalization', () => {
+test('matchesSearchTokens matches across all five venue fields with whitespace and case normalization', () => {
   const precomputed = buildVenueSearchText(sampleVenue);
 
   for (const query of [
@@ -55,19 +54,25 @@ test('matchesVenueSearch matches across all five venue fields with whitespace an
     '  handmade   pasta ',
     '  TUSCAN  TRATTORIA ',
   ]) {
-    assert.equal(matchesVenueSearch(sampleVenue, query), true, `Expected match for ${JSON.stringify(query)}`);
+    const tokens = tokenizeSearchQuery(query);
     assert.equal(
-      matchesVenueSearch(sampleVenue, query, precomputed),
+      matchesSearchTokens(buildVenueSearchText(sampleVenue), tokens),
+      true,
+      `Expected match for ${JSON.stringify(query)}`
+    );
+    assert.equal(
+      matchesSearchTokens(precomputed, tokens),
       true,
       `Expected precomputed match for ${JSON.stringify(query)}`
     );
   }
 
-  assert.equal(matchesVenueSearch(sampleVenue, 'ramen'), false);
-  assert.equal(matchesVenueSearch(sampleVenue, 'ramen', precomputed), false);
+  const ramenTokens = tokenizeSearchQuery('ramen');
+  assert.equal(matchesSearchTokens(buildVenueSearchText(sampleVenue), ramenTokens), false);
+  assert.equal(matchesSearchTokens(precomputed, ramenTokens), false);
 });
 
-test('matchesVenueSearch handles whitespace-only queries, undefined tags, empty descriptions, and field boundaries', () => {
+test('buildVenueSearchText and matchesSearchTokens handle whitespace-only queries, undefined tags, empty descriptions, and field boundaries', () => {
   const sparseVenue: SearchableVenue = {
     name: 'Balthazar',
     cuisine: 'French',
@@ -75,23 +80,29 @@ test('matchesVenueSearch handles whitespace-only queries, undefined tags, empty 
     tags: undefined,
     description: '',
   };
+  const sparseText = buildVenueSearchText(sparseVenue);
 
-  assert.equal(matchesVenueSearch(sparseVenue, ''), true);
-  assert.equal(matchesVenueSearch(sparseVenue, '   \t\n  '), true);
-  assert.equal(matchesVenueSearch(sparseVenue, '  balthazar  '), true);
-  assert.equal(matchesVenueSearch(sparseVenue, ' soho '), true);
-  assert.equal(matchesVenueSearch(sparseVenue, 'french '), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('   \t\n  ')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('  balthazar  ')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery(' soho ')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('french ')), true);
 
-  // NUL field delimiter prevents false matches spanning adjacent fields
-  assert.equal(matchesVenueSearch(sparseVenue, 'balthazar french'), false);
+  // NUL field delimiter prevents false single-token matches spanning adjacent fields
+  assert.equal(sparseText.includes('balthazar french'), false);
+  assert.equal(matchesSearchTokens(sparseText, ['balthazar french']), false);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('balthazarfrench')), false);
+  // Multi-token queries match across separate fields, while rejecting missing tokens
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('balthazar french')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('balthazar sushi')), false);
 });
 
-test('matchesVenueSearch preserves real catalog match counts under leading, trailing, and repeated spaces', () => {
+test('tokenizeSearchQuery and matchesSearchTokens preserve real catalog match counts under leading, trailing, and repeated spaces', () => {
   const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
   const countMatches = (q: string) => {
-    const normalized = normalizeSearchQuery(q);
-    if (!normalized) return VENUES.length;
-    return VENUES.filter((v) => matchesVenueSearch(v, normalized, index.get(v.id))).length;
+    const tokens = tokenizeSearchQuery(q);
+    if (tokens.length === 0) return VENUES.length;
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens)).length;
   };
 
   // Whitespace-only returns all venues
@@ -115,7 +126,7 @@ test('matchesVenueSearch preserves real catalog match counts under leading, trai
   }
 });
 
-test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dashes, and punctuation-only queries', () => {
+test('normalizeSearchQuery and matchesSearchTokens fold apostrophe variants, dashes, and punctuation-only queries', () => {
   // Apostrophe variants fold to ASCII '
   assert.equal(normalizeSearchQuery("Xi\u2019an Famous Foods"), "xi'an famous foods");
   assert.equal(normalizeSearchQuery("Xi\u2018an Famous Foods"), "xi'an famous foods");
@@ -167,9 +178,14 @@ test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dash
     'hand\u2013pulled noodles',
     'hand pulled noodles',
   ]) {
-    assert.equal(matchesVenueSearch(xianVenue, query), true, `Expected match for ${JSON.stringify(query)}`);
+    const tokens = tokenizeSearchQuery(query);
     assert.equal(
-      matchesVenueSearch(xianVenue, query, precomputed),
+      matchesSearchTokens(buildVenueSearchText(xianVenue), tokens),
+      true,
+      `Expected match for ${JSON.stringify(query)}`
+    );
+    assert.equal(
+      matchesSearchTokens(precomputed, tokens),
       true,
       `Expected precomputed match for ${JSON.stringify(query)}`
     );
@@ -177,9 +193,15 @@ test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dash
 
   // Punctuation-only queries match all venues instead of zero
   for (const punctQuery of ["'", '\u2019', '-', '\u2013', " ' \u2013 - "]) {
-    assert.equal(matchesVenueSearch(xianVenue, punctQuery), true, `Expected ${JSON.stringify(punctQuery)} to match`);
+    const punctTokens = tokenizeSearchQuery(punctQuery);
+    assert.deepEqual(punctTokens, [], `Expected ${JSON.stringify(punctQuery)} to tokenize to []`);
     assert.equal(
-      matchesVenueSearch(xianVenue, punctQuery, precomputed),
+      matchesSearchTokens(buildVenueSearchText(xianVenue), punctTokens),
+      true,
+      `Expected ${JSON.stringify(punctQuery)} to match`
+    );
+    assert.equal(
+      matchesSearchTokens(precomputed, punctTokens),
       true,
       `Expected precomputed ${JSON.stringify(punctQuery)} to match`
     );
@@ -187,9 +209,9 @@ test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dash
 
   // Direct caller passing normalized text without buildVenueSearchText still matches omitted apostrophes
   const directHaystack = normalizeSearchQuery("Joe\u2019s Pizza");
-  assert.equal(matchesVenueSearch(xianVenue, 'Joes Pizza', directHaystack), true);
-  assert.equal(matchesVenueSearch(xianVenue, "Joe's Pizza", directHaystack), true);
-  assert.equal(matchesVenueSearch(xianVenue, "Joe\u2019s Pizza", directHaystack), true);
+  assert.equal(matchesSearchTokens(directHaystack, tokenizeSearchQuery('Joes Pizza')), true);
+  assert.equal(matchesSearchTokens(directHaystack, tokenizeSearchQuery("Joe's Pizza")), true);
+  assert.equal(matchesSearchTokens(directHaystack, tokenizeSearchQuery("Joe\u2019s Pizza")), true);
 
   // Relevance tiers remain consistent across straight, curly, and omitted apostrophes and dashes
   for (const query of ["Xi'an Famous Foods", "Xi\u2019an Famous Foods", 'Xian Famous Foods']) {
@@ -227,10 +249,12 @@ test('normalizeSearchQuery and matchesVenueSearch fold apostrophe variants, dash
   }
 });
 
-test('matchesVenueSearch achieves catalog parity across apostrophe and dash variants', () => {
+test('matchesSearchTokens achieves catalog parity across apostrophe and dash variants', () => {
   const index = new Map(VENUES.map((v) => [v.id, buildVenueSearchText(v)]));
-  const searchIds = (query: string) =>
-    VENUES.filter((v) => matchesVenueSearch(v, query, index.get(v.id))).map((v) => v.id);
+  const searchIds = (query: string) => {
+    const tokens = tokenizeSearchQuery(query);
+    return VENUES.filter((v) => matchesSearchTokens(index.get(v.id) ?? '', tokens)).map((v) => v.id);
+  };
 
   // Punctuation-only queries return the full catalog
   for (const punctQuery of ["'", '\u2019', '-', '\u2013']) {
@@ -544,7 +568,7 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
   const searchText = buildVenueSearchText(boilerplateVenue);
   assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('offering signature')), false);
   assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('rated 4.6')), false);
-  assert.equal(matchesVenueSearch(boilerplateVenue, 'offering signature', searchText), false);
+  assert.equal(searchText.includes(normalizeSearchQuery('offering signature')), false);
   assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('pasta place')), true);
   assert.equal(matchesSearchTokens(searchText, tokenizeSearchQuery('10012')), true);
 
