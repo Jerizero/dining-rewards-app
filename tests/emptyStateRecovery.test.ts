@@ -461,7 +461,7 @@ describe('computeEmptyStateRecovery', () => {
     );
 
     // Empty-state recovery when filtering by Bilt in West Village:
-    // Default mode: relaxing platform ("All programs") finds the 2 West Village unverified venues; relaxing neighborhood ("All areas") finds only the 1 verified SoHo venue.
+    // Default mode: offers "Include unverified Bilt" (2 spots), "All programs" (2 spots), and "All areas" (1 verified SoHo spot).
     const venues = [verifiedBilt, unverifiedBilt, missingVerifiedBilt];
     const defaultRecovery = computeEmptyStateRecovery(
       venues,
@@ -476,7 +476,9 @@ describe('computeEmptyStateRecovery', () => {
       },
       WEDNESDAY_1PM_NYC
     );
+    assert.match(defaultRecovery.diagnostic, /on verified Bilt Dining/);
     assert.deepEqual(defaultRecovery.actions, [
+      { kind: 'unverifiedBilt', label: 'Include unverified Bilt (2 spots)', count: 2 },
       { kind: 'platform', label: 'All programs (2 spots)', count: 2 },
       { kind: 'neighborhood', label: 'All areas (1 spot)', count: 1 },
     ]);
