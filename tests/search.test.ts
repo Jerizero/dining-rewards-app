@@ -88,8 +88,13 @@ test('buildVenueSearchText and matchesSearchTokens handle whitespace-only querie
   assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery(' soho ')), true);
   assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('french ')), true);
 
-  // NUL field delimiter prevents false substring matches spanning adjacent fields
+  // NUL field delimiter prevents false single-token matches spanning adjacent fields
   assert.equal(sparseText.includes('balthazar french'), false);
+  assert.equal(matchesSearchTokens(sparseText, ['balthazar french']), false);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('balthazarfrench')), false);
+  // Multi-token queries match across separate fields, while rejecting missing tokens
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('balthazar french')), true);
+  assert.equal(matchesSearchTokens(sparseText, tokenizeSearchQuery('balthazar sushi')), false);
 });
 
 test('tokenizeSearchQuery and matchesSearchTokens preserve real catalog match counts under leading, trailing, and repeated spaces', () => {
