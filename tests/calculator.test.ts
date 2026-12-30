@@ -2377,8 +2377,8 @@ test('Rent Day with Bilt Mastercard boosts Blackbird-only and Blackbird+Bilt ove
 
   assert.equal(crownNormal.primaryPlatform, 'Bilt');
   assert.equal(crownRentDay.primaryPlatform, 'Bilt');
-  assert.equal(crownNormal.rawPercentValue, 24.7);
-  assert.equal(crownRentDay.rawPercentValue, 27.5);
+  assert.equal(crownNormal.rawPercentValue, 25.1);
+  assert.equal(crownRentDay.rawPercentValue, 27.9);
   assert.ok(crownRentDay.rawPercentValue > crownNormal.rawPercentValue);
   assert.ok(crownNormal.rawPercentValue > cervosNormal.rawPercentValue);
   assert.ok(cervosNormal.rawPercentValue > abraNormal.rawPercentValue);
@@ -3080,7 +3080,7 @@ test('tiered search ranking puts exact names first, indexes venue.address, and s
 test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Burke Tavern, and Le Pavillon', () => {
   const byId = new Map(SAMPLE.venues.map((v) => [v.id, v]));
 
-  // Amali: Seated 20% F&B (15.5%) + Amex Gold 8% + Blackbird 1.6% (200 $FLY) = 25.1% beats inKind 17.3%
+  // Amali: Seated 20% F&B (15.5%) + Amex Gold 8% + Blackbird 1.6% (200 $FLY) = 25.1% beats inKind 18.9%
   const amali = byId.get('amali');
   assert.ok(amali, 'Expected Amali in catalog');
   const amaliRanked = calculateRankedStacks(amali, USER_CARDS, false);
@@ -3091,10 +3091,17 @@ test('Blackbird check-in stacks onto Seated and Resy Rewards for Amali, David Bu
   assert.match(amaliBest.directive, /tap Blackbird puck at arrival/i);
   assert.ok(amaliBest.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
 
+  const amaliSeated = amaliRanked.find((r) => r.primaryPlatform === 'Seated');
+  assert.ok(amaliSeated);
+  assert.equal(amaliSeated.rawPercentValue, 25.1);
+  assert.equal(amaliSeated.effectiveValue, '~25.1% back');
+  assert.match(amaliSeated.directive, /tap Blackbird puck at arrival/i);
+  assert.ok(amaliSeated.details.some((d) => d.includes('+200 $FLY') && d.includes('1.6%')));
+
   const amaliInKind = amaliRanked.find((r) => r.primaryPlatform === 'inKind');
   assert.ok(amaliInKind);
-  assert.equal(amaliInKind.rawPercentValue, 17.3);
-  assert.doesNotMatch(amaliInKind.directive, /Blackbird/i);
+  assert.equal(amaliInKind.rawPercentValue, 18.9);
+  assert.match(amaliInKind.directive, /tap Blackbird puck at arrival/i);
 
   const amaliBlackbirdScoped = selectScopedStack(amaliRanked, 'Blackbird');
   assert.equal(amaliBlackbirdScoped.stack.primaryPlatform, 'Blackbird');
@@ -3228,13 +3235,13 @@ test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues,
   const hutong = VENUES.find((v) => /^hutong\b/i.test(v.name));
   assert.ok(crownShy && lArtusi && hutong, 'Expected Crown Shy, L\'Artusi, and Hutong New York in catalog');
 
-  // Crown Shy: 8x Bilt (14%) + Amex Gold (8%) + 350 $FLY (2.7% normalized) = 24.7% normal; Rent Day 14x Bilt (14% + 10.8%) + 2.7% = 27.5%
+  // Crown Shy: 8x Bilt (14.4%) + Amex Gold (8%) + 350 $FLY (2.7% normalized) = 25.1% normal; Rent Day 14x Bilt (14.4% + 10.8%) + 2.7% = 27.9%
   const crownNormalRanked = calculateRankedStacks(crownShy, USER_CARDS, false);
   const crownRentDayRanked = calculateRankedStacks(crownShy, USER_CARDS, true);
   assert.equal(crownNormalRanked[0].primaryPlatform, 'Bilt');
-  assert.equal(crownNormalRanked[0].rawPercentValue, 24.7);
+  assert.equal(crownNormalRanked[0].rawPercentValue, 25.1);
   assert.equal(crownNormalRanked[1].primaryPlatform, 'Blackbird');
-  assert.equal(crownNormalRanked[1].rawPercentValue, 24.7);
+  assert.equal(crownNormalRanked[1].rawPercentValue, 25.1);
   assert.match(crownNormalRanked[0].directive, /; tap Blackbird puck at arrival$/);
   assert.ok(crownNormalRanked[0].details.some((d) => d.includes('+350 $FLY') && d.includes('2.7%')));
   assert.equal(selectScopedStack(crownNormalRanked, 'Bilt').higherOverallStack, undefined);
@@ -3242,12 +3249,12 @@ test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues,
 
   const crownRentDayBest = calculateBestStack(crownShy, USER_CARDS, true);
   assert.equal(crownRentDayBest.primaryPlatform, 'Bilt');
-  assert.equal(crownRentDayBest.rawPercentValue, 27.5);
+  assert.equal(crownRentDayBest.rawPercentValue, 27.9);
   assert.equal(crownRentDayBest.headline, 'Rent Day Peak: 14x Bilt Points');
-  assert.equal(crownRentDayBest.effectiveValue, '14x (~27.5%)');
+  assert.equal(crownRentDayBest.effectiveValue, '14x (~27.9%)');
   assert.match(crownRentDayBest.directive, /; tap Blackbird puck at arrival$/);
   assert.ok(crownRentDayBest.details.some((d) => d.includes('+350 $FLY') && d.includes('2.7%')));
-  assert.equal(crownRentDayRanked.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 27.5);
+  assert.equal(crownRentDayRanked.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 27.9);
 
   // L'Artusi: 5x Bilt (9%) + Amex Gold (8%) + 200 $FLY (1.6% normalized) = 18.6% normal; Rent Day 11x Bilt (9% + 10.8%) + 1.6% = 21.4%
   const lArtusiNormal = calculateRankedStacks(lArtusi, USER_CARDS, false);
@@ -3264,13 +3271,13 @@ test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues,
   assert.equal(lArtusiRentDay[1].primaryPlatform, 'Blackbird');
   assert.equal(lArtusiRentDay[1].rawPercentValue, 21.4);
 
-  // Hutong New York: Bilt and Blackbird both report 20.6% normal and 23.4% Rent Day
+  // Hutong New York: 6x Bilt (10.8%) + Amex Gold (8%) + 200 $FLY (1.6%) = 20.4% normal; Rent Day 10.8% + 10.8% + 1.6% = 23.2%
   const hutongNormal = calculateRankedStacks(hutong, USER_CARDS, false);
   const hutongRentDay = calculateRankedStacks(hutong, USER_CARDS, true);
-  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 20.6);
-  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 20.6);
-  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 23.4);
-  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 23.4);
+  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 20.4);
+  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 20.4);
+  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 23.2);
+  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 23.2);
 
   // Catalog-wide invariant: every overlapping Bilt + Blackbird venue has identical Bilt and Blackbird totals
   let overlapCount = 0;
@@ -3492,7 +3499,7 @@ test('calculateRankedStacks populates itemized breakdown layers for all 6 platfo
 
   assert.equal(formatStackEquation(byPlatform.get('Seated')!), '11.6% Seated + 8% Amex Gold + 9% Bilt + 1.6% Blackbird = ~30.2%');
   assert.deepEqual(layersOf('Seated'), [['Seated', 'program', 11.6], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 1.6]]);
-  assert.deepEqual(layersOf('inKind'), [['inKind', 'program', 15.5], ['Amex Gold', 'card', 1.8]]);
+  assert.deepEqual(layersOf('inKind'), [['inKind', 'program', 15.5], ['Amex Gold', 'card', 1.8], ['Blackbird', 'bonus', 1.6]]);
   assert.deepEqual(layersOf('Resy Rewards'), [['Resy Rewards', 'program', 6.2], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9], ['Blackbird', 'bonus', 1.6]]);
   assert.deepEqual(layersOf('Blackbird'), [['Blackbird', 'program', 1.6], ['Amex Gold', 'card', 8], ['Bilt', 'bonus', 9]]);
   assert.deepEqual(layersOf('Bilt'), [['Bilt Dining', 'program', 9], ['Amex Gold', 'card', 8], ['Blackbird', 'bonus', 1.6]]);
@@ -3543,14 +3550,15 @@ test('calculateRankedStacks breaks exact ties in favor of card-linked stacks, tr
     assert.equal(ranked[0].runnerUpPlatform, expectedRunners[name]);
   }
 
-  // Amali stacks Blackbird (+1.6%) onto Seated (15.5%) + Amex Gold (8%) = 25.1%, beating inKind (17.3%) by +7.8pp
+  // Amali stacks Blackbird (+1.6%) onto Seated (15.5%) + Amex Gold (8%) = 25.1%, beating inKind (15.5% + 1.8% + 1.6% = 18.9%) by +6.2pp
   const amaliRanked = calculateRankedStacks(byName.get('Amali')!, USER_CARDS, false);
   assert.equal(amaliRanked[0].primaryPlatform, 'Seated');
   assert.equal(amaliRanked[0].rawPercentValue, 25.1);
-  assert.equal(amaliRanked[0].marginVsNextPct, 7.8);
+  assert.equal(amaliRanked[0].marginVsNextPct, 6.2);
   assert.equal(amaliRanked[0].runnerUpPlatform, 'inKind');
   assert.equal(amaliRanked[0].isExactTie, false);
-  assert.equal(amaliRanked[1].marginVsNextPct, -7.8);
+  assert.equal(amaliRanked[1].primaryPlatform, 'inKind');
+  assert.equal(amaliRanked[1].marginVsNextPct, -6.2);
 
   const cashValuations = { 'Amex MR': 1.0, 'Chase UR': 1.0, 'Bilt Points': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 };
   const ellaDefault = calculateRankedStacks(byName.get('Ella Funt')!, USER_CARDS, false, undefined, { includeUnverifiedBilt: true });
@@ -4144,11 +4152,11 @@ test('calculateRankedStacks breaks exact platform ties deterministically in favo
     ]
   );
 
-  // inKind (13% F&B + 8% card on tax+tip = 11.9%) vs Blackbird (500 $FLY = 3.9% normalized, + 8% = 11.9%) -> Blackbird wins
+  // inKind (8% F&B + 8% card on tax+tip + 3.9% Blackbird = 11.9%) vs Blackbird (500 $FLY = 3.9% normalized, + 8% = 11.9%) -> Blackbird wins
   const inKindVsBlackbird = calculateRankedStacks(
     {
       ...baseVenue,
-      inKind: { available: true, bonusPercentage: 13 },
+      inKind: { available: true, bonusPercentage: 8 },
       blackbird: { available: true, flyEarn: 500 },
     },
     wallet,
@@ -4294,6 +4302,104 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   }
 });
 
+test('Blackbird check-in stacks onto inKind for Employees Only, Superiority Burger, David Burke Tavern, and Sotto La Luna', () => {
+  const byId = new Map(VENUES.map((v) => [v.id, v]));
+
+  // Employees Only: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 1.9% (250 $FLY) = 19.2%
+  const employeesOnly = byId.get('employees-only');
+  assert.ok(employeesOnly, 'Expected Employees Only in catalog');
+  const eoBest = calculateBestStack(employeesOnly, USER_CARDS, false);
+  assert.equal(eoBest.primaryPlatform, 'inKind');
+  assert.equal(eoBest.rawPercentValue, 19.2);
+  assert.equal(eoBest.effectiveValue, '~19.2% back');
+  assert.match(eoBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(eoBest.details.some((d) => d.includes('+250 $FLY') && d.includes('~+1.9%')));
+
+  // Superiority Burger: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 1.2% (150 $FLY) = 18.5%
+  const superiorityBurger = byId.get('superiority-burger');
+  assert.ok(superiorityBurger, 'Expected Superiority Burger in catalog');
+  const sbBest = calculateBestStack(superiorityBurger, USER_CARDS, false);
+  assert.equal(sbBest.primaryPlatform, 'inKind');
+  assert.equal(sbBest.rawPercentValue, 18.5);
+  assert.equal(sbBest.effectiveValue, '~18.5% back');
+  assert.match(sbBest.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(sbBest.details.some((d) => d.includes('+150 $FLY') && d.includes('~+1.2%')));
+
+  // David Burke Tavern: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 1.6% (200 $FLY) = 18.9%
+  const davidBurke = byId.get('david-burke-tavern');
+  assert.ok(davidBurke, 'Expected David Burke Tavern in catalog');
+  const dbtRanked = calculateRankedStacks(davidBurke, USER_CARDS, false);
+  const dbtInKind = dbtRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(dbtInKind, 'Expected inKind candidate for David Burke Tavern');
+  assert.equal(dbtInKind.rawPercentValue, 18.9);
+  assert.equal(dbtInKind.effectiveValue, '~18.9% back');
+  assert.match(dbtInKind.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(dbtInKind.details.some((d) => d.includes('+200 $FLY') && d.includes('~+1.6%')));
+
+  // Sotto La Luna: inKind 20% F&B (15.5%) + Amex Gold on tax+tip (1.8%) + Blackbird 1.6% (200 $FLY) = 18.9%
+  const sottoLaLuna = byId.get('sotto-la-luna');
+  assert.ok(sottoLaLuna, 'Expected Sotto La Luna in catalog');
+  const sllRanked = calculateRankedStacks(sottoLaLuna, USER_CARDS, false);
+  const sllInKind = sllRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(sllInKind, 'Expected inKind candidate for Sotto La Luna');
+  assert.equal(sllInKind.rawPercentValue, 18.9);
+  assert.equal(sllInKind.effectiveValue, '~18.9% back');
+  assert.match(sllInKind.directive, /; tap Blackbird puck at arrival$/);
+  assert.ok(sllInKind.details.some((d) => d.includes('+200 $FLY') && d.includes('~+1.6%')));
+
+  // Empty wallet: inKind 20% F&B (15.5%) + Blackbird 1.6% (200 $FLY) = 17.1% with no leaked card names
+  const emptyWallet: CardProfile[] = [];
+  const leakedCard = /Amex|American Express|Bilt Card|Bilt Mastercard|Chase|Sapphire|Robinhood/i;
+  const emptyBest = calculateBestStack(sottoLaLuna, emptyWallet, false);
+  assert.equal(emptyBest.primaryPlatform, 'inKind');
+  assert.equal(emptyBest.rawPercentValue, 17.1);
+  assert.equal(emptyBest.effectiveValue, '~17.1% back');
+  assert.equal(emptyBest.directive, 'Pay in-app with inKind credit (20% F&B bonus); tap Blackbird puck at arrival');
+  assert.ok(emptyBest.details.some((d) => d.includes('+200 $FLY') && d.includes('~+1.6%')));
+  assert.doesNotMatch([emptyBest.recommendedCard, emptyBest.directive, ...emptyBest.details].join(' '), leakedCard);
+});
+
+test('inKind omits Blackbird when absent, unavailable, zero-earn, or hidden by staleness', () => {
+  const inKindOnlyVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const inKindOnly = calculateBestStack(inKindOnlyVenue, USER_CARDS, false);
+  assert.equal(inKindOnly.primaryPlatform, 'inKind');
+  assert.equal(inKindOnly.rawPercentValue, 17.3);
+  assert.doesNotMatch(inKindOnly.directive, /Blackbird/i);
+  assert.equal(inKindOnly.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+
+  const unavailableBb: Venue = {
+    ...inKindOnlyVenue,
+    blackbird: { available: false, flyEarn: 200 },
+  };
+  const unavailableRes = calculateBestStack(unavailableBb, USER_CARDS, false);
+  assert.equal(unavailableRes.rawPercentValue, 17.3);
+  assert.doesNotMatch(unavailableRes.directive, /Blackbird/i);
+
+  const zeroFlyBb: Venue = {
+    ...inKindOnlyVenue,
+    blackbird: { available: true, flyEarn: 0 },
+  };
+  const zeroFlyRes = calculateBestStack(zeroFlyBb, USER_CARDS, false);
+  assert.equal(zeroFlyRes.rawPercentValue, 17.3);
+  assert.doesNotMatch(zeroFlyRes.directive, /Blackbird/i);
+
+  const now = new Date('2026-12-06T12:00:00Z');
+  const staleBb: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-01' },
+    blackbird: { available: true, flyEarn: 200, verifiedAt: '2026-10-01' }, // >45 days -> hidden
+  };
+  const staleRanked = calculateRankedStacks(staleBb, USER_CARDS, false, { asOf: '2026-12-06', now });
+  const staleInKind = staleRanked.find((r) => r.primaryPlatform === 'inKind');
+  assert.ok(staleInKind);
+  assert.equal(staleInKind.rawPercentValue, 17.3);
+  assert.doesNotMatch(staleInKind.directive, /Blackbird/i);
+  assert.equal(staleInKind.details.some((d) => /Blackbird|\$FLY/i.test(d)), false);
+});
+
 test('createVenueSearchIndex defers indexing until lookup and matches eager catalog search results', () => {
   const index = createVenueSearchIndex();
   assert.equal(index.size(), 0);
@@ -4428,16 +4534,21 @@ test('Bilt and Resy Rewards preserve one-decimal precision across 3x/6x/8x multi
   assert.equal(resyFractional.rawPercentValue, 16.4);
   assert.equal(resyFractional.effectiveValue, '7x MR (~16.4%)');
 
-  // 5. Blackbird + Bilt (8% Amex + 1.6% Blackbird + 5.4% Bilt = 15%)
+  // 5. Blackbird + Bilt (8% Amex + 1.6% Blackbird + 5.4% Bilt = 15%; Bilt wins tie-break, both report 15%)
   const bbBiltVenue: Venue = {
     ...baseVenue,
     blackbird: { available: true, flyEarn: 200 },
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
-  const bbBilt = calculateBestStack(bbBiltVenue, USER_CARDS, false);
-  assert.equal(bbBilt.primaryPlatform, 'Blackbird');
+  const bbBiltRanked = calculateRankedStacks(bbBiltVenue, USER_CARDS, false);
+  const bbBilt = bbBiltRanked[0];
+  assert.equal(bbBilt.primaryPlatform, 'Bilt');
   assert.equal(bbBilt.rawPercentValue, 15);
-  assert.equal(bbBilt.effectiveValue, '200 $FLY (~15%)');
+  assert.equal(bbBilt.effectiveValue, '~15% back');
+  const bbBiltBlackbird = bbBiltRanked.find((r) => r.primaryPlatform === 'Blackbird');
+  assert.ok(bbBiltBlackbird);
+  assert.equal(bbBiltBlackbird.rawPercentValue, 15);
+  assert.equal(bbBiltBlackbird.effectiveValue, '200 $FLY (~15%)');
 
   // 6. Disabled-card and platform-disabled fallback branches
   const disabledCardResyBilt = calculateBestStack(resyBiltVenue, noAmexNoBilt, false);
@@ -4473,7 +4584,8 @@ test('Bilt and Resy Rewards preserve one-decimal precision across 3x/6x/8x multi
       assert.ok(match, `Unexpected Bilt effectiveValue format for ${venue.id}: ${biltStack.effectiveValue}`);
       const pts = Number(match[1]);
       const displayedPct = Number(match[2]);
-      const expectedPct = Math.round(pts * 1.8 * 10) / 10;
+      const blackbirdLayerPct = biltStack.breakdown.find((l) => l.label === 'Blackbird')?.percentValue ?? 0;
+      const expectedPct = Math.round((pts * 1.8 + blackbirdLayerPct) * 10) / 10;
       assert.equal(
         displayedPct,
         expectedPct,

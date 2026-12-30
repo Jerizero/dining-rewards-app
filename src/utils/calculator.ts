@@ -832,10 +832,15 @@ export function calculateRankedStacks(
   // 1. inKind
   if (inKindActive && venue.inKind) {
     const bonus = venue.inKind.bonusPercentage;
-    const rawVal = roundPercent(bonus * fbShare + bestDiningCardPct * taxAndTipShare);
+    const stackBlackbird = blackbirdFlyPct > 0;
+    const rawVal = roundPercent(
+      bonus * fbShare + bestDiningCardPct * taxAndTipShare + (stackBlackbird ? blackbirdFlyPct : 0)
+    );
     const inKindProgramPct = roundPercent(bonus * fbShare);
     const hasCardTaxAndTipEarn = Boolean(bestCard) && taxAndTipShare > 0;
-    const inKindCardPct = hasCardTaxAndTipEarn ? roundPercent(rawVal - inKindProgramPct) : 0;
+    const inKindCardPct = hasCardTaxAndTipEarn
+      ? roundPercent(rawVal - inKindProgramPct - (stackBlackbird ? blackbirdFlyPct : 0))
+      : 0;
     const showCardLayer = hasCardTaxAndTipEarn && inKindCardPct > 0;
     const cardLegLabel =
       taxRate > 0 && tipPercent > 0
@@ -843,6 +848,7 @@ export function calculateRankedStacks(
         : taxRate > 0
           ? 'tax'
           : `${formatPercent(tipPercent)}% tip`;
+    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
     const inKindCardLayer: StackBreakdownLayer | null =
       bestCard && showCardLayer
         ? {
@@ -859,6 +865,7 @@ export function calculateRankedStacks(
     const breakdown: StackBreakdownLayer[] = [
       { label: 'inKind', formula: `${bonus}% pre-tax F&B bonus`, percentValue: inKindProgramPct, kind: 'program' },
       ...(inKindCardLayer ? [inKindCardLayer] : []),
+      ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     const details = [
       `Pay pre-tax food & beverage in the inKind app for ${bonus}% bonus credit (~${formatPercent(inKindProgramPct)}% effective on total bill)`,
@@ -870,12 +877,20 @@ export function calculateRankedStacks(
             ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
             : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
+    if (stackBlackbird) {
+      details.push(
+        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
+      );
+    }
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `inKind ${bonus}%` }];
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
     if (bestCardComponent && showCardLayer) stackComponents.push(bestCardComponent);
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${bestCard && showCardLayer ? ` + ${bestDiningCardShort} on ${cardLegLabel}` : ''})`,
+      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${bestCard && showCardLayer ? ` + ${bestDiningCardShort} on ${cardLegLabel}` : ''})${blackbirdSuffix}`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
