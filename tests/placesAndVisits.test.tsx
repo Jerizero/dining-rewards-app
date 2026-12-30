@@ -15,6 +15,9 @@ import { mountElement, typeIntoInput, type MountedView } from './testDom';
 // A fixed evening: the real date would change results on Rent Day and once catalog terms age out.
 mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-29T23:00:00Z') });
 const today = mealDate(new Date());
+// The weekly refresh runs these tests on new data, so pick a restaurant by its programs, not its name.
+const spot = VENUES.find((v) => v.bilt?.verified && v.blackbird?.available && !v.seated && !v.inKind && !v.resyRewards)!;
+const biltRate = spot.bilt!.baseMultiplier;
 let view: MountedView | null = null;
 
 const all = <T extends Element = HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
@@ -56,6 +59,16 @@ beforeEach(async () => {
 after(async () => { await view?.unmount(); });
 
 describe('Your places and visits, start to finish', () => {
+  it('on day one, explains itself and saves the first place with one tap on a card', async () => {
+    await open();
+    assert.match(section()!.textContent!, /Save a spot below and it stays up here/);
+    const save = document.querySelector('main article')!.querySelector<HTMLElement>('button[aria-label^="Save "]')!;
+    await click(save);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(save.textContent, 'Saved');
+    assert.equal(all('[data-your-place]').length, 1);
+  });
+
   it('saves from a card, ranks by today\'s reward after a reload, and undoes a removal', async () => {
     await open();
     assert.match(section()!.textContent!, /Save a spot below/);
@@ -78,19 +91,19 @@ describe('Your places and visits, start to finish', () => {
   });
 
   it('logs a meal in one tap, corrects it in place, and does not log the same night twice', async () => {
-    localStorage.setItem(PLACES_KEY, JSON.stringify([{ id: 'l-artusi', name: "L'Artusi" }]));
+    localStorage.setItem(PLACES_KEY, JSON.stringify([{ id: spot.id, name: spot.name }]));
     await open();
-    await click(button("I went to L'Artusi", section()!));
+    await click(button(`I went to ${spot.name}`, section()!));
 
     // Saved before anything else is touched.
     let [visit] = loadVisits();
-    assert.deepEqual([visit.date, visit.venueId], [today, 'l-artusi']);
+    assert.deepEqual([visit.date, visit.venueId], [today, spot.id]);
     assert.deepEqual(visit.rewards.map((r) => r.program), ['Bilt', 'Blackbird']);
-    assert.match(dialog().textContent!, /Up to 5x Bilt points/);
+    assert.match(dialog().textContent!, new RegExp(`Up to ${biltRate}x Bilt points`));
 
     const bill = dialog().querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
     await act(async () => typeIntoInput(bill, '100'));
-    assert.match(dialog().textContent!, /Up to 500 Bilt points/);
+    assert.match(dialog().textContent!, new RegExp(`Up to ${(biltRate * 100).toLocaleString('en-US')} Bilt points`));
     await act(async () => typeIntoInput(bill, '10x'));
     assert.equal(bill.getAttribute('aria-invalid'), 'true');
     assert.equal(loadVisits()[0].bill, 100, 'an unreadable amount never replaces a good one');
@@ -104,7 +117,7 @@ describe('Your places and visits, start to finish', () => {
 
     await click(button('Done'));
     assert.equal(document.querySelector('[role="dialog"]'), null);
-    await click(button("I went to L'Artusi", section()!));
+    await click(button(`I went to ${spot.name}`, section()!));
     assert.equal(loadVisits().length, 1);
     await click(button('Delete visit'));
     assert.equal(loadVisits().length, 0);
@@ -122,7 +135,7 @@ describe('Your places and visits, start to finish', () => {
     const date = addDays(today, -10);
     seed(seedVisit({ date, rewards: [{ program: 'Bilt', basis: { kind: 'points', rate: 5, of: 'bill' }, expectedBy: addDays(date, 7), status: 'waiting' }] }));
     await open();
-    await click(button(new RegExp(`Bilt Dining points from ${VENUES[0].name} are late`)));
+    await click(button(/^Bilt Dining points from .+ are late/));
     assert.match(dialog().textContent!, /Needs a look/);
     assert.match(dialog().textContent!, /Not posted yet, expected by/);
 
@@ -131,7 +144,7 @@ describe('Your places and visits, start to finish', () => {
     let copied = '';
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { copied = t; } } });
     await click(button('Copy a note for Bilt support'));
-    assert.match(copied, new RegExp(`I ate at ${VENUES[0].name}`));
+    assert.ok(copied.includes(`I ate at ${VENUES[0].name}`));
 
     await click(button(/^It posted/));
     assert.equal(loadVisits()[0].rewards[0].status, 'posted');
@@ -159,15 +172,15 @@ describe('Your places and visits, start to finish', () => {
   it('steps aside while searching so the match is first', async () => {
     await open();
     const search = document.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
-    await act(async () => typeIntoInput(search, 'Le Pavillon'));
+    await act(async () => typeIntoInput(search, spot.name));
     assert.equal(section(), null);
     await act(async () => typeIntoInput(search, ''));
     assert.ok(section());
   });
 
   it('names a saved place that left the catalog and one that is hidden', async () => {
-    localStorage.setItem(PLACES_KEY, JSON.stringify([{ id: 'gone-for-good', name: 'Gone Bistro' }, { id: 'l-artusi', name: "L'Artusi" }]));
-    localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify(['l-artusi']));
+    localStorage.setItem(PLACES_KEY, JSON.stringify([{ id: 'gone-for-good', name: 'Gone Bistro' }, { id: spot.id, name: spot.name }]));
+    localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([spot.id]));
     seed(seedVisit({ venueId: 'gone-for-good', venueName: 'Gone Bistro' }));
     await open();
     assert.match(section()!.textContent!, /Gone Bistro isn't in the rewards list any more/);
