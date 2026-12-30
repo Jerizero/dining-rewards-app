@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -15,6 +15,7 @@ interface VenueDetailModalProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string | readonly string[];
@@ -30,6 +31,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -66,6 +68,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           asOf,
           now,
           valuations,
+          inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
         });
@@ -79,6 +82,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const { inKindConflictTargets } = baseAlerts;
 
   const cardLinkedActions = programActions.filter((a) => a.exclusivityGroup === 'card-linked');
+  const checkInActions = programActions.filter((a) => a.exclusivityGroup === 'check-in');
   const inAppExclusiveActions = programActions.filter((a) => a.exclusivityGroup === 'in-app-exclusive');
   const showGroupedActions =
     freshness !== 'hidden' &&
@@ -404,6 +408,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                     {inAppExclusiveActions.map(renderActionItem)}
                   </ul>
                 </div>
+                {checkInActions.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-emerald-400/90 uppercase tracking-wider mb-1.5">
+                      Check-in (stacks with any payment)
+                    </p>
+                    <ul className="space-y-1.5">
+                      {checkInActions.map(renderActionItem)}
+                    </ul>
+                  </div>
+                )}
               </div>
             ) : programActions.length > 0 ? (
               <ul className="space-y-1.5">

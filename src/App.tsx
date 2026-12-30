@@ -17,7 +17,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVenueStackable, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVenueStackable, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -34,6 +34,7 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
@@ -56,6 +57,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadInKindCreditDiscount,
+  saveInKindCreditDiscount,
   loadTipPercent,
   saveTipPercent,
   isWalletConfirmed,
@@ -202,6 +205,9 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
+    loadInKindCreditDiscount()
+  );
   const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
@@ -240,11 +246,14 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const hasMountedFilterEffectRef = useRef(false);
+  const pendingFilterScrollResetRef = useRef(false);
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
   useEffect(() => {
     if (!canUseRentDay && isRentDay) {
+      pendingFilterScrollResetRef.current = false;
       setIsRentDay(false);
     }
   }, [canUseRentDay, isRentDay]);
@@ -265,9 +274,28 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Reset pagination on filter change
+  // Reset pagination and scroll to top on user-driven filter changes
   useEffect(() => {
+    if (!hasMountedFilterEffectRef.current) {
+      hasMountedFilterEffectRef.current = true;
+      pendingFilterScrollResetRef.current = false;
+      return;
+    }
+
     setVisibleCount(40);
+
+    if (!pendingFilterScrollResetRef.current) {
+      return;
+    }
+    pendingFilterScrollResetRef.current = false;
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function' &&
+      window.scrollY > 0
+    ) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [
     searchQuery,
     selectedCuisine,
@@ -291,6 +319,7 @@ export const App: React.FC = () => {
 
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      pendingFilterScrollResetRef.current = false;
       const syncDate = new Date();
       const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
@@ -452,6 +481,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === INKIND_DISCOUNT_KEY) {
+        setInKindCreditDiscountPct(loadInKindCreditDiscount());
+      }
       if (e.key === null || e.key === TIP_PERCENT_KEY) {
         setTipPercent(loadTipPercent());
       }
@@ -464,9 +496,13 @@ export const App: React.FC = () => {
     field: K,
     setter: (value: PersistedViewState[K]) => void,
     value: PersistedViewState[K],
-    extraDelta?: Parameters<typeof saveViewState>[0]
+    extraDelta?: Parameters<typeof saveViewState>[0],
+    options?: { scrollToTop?: boolean }
   ) => {
     syncStaleViewStateBeforeWrite([field]);
+    if (options?.scrollToTop !== false) {
+      pendingFilterScrollResetRef.current = true;
+    }
     setter(value);
     persistViewDelta([field], {
       ...extraDelta,
@@ -492,6 +528,7 @@ export const App: React.FC = () => {
 
   const handleSelectedPlatformsChange = (value: string[]) => {
     syncStaleViewStateBeforeWrite(['selectedPlatforms', 'platformFilter']);
+    pendingFilterScrollResetRef.current = true;
     setSelectedPlatforms(value);
     persistViewDelta(['selectedPlatforms', 'platformFilter'], { selectedPlatforms: value });
   };
@@ -561,6 +598,12 @@ export const App: React.FC = () => {
     savePointValuations(next);
   };
 
+  const handleUpdateInKindCreditDiscount = (next: number) => {
+    const clamped = clampInKindDiscount(next);
+    setInKindCreditDiscountPct(clamped);
+    saveInKindCreditDiscount(clamped);
+  };
+
   const handleUpdateTipPercent = (next: number) => {
     const clamped = clampTipPercent(next);
     setTipPercent(clamped);
@@ -610,7 +653,9 @@ export const App: React.FC = () => {
           clearSessionLocation();
           userLocationRef.current = null;
           setUserLocation(null);
-          updateViewField('sortMode', setSortMode, 'top-reward');
+          updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
+            scrollToTop: false,
+          });
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
@@ -663,6 +708,7 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
+    pendingFilterScrollResetRef.current = true;
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -691,9 +737,7 @@ export const App: React.FC = () => {
     mainRef.current?.focus();
     switch (kind) {
       case 'openNow':
-        syncStaleViewStateBeforeWrite(['openNowOnly']);
-        setOpenNowOnly(false);
-        persistViewDelta(['openNowOnly'], { openNowOnly: false });
+        updateViewField('openNowOnly', setOpenNowOnly, false);
         break;
       case 'neighborhood':
         handleNeighborhoodChange('All');
@@ -703,6 +747,7 @@ export const App: React.FC = () => {
         break;
       case 'platform':
         syncStaleViewStateBeforeWrite(['selectedPlatforms', 'platformFilter', 'platformMatchMode']);
+        pendingFilterScrollResetRef.current = true;
         setSelectedPlatforms([]);
         setPlatformMatchMode('all');
         persistViewDelta(['selectedPlatforms', 'platformFilter', 'platformMatchMode'], {
@@ -874,13 +919,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -1128,7 +1173,6 @@ export const App: React.FC = () => {
       <div ref={stickyChromeRef} data-sticky-chrome className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
-          userLocation={userLocation}
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
@@ -1280,6 +1324,7 @@ export const App: React.FC = () => {
                     isRentDay={isRentDay}
                     includeUnverifiedBilt={includeUnverifiedBilt}
                     valuations={valuations}
+                    inKindCreditDiscountPct={inKindCreditDiscountPct}
                     tipPercent={tipPercent}
                     distance={distance}
                     stack={stack}
@@ -1365,6 +1410,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={selectedPlatforms}
@@ -1388,12 +1434,14 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
         isRentDay={isRentDay}
         onToggleRentDay={handleToggleRentDay}
         rentDayOfferLive={rentDayOfferLive}
