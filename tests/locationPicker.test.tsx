@@ -402,4 +402,33 @@ describe('Offline neighborhood and NYC ZIP picker UI', () => {
       else delete (navigator as unknown as Record<string, unknown>).permissions;
     }
   });
+
+  it('keeps Near Me and the chosen area text visible on mobile viewports without responsive hidden classes', async () => {
+    installStorage();
+    const { container, unmount } = await mountApp();
+    try {
+      const nearMeBtn = container.querySelector<HTMLButtonElement>('header button[aria-label="Near Me"]')!;
+      assert.ok(nearMeBtn, 'Near Me button renders');
+      const nearMeSpan = nearMeBtn.querySelector('span');
+      assert.ok(nearMeSpan, 'Near Me label span renders');
+      assert.equal(nearMeSpan.textContent?.trim(), 'Near Me');
+      assert.ok(!nearMeSpan.classList.contains('hidden'), 'Near Me label is not hidden on mobile');
+
+      const trigger = container.querySelector<HTMLButtonElement>('header button[aria-label="Choose starting point"]')!;
+      await act(async () => trigger.click());
+      const wvBtn = Array.from(container.querySelectorAll('[role="dialog"] ul button')).find(
+        (b) => b.textContent?.trim() === 'West Village'
+      ) as HTMLButtonElement;
+      await act(async () => wvBtn.click());
+
+      const nearAreaBtn = container.querySelector<HTMLButtonElement>('header button[aria-label="Near West Village"]')!;
+      assert.ok(nearAreaBtn, 'Near West Village button renders');
+      const nearAreaSpan = nearAreaBtn.querySelector('span');
+      assert.ok(nearAreaSpan, 'Near West Village label span renders');
+      assert.equal(nearAreaSpan.textContent?.trim(), 'Near West Village');
+      assert.ok(!nearAreaSpan.classList.contains('hidden'), 'chosen area label is not hidden on mobile');
+    } finally {
+      await unmount();
+    }
+  });
 });

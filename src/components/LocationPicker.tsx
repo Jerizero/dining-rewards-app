@@ -95,7 +95,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
       ref={dialogRef}
       role="dialog"
       aria-label="Choose starting point"
-      className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/80 bg-[#121826] p-3.5 shadow-2xl shadow-black/70"
+      className="absolute right-3 sm:right-0 top-full z-50 mt-1.5 sm:mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/80 bg-[#121826] p-3.5 shadow-2xl shadow-black/70"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-xs font-semibold tracking-wide text-slate-200">

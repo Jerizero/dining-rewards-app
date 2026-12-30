@@ -158,7 +158,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-          <div className="relative flex items-stretch">
+          <div className="sm:relative flex items-stretch">
             <button
               type="button"
               onClick={onLocateMe}
@@ -180,7 +180,7 @@ export const Header: React.FC<HeaderProps> = ({
               ) : (
                 <Navigation className={`w-3.5 h-3.5 shrink-0 ${locationLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
               )}
-              <span className="hidden sm:inline max-w-[140px] truncate">
+              <span className="max-w-[140px] truncate">
                 {locationLoading ? '...' : nearLabel}
               </span>
             </button>
