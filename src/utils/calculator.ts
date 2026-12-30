@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
+import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
@@ -13,6 +13,7 @@ export interface WalletContext {
   bestDiningCardShort: string;
   bestDiningCardPct: number;
   defaultCardPoints: string;
+  bestCardComponent: StackComponent | null;
   bestCardIsBilt: boolean;
   bestAmex: CardProfile | undefined;
   bestAmexMult: number;
@@ -631,6 +632,18 @@ export function prepareWalletContext(
       : isRentDayWinner
         ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
+  const bestCardComponent: StackComponent | null = !bestCard
+    ? null
+    : {
+        kind: 'card',
+        label:
+          bestCard.pointType === 'Cash Back'
+            ? `${bestDiningCardShort} ${bestCardMult}%`
+            : isRentDayWinner
+              ? `${bestDiningCardShort} ${bestCardMult}x Rent Day`
+              : `${bestDiningCardShort} ${bestCardMult}x`,
+        ...(isRentDayWinner ? { rentDay: true } : {}),
+      };
 
   return {
     activeCards,
@@ -642,6 +655,7 @@ export function prepareWalletContext(
     bestDiningCardShort,
     bestDiningCardPct,
     defaultCardPoints,
+    bestCardComponent,
     bestCardIsBilt: Boolean(bestCard && isBiltPointsCard(bestCard)),
     bestAmex,
     bestAmexMult,
@@ -671,6 +685,7 @@ export function calculateRankedStacks(
     bestDiningCardShort,
     bestDiningCardPct,
     defaultCardPoints,
+    bestCardComponent,
     bestCardIsBilt,
     bestAmex,
     bestAmexMult,
@@ -743,6 +758,7 @@ export function calculateRankedStacks(
         ],
         conflicts: [],
         freshness: 'hidden',
+        stackComponents: [],
       },
     ];
   }
@@ -865,6 +881,8 @@ export function calculateRankedStacks(
             ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
             : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `inKind ${bonus}%` }];
+    if (bestCardComponent && showCardLayer) stackComponents.push(bestCardComponent);
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
@@ -878,6 +896,7 @@ export function calculateRankedStacks(
       warnings,
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -931,6 +950,18 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Seated ${rateDisplay}` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Seated', formula: hasRange ? `${baseReward}% base pre-tax F&B (up to ${maxReward}%)` : `${baseReward}% pre-tax F&B`, percentValue: seatedFbPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -950,6 +981,7 @@ export function calculateRankedStacks(
       warnings: warningsWithOptionalProxy(stackBilt),
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -997,6 +1029,18 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Resy +${resyBonus}x MR` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
+    stackComponents.push({ kind: 'card', label: `${amexShort} ${bestAmexMult}x` });
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Resy Rewards', formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢ (pre-tax F&B)`, percentValue: resyBonusPct, kind: 'program' },
       { label: amexShort, formula: `${bestAmexMult}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: amexCardPct, kind: 'card' },
@@ -1016,6 +1060,7 @@ export function calculateRankedStacks(
       warnings: warningsWithOptionalProxy(stackBilt),
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -1067,6 +1112,17 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
+    const stackComponents: StackComponent[] = [
+      {
+        kind: 'platform',
+        label: isProxy ? `~Bilt ${basePts}x` : `Bilt ${basePts}x`,
+        ...(isProxy ? { unverified: true } : {}),
+      },
+    ];
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       buildBiltBonusLayer('program'),
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -1085,6 +1141,7 @@ export function calculateRankedStacks(
       warnings: warningsWithOptionalProxy(true),
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -1116,6 +1173,15 @@ export function calculateRankedStacks(
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${fly} $FLY` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -1136,6 +1202,7 @@ export function calculateRankedStacks(
       warnings: warningsWithOptionalProxy(stackBilt),
       conflicts,
       freshness,
+      stackComponents,
     });
   }
 
@@ -1161,6 +1228,7 @@ export function calculateRankedStacks(
         warnings,
         conflicts,
         freshness,
+        stackComponents: bestCardComponent ? [bestCardComponent] : [],
       },
     ];
   }
