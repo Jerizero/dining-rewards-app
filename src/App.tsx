@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -11,13 +11,14 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
+import { MapErrorBoundary } from './components/MapErrorBoundary';
 import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -44,6 +45,7 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
@@ -66,6 +68,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadInKindCreditDiscount,
+  saveInKindCreditDiscount,
   loadTipPercent,
   saveTipPercent,
   isWalletConfirmed,
@@ -77,6 +81,8 @@ import {
   clearSessionLocation,
 } from './utils/storage';
 import { X, MessageSquarePlus } from 'lucide-react';
+
+const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const LOCATION_CATALOG = buildLocationAnchors(VENUES);
@@ -166,6 +172,8 @@ export const App: React.FC = () => {
   const [sortMode, setSortMode] = useState<SortMode>(() =>
     initialViewStateRaw === null && userLocation ? 'closest' : initialViewState.sortMode
   );
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
+  const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
   const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
     initialViewState.includeUnverifiedBilt
@@ -223,6 +231,9 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
+    loadInKindCreditDiscount()
+  );
   const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
@@ -521,6 +532,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === INKIND_DISCOUNT_KEY) {
+        setInKindCreditDiscountPct(loadInKindCreditDiscount());
+      }
       if (e.key === null || e.key === TIP_PERCENT_KEY) {
         setTipPercent(loadTipPercent());
       }
@@ -576,6 +590,7 @@ export const App: React.FC = () => {
   const handleViewModeChange = (nextMode: ViewMode) => {
     setViewMode(nextMode);
     saveViewMode(nextMode);
+    setDisplayMode('list');
   };
 
   const handleToggleIncludeUnverifiedBilt = () => {
@@ -622,6 +637,12 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateInKindCreditDiscount = (next: number) => {
+    const clamped = clampInKindDiscount(next);
+    setInKindCreditDiscountPct(clamped);
+    saveInKindCreditDiscount(clamped);
   };
 
   const handleUpdateTipPercent = (next: number) => {
@@ -969,13 +990,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -988,14 +1009,7 @@ export const App: React.FC = () => {
       selectedNeighborhood,
       platformFilter,
     };
-    const result: Array<{
-      venue: Venue;
-      distance: number | undefined;
-      stack: Recommendation;
-      higherOverallStack?: Recommendation;
-      isOpen: boolean;
-      relevanceTier: number;
-    }> = [];
+    const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
 
     for (const venue of VENUES) {
       if (
@@ -1159,6 +1173,13 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
+  const hasActiveMapFilters =
+    deferredSearchQuery.trim() !== '' ||
+    selectedCuisine !== 'All' ||
+    selectedNeighborhood !== 'All' ||
+    platformFilter !== 'all' ||
+    openNowOnly;
 
   const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
   useFeedKeyboardNav({
@@ -1254,6 +1275,8 @@ export const App: React.FC = () => {
           onResetFilters={handleResetFilters}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
+          displayMode={displayMode}
+          onDisplayModeChange={setDisplayMode}
           searchInputRef={searchInputRef}
         />
 
@@ -1305,7 +1328,9 @@ export const App: React.FC = () => {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-7xl w-full mx-auto pb-24 focus:outline-none"
+        className={`flex-1 p-4 max-w-7xl w-full mx-auto focus:outline-none ${
+          displayMode === 'map' ? 'pb-8' : 'pb-24'
+        }`}
       >
         {!walletConfirmed && (
           <WalletOnboardingBanner
@@ -1316,8 +1341,23 @@ export const App: React.FC = () => {
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-slate-200">{filteredVenues.length}</strong> spots
+            {displayMode === 'map' ? (
+              mapAreaCount !== null ? (
+                <>
+                  Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
+                  <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots in map area ·
+                </>
+              ) : (
+                <>
+                  Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
+                </>
+              )
+            ) : (
+              <>
+                Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+                <strong className="text-slate-200">{filteredVenues.length}</strong> spots
+              </>
+            )}
             {effectiveSortMode === 'closest'
               ? userLocation?.kind === 'manual'
                 ? ` sorted by proximity to ${userLocation.label}`
@@ -1354,6 +1394,35 @@ export const App: React.FC = () => {
             primaryActionButtonRef={primaryRecoveryActionRef}
             resetFiltersButtonRef={resetFiltersButtonRef}
           />
+        ) : displayMode === 'map' ? (
+          <MapErrorBoundary onReturnToList={() => setDisplayMode('list')}>
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="w-full h-[calc(100dvh-14.5rem)] min-h-[460px] sm:min-h-[540px] rounded-xl border border-slate-800 bg-[#0b111c] flex items-center justify-center text-xs text-slate-400"
+                >
+                  Loading interactive map...
+                </div>
+              }
+            >
+              <VenueMapView
+                venues={filteredVenues}
+                totalCatalogCount={VENUES.length}
+                hasActiveFilters={hasActiveMapFilters}
+                userLocation={userLocation}
+                userCards={cards}
+                isRentDay={isRentDay}
+                filterKey={mapFilterKey}
+                onAreaCountChange={setMapAreaCount}
+                onHideVenue={handleHideVenue}
+                onFlagVenue={handleFlagVenue}
+                onShowDetails={handleShowDetails}
+                onSwitchToList={() => setDisplayMode('list')}
+              />
+            </Suspense>
+          </MapErrorBoundary>
         ) : (
           <div className="space-y-4">
             {effectiveViewMode === 'table' ? (
@@ -1372,6 +1441,7 @@ export const App: React.FC = () => {
                     isRentDay={isRentDay}
                     includeUnverifiedBilt={includeUnverifiedBilt}
                     valuations={valuations}
+                    inKindCreditDiscountPct={inKindCreditDiscountPct}
                     tipPercent={tipPercent}
                     distance={distance}
                     stack={stack}
@@ -1457,6 +1527,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
@@ -1480,12 +1551,14 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
         isRentDay={isRentDay}
         onToggleRentDay={handleToggleRentDay}
         rentDayOfferLive={rentDayOfferLive}
