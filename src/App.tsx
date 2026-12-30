@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
@@ -12,12 +12,13 @@ import { ImproveModal } from './components/ImproveModal';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
+import { MapErrorBoundary } from './components/MapErrorBoundary';
 import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
@@ -68,6 +69,8 @@ import {
   clearSessionLocation,
 } from './utils/storage';
 import { X, MessageSquarePlus } from 'lucide-react';
+
+const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
@@ -143,6 +146,8 @@ export const App: React.FC = () => {
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
+  const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
   const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
     initialViewState.includeUnverifiedBilt
@@ -188,13 +193,15 @@ export const App: React.FC = () => {
   detailVenueRef.current = detailVenue;
   const viewModeRef = useRef<ViewMode>(viewMode);
   viewModeRef.current = viewMode;
+  const displayModeRef = useRef<DisplayMode>(displayMode);
+  displayModeRef.current = displayMode;
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(min-width: 1024px)');
     const sync = () => {
       setIsDesktop(mq.matches);
-      if (mq.matches && viewModeRef.current === 'cards') {
+      if (mq.matches && displayModeRef.current === 'list' && viewModeRef.current === 'cards') {
         if (detailVenueRef.current) {
           setSelectedVenueId(detailVenueRef.current.id);
         }
@@ -542,6 +549,7 @@ export const App: React.FC = () => {
   const handleViewModeChange = (nextMode: ViewMode) => {
     setViewMode(nextMode);
     saveViewMode(nextMode);
+    setDisplayMode('list');
     if (nextMode === 'cards' && isDesktop && detailVenueRef.current) {
       setSelectedVenueId(detailVenueRef.current.id);
       setDetailVenue(null);
@@ -777,7 +785,7 @@ export const App: React.FC = () => {
   }, []);
 
   const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
-  const showDesktopWorkbench = isDesktop && effectiveViewMode === 'cards';
+  const showDesktopWorkbench = isDesktop && displayMode === 'list' && effectiveViewMode === 'cards';
 
   const handleShowDetails = useCallback(
     (venue: Venue) => {
@@ -932,14 +940,7 @@ export const App: React.FC = () => {
       selectedNeighborhood,
       platformFilter,
     };
-    const result: Array<{
-      venue: Venue;
-      distance: number | undefined;
-      stack: Recommendation;
-      higherOverallStack?: Recommendation;
-      isOpen: boolean;
-      relevanceTier: number;
-    }> = [];
+    const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
 
     for (const venue of VENUES) {
       if (
@@ -1118,6 +1119,13 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
+  const hasActiveMapFilters =
+    deferredSearchQuery.trim() !== '' ||
+    selectedCuisine !== 'All' ||
+    selectedNeighborhood !== 'All' ||
+    platformFilter !== 'all' ||
+    openNowOnly;
 
   useFeedKeyboardNav({
     mainRef,
@@ -1200,6 +1208,8 @@ export const App: React.FC = () => {
           onResetFilters={handleResetFilters}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
+          displayMode={displayMode}
+          onDisplayModeChange={setDisplayMode}
           searchInputRef={searchInputRef}
         />
 
@@ -1244,7 +1254,9 @@ export const App: React.FC = () => {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl lg:max-w-7xl w-full mx-auto pb-24 focus:outline-none"
+        className={`flex-1 p-4 max-w-2xl lg:max-w-7xl w-full mx-auto focus:outline-none ${
+          displayMode === 'map' ? 'pb-8' : 'pb-24'
+        }`}
       >
         {!walletConfirmed && (
           <WalletOnboardingBanner
@@ -1255,8 +1267,23 @@ export const App: React.FC = () => {
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-slate-200">{filteredVenues.length}</strong> spots
+            {displayMode === 'map' ? (
+              mapAreaCount !== null ? (
+                <>
+                  Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
+                  <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots in map area ·
+                </>
+              ) : (
+                <>
+                  Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
+                </>
+              )
+            ) : (
+              <>
+                Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+                <strong className="text-slate-200">{filteredVenues.length}</strong> spots
+              </>
+            )}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
@@ -1277,7 +1304,52 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {effectiveViewMode === 'table' ? (
+        {displayMode === 'map' ? (
+          filteredVenues.length === 0 && emptyStateRecovery ? (
+            <EmptyStateRecovery
+              recovery={emptyStateRecovery}
+              hiddenCount={hiddenVenuesList.length}
+              onRelaxFilter={handleRelaxFilter}
+              onUnhideMatching={handleUnhideMatchingVenues}
+              onOpenHiddenModal={handleOpenHiddenModal}
+              onResetAllFilters={() => {
+                mainRef.current?.focus();
+                handleResetFilters();
+              }}
+              primaryActionButtonRef={primaryRecoveryActionRef}
+              resetFiltersButtonRef={resetFiltersButtonRef}
+            />
+          ) : (
+            <MapErrorBoundary onReturnToList={() => setDisplayMode('list')}>
+              <Suspense
+                fallback={
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="w-full h-[calc(100dvh-14.5rem)] min-h-[460px] sm:min-h-[540px] rounded-xl border border-slate-800 bg-[#0b111c] flex items-center justify-center text-xs text-slate-400"
+                  >
+                    Loading interactive map...
+                  </div>
+                }
+              >
+                <VenueMapView
+                  venues={filteredVenues}
+                  totalCatalogCount={VENUES.length}
+                  hasActiveFilters={hasActiveMapFilters}
+                  userLocation={userLocation}
+                  userCards={cards}
+                  isRentDay={isRentDay}
+                  filterKey={mapFilterKey}
+                  onAreaCountChange={setMapAreaCount}
+                  onHideVenue={handleHideVenue}
+                  onFlagVenue={handleFlagVenue}
+                  onShowDetails={handleShowDetails}
+                  onSwitchToList={() => setDisplayMode('list')}
+                />
+              </Suspense>
+            </MapErrorBoundary>
+          )
+        ) : effectiveViewMode === 'table' ? (
           filteredVenues.length === 0 && emptyStateRecovery ? (
             <EmptyStateRecovery
               recovery={emptyStateRecovery}
