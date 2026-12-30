@@ -51,7 +51,6 @@ export function buildNeighborhoodOptions(
   const sorted = Array.from(unique).sort((a, b) => a.localeCompare(b));
   return ['All', ...sorted] as Neighborhood[];
 }
-
 export function buildGroupedNeighborhoodOptions(
   venues: readonly Pick<Venue, 'neighborhood' | 'address'>[]
 ): NeighborhoodOptionGroup[] {
@@ -109,20 +108,4 @@ export function matchesNeighborhoodFilter(
     return isOutside && classifyOutsideNycRegion(venue.address) === selectedNeighborhood;
   }
   return normalized === selectedNeighborhood;
-}
-
-/**
- * Validate a persisted neighborhood string against the exact selectable options
- * list (after normalizing legacy aliases). Falls back to 'All' if unrecognized.
- */
-export function resolveSavedNeighborhood(
-  saved: string | null | undefined,
-  options: readonly Neighborhood[]
-): Neighborhood {
-  if (!saved) return 'All';
-  const normalized = normalizeNeighborhood(saved);
-  if (!normalized) return 'All';
-  return options.includes(normalized as Neighborhood)
-    ? (normalized as Neighborhood)
-    : 'All';
 }
