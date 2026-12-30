@@ -8,8 +8,12 @@ import './search.test';
 import './emptyStateRecovery.test';
 import {
   isOpenNow,
+  hasEstimatedHours,
   isNycRentDay,
   formatHours,
+  formatSchedule,
+  isTemplateEcho,
+  sanitizeVenueDescription,
   calculateDistance,
   formatDistance,
   calculateBestStack,
@@ -2979,6 +2983,75 @@ test('catalog VENUES tokenized search achieves parity across apostrophe and dash
   }
 });
 
+test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholders', () => {
+  const daily = [0, 1, 2, 3, 4, 5, 6];
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11.5, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 12, closeHour: 23 }] }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 17, closeHour: 22 }], hoursEstimated: true }), true);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 12, closeHour: 23 }], hoursEstimated: false }), false);
+  assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 17, closeHour: 23 }] }), false);
+  assert.equal(hasEstimatedHours({ hours: [{ days: [2, 3, 4, 5, 6, 0], openHour: 12, closeHour: 23 }] }), false);
+});
+
+test('formatSchedule renders multi-schedule entries and weekday closures cleanly', () => {
+  assert.equal(formatSchedule([]), 'Hours variable');
+  assert.equal(formatSchedule([{ days: [1], openHour: 17.5, closeHour: 23 }]), 'Mon 5:30 PM to 11:00 PM');
+  assert.equal(
+    formatSchedule([
+      { days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 },
+      { days: [0, 6], openHour: 11, closeHour: 15 },
+    ]),
+    'Daily 5:00 PM to 11:00 PM · Sat–Sun 11:00 AM to 3:00 PM'
+  );
+  assert.equal(
+    formatSchedule([
+      { days: [1, 2, 3, 4, 5], openHour: 11.5, closeHour: 23 },
+      { days: [0, 6], openHour: 16, closeHour: 22.5 },
+    ]),
+    'Mon–Fri 11:30 AM to 11:00 PM · Sat–Sun 4:00 PM to 10:30 PM'
+  );
+  assert.equal(formatSchedule([{ days: [2, 3, 4, 5, 6, 0], openHour: 17, closeHour: 25 }]), 'Tue–Sun 5:00 PM to 1:00 AM');
+  assert.equal(formatSchedule([{ days: [3, 4, 5, 6, 0], openHour: 17, closeHour: 24 }]), 'Wed–Sun 5:00 PM to 12:00 AM');
+  assert.equal(formatSchedule([{ days: [1, 3, 5], openHour: 12, closeHour: 21 }]), 'Mon, Wed, Fri 12:00 PM to 9:00 PM');
+  assert.equal(formatSchedule([{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 22 }]), '5:00 PM to 10:00 PM');
+});
+
+test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, and fixes mid-word ellipses', () => {
+  assert.equal(isTemplateEcho('Foo in SoHo offering signature Italian fare. Rated 4.5★.'), true);
+  assert.equal(sanitizeVenueDescription('Foo in SoHo offering signature Italian fare. Rated 4.5★.'), '');
+  assert.equal(sanitizeVenueDescription('"Best pasta in town."'), '"Best pasta in town."');
+  assert.equal(
+    sanitizeVenueDescription('Modern ramen spot with warm vibe....'),
+    'Modern ramen spot with warm vibe.'
+  );
+
+  const swagat = VENUES.find((v) => v.name === 'Swagat');
+  const grotta = VENUES.find((v) => v.name === 'Grotta Azzurra');
+  const namkeen = VENUES.find((v) => v.name === 'Namkeen');
+  assert.ok(swagat && grotta && namkeen);
+
+  const swagatClean = sanitizeVenueDescription(swagat.description);
+  assert.ok(!swagatClean.startsWith('"') && !swagatClean.endsWith('intric...'));
+  assert.ok(swagatClean.endsWith('The rich...'));
+
+  const grottaClean = sanitizeVenueDescription(grotta.description);
+  assert.ok(!grottaClean.endsWith('earne...'));
+  assert.ok(grottaClean.endsWith('excellence...'));
+
+  const namkeenClean = sanitizeVenueDescription(namkeen.description);
+  assert.ok(!namkeenClean.startsWith('"'));
+
+  // Sweep entire catalog: no unmatched leading quotes or template echoes survive
+  for (const v of VENUES) {
+    const clean = sanitizeVenueDescription(v.description);
+    assert.equal(isTemplateEcho(clean), false, `template echo leaked for ${v.name}`);
+    if (clean.startsWith('"')) {
+      assert.equal((clean.match(/"/g)?.length ?? 0) % 2, 0, `unclosed quote for ${v.name}`);
+    }
+  }
+});
+
 test('tiered search ranking puts exact names first, indexes venue.address, and strips boilerplate descriptions', () => {
   const index = new Map(SAMPLE.venues.map((v) => [v.id, buildVenueSearchText(v)]));
   const exactTier = getVenueSearchRelevanceTier(
@@ -3610,6 +3683,153 @@ test('Bilt breakdown layers fail closed when verified is undefined or false acro
       );
     }
   }
+});
+
+test('calculateRankedStacks emits accurate stackComponents across all platform branches, disabled cards, proxy Bilt, Rent Day, and hidden freshness', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+  const optsWithUnverifiedBilt = { ...opts, includeUnverifiedBilt: true };
+
+  // 1. Seated + Bilt (verified) + Amex Gold
+  const seatedBiltVenue: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const seatedStack = calculateRankedStacks(seatedBiltVenue, cards, false, opts).find(
+    (s) => s.primaryPlatform === 'Seated'
+  )!;
+  assert.deepEqual(seatedStack.stackComponents, [
+    { kind: 'platform', label: 'Seated 20%' },
+    { kind: 'bonus', label: 'Bilt 3x' },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
+
+  // 1b. Seated + Bilt with verified omitted fails closed to unverified pill when opted in
+  const seatedUnverifiedBilt = calculateRankedStacks(
+    {
+      ...baseVenue,
+      seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    },
+    cards,
+    false,
+    optsWithUnverifiedBilt
+  ).find((s) => s.primaryPlatform === 'Seated')!;
+  assert.deepEqual(seatedUnverifiedBilt.stackComponents, [
+    { kind: 'platform', label: 'Seated 20%' },
+    { kind: 'bonus', label: '~Bilt 3x', unverified: true },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
+
+  // 2. inKind + Amex Gold, and inKind with all cards disabled
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const inKindStack = calculateRankedStacks(inKindVenue, cards, false, opts)[0];
+  assert.deepEqual(inKindStack.stackComponents, [
+    { kind: 'platform', label: 'inKind 20%' },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
+  const disabledWallet = cards.map((c) => ({ ...c, enabled: false }));
+  const inKindNoCard = calculateRankedStacks(inKindVenue, disabledWallet, false, opts)[0];
+  assert.deepEqual(inKindNoCard.stackComponents, [{ kind: 'platform', label: 'inKind 20%' }]);
+
+  // 3. Resy Rewards + Bilt (verified vs omitted) + Amex Gold
+  const resyVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+  };
+  const resyStack = calculateRankedStacks(resyVenue, cards, false, opts).find(
+    (s) => s.primaryPlatform === 'Resy Rewards'
+  )!;
+  assert.deepEqual(resyStack.stackComponents, [
+    { kind: 'platform', label: 'Resy +4x MR' },
+    { kind: 'bonus', label: 'Bilt 3x' },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
+  const resyUnverified = calculateRankedStacks(
+    {
+      ...baseVenue,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    },
+    cards,
+    false,
+    optsWithUnverifiedBilt
+  ).find((s) => s.primaryPlatform === 'Resy Rewards')!;
+  assert.deepEqual(resyUnverified.stackComponents, [
+    { kind: 'platform', label: 'Resy +4x MR' },
+    { kind: 'bonus', label: '~Bilt 3x', unverified: true },
+    { kind: 'card', label: 'Amex Gold 4x' },
+  ]);
+
+  // 4. Bilt proxy-unverified (false and undefined) + Rent Day 2x
+  const proxyBiltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+  };
+  const biltRentDay = calculateRankedStacks(proxyBiltVenue, cards, true, optsWithUnverifiedBilt)[0];
+  assert.deepEqual(biltRentDay.stackComponents, [
+    { kind: 'platform', label: '~Bilt 3x', unverified: true },
+    { kind: 'card', label: 'Bilt Card 6x Rent Day', rentDay: true },
+  ]);
+  const undefinedBiltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+  const biltUndefinedRentDay = calculateRankedStacks(undefinedBiltVenue, cards, true, optsWithUnverifiedBilt)[0];
+  assert.deepEqual(biltUndefinedRentDay.stackComponents, [
+    { kind: 'platform', label: '~Bilt 3x', unverified: true },
+    { kind: 'card', label: 'Bilt Card 6x Rent Day', rentDay: true },
+  ]);
+
+  // 5. Blackbird + Bilt (verified vs omitted) + Cash Back single card
+  const blackbirdVenue: Venue = {
+    ...baseVenue,
+    blackbird: { available: true, flyEarn: 200 },
+    bilt: { available: true, baseMultiplier: 2, isNeighborhoodPartner: true, verified: true },
+  };
+  const cashBackOnly = USER_CARDS.map((c) => ({ ...c, enabled: c.pointType === 'Cash Back' }));
+  const bbStack = calculateRankedStacks(blackbirdVenue, cashBackOnly, false, opts).find(
+    (s) => s.primaryPlatform === 'Blackbird'
+  )!;
+  assert.deepEqual(bbStack.stackComponents, [
+    { kind: 'platform', label: 'Blackbird 200 $FLY' },
+    { kind: 'bonus', label: 'Bilt 2x' },
+    { kind: 'card', label: 'Robinhood Gold 3%' },
+  ]);
+  const bbUnverified = calculateRankedStacks(
+    {
+      ...baseVenue,
+      blackbird: { available: true, flyEarn: 200 },
+      bilt: { available: true, baseMultiplier: 2, isNeighborhoodPartner: true },
+    },
+    cashBackOnly,
+    false,
+    optsWithUnverifiedBilt
+  ).find((s) => s.primaryPlatform === 'Blackbird')!;
+  assert.deepEqual(bbUnverified.stackComponents, [
+    { kind: 'platform', label: 'Blackbird 200 $FLY' },
+    { kind: 'bonus', label: '~Bilt 2x', unverified: true },
+    { kind: 'card', label: 'Robinhood Gold 3%' },
+  ]);
+
+  // 6. Direct Card (with card vs no active card)
+  const directStack = calculateRankedStacks(baseVenue, cards, false, opts)[0];
+  assert.deepEqual(directStack.stackComponents, [{ kind: 'card', label: 'Amex Gold 4x' }]);
+  const directNoCard = calculateRankedStacks(baseVenue, disabledWallet, false, opts)[0];
+  assert.deepEqual(directNoCard.stackComponents, []);
+
+  // 7. Hidden freshness omits stackComponents
+  const hiddenStack = calculateRankedStacks(seatedBiltVenue, cards, false, {
+    asOf: '2026-09-01',
+    now,
+  })[0];
+  assert.equal(hiddenStack.freshness, 'hidden');
+  assert.deepEqual(hiddenStack.stackComponents, []);
 });
 
 test('prepareWalletContext + shared now produces identical calculateRankedStacks output across all catalog venues and wallet modes', () => {
