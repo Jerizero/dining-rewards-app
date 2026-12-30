@@ -175,7 +175,9 @@ export function loadPointValuations(): PointValuations {
       if (parsed && typeof parsed === 'object') {
         const result = { ...DEFAULT_POINT_VALUATIONS };
         for (const key of Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[]) {
-          if (key in parsed) {
+          if (key === 'Cash Back') {
+            result[key] = 1.0;
+          } else if (key in parsed) {
             result[key] = clampValuation(Number(parsed[key]), DEFAULT_POINT_VALUATIONS[key]);
           }
         }
@@ -190,7 +192,7 @@ export function loadPointValuations(): PointValuations {
 
 export function savePointValuations(valuations: PointValuations): void {
   try {
-    localStorage.setItem(VALUATIONS_KEY, JSON.stringify(valuations));
+    localStorage.setItem(VALUATIONS_KEY, JSON.stringify({ ...valuations, 'Cash Back': 1.0 }));
   } catch (e) {
     console.error('Failed to save point valuations to localStorage', e);
   }
