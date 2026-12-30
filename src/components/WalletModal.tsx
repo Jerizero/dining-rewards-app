@@ -260,12 +260,20 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   };
 
   const commitCppEdit = (pt: PointType) => {
+    if (pt === 'Cash Back') {
+      clearCppDraft(pt);
+      return;
+    }
     const raw = cppDrafts[pt];
     if (raw === undefined) return;
     const parsed = parseFloat(raw);
     if (Number.isFinite(parsed)) {
       const clamped = clampValuation(parsed, DEFAULT_POINT_VALUATIONS[pt]);
-      onUpdateValuations({ ...valuations, [pt]: clamped });
+      onUpdateValuations({
+        ...valuations,
+        [pt]: clamped,
+        'Cash Back': 1.0,
+      });
       if (parsed < MIN_VALUATION_CPP || parsed > MAX_VALUATION_CPP) {
         announceFeedback(
           `${pt} value clamped to ${formatCpp(clamped)}¢/pt (allowed range ${formatCpp(MIN_VALUATION_CPP)}¢-${formatCpp(MAX_VALUATION_CPP)}¢/pt).`
@@ -760,49 +768,69 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
             <div className="space-y-2">
               {POINT_TYPES.map((pt) => {
+                const isFixedCashBack = pt === 'Cash Back';
                 const inputId = `cpp-${pt.toLowerCase().replace(/\s+/g, '-')}`;
                 const defaultHintId = `${inputId}-default`;
                 const unitHintId = `${inputId}-unit`;
                 return (
                   <div
                     key={pt}
+                    data-point-type={pt}
                     className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#10141D] border border-slate-800/90"
                   >
                     <div>
-                      <label htmlFor={inputId} className="text-sm font-medium text-slate-50">
-                        {pt}
-                      </label>
-                      <p id={defaultHintId} className="text-[11px] text-text-muted tabular-nums">
-                        Default {formatCpp(DEFAULT_POINT_VALUATIONS[pt])}¢/pt
+                      {isFixedCashBack ? (
+                        <p className="text-sm font-medium text-slate-50">{pt}</p>
+                      ) : (
+                        <label htmlFor={inputId} className="text-sm font-medium text-slate-50">
+                          {pt}
+                        </label>
+                      )}
+                      <p
+                        id={isFixedCashBack ? undefined : defaultHintId}
+                        className="text-[11px] text-text-muted tabular-nums"
+                      >
+                        {isFixedCashBack
+                          ? 'Fixed at face value'
+                          : `Default ${formatCpp(DEFAULT_POINT_VALUATIONS[pt])}¢/pt`}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        id={inputId}
-                        type="text"
-                        inputMode="decimal"
-                        aria-describedby={`${defaultHintId} ${unitHintId} wallet-cpp-range-hint`}
-                        value={cppDrafts[pt] ?? String(valuations[pt])}
-                        onChange={(e) =>
-                          setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
-                        }
-                        onBlur={() => commitCppEdit(pt)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            commitCppEdit(pt);
+                    {isFixedCashBack ? (
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14]/60 border border-slate-800/90 text-sm text-right text-slate-300 tabular-nums">
+                          1.0
+                        </span>
+                        <span className="text-xs text-slate-400 w-8">¢/pt</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id={inputId}
+                          type="text"
+                          inputMode="decimal"
+                          aria-describedby={`${defaultHintId} ${unitHintId} wallet-cpp-range-hint`}
+                          value={cppDrafts[pt] ?? String(valuations[pt])}
+                          onChange={(e) =>
+                            setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
                           }
-                          if (e.key === 'Escape' && pt in cppDrafts) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            e.nativeEvent.stopImmediatePropagation();
-                            clearCppDraft(pt);
-                          }
-                        }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                      />
-                      <span id={unitHintId} className="text-xs text-slate-400 w-8">¢/pt</span>
-                    </div>
+                          onBlur={() => commitCppEdit(pt)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitCppEdit(pt);
+                            }
+                            if (e.key === 'Escape' && pt in cppDrafts) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              e.nativeEvent.stopImmediatePropagation();
+                              clearCppDraft(pt);
+                            }
+                          }}
+                          className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        />
+                        <span id={unitHintId} className="text-xs text-slate-400 w-8">¢/pt</span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
