@@ -391,16 +391,21 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
             {cards.map((card) => {
               const isEnabled = card.enabled !== false;
-              const effectiveMult = getEffectiveCardMultiplier(card, isRentDay && rentDayLive);
-              const cpp = getPointCpp(card.pointType, valuations);
-              const effectivePct = (effectiveMult * cpp).toFixed(1);
-              const isEditing = editingCardId === card.id;
+              const baseMult = clampMultiplier(card.diningMultiplier);
               const hasRentDayBoost = Boolean(
-                card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier
+                card.rentDayMultiplier && clampMultiplier(card.rentDayMultiplier) > baseMult
               );
               const hasRentDayControl = Boolean(card.rentDayMultiplier && onToggleRentDay);
               const canUseRentDay = isEnabled && hasRentDayBoost && rentDayLive;
               const rentDaySwitchActive = Boolean(isRentDay && canUseRentDay);
+              const effectiveMult = getEffectiveCardMultiplier(card, rentDaySwitchActive, now);
+              const cpp = getPointCpp(card.pointType, valuations);
+              const effectivePct = (effectiveMult * cpp).toFixed(1);
+              const isEditing = editingCardId === card.id;
+              const activeRentDayLabel =
+                Math.abs(effectiveMult - baseMult * 2) < 1e-9
+                  ? 'Rent Day 2x'
+                  : `Rent Day ${effectiveMult}x`;
 
               return (
                 <div
@@ -554,14 +559,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         aria-label={
                           !rentDayLive
                             ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
-                            : rentDaySwitchActive
-                              ? 'Bilt Rent Day 2x enabled'
-                              : 'Enable Bilt Rent Day 2x'
+                            : isEnabled && !hasRentDayBoost
+                              ? `Bilt Rent Day unavailable at max ${MAX_MULTIPLIER}x multiplier`
+                              : rentDaySwitchActive
+                                ? `Bilt ${activeRentDayLabel} enabled`
+                                : 'Enable Bilt Rent Day 2x'
                         }
                         title={
-                          rentDayLive
-                            ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
-                            : `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                          !rentDayLive
+                            ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                            : isEnabled && !hasRentDayBoost
+                              ? `Bilt Rent Day unavailable at max ${MAX_MULTIPLIER}x multiplier`
+                              : `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
                         }
                         className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed ${
                           rentDaySwitchActive
@@ -573,7 +582,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           className={`w-3.5 h-3.5 ${rentDaySwitchActive ? 'text-amber-300' : 'text-slate-400'}`}
                           aria-hidden="true"
                         />
-                        <span>{rentDaySwitchActive ? 'Rent Day 2x' : 'Rent Day'}</span>
+                        <span>{rentDaySwitchActive ? activeRentDayLabel : 'Rent Day'}</span>
                       </button>
                     </div>
                   )}

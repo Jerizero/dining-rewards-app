@@ -3772,11 +3772,14 @@ test('disabled Bilt Mastercard and MAX_MULTIPLIER (20x) disable Rent Day boosts 
   const maxBilt: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 20, rentDayMultiplier: clampMultiplier(20 * 2), pointType: 'Bilt Points', enabled: true },
   ];
+  const unclampedMaxBilt: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 20, rentDayMultiplier: 40, pointType: 'Bilt Points', enabled: true },
+  ];
   const disabledBilt: CardProfile[] = [
     { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: false },
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
   ];
-  for (const wallet of [maxBilt, disabledBilt]) {
+  for (const wallet of [maxBilt, unclampedMaxBilt, disabledBilt]) {
     for (const venue of [baseVenue, biltVenue]) {
       const rec = calculateBestStack(venue, wallet, true, { now });
       assert.equal(rec.warnings.some((w) => w.code === 'rent-day-cap'), false);

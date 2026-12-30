@@ -217,7 +217,7 @@ export const App: React.FC = () => {
         (c) =>
           c.enabled !== false &&
           Boolean(c.rentDayMultiplier) &&
-          (c.rentDayMultiplier as number) > c.diningMultiplier
+          clampMultiplier(c.rentDayMultiplier as number) > clampMultiplier(c.diningMultiplier)
       ),
     [cards]
   );
@@ -367,10 +367,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!canUseRentDay && isRentDay) {
       pendingFilterScrollResetRef.current = false;
+      syncStaleViewStateBeforeWrite(['isRentDay']);
       setIsRentDay(false);
       persistViewDelta(['isRentDay'], { isRentDay: false, rentDayDate: getLocalDateKey() });
     }
-  }, [canUseRentDay, isRentDay, persistViewDelta]);
+  }, [canUseRentDay, isRentDay, syncStaleViewStateBeforeWrite, persistViewDelta]);
 
   const reconcileSortModeToTopReward = useCallback(() => {
     syncStaleViewStateBeforeWrite(['sortMode']);

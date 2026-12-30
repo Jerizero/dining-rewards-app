@@ -2196,6 +2196,14 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
 
       await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={bilt6x} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
       assert.ok(container.textContent?.includes('12x Bilt Points · ~21.6% at 1.8¢'), 'Rent Day preview at 6x -> 12x');
+
+      const disabledBilt = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, enabled: false } : c));
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={disabledBilt} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('3x Bilt Points · ~5.4% at 1.8¢'), 'disabled Bilt shows base 3x even when isRentDay is true');
+
+      const clampedBilt = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 15, rentDayMultiplier: 20 } : c));
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={clampedBilt} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleRentDay={noop} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('Rent Day 20x'), 'clamped 15x -> 20x switch shows Rent Day 20x');
     } finally {
       await act(async () => root.unmount());
       container.remove();
