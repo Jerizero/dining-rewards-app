@@ -280,9 +280,17 @@ export const App: React.FC = () => {
       if (shouldApply('searchQuery')) setSearchQuery(synced.searchQuery);
       if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
       if (shouldApply('selectedNeighborhood')) {
-        const syncedInclude = getSavedIncludeOutsideNyc() || isOutsideNycSelection(synced.selectedNeighborhood);
-        setSelectedNeighborhood(normalizeScopedNeighborhood(synced.selectedNeighborhood, syncedInclude));
-        if (isOutsideNycSelection(synced.selectedNeighborhood)) setIncludeOutsideNyc(true);
+        const savedIncludePreference = getSavedIncludeOutsideNycPreference();
+        const syncedInclude =
+          savedIncludePreference ?? isOutsideNycSelection(synced.selectedNeighborhood);
+        setSelectedNeighborhood(
+          normalizeScopedNeighborhood(synced.selectedNeighborhood, syncedInclude)
+        );
+        if (syncedInclude) {
+          setIncludeOutsideNyc(true);
+        } else if (savedIncludePreference === false) {
+          setIncludeOutsideNyc(false);
+        }
       }
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
@@ -474,11 +482,11 @@ export const App: React.FC = () => {
   };
 
   const handleNeighborhoodChange = (value: Neighborhood) => {
-    updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
     if (isOutsideNycSelection(value) && !includeOutsideNyc) {
       setIncludeOutsideNyc(true);
       saveIncludeOutsideNyc(true);
     }
+    updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
   };
 
   const handleToggleIncludeOutsideNyc = () => {

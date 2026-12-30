@@ -245,6 +245,61 @@ describe('NYC-only default scope, grouped areas, and regional recovery', () => {
     }
   });
 
+  it('keeps NYC-only scope on cross-tab VIEW_STATE_KEY outside neighborhood sync when INCLUDE_OUTSIDE_NYC_KEY is explicitly false', async () => {
+    localStorage.clear();
+    localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(false));
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(area.value, 'All');
+
+      // Simulate another tab (or stale write) updating VIEW_STATE_KEY to an outside neighborhood while opt-out is false
+      for (const outsideArea of ['New Jersey', 'Outside NYC'] as const) {
+        const nextRaw = JSON.stringify({ selectedNeighborhood: outsideArea });
+        localStorage.setItem(VIEW_STATE_KEY, nextRaw);
+        await act(async () => {
+          window.dispatchEvent(
+            new window.StorageEvent('storage', {
+              key: VIEW_STATE_KEY,
+              newValue: nextRaw,
+              storageArea: window.localStorage,
+            })
+          );
+        });
+
+        assert.equal(toggle.getAttribute('aria-pressed'), 'false', `toggle stays off for ${outsideArea}`);
+        assert.equal(area.value, 'All', `neighborhood normalizes to All for ${outsideArea}`);
+        assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+      }
+
+      // When INCLUDE_OUTSIDE_NYC_KEY is unset (legacy), VIEW_STATE_KEY with an outside neighborhood enables outside scope
+      localStorage.removeItem(INCLUDE_OUTSIDE_NYC_KEY);
+      const legacyRaw = JSON.stringify({ selectedNeighborhood: 'Outside NYC' });
+      localStorage.setItem(VIEW_STATE_KEY, legacyRaw);
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: VIEW_STATE_KEY,
+            newValue: legacyRaw,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      assert.equal(area.value, 'Outside NYC');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
   it('omits Include Outside NYC button in FilterBar when onToggleIncludeOutsideNyc is omitted and invokes callback when provided', async (t) => {
     const { container: withoutCb, unmount: unmountWithoutCb } = await mountElement(
       <FilterBar {...createFilterBarProps()} />
