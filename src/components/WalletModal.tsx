@@ -173,6 +173,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       target.focus();
     }
   }, [isOpen, editingCardId, showAddForm, cards]);
+
+  if (!isOpen) return null;
+
   const activeCount = cards.filter((c) => c.enabled !== false).length;
   const activePreset = VALUATION_PRESETS.find((preset) => valuationsMatch(valuations, preset.values)) ?? null;
   const isDefaultValuations = valuationsMatch(valuations, DEFAULT_POINT_VALUATIONS);

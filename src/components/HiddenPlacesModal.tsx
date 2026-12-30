@@ -86,6 +86,8 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     setPendingFocusIndex(null);
   }, [isOpen, pendingFocusIndex, orderedVenues]);
 
+  if (!isOpen) return null;
+
   const handleUnhideClick = (venue: Venue, index: number) => {
     setPendingFocusIndex(index);
     announceStatus(`Restored ${venue.name} to feed`);

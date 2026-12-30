@@ -38,9 +38,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   asOf = CATALOG_AS_OF,
   now,
 }) => {
-  if (!venue) {
-    return <ModalDialog isOpen={false} onClose={onClose} titleId="venue-detail-title" title="" closeLabel="Close details">{null}</ModalDialog>;
-  }
+  if (!venue) return null;
 
   const estimatedHours = hasEstimatedHours(venue);
   const open = estimatedHours ? false : isOpenNow(venue.hours, now);

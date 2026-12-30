@@ -83,4 +83,45 @@ describe('ModalDialog shared shell', () => {
       assert.equal((document.activeElement as HTMLElement)?.getAttribute('aria-label'), 'Close card wallet dialog');
     } finally { window.requestAnimationFrame = origRaf; await act(async () => root.unmount()); container.remove(); }
   });
+
+  it('falls back to the close button when initialFocusRef is unmounted or disabled, and restores focus/overflow when unmounted on close', async () => {
+    const origRaf = window.requestAnimationFrame;
+    const rafQueue: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => rafQueue.push(cb)) as typeof window.requestAnimationFrame;
+    function UnmountedOrDisabledRefHarness({ mode }: { mode: 'unmounted' | 'disabled' | 'closed' }) {
+      const missingRef = useRef<HTMLTextAreaElement>(null);
+      if (mode === 'closed') return null;
+      return (
+        <ModalDialog isOpen initialFocusRef={missingRef} onClose={() => {}} titleId="fallback-title" title="Fallback Modal" closeLabel="Close fallback modal">
+          {mode === 'disabled' ? <textarea ref={missingRef} disabled aria-label="Disabled textarea" /> : <p>Submitted state without textarea</p>}
+        </ModalDialog>
+      );
+    }
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open';
+    document.body.appendChild(trigger);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      trigger.focus();
+      await act(async () => root.render(<UnmountedOrDisabledRefHarness mode="unmounted" />));
+      assert.equal(document.body.style.overflow, 'hidden');
+      await act(async () => { rafQueue.splice(0).forEach((cb) => cb(0)); });
+      assert.equal((document.activeElement as HTMLElement)?.getAttribute('aria-label'), 'Close fallback modal', 'falls back to close button when initialFocusRef is unmounted');
+
+      await act(async () => root.render(<UnmountedOrDisabledRefHarness mode="closed" />));
+      assert.equal(document.body.style.overflow, '', 'restores body overflow when ModalDialog unmounts on close');
+      assert.equal(document.activeElement, trigger, 'restores focus to trigger when ModalDialog unmounts on close');
+
+      await act(async () => root.render(<UnmountedOrDisabledRefHarness mode="disabled" />));
+      await act(async () => { rafQueue.splice(0).forEach((cb) => cb(0)); });
+      assert.equal((document.activeElement as HTMLElement)?.getAttribute('aria-label'), 'Close fallback modal', 'falls back to close button when initialFocusRef is disabled');
+    } finally {
+      window.requestAnimationFrame = origRaf;
+      await act(async () => root.unmount());
+      container.remove();
+      trigger.remove();
+    }
+  });
 });

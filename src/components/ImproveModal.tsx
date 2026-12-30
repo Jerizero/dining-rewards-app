@@ -143,6 +143,9 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       submitButtonRef.current.focus();
     }
   }, [isOpen, failedState]);
+
+  if (!isOpen) return null;
+
   const combinedText = buildFeedbackText(selectedChips, note);
   const isTextTooShort = combinedText.length < MIN_TEXT_LENGTH;
   const isTextTooLong = combinedText.length > MAX_TEXT_LENGTH;
