@@ -565,6 +565,116 @@ describe('FilterBar search combobox and recent searches', () => {
       localStorage.clear();
     }
   });
+
+  it('preserves unpersisted in-memory recent searches across storage events after a failed setItem until a write succeeds', async () => {
+    localStorage.clear();
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Alpha']));
+
+    const storageProto = Object.getPrototypeOf(window.localStorage) as Storage;
+    const origSetItem = storageProto.setItem;
+    const origConsoleError = console.error;
+    let failRecentWrites = false;
+    console.error = () => {};
+    storageProto.setItem = function (key: string, value: string) {
+      if (failRecentWrites && key === RECENT_SEARCHES_KEY) {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem.call(this, key, value);
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setInputValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+
+      // Fail writes to RECENT_SEARCHES_KEY and submit 'Bravo'
+      failRecentWrites = true;
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'Bravo');
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(
+        localStorage.getItem(RECENT_SEARCHES_KEY),
+        JSON.stringify(['Alpha']),
+        'localStorage still holds only Alpha after quota error'
+      );
+
+      // Simulate another tab updating RECENT_SEARCHES_KEY while this tab has unpersisted 'Bravo'
+      failRecentWrites = false;
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Charlie', 'Alpha']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+
+      // Clear input and focus to inspect recent searches popover
+      await act(async () => {
+        setInputValue(input, '');
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listboxDuringDrift = container.querySelector('[role="listbox"]');
+      assert.ok(listboxDuringDrift?.textContent?.includes('Bravo'), 'unpersisted Bravo is preserved across storage event');
+      assert.ok(listboxDuringDrift?.textContent?.includes('Alpha'), 'Alpha remains in recent searches');
+
+      // Once a subsequent write succeeds, dirty flag clears and cross-tab sync resumes
+      await act(async () => {
+        setInputValue(input, 'Delta');
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(
+        localStorage.getItem(RECENT_SEARCHES_KEY),
+        JSON.stringify(['Delta', 'Bravo', 'Alpha']),
+        'recovered write persists full in-memory recent search list'
+      );
+
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Synced After Recovery']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      await act(async () => {
+        setInputValue(input, '');
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listboxAfterRecovery = container.querySelector('[role="listbox"]');
+      assert.ok(
+        listboxAfterRecovery?.textContent?.includes('Synced After Recovery'),
+        'cross-tab sync resumes once local writes succeed'
+      );
+    } finally {
+      storageProto.setItem = origSetItem;
+      console.error = origConsoleError;
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
 });
 
 describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardNav', () => {

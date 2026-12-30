@@ -16,6 +16,7 @@ import {
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
   clearRecentSearches,
+  clearRecentSearchesWithStatus,
   clearSessionLocation,
   getHiddenVenueIds,
   hideVenue,
@@ -27,7 +28,9 @@ import {
   loadViewState,
   markWalletConfirmed,
   recordRecentSearch,
+  recordRecentSearchWithStatus,
   removeRecentSearch,
+  removeRecentSearchWithStatus,
   resetHiddenVenues,
   restoreHiddenVenues,
   saveSessionLocation,
@@ -660,6 +663,51 @@ describe('storage recent searches helpers', () => {
     const afterRemoveA = removeRecentSearch('A', ['B', 'A']);
     assert.deepEqual(afterRemoveA, ['B']);
     assert.deepEqual(loadRecentSearches(), ['B']);
+  });
+
+  it('reports persisted status accurately for record, remove, clear, and blank-query no-ops', () => {
+    const store = new Map<string, string>();
+    let failWrites = false;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem(key: string) {
+          return store.has(key) ? store.get(key)! : null;
+        },
+        setItem(key: string, value: string) {
+          if (failWrites) {
+            const err = new Error('Storage quota exceeded');
+            err.name = 'QuotaExceededError';
+            throw err;
+          }
+          store.set(key, value);
+        },
+        removeItem(key: string) {
+          if (failWrites) {
+            const err = new Error('Storage access blocked');
+            err.name = 'SecurityError';
+            throw err;
+          }
+          store.delete(key);
+        },
+        clear() {
+          store.clear();
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(recordRecentSearchWithStatus('   ', ['A']), { searches: ['A'], persisted: null });
+    assert.deepEqual(recordRecentSearchWithStatus('A', []), { searches: ['A'], persisted: true });
+
+    failWrites = true;
+    assert.deepEqual(recordRecentSearchWithStatus('B', ['A']), { searches: ['B', 'A'], persisted: false });
+    assert.deepEqual(removeRecentSearchWithStatus('A', ['B', 'A']), { searches: ['B'], persisted: false });
+    assert.deepEqual(clearRecentSearchesWithStatus(), { searches: [], persisted: false });
+
+    failWrites = false;
+    assert.deepEqual(removeRecentSearchWithStatus('A', ['B', 'A']), { searches: ['B'], persisted: true });
+    assert.deepEqual(clearRecentSearchesWithStatus(), { searches: [], persisted: true });
   });
 });
 

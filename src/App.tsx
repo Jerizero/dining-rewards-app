@@ -64,9 +64,9 @@ import {
   isWalletConfirmed,
   markWalletConfirmed,
   loadRecentSearches,
-  recordRecentSearch,
-  removeRecentSearch,
-  clearRecentSearches,
+  recordRecentSearchWithStatus,
+  removeRecentSearchWithStatus,
+  clearRecentSearchesWithStatus,
   loadSessionLocation,
   saveSessionLocation,
   clearSessionLocation,
@@ -145,6 +145,9 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const recentSearchesRef = useRef(recentSearches);
+  recentSearchesRef.current = recentSearches;
+  const recentSearchesDirtyRef = useRef(false);
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
     initialViewState.selectedCuisine
   );
@@ -483,8 +486,15 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === TIP_PERCENT_KEY) {
         setTipPercent(loadTipPercent());
       }
-      if (e.key === null || e.key === RECENT_SEARCHES_KEY) {
-        setRecentSearches(loadRecentSearches());
+      if (e.key === null) {
+        recentSearchesDirtyRef.current = false;
+        const syncedRecent = loadRecentSearches();
+        recentSearchesRef.current = syncedRecent;
+        setRecentSearches(syncedRecent);
+      } else if (e.key === RECENT_SEARCHES_KEY && !recentSearchesDirtyRef.current) {
+        const syncedRecent = loadRecentSearches();
+        recentSearchesRef.current = syncedRecent;
+        setRecentSearches(syncedRecent);
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -514,15 +524,26 @@ export const App: React.FC = () => {
   };
 
   const handleRecordRecentSearch = useCallback((term: string) => {
-    setRecentSearches((prev) => recordRecentSearch(term, prev));
+    const { searches, persisted } = recordRecentSearchWithStatus(term, recentSearchesRef.current);
+    recentSearchesRef.current = searches;
+    if (persisted !== null) {
+      recentSearchesDirtyRef.current = !persisted;
+    }
+    setRecentSearches(searches);
   }, []);
 
   const handleRemoveRecentSearch = useCallback((term: string) => {
-    setRecentSearches((prev) => removeRecentSearch(term, prev));
+    const { searches, persisted } = removeRecentSearchWithStatus(term, recentSearchesRef.current);
+    recentSearchesRef.current = searches;
+    recentSearchesDirtyRef.current = !persisted;
+    setRecentSearches(searches);
   }, []);
 
   const handleClearRecentSearches = useCallback(() => {
-    setRecentSearches(clearRecentSearches());
+    const { searches, persisted } = clearRecentSearchesWithStatus();
+    recentSearchesRef.current = searches;
+    recentSearchesDirtyRef.current = !persisted;
+    setRecentSearches(searches);
   }, []);
 
   const handleSelectNeighborhoodSuggestion = (neighborhood: Neighborhood) => {

@@ -649,43 +649,69 @@ function mergeRecordedSearch(list: readonly string[], cleaned: string): string[]
   return [cleaned, ...filtered].slice(0, MAX_RECENT_SEARCHES);
 }
 
-export function recordRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+export interface RecentSearchPersistResult {
+  searches: string[];
+  persisted: boolean;
+}
+
+export function recordRecentSearchWithStatus(
+  query: string,
+  currentSearches?: readonly string[]
+): { searches: string[]; persisted: boolean | null } {
   const cleaned = cleanRecentSearchTerm(query);
   if (!cleaned) {
-    return currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches();
+    return {
+      searches: currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches(),
+      persisted: null,
+    };
   }
   const base = currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches();
   const updated = mergeRecordedSearch(base, cleaned);
   try {
     localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
-    return updated;
+    return { searches: updated, persisted: true };
   } catch (e) {
     console.error('Failed to save recent searches to localStorage', e);
-    return updated;
+    return { searches: updated, persisted: false };
   }
 }
 
-export function removeRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+export function recordRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+  return recordRecentSearchWithStatus(query, currentSearches).searches;
+}
+
+export function removeRecentSearchWithStatus(
+  query: string,
+  currentSearches?: readonly string[]
+): RecentSearchPersistResult {
   const key = cleanRecentSearchTerm(query).toLowerCase();
   const base = currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches();
   const updated = key ? base.filter((item) => item.toLowerCase() !== key) : base;
   try {
     localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
-    return updated;
+    return { searches: updated, persisted: true };
   } catch (e) {
     console.error('Failed to remove recent search from localStorage', e);
-    return updated;
+    return { searches: updated, persisted: false };
+  }
+}
+
+export function removeRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+  return removeRecentSearchWithStatus(query, currentSearches).searches;
+}
+
+export function clearRecentSearchesWithStatus(): RecentSearchPersistResult {
+  try {
+    localStorage.removeItem(RECENT_SEARCHES_KEY);
+    return { searches: [], persisted: true };
+  } catch (e) {
+    console.error('Failed to clear recent searches from localStorage', e);
+    return { searches: [], persisted: false };
   }
 }
 
 export function clearRecentSearches(): string[] {
-  try {
-    localStorage.removeItem(RECENT_SEARCHES_KEY);
-    return [];
-  } catch (e) {
-    console.error('Failed to clear recent searches from localStorage', e);
-    return [];
-  }
+  return clearRecentSearchesWithStatus().searches;
 }
 
 export function clearAppStorage(): void {
