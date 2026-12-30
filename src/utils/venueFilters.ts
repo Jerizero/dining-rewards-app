@@ -33,6 +33,17 @@ export function matchesMinRating(rating: number | undefined, minRating: number |
   return typeof rating === 'number' && !Number.isNaN(rating) && rating >= minRating;
 }
 
+const PRICE_TIER_RANK: Record<string, number> = {
+  $: 1,
+  $$: 2,
+  $$$: 3,
+  $$$$: 4,
+};
+
+function getPriceTierRank(priceRange: string | undefined): number {
+  return (priceRange && PRICE_TIER_RANK[priceRange]) || Number.POSITIVE_INFINITY;
+}
+
 export function compareVenueEntries(
   a: SortableVenueEntry,
   b: SortableVenueEntry,
@@ -69,12 +80,15 @@ export function compareVenueEntries(
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     }
     case 'price-asc': {
-      const priceDiff = a.venue.priceRange.length - b.venue.priceRange.length;
+      const priceDiff = getPriceTierRank(a.venue.priceRange) - getPriceTierRank(b.venue.priceRange);
       if (priceDiff !== 0) return priceDiff;
       return b.stack.rawPercentValue - a.stack.rawPercentValue;
     }
-    case 'name':
-      return a.venue.name.localeCompare(b.venue.name);
+    case 'name': {
+      const nameDiff = a.venue.name.localeCompare(b.venue.name);
+      if (nameDiff !== 0) return nameDiff;
+      return b.stack.rawPercentValue - a.stack.rawPercentValue;
+    }
     case 'top-reward':
     default:
       return b.stack.rawPercentValue - a.stack.rawPercentValue;

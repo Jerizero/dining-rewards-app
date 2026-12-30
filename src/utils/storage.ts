@@ -1,4 +1,4 @@
-import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
+import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, PriceTier, SortMode, ViewMode } from '../types';
 import { DEFAULT_POINT_VALUATIONS, DEFAULT_TIP_PERCENT, clampMultiplier, clampTipPercent, clampValuation } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
@@ -245,6 +245,8 @@ export const VALID_PLATFORMS = [
   'Resy Rewards',
 ] as const;
 
+export const VALID_PRICE_TIERS: readonly PriceTier[] = ['$', '$$', '$$$', '$$$$'];
+export const VALID_MIN_RATINGS: readonly number[] = [4, 4.5];
 export const VALID_SORT_MODES: readonly SortMode[] = [
   'top-reward',
   'closest',
@@ -256,6 +258,8 @@ export const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
+const VALID_PRICE_TIER_SET = new Set<string>(VALID_PRICE_TIERS);
+const VALID_MIN_RATING_SET = new Set<number>(VALID_MIN_RATINGS);
 const VALID_SORT_MODE_SET = new Set<string>(VALID_SORT_MODES);
 const VALID_VIEW_MODE_SET = new Set<string>(VALID_VIEW_MODES);
 
@@ -265,6 +269,8 @@ export interface PersistedViewState {
   selectedNeighborhood: Neighborhood;
   openNowOnly: boolean;
   platformFilter: string;
+  selectedPrices: PriceTier[];
+  minRating: number | null;
   sortMode: SortMode;
   isRentDay: boolean;
   includeUnverifiedBilt: boolean;
@@ -289,10 +295,30 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
     selectedNeighborhood: 'All',
     openNowOnly: false,
     platformFilter: 'all',
+    selectedPrices: [],
+    minRating: null,
     sortMode: 'top-reward',
     isRentDay: defaultIsRentDay,
     includeUnverifiedBilt: false,
   };
+}
+
+function resolveSelectedPrices(value: unknown): PriceTier[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<PriceTier>();
+  for (const item of value) {
+    if (typeof item === 'string' && VALID_PRICE_TIER_SET.has(item)) {
+      seen.add(item as PriceTier);
+    }
+  }
+  return VALID_PRICE_TIERS.filter((tier) => seen.has(tier));
+}
+
+function resolveMinRating(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && VALID_MIN_RATING_SET.has(value)) {
+    return value;
+  }
+  return null;
 }
 
 function resolveNeighborhoodValue(value: unknown, validSet: Set<string>): Neighborhood | null {
@@ -360,6 +386,8 @@ export function loadViewState(
         typeof obj.platformFilter === 'string' && VALID_PLATFORM_SET.has(obj.platformFilter)
           ? obj.platformFilter
           : defaults.platformFilter,
+      selectedPrices: resolveSelectedPrices(obj.selectedPrices),
+      minRating: resolveMinRating(obj.minRating),
       sortMode:
         typeof obj.sortMode === 'string' && VALID_SORT_MODE_SET.has(obj.sortMode)
           ? (obj.sortMode as SortMode)
@@ -407,6 +435,12 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
         : {}),
       ...(state.openNowOnly !== undefined ? { openNowOnly: state.openNowOnly } : {}),
       ...(state.platformFilter !== undefined ? { platformFilter: state.platformFilter } : {}),
+      ...(state.selectedPrices !== undefined
+        ? { selectedPrices: resolveSelectedPrices(state.selectedPrices) }
+        : {}),
+      ...(state.minRating !== undefined
+        ? { minRating: resolveMinRating(state.minRating) }
+        : {}),
       ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
       ...(typeof state.isRentDay === 'boolean'
         ? { isRentDay: state.isRentDay, rentDayDate: state.rentDayDate ?? getLocalDateKey() }

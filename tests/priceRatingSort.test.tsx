@@ -296,4 +296,106 @@ describe('App price, rating, sort, and reset integration', () => {
       await unmount();
     }
   });
+
+  it('persists selectedPrices and minRating across reload and syncs across tabs', async () => {
+    const first = await mountApp();
+    try {
+      const btn2 = getPriceButton(first.container, '$$');
+      const ratingSelect = first.container.querySelector<HTMLSelectElement>('select[aria-label="Minimum rating"]')!;
+      await act(async () => {
+        btn2.click();
+        setSelectValue(ratingSelect, '4.5');
+      });
+      assert.equal(btn2.getAttribute('aria-pressed'), 'true');
+      assert.equal(ratingSelect.value, '4.5');
+    } finally {
+      await first.unmount();
+    }
+
+    // Remount restores persisted price tier and minimum rating
+    const second = await mountApp();
+    try {
+      const btn2 = getPriceButton(second.container, '$$');
+      const btn3 = getPriceButton(second.container, '$$$');
+      const ratingSelect = second.container.querySelector<HTMLSelectElement>('select[aria-label="Minimum rating"]')!;
+      assert.equal(btn2.getAttribute('aria-pressed'), 'true');
+      assert.equal(btn3.getAttribute('aria-pressed'), 'false');
+      assert.equal(ratingSelect.value, '4.5');
+
+      // Cross-tab update syncs selectedPrices and minRating
+      localStorage.setItem(
+        'dining_arbitrage_view_state_v1',
+        JSON.stringify({ selectedPrices: ['$$$'], minRating: 4 })
+      );
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: 'dining_arbitrage_view_state_v1',
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      assert.equal(btn2.getAttribute('aria-pressed'), 'false');
+      assert.equal(btn3.getAttribute('aria-pressed'), 'true');
+      assert.equal(ratingSelect.value, '4');
+
+      // Cross-tab clear resets selectedPrices and minRating
+      localStorage.clear();
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: null,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      assert.equal(btn3.getAttribute('aria-pressed'), 'false');
+      assert.equal(ratingSelect.value, '');
+    } finally {
+      await second.unmount();
+    }
+  });
+
+  it('preserves non-closest sort modes when clicking Clear location', async () => {
+    const prevGeo = navigator.geolocation;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (ok: (pos: { coords: { latitude: number; longitude: number } }) => void) => {
+          ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+        },
+      },
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      const sortSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]')!;
+      await act(async () => {
+        setSelectValue(sortSelect, 'closest');
+      });
+      assert.equal(sortSelect.value, 'closest');
+
+      await act(async () => {
+        setSelectValue(sortSelect, 'rating-desc');
+      });
+      assert.equal(sortSelect.value, 'rating-desc');
+
+      const clearBtn = Array.from(container.querySelectorAll('main button')).find((b) =>
+        b.textContent?.includes('Clear location')
+      );
+      assert.ok(clearBtn, 'Clear location button renders while coordinates are cached');
+      await act(async () => {
+        clearBtn.click();
+      });
+
+      assert.equal(sortSelect.value, 'rating-desc', 'Clear location must not overwrite Rating sort');
+      assert.match(getStatusBannerText(container), /sorted by highest rating/);
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: prevGeo,
+      });
+      await unmount();
+    }
+  });
 });

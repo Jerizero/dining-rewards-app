@@ -103,6 +103,8 @@ const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'selectedNeighborhood',
   'openNowOnly',
   'platformFilter',
+  'selectedPrices',
+  'minRating',
   'sortMode',
   'includeUnverifiedBilt',
 ];
@@ -139,9 +141,13 @@ export const App: React.FC = () => {
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
-  const [selectedPrices, setSelectedPrices] = useState<PriceTier[]>([]);
-  const [minRating, setMinRating] = useState<number | null>(null);
+  const [selectedPrices, setSelectedPrices] = useState<PriceTier[]>(initialViewState.selectedPrices);
+  const selectedPricesRef = useRef(selectedPrices);
+  selectedPricesRef.current = selectedPrices;
+  const [minRating, setMinRating] = useState<number | null>(initialViewState.minRating);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const sortModeRef = useRef(sortMode);
+  sortModeRef.current = sortMode;
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
   const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
     initialViewState.includeUnverifiedBilt
@@ -323,7 +329,13 @@ export const App: React.FC = () => {
       if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
+      if (shouldApply('selectedPrices')) {
+        selectedPricesRef.current = synced.selectedPrices;
+        setSelectedPrices(synced.selectedPrices);
+      }
+      if (shouldApply('minRating')) setMinRating(synced.minRating);
       if (shouldApply('sortMode')) {
+        sortModeRef.current = synced.sortMode;
         setSortMode(synced.sortMode);
         if (synced.sortMode !== 'closest') {
           locationRequestIdRef.current += 1;
@@ -622,7 +634,8 @@ export const App: React.FC = () => {
           clearSessionLocation();
           userLocationRef.current = null;
           setUserLocation(null);
-          if (sortMode === 'closest') {
+          if (sortModeRef.current === 'closest') {
+            sortModeRef.current = 'top-reward';
             updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
               scrollToTop: false,
             });
@@ -641,15 +654,16 @@ export const App: React.FC = () => {
   };
 
   const handleTogglePrice = (price: PriceTier) => {
-    pendingFilterScrollResetRef.current = true;
-    setSelectedPrices((prev) =>
-      prev.includes(price) ? prev.filter((item) => item !== price) : [...prev, price]
-    );
+    const prev = selectedPricesRef.current;
+    const next = prev.includes(price)
+      ? prev.filter((item) => item !== price)
+      : [...prev, price];
+    selectedPricesRef.current = next;
+    updateViewField('selectedPrices', setSelectedPrices, next);
   };
 
   const handleMinRatingChange = (rating: number | null) => {
-    pendingFilterScrollResetRef.current = true;
-    setMinRating(rating);
+    updateViewField('minRating', setMinRating, rating);
   };
 
   const handleClearLocation = () => {
@@ -658,7 +672,10 @@ export const App: React.FC = () => {
     clearSessionLocation();
     userLocationRef.current = null;
     setUserLocation(null);
-    updateViewField('sortMode', setSortMode, 'top-reward');
+    if (sortModeRef.current === 'closest') {
+      sortModeRef.current = 'top-reward';
+      updateViewField('sortMode', setSortMode, 'top-reward');
+    }
     setLocationNotice(null);
   };
 
@@ -668,6 +685,7 @@ export const App: React.FC = () => {
       return;
     }
     if (userLocation !== null) {
+      sortModeRef.current = 'closest';
       updateViewField('sortMode', setSortMode, 'closest');
       setLocationNotice(null);
       return;
@@ -685,6 +703,7 @@ export const App: React.FC = () => {
     } else {
       locationRequestIdRef.current += 1;
     }
+    sortModeRef.current = nextMode;
     updateViewField('sortMode', setSortMode, nextMode);
   };
 
@@ -692,6 +711,8 @@ export const App: React.FC = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     pendingFilterScrollResetRef.current = true;
+    selectedPricesRef.current = [];
+    sortModeRef.current = 'top-reward';
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -708,6 +729,8 @@ export const App: React.FC = () => {
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPrices: [],
+      minRating: null,
       sortMode: 'top-reward',
       includeUnverifiedBilt: false,
     });
@@ -729,8 +752,8 @@ export const App: React.FC = () => {
         handlePlatformFilterChange('all');
         break;
       case 'price':
-        pendingFilterScrollResetRef.current = true;
-        setSelectedPrices([]);
+        selectedPricesRef.current = [];
+        updateViewField('selectedPrices', setSelectedPrices, []);
         break;
       case 'rating':
         handleMinRatingChange(null);
