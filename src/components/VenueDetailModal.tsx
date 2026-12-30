@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, getMarginTone, getMarginToneClass, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, getMarginTone, getMarginToneClass, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { StackMathBreakdown } from './StackMathBreakdown';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
@@ -16,6 +16,7 @@ interface VenueDetailModalProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
@@ -31,6 +32,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -67,6 +69,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           asOf,
           now,
           valuations,
+          inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
         });
