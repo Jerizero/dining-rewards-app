@@ -5,6 +5,8 @@ import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 import { MIN_RATING_OPTIONS, PRICE_TIERS, SORT_MODE_OPTIONS } from '../utils/venueFilters';
 
+const LOCATING_SORT_VALUE = '__locating__';
+
 interface FilterBarProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -158,15 +160,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
           <select
             aria-label="Sort order"
-            value={sortMode}
+            value={locationLoading ? LOCATING_SORT_VALUE : sortMode}
             disabled={locationLoading}
             aria-busy={locationLoading}
-            onChange={(e) => onSortModeChange(e.target.value as SortMode)}
+            onChange={(e) => {
+              if (locationLoading || e.target.value === LOCATING_SORT_VALUE) return;
+              onSortModeChange(e.target.value as SortMode);
+            }}
             title={locationLoading ? 'Locating...' : 'Sort order'}
             className={`w-[108px] sm:w-auto min-w-0 max-w-full truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 bg-[#141923] text-slate-200 control-field shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
               locationLoading ? 'opacity-70 cursor-wait' : 'cursor-pointer'
             }`}
           >
+            {locationLoading && (
+              <option value={LOCATING_SORT_VALUE} className="bg-[#141923] text-slate-100">
+                Locating...
+              </option>
+            )}
             {SORT_MODE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value} className="bg-[#141923] text-slate-100">
                 {option.label}

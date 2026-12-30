@@ -186,6 +186,12 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(getCalls(), 1, 'invokes getCurrentPosition once');
       assert.equal(sortSelect.disabled, true, 'sort select disabled while loading');
       assert.equal(sortSelect.getAttribute('aria-busy'), 'true', 'sort select sets aria-busy');
+      assert.equal(sortSelect.value, '__locating__', 'sort select does not snap back to top-reward while locating');
+      assert.equal(
+        sortSelect.selectedOptions[0]?.textContent?.trim(),
+        'Locating...',
+        'sort select shows Locating... while geolocation is pending'
+      );
       const nearMeBtn = getNearMeButton(container);
       assert.equal(nearMeBtn.disabled, true, 'Near Me disabled while loading');
       assert.equal(nearMeBtn.getAttribute('aria-busy'), 'true', 'Near Me sets aria-busy');

@@ -139,6 +139,49 @@ describe('FilterBar sort, rating, and price controls', () => {
     });
     assert.deepEqual(toggled, ['$$$']);
   });
+
+  it('shows a Locating... option in Sort order select while locationLoading is true and ignores changes', async (t) => {
+    const received: SortMode[] = [];
+    const { container, rerender, unmount } = await mountElement(
+      <FilterBar
+        {...createFilterBarProps({
+          sortMode: 'top-reward',
+          locationLoading: true,
+          onSortModeChange: (next) => received.push(next),
+        })}
+      />
+    );
+    t.after(unmount);
+
+    const sortSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]')!;
+    assert.equal(sortSelect.disabled, true);
+    assert.equal(sortSelect.getAttribute('aria-busy'), 'true');
+    assert.equal(sortSelect.value, '__locating__');
+    assert.equal(sortSelect.selectedOptions[0]?.textContent?.trim(), 'Locating...');
+
+    await act(async () => {
+      setSelectValue(sortSelect, 'closest');
+    });
+    assert.deepEqual(received, [], 'ignores sort changes while locationLoading is true');
+
+    await rerender(
+      <FilterBar
+        {...createFilterBarProps({
+          sortMode: 'closest',
+          locationLoading: false,
+          onSortModeChange: (next) => received.push(next),
+        })}
+      />
+    );
+    assert.equal(sortSelect.disabled, false);
+    assert.equal(sortSelect.getAttribute('aria-busy'), 'false');
+    assert.equal(sortSelect.value, 'closest');
+    assert.equal(
+      Array.from(sortSelect.options).some((o) => o.value === '__locating__'),
+      false,
+      'Locating... option is removed once locationLoading is false'
+    );
+  });
 });
 
 describe('FilterBar cuisine and rewards program options', () => {
