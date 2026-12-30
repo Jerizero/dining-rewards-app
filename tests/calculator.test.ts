@@ -3526,6 +3526,19 @@ test('disabled Bilt Mastercard and MAX_MULTIPLIER (20x) disable Rent Day boosts 
   }
 });
 
+test('calculateRankedStacks handles legacy WalletContext objects omitting optional Rent Day metadata fields', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const bilt6x: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 6, rentDayMultiplier: 12, pointType: 'Bilt Points', enabled: true },
+  ];
+  const fullCtx = prepareWalletContext(bilt6x, true, DEFAULT_POINT_VALUATIONS, now);
+  const { rentDaySpendCap: _a, rentDayRateLabel: _b, isRentDayDouble: _c, rentDayCapWarning: _d, ...legacyCtx } = fullCtx;
+  const rec = calculateRankedStacks(biltVenue, bilt6x, true, { now, walletContext: legacyCtx })[0];
+  assert.equal(rec.warnings.find((w) => w.code === 'rent-day-cap')?.label, '1,000 pt cap ($167 max)');
+  assert.match(rec.directive, /Rent Day 2x, 1k bonus pt cap/);
+  assert.match(rec.details.join(' '), /~\$167 spend/);
+});
+
 test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {
   const fullWallet: CardProfile[] = [
     { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },

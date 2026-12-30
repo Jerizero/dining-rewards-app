@@ -500,7 +500,7 @@ export const App: React.FC = () => {
       prev.map((c) => {
         if (c.id !== cardId) return c;
         const next: CardProfile = { ...c, diningMultiplier: clamped };
-        if (typeof c.rentDayMultiplier === 'number') {
+        if (c.id === 'bilt' && typeof c.rentDayMultiplier === 'number') {
           next.rentDayMultiplier = clampMultiplier(clamped * 2);
         }
         return next;

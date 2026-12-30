@@ -9,10 +9,10 @@ export interface WalletContext {
   bestCard: CardProfile | undefined;
   bestCardMult: number;
   isRentDayWinner: boolean;
-  rentDaySpendCap: number;
-  rentDayRateLabel: string;
-  isRentDayDouble: boolean;
-  rentDayCapWarning: RecommendationWarning | null;
+  rentDaySpendCap?: number;
+  rentDayRateLabel?: string;
+  isRentDayDouble?: boolean;
+  rentDayCapWarning?: RecommendationWarning | null;
   bestDiningCard: string;
   bestDiningCardShort: string;
   bestDiningCardPct: number;
@@ -708,10 +708,6 @@ export function calculateRankedStacks(
     bestCard,
     bestCardMult,
     isRentDayWinner,
-    rentDaySpendCap,
-    rentDayRateLabel,
-    isRentDayDouble,
-    rentDayCapWarning,
     bestDiningCard,
     bestDiningCardShort,
     bestDiningCardPct,
@@ -723,6 +719,22 @@ export function calculateRankedStacks(
     biltCpp,
     amexCpp,
   } = wallet;
+
+  const rentDayBonusDelta = isRentDayWinner && bestCard ? bestCardMult - bestCard.diningMultiplier : 0;
+  const rentDaySpendCap =
+    wallet.rentDaySpendCap ?? (rentDayBonusDelta > 0 ? Math.round(1000 / rentDayBonusDelta) : 0);
+  const rentDayRateLabel =
+    wallet.rentDayRateLabel ??
+    (isRentDayWinner && bestCard ? formatRentDayRateLabel(bestCard.diningMultiplier, bestCardMult) : '');
+  const isRentDayDouble =
+    wallet.isRentDayDouble ??
+    Boolean(isRentDayWinner && bestCard && Math.abs(bestCardMult - bestCard.diningMultiplier * 2) < 1e-9);
+  const rentDayCapWarning =
+    wallet.rentDayCapWarning !== undefined
+      ? wallet.rentDayCapWarning
+      : isRentDayWinner && bestCard
+        ? buildRentDayCapWarning(bestCard, bestCardMult, valuations, bestAmex)
+        : null;
 
   const inKindState = venue.inKind?.available
     ? offerFreshnessState(venue.inKind, asOf, now)
