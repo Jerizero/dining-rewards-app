@@ -56,20 +56,21 @@ describe('Pagination remaining-count formatting', () => {
   });
 });
 
-describe('Scroll-to-top on filter change', () => {
-  it('does not scroll on initial mount, scrolls to feed top when scrolled down on filter change, and respects prefers-reduced-motion', async () => {
+describe('Scroll-to-top and pagination reset on filter change', () => {
+  it('does not scroll on initial mount and scrolls instantly to top when scrolled down on filter change', async () => {
     localStorage.clear();
     const scrollCalls: Array<{ top?: number; behavior?: ScrollBehavior }> = [];
     const origScrollTo = window.scrollTo;
     const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
-    const origMatchMedia = window.matchMedia;
 
     let currentScrollY = 0;
-    let reducedMotion = false;
 
     window.scrollTo = ((arg: ScrollToOptions | number) => {
       if (typeof arg === 'object' && arg !== null) {
         scrollCalls.push({ top: arg.top, behavior: arg.behavior });
+        if (typeof arg.top === 'number') {
+          currentScrollY = arg.top;
+        }
       }
     }) as typeof window.scrollTo;
 
@@ -77,17 +78,6 @@ describe('Scroll-to-top on filter change', () => {
       get: () => currentScrollY,
       configurable: true,
     });
-
-    window.matchMedia = ((query: string) => ({
-      matches: query === '(prefers-reduced-motion: reduce)' ? reducedMotion : false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -97,13 +87,8 @@ describe('Scroll-to-top on filter change', () => {
       await act(async () => root.render(<App />));
       assert.equal(scrollCalls.length, 0, 'does not scroll on initial mount');
 
-      const main = container.querySelector<HTMLElement>('main#main-content')!;
-      assert.ok(main, 'main renders');
-
-      // Simulate scrolling down 600px so main top is above the sticky bar
+      // Simulate scrolling down 600px
       currentScrollY = 600;
-      document.documentElement.style.setProperty('--sticky-chrome-offset', '104px');
-      main.getBoundingClientRect = () => ({ top: -400 } as DOMRect);
 
       const openBtn = Array.from(container.querySelectorAll('search button')).find(
         (b) => b.textContent?.trim() === 'Open'
@@ -114,32 +99,28 @@ describe('Scroll-to-top on filter change', () => {
         openBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(scrollCalls.length, 1, 'scrolls feed top into view when filter changes while scrolled down');
-      assert.equal(scrollCalls[0].top, 96, 'scroll target aligns main top right below sticky offset (600 + -400 - 104)');
-      assert.equal(scrollCalls[0].behavior, 'smooth', 'uses smooth scrolling by default');
+      assert.equal(scrollCalls.length, 1, 'scrolls to top when filter changes while scrolled down');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' }, 'uses instant top-0 scroll reset');
+      assert.equal(window.scrollY, 0, 'leaves scrollY at 0');
 
-      // Verify prefers-reduced-motion uses auto behavior
-      reducedMotion = true;
+      // Subsequent filter toggle while already at top does not call scrollTo again
       await act(async () => {
         openBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
 
-      assert.equal(scrollCalls.length, 2, 'scrolls again on subsequent filter change while scrolled down');
-      assert.equal(scrollCalls[1].behavior, 'auto', 'uses auto scroll behavior when prefers-reduced-motion is enabled');
+      assert.equal(scrollCalls.length, 1, 'does not call window.scrollTo when already at scrollY === 0');
     } finally {
       window.scrollTo = origScrollTo;
       if (origScrollY) {
         Object.defineProperty(window, 'scrollY', origScrollY);
       }
-      window.matchMedia = origMatchMedia;
-      document.documentElement.style.removeProperty('--sticky-chrome-offset');
       await act(async () => root.unmount());
       container.remove();
       localStorage.clear();
     }
   });
 
-  it('resets pagination on search input changes without scrolling when scrolled down', async () => {
+  it('resets pagination to 40 on search input changes and scrolls once to top without losing focus', async () => {
     localStorage.clear();
     const scrollCalls: Array<{ top?: number; behavior?: ScrollBehavior }> = [];
     const origScrollTo = window.scrollTo;
@@ -150,6 +131,9 @@ describe('Scroll-to-top on filter change', () => {
     window.scrollTo = ((arg: ScrollToOptions | number) => {
       if (typeof arg === 'object' && arg !== null) {
         scrollCalls.push({ top: arg.top, behavior: arg.behavior });
+        if (typeof arg.top === 'number') {
+          currentScrollY = arg.top;
+        }
       }
     }) as typeof window.scrollTo;
 
@@ -176,10 +160,7 @@ describe('Scroll-to-top on filter change', () => {
       const expandedSummary = container.querySelector('main span[aria-live="polite"]')?.textContent ?? '';
       assert.ok(expandedSummary.includes('Showing 80 of '), `expected expanded page size, got: ${expandedSummary}`);
 
-      const main = container.querySelector<HTMLElement>('main#main-content')!;
       currentScrollY = 600;
-      document.documentElement.style.setProperty('--sticky-chrome-offset', '104px');
-      main.getBoundingClientRect = () => ({ top: -400 } as DOMRect);
 
       const searchInput = container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'
@@ -196,7 +177,9 @@ describe('Scroll-to-top on filter change', () => {
         });
       }
 
-      assert.equal(scrollCalls.length, 0, 'typing in search input does not call window.scrollTo while scrolled down');
+      assert.equal(scrollCalls.length, 1, 'first keystroke while scrolled down resets scroll to top once');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(document.activeElement, searchInput, 'focus remains on search input across typing');
 
       // Clearing search should still have reset visibleCount back to 40
       await act(async () => {
@@ -205,13 +188,12 @@ describe('Scroll-to-top on filter change', () => {
       });
       const resetSummary = container.querySelector('main span[aria-live="polite"]')?.textContent ?? '';
       assert.ok(resetSummary.includes('Showing 40 of '), `expected visibleCount reset to 40, got: ${resetSummary}`);
-      assert.equal(scrollCalls.length, 0, 'clearing search does not call window.scrollTo');
+      assert.equal(scrollCalls.length, 1, 'clearing search at scrollY === 0 does not call window.scrollTo again');
     } finally {
       window.scrollTo = origScrollTo;
       if (origScrollY) {
         Object.defineProperty(window, 'scrollY', origScrollY);
       }
-      document.documentElement.style.removeProperty('--sticky-chrome-offset');
       await act(async () => root.unmount());
       container.remove();
       localStorage.clear();

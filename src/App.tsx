@@ -247,11 +247,13 @@ export const App: React.FC = () => {
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
   const hasMountedFilterEffectRef = useRef(false);
+  const pendingFilterScrollResetRef = useRef(false);
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
   useEffect(() => {
     if (!canUseRentDay && isRentDay) {
+      pendingFilterScrollResetRef.current = false;
       setIsRentDay(false);
     }
   }, [canUseRentDay, isRentDay]);
@@ -272,52 +274,30 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Reset pagination on search, filter, or sort change
-  useEffect(() => {
-    setVisibleCount(40);
-  }, [
-    searchQuery,
-    selectedCuisine,
-    selectedNeighborhood,
-    openNowOnly,
-    platformFilter,
-    effectiveSortMode,
-    isRentDay,
-    includeUnverifiedBilt,
-  ]);
-
-  // Scroll feed top into view on filter/sort change (excluding live search typing) after initial mount
+  // Reset pagination and scroll to top on user-driven filter changes
   useEffect(() => {
     if (!hasMountedFilterEffectRef.current) {
       hasMountedFilterEffectRef.current = true;
+      pendingFilterScrollResetRef.current = false;
       return;
     }
 
-    const mainEl = mainRef.current;
-    if (!mainEl || typeof window === 'undefined' || typeof window.scrollTo !== 'function') {
+    setVisibleCount(40);
+
+    if (!pendingFilterScrollResetRef.current) {
       return;
     }
+    pendingFilterScrollResetRef.current = false;
 
-    const stickyOffsetRaw =
-      typeof window.getComputedStyle === 'function'
-        ? window.getComputedStyle(document.documentElement)
-            .getPropertyValue('--sticky-chrome-offset')
-            .trim()
-        : '';
-    const stickyOffset = Number.parseFloat(stickyOffsetRaw) || 0;
-    const mainTop = mainEl.getBoundingClientRect().top;
-
-    if (window.scrollY > 0 && mainTop < stickyOffset) {
-      const targetTop = Math.max(0, window.scrollY + mainTop - stickyOffset);
-      const prefersReducedMotion =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      window.scrollTo({
-        top: targetTop,
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      });
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function' &&
+      window.scrollY > 0
+    ) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [
+    searchQuery,
     selectedCuisine,
     selectedNeighborhood,
     openNowOnly,
@@ -337,6 +317,7 @@ export const App: React.FC = () => {
 
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      pendingFilterScrollResetRef.current = false;
       const syncDate = new Date();
       const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
@@ -508,9 +489,13 @@ export const App: React.FC = () => {
     field: K,
     setter: (value: PersistedViewState[K]) => void,
     value: PersistedViewState[K],
-    extraDelta?: Parameters<typeof saveViewState>[0]
+    extraDelta?: Parameters<typeof saveViewState>[0],
+    options?: { scrollToTop?: boolean }
   ) => {
     syncStaleViewStateBeforeWrite([field]);
+    if (options?.scrollToTop !== false) {
+      pendingFilterScrollResetRef.current = true;
+    }
     setter(value);
     persistViewDelta([field], {
       ...extraDelta,
@@ -644,7 +629,9 @@ export const App: React.FC = () => {
           clearSessionLocation();
           userLocationRef.current = null;
           setUserLocation(null);
-          updateViewField('sortMode', setSortMode, 'top-reward');
+          updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
+            scrollToTop: false,
+          });
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
@@ -697,6 +684,7 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
+    pendingFilterScrollResetRef.current = true;
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -720,9 +708,7 @@ export const App: React.FC = () => {
     mainRef.current?.focus();
     switch (kind) {
       case 'openNow':
-        syncStaleViewStateBeforeWrite(['openNowOnly']);
-        setOpenNowOnly(false);
-        persistViewDelta(['openNowOnly'], { openNowOnly: false });
+        updateViewField('openNowOnly', setOpenNowOnly, false);
         break;
       case 'neighborhood':
         handleNeighborhoodChange('All');
@@ -1134,7 +1120,6 @@ export const App: React.FC = () => {
       {/* Top Header: scrolls away on mobile, sticky on sm+ */}
       <div ref={headerChromeRef} className="sm:sticky sm:top-0 z-40">
         <Header
-          userLocation={userLocation}
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
