@@ -3,7 +3,6 @@ import { Sparkles, EyeOff, Navigation, CreditCard } from 'lucide-react';
 import { formatRuleEndLabel } from '../data/programRules';
 
 interface HeaderProps {
-  userLocation?: { lat: number; lng: number } | null;
   isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;
