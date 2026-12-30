@@ -1,28 +1,33 @@
 import React, { useId, useState } from 'react';
-import { 
-  MapPin, 
-  Clock, 
-  EyeOff, 
+import {
+  MapPin,
+  Clock,
+  EyeOff,
   Flag,
-  CreditCard, 
-  ChevronDown, 
-  ChevronUp, 
+  CreditCard,
+  ChevronDown,
+  ChevronUp,
   CalendarCheck,
   Smartphone,
   Radio,
+  Star,
   Check,
   ExternalLink
 } from 'lucide-react';
+import { ProgramBadge } from './ProgramBadge';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import {
   isOpenNow,
-  formatHours,
+  hasEstimatedHours,
+  formatSchedule,
   formatDistance,
   calculateBestStack,
   getPlatformDisplayName,
   getEffectiveCardMultiplier,
+  isRentDayBoosted,
   isBiltPointsCard,
   getCardShortName,
+  sanitizeVenueDescription,
   formatPercent,
   formatStackEquation,
   formatMarginLabel,
@@ -30,7 +35,6 @@ import {
   DEFAULT_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
-import { getEditorialDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
@@ -74,7 +78,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
-  const open = isOpen ?? isOpenNow(venue.hours);
+  const estimatedHours = hasEstimatedHours(venue);
+  const open = estimatedHours ? false : (isOpen ?? isOpenNow(venue.hours, now));
   const {
     freshness,
     effectiveVerifiedAt: verifiedDate,
@@ -174,10 +179,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       }
       default:
         return {
-          icon: <CreditCard className="w-3 h-3 text-zinc-400" aria-hidden="true" />,
+          icon: <CreditCard className="w-3 h-3 text-slate-400" aria-hidden="true" />,
           label: 'Pay Directly with Card',
           desc: 'Standard dining transaction',
-          bg: 'bg-zinc-800/60 border-zinc-700/40 text-zinc-300',
+          bg: 'bg-slate-800/60 border-slate-700/60 text-slate-300',
         };
     }
   };
@@ -190,12 +195,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
   const showBiltRentDay = Boolean(
-    usingWinningBiltCard &&
-      isRentDay &&
-      winningCard?.rentDayMultiplier &&
-      winningCard.rentDayMultiplier > winningCard.diningMultiplier
+    usingWinningBiltCard && isRentDayBoosted(winningCard, isRentDay, now)
   );
-  const editorialDesc = getEditorialDescription(venue.description);
+  // Hide synthetic boilerplate descriptions and clean truncated Seated copy.
+  const editorialDesc = sanitizeVenueDescription(venue.description);
   const compactTerms = freshness === 'hidden'
     ? termsLine
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
@@ -216,10 +219,14 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           : null
       : null;
 
+  const stackComponents = stack.stackComponents ?? [];
+
   return (
     <article
       aria-labelledby={headingId}
-      className="bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80"
+      tabIndex={-1}
+      data-venue-item={venue.id}
+      className="flex flex-col bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80 focus:outline-none focus:ring-2 focus:ring-emerald-400"
     >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
@@ -270,6 +277,38 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <span className="text-xs font-semibold text-slate-50 leading-snug">
                 {stack.directive}
               </span>
+              {stackComponents.length > 0 && (
+                <div
+                  data-stack-pills="true"
+                  className="flex flex-wrap items-center gap-1 pt-0.5"
+                  aria-label="Stack breakdown"
+                >
+                  {stackComponents.map((comp, idx) => (
+                    <React.Fragment key={`${comp.kind}-${comp.label}-${idx}`}>
+                      {idx > 0 && (
+                        <span className="text-[10px] font-mono text-slate-500" aria-hidden="true">
+                          +
+                        </span>
+                      )}
+                      <data
+                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-mono font-medium leading-none ${
+                          comp.rentDay
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            : comp.unverified
+                              ? 'bg-amber-950/40 border-amber-700/50 text-amber-300'
+                              : comp.kind === 'platform'
+                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                                : comp.kind === 'bonus'
+                                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+                                  : 'bg-slate-800/90 border-slate-700/80 text-slate-200'
+                        }`}
+                      >
+                        {comp.label}
+                      </data>
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
               {stackEquation && (
                 <>
                   {' '}
@@ -382,7 +421,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <div className="pt-2.5 flex items-center justify-between border-t border-white/[0.06] text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
-                {formatHours(venue.hours)}
+                {estimatedHours ? 'Hours unverified' : formatSchedule(venue.hours)}
               </span>
 
               {onShowDetails && (
@@ -401,9 +440,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       </div>
 
       {/* Card Body: Venue & Meta */}
-      <div className="p-3.5 sm:p-4">
-        <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="flex-1 min-w-[200px]">
+      <div className="flex-1 flex flex-col p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="flex-1 min-w-[180px]">
             <div className="flex items-baseline gap-2 flex-wrap">
               <h2 id={headingId} className="leading-tight">
                 {onShowDetails ? (
@@ -433,9 +472,13 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
                 {venue.cuisine}
               </span>
-              {venue.rating && (
-                <span className="text-[11px] font-mono text-amber-300 tabular-nums">
-                  ★ {venue.rating.toFixed(1)}{venue.reviewCount ? ` (${venue.reviewCount})` : ''}
+              {venue.rating !== undefined && venue.rating > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+                  <span>
+                    {venue.rating.toFixed(1)}
+                    {venue.reviewCount ? ` (${venue.reviewCount})` : ''}
+                  </span>
                 </span>
               )}
             </div>
@@ -458,10 +501,17 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               {(neighborhood || distance !== undefined) && (
                 <span className="text-zinc-700" aria-hidden="true">•</span>
               )}
-              <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
-                {open ? 'Open Now' : 'Closed'}
-              </span>
+              {estimatedHours ? (
+                <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                  <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                  Hours unverified
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1.5 font-medium ${open ? 'text-emerald-400' : 'text-text-muted'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
+                  {open ? 'Open Now' : 'Closed'}
+                </span>
+              )}
               {onShowDetails && (
                 <button
                   type="button"
@@ -533,15 +583,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         )}
 
         {/* Platform Offer Badges & Freshness Terms */}
-        <div className="flex items-center gap-1.5 flex-wrap mt-3 pt-2.5 border-t border-slate-800/80">
+        <div className="flex items-center gap-1.5 flex-wrap mt-auto pt-2.5 border-t border-slate-800/80">
           {freshness === 'hidden' ? (
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
           ) : (
           <>
           {inKindVisible && venue.inKind && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              inKind {venue.inKind.bonusPercentage}%
-            </span>
+            <ProgramBadge
+              program="inKind"
+              label={`inKind ${venue.inKind.bonusPercentage}%`}
+            />
           )}
 
           {seatedVisible && venue.seated && (() => {
@@ -549,9 +600,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             const max = venue.seated.maxRewardPercentage;
             const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
             return (
-              <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-                Seated {rateLabel}
-              </span>
+              <ProgramBadge
+                program="Seated"
+                label={`Seated ${rateLabel}`}
+              />
             );
           })()}
 
@@ -559,7 +611,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             const isProxy = !isVerifiedBilt(venue.bilt);
             const biltCardMultiplier =
               usingWinningBiltCard && winningCard
-                ? getEffectiveCardMultiplier(winningCard, isRentDay)
+                ? getEffectiveCardMultiplier(winningCard, isRentDay, now)
                 : 0;
             const rawMultText = usingWinningBiltCard && winningCard
               ? showBiltRentDay
@@ -567,31 +619,28 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 : `${venue.bilt.baseMultiplier + biltCardMultiplier}x`
               : `+${venue.bilt.baseMultiplier}x`;
             const multText = `${isProxy ? '~' : ''}${rawMultText}`;
+            const tone = showBiltRentDay ? 'rent-day' : isProxy ? 'proxy' : 'default';
             return (
-              <span
-                className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded border ${
-                  showBiltRentDay
-                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                    : isProxy
-                      ? 'bg-amber-950/30 text-amber-300 border-amber-700/50'
-                      : 'bg-slate-800/90 text-slate-200 border-slate-700/80'
-                }`}
+              <ProgramBadge
+                program="Bilt"
+                label={`Bilt ${multText}${isProxy ? ' · Unverified' : ''}`}
+                tone={tone}
                 title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
-              >
-                Bilt {multText}{isProxy ? ' · Unverified' : ''}
-              </span>
+              />
             );
           })()}
 
           {blackbirdVisible && venue.blackbird && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Blackbird {venue.blackbird.flyEarn} $FLY
-            </span>
+            <ProgramBadge
+              program="Blackbird"
+              label={`Blackbird ${venue.blackbird.flyEarn} $FLY`}
+            />
           )}
           {resyVisible && venue.resyRewards && (
-            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/80">
-              Resy Rewards +{venue.resyRewards.bonusMultiplier || 4}x MR
-            </span>
+            <ProgramBadge
+              program="Resy Rewards"
+              label={`Resy Rewards +${venue.resyRewards.bonusMultiplier || 4}x MR`}
+            />
           )}
           <span
             className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}
