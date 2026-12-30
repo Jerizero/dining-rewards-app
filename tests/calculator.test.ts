@@ -2377,8 +2377,8 @@ test('Rent Day with Bilt Mastercard boosts Blackbird-only and Blackbird+Bilt ove
 
   assert.equal(crownNormal.primaryPlatform, 'Bilt');
   assert.equal(crownRentDay.primaryPlatform, 'Bilt');
-  assert.equal(crownNormal.rawPercentValue, 24.7);
-  assert.equal(crownRentDay.rawPercentValue, 27.5);
+  assert.equal(crownNormal.rawPercentValue, 25.1);
+  assert.equal(crownRentDay.rawPercentValue, 27.9);
   assert.ok(crownRentDay.rawPercentValue > crownNormal.rawPercentValue);
   assert.ok(crownNormal.rawPercentValue > cervosNormal.rawPercentValue);
   assert.ok(cervosNormal.rawPercentValue > abraNormal.rawPercentValue);
@@ -3228,13 +3228,13 @@ test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues,
   const hutong = VENUES.find((v) => /^hutong\b/i.test(v.name));
   assert.ok(crownShy && lArtusi && hutong, 'Expected Crown Shy, L\'Artusi, and Hutong New York in catalog');
 
-  // Crown Shy: 8x Bilt (14%) + Amex Gold (8%) + 350 $FLY (2.7% normalized) = 24.7% normal; Rent Day 14x Bilt (14% + 10.8%) + 2.7% = 27.5%
+  // Crown Shy: 8x Bilt (14.4%) + Amex Gold (8%) + 350 $FLY (2.7% normalized) = 25.1% normal; Rent Day 14x Bilt (14.4% + 10.8%) + 2.7% = 27.9%
   const crownNormalRanked = calculateRankedStacks(crownShy, USER_CARDS, false);
   const crownRentDayRanked = calculateRankedStacks(crownShy, USER_CARDS, true);
   assert.equal(crownNormalRanked[0].primaryPlatform, 'Bilt');
-  assert.equal(crownNormalRanked[0].rawPercentValue, 24.7);
+  assert.equal(crownNormalRanked[0].rawPercentValue, 25.1);
   assert.equal(crownNormalRanked[1].primaryPlatform, 'Blackbird');
-  assert.equal(crownNormalRanked[1].rawPercentValue, 24.7);
+  assert.equal(crownNormalRanked[1].rawPercentValue, 25.1);
   assert.match(crownNormalRanked[0].directive, /; tap Blackbird puck at arrival$/);
   assert.ok(crownNormalRanked[0].details.some((d) => d.includes('+350 $FLY') && d.includes('2.7%')));
   assert.equal(selectScopedStack(crownNormalRanked, 'Bilt').higherOverallStack, undefined);
@@ -3242,12 +3242,12 @@ test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues,
 
   const crownRentDayBest = calculateBestStack(crownShy, USER_CARDS, true);
   assert.equal(crownRentDayBest.primaryPlatform, 'Bilt');
-  assert.equal(crownRentDayBest.rawPercentValue, 27.5);
+  assert.equal(crownRentDayBest.rawPercentValue, 27.9);
   assert.equal(crownRentDayBest.headline, 'Rent Day Peak: 14x Bilt Points');
-  assert.equal(crownRentDayBest.effectiveValue, '14x (~27.5%)');
+  assert.equal(crownRentDayBest.effectiveValue, '14x (~27.9%)');
   assert.match(crownRentDayBest.directive, /; tap Blackbird puck at arrival$/);
   assert.ok(crownRentDayBest.details.some((d) => d.includes('+350 $FLY') && d.includes('2.7%')));
-  assert.equal(crownRentDayRanked.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 27.5);
+  assert.equal(crownRentDayRanked.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 27.9);
 
   // L'Artusi: 5x Bilt (9%) + Amex Gold (8%) + 200 $FLY (1.6% normalized) = 18.6% normal; Rent Day 11x Bilt (9% + 10.8%) + 1.6% = 21.4%
   const lArtusiNormal = calculateRankedStacks(lArtusi, USER_CARDS, false);
@@ -3264,13 +3264,13 @@ test('Blackbird check-in stacks onto Bilt across all overlapping catalog venues,
   assert.equal(lArtusiRentDay[1].primaryPlatform, 'Blackbird');
   assert.equal(lArtusiRentDay[1].rawPercentValue, 21.4);
 
-  // Hutong New York: Bilt and Blackbird both report 20.6% normal and 23.4% Rent Day
+  // Hutong New York: Bilt and Blackbird both report 20.4% normal and 23.2% Rent Day
   const hutongNormal = calculateRankedStacks(hutong, USER_CARDS, false);
   const hutongRentDay = calculateRankedStacks(hutong, USER_CARDS, true);
-  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 20.6);
-  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 20.6);
-  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 23.4);
-  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 23.4);
+  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 20.4);
+  assert.equal(hutongNormal.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 20.4);
+  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Bilt')?.rawPercentValue, 23.2);
+  assert.equal(hutongRentDay.find((r) => r.primaryPlatform === 'Blackbird')?.rawPercentValue, 23.2);
 
   // Catalog-wide invariant: every overlapping Bilt + Blackbird venue has identical Bilt and Blackbird totals
   let overlapCount = 0;
@@ -4288,9 +4288,10 @@ test('Bilt and Resy Rewards preserve one-decimal precision across 3x/6x/8x multi
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   };
   const bbBilt = calculateBestStack(bbBiltVenue, USER_CARDS, false);
-  assert.equal(bbBilt.primaryPlatform, 'Blackbird');
+  // Exact tie: PLATFORM_TIE_BREAK_ORDER lists Bilt ahead of Blackbird.
+  assert.equal(bbBilt.primaryPlatform, 'Bilt');
   assert.equal(bbBilt.rawPercentValue, 15);
-  assert.equal(bbBilt.effectiveValue, '200 $FLY (~15%)');
+  assert.equal(bbBilt.effectiveValue, '~15% back');
 
   // 6. Disabled-card and platform-disabled fallback branches
   const disabledCardResyBilt = calculateBestStack(resyBiltVenue, noAmexNoBilt, false);
@@ -4326,7 +4327,9 @@ test('Bilt and Resy Rewards preserve one-decimal precision across 3x/6x/8x multi
       assert.ok(match, `Unexpected Bilt effectiveValue format for ${venue.id}: ${biltStack.effectiveValue}`);
       const pts = Number(match[1]);
       const displayedPct = Number(match[2]);
-      const expectedPct = Math.round(pts * 1.8 * 10) / 10;
+      // The percent also carries a stacked Blackbird check-in, which Nx points alone do not.
+      const blackbirdPct = biltStack.breakdown.find((l) => l.label === 'Blackbird')?.percentValue ?? 0;
+      const expectedPct = Math.round((pts * 1.8 + blackbirdPct) * 10) / 10;
       assert.equal(
         displayedPct,
         expectedPct,
