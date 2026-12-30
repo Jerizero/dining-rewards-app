@@ -56,6 +56,15 @@ export type Neighborhood =
 
 export type SortMode = 'top-reward' | 'closest';
 
+export type ViewMode = 'cards' | 'table';
+
+export interface StackComponent {
+  kind: 'platform' | 'card' | 'bonus';
+  label: string;
+  unverified?: boolean;
+  rentDay?: boolean;
+}
+
 export interface OperatingHours {
   days: number[];
   openHour: number;
@@ -183,4 +192,5 @@ export interface Recommendation {
   freshness?: 'fresh' | 'muted' | 'hidden';
   estimatedDollars?: number;
   checkDollarsUsed?: number;
+  stackComponents?: StackComponent[];
 }

@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackBreakdownLayer, BiltReward } from '../types';
+import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
@@ -14,6 +14,7 @@ export interface WalletContext {
   bestDiningCardPct: number;
   bestDiningCardExactPct: number;
   defaultCardPoints: string;
+  bestCardComponent: StackComponent | null;
   bestCardIsBilt: boolean;
   bestAmex: CardProfile | undefined;
   bestAmexMult: number;
@@ -731,6 +732,18 @@ export function prepareWalletContext(
       : isRentDayWinner
         ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
+  const bestCardComponent: StackComponent | null = !bestCard
+    ? null
+    : {
+        kind: 'card',
+        label:
+          bestCard.pointType === 'Cash Back'
+            ? `${bestDiningCardShort} ${bestCardMult}%`
+            : isRentDayWinner
+              ? `${bestDiningCardShort} ${bestCardMult}x Rent Day`
+              : `${bestDiningCardShort} ${bestCardMult}x`,
+        ...(isRentDayWinner ? { rentDay: true } : {}),
+      };
 
   return {
     activeCards,
@@ -743,6 +756,7 @@ export function prepareWalletContext(
     bestDiningCardPct,
     bestDiningCardExactPct,
     defaultCardPoints,
+    bestCardComponent,
     bestCardIsBilt: Boolean(bestCard && isBiltPointsCard(bestCard)),
     bestAmex,
     bestAmexMult,
@@ -790,6 +804,7 @@ export function calculateRankedStacks(
     bestDiningCardPct,
     bestDiningCardExactPct,
     defaultCardPoints,
+    bestCardComponent,
     bestCardIsBilt,
     bestAmex,
     bestAmexMult,
@@ -862,6 +877,7 @@ export function calculateRankedStacks(
         ],
         conflicts: [],
         freshness: 'hidden',
+        stackComponents: [],
       },
     ];
   }
@@ -995,6 +1011,20 @@ export function calculateRankedStacks(
             ? `Enable a card in My Card Wallet to include card earn on ${cardLegLabel} (inKind bonus covers pre-tax food & beverage only)`
             : 'Enable a card in My Card Wallet to include card earn when paying tax or tip (inKind bonus covers pre-tax food & beverage only)',
     ];
+    const ikCardComponent: StackComponent | null = !ikCard
+      ? null
+      : {
+          kind: 'card',
+          label:
+            ikCard.pointType === 'Cash Back'
+              ? `${ikCardShort} ${ikCardMult}%`
+              : ikCardIsRentDay
+                ? `${ikCardShort} ${ikCardMult}x Rent Day`
+                : `${ikCardShort} ${ikCardMult}x`,
+          ...(ikCardIsRentDay ? { rentDay: true } : {}),
+        };
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `inKind ${bonus}%` }];
+    if (ikCardComponent && showCardLayer) stackComponents.push(ikCardComponent);
     candidates.push({
       primaryPlatform: 'inKind',
       headline: `Save ${bonus}% upfront with inKind`,
@@ -1010,6 +1040,7 @@ export function calculateRankedStacks(
       freshness,
       estimatedDollars,
       checkDollarsUsed: checkDollars,
+      stackComponents,
     });
   }
 
@@ -1068,6 +1099,18 @@ export function calculateRankedStacks(
         totalBillDollars +
         (stackBlackbird ? blackbirdFlyDollars : 0)
     );
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Seated ${rateDisplay}` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Seated', formula: hasRange ? `${baseReward}% base pre-tax F&B (up to ${maxReward}%)` : `${baseReward}% pre-tax F&B`, percentValue: seatedFbPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -1089,6 +1132,7 @@ export function calculateRankedStacks(
       freshness,
       estimatedDollars,
       checkDollarsUsed: checkDollars,
+      stackComponents,
     });
   }
 
@@ -1143,6 +1187,18 @@ export function calculateRankedStacks(
     const estimatedDollars = roundDollars(
       (resyExactPct / 100) * totalBillDollars + (stackBlackbird ? blackbirdFlyDollars : 0)
     );
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Resy +${resyBonus}x MR` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
+    stackComponents.push({ kind: 'card', label: `${amexShort} ${bestAmexMult}x` });
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Resy Rewards', formula: `+${resyBonus}x Amex MR @ ${formatCpp(amexCpp)}¢ (pre-tax F&B)`, percentValue: resyBonusPct, kind: 'program' },
       { label: amexShort, formula: `${bestAmexMult}x Amex MR @ ${formatCpp(amexCpp)}¢`, percentValue: amexCardPct, kind: 'card' },
@@ -1164,6 +1220,7 @@ export function calculateRankedStacks(
       freshness,
       estimatedDollars,
       checkDollarsUsed: checkDollars,
+      stackComponents,
     });
   }
 
@@ -1219,6 +1276,17 @@ export function calculateRankedStacks(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on ${formatCheckAmount(checkDollars)} F&B check)`
       );
     }
+    const stackComponents: StackComponent[] = [
+      {
+        kind: 'platform',
+        label: isProxy ? `~Bilt ${basePts}x` : `Bilt ${basePts}x`,
+        ...(isProxy ? { unverified: true } : {}),
+      },
+    ];
+    if (stackBlackbird) {
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       buildBiltBonusLayer('program'),
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -1239,6 +1307,7 @@ export function calculateRankedStacks(
       freshness,
       estimatedDollars,
       checkDollarsUsed: checkDollars,
+      stackComponents,
     });
   }
 
@@ -1274,6 +1343,15 @@ export function calculateRankedStacks(
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${fly} $FLY` }];
+    if (stackBilt) {
+      stackComponents.push({
+        kind: 'bonus',
+        label: biltIsProxy ? `~Bilt ${biltDiningBonusPts}x` : `Bilt ${biltDiningBonusPts}x`,
+        ...(biltIsProxy ? { unverified: true } : {}),
+      });
+    }
+    if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
       { label: 'Blackbird', formula: `${fly} $FLY on ${formatCheckAmount(checkDollars)} F&B check`, percentValue: flyPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
@@ -1296,6 +1374,7 @@ export function calculateRankedStacks(
       freshness,
       estimatedDollars,
       checkDollarsUsed: checkDollars,
+      stackComponents,
     });
   }
 
@@ -1323,6 +1402,7 @@ export function calculateRankedStacks(
         freshness,
         estimatedDollars: bestCard ? roundDollars((bestDiningCardExactPct / 100) * totalBillDollars) : 0,
         checkDollarsUsed: checkDollars,
+        stackComponents: bestCardComponent ? [bestCardComponent] : [],
       },
     ];
   }
