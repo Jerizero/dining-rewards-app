@@ -26,8 +26,8 @@ export interface ProgramAction {
   conflictNote?: string;
   /** Additional program caveat note shown under the action row (e.g., Rewards Network unlinking warning). */
   note?: string;
-  /** Grouping hint for the detail view: stackable card-linked vs mutually exclusive in-app vs venue utility. */
-  exclusivityGroup?: 'card-linked' | 'in-app-exclusive' | 'venue';
+  /** Grouping hint for the detail view: stackable card-linked vs payment-independent check-in vs mutually exclusive in-app vs venue utility. */
+  exclusivityGroup?: 'card-linked' | 'check-in' | 'in-app-exclusive' | 'venue';
 }
 
 interface NextActionsOptions {
@@ -111,6 +111,7 @@ export function venueNextActions(
   const cardLinkedConflictsForInKind = [
     hasBilt ? 'Bilt' : null,
     hasSeated ? 'Seated' : null,
+    hasResy ? 'Resy Rewards' : null,
   ].filter((p): p is string => Boolean(p));
 
   if (hasInKind && venue.inKind) {
@@ -198,6 +199,12 @@ export function venueNextActions(
       action: resyAction,
       url: safeBookingUrl,
       exclusivityGroup: 'card-linked',
+      ...(hasInKind
+        ? {
+            conflictsWith: ['inKind'],
+            conflictNote: 'Forfeited if you pay in-app with inKind.',
+          }
+        : {}),
     });
   }
   if (hasBlackbird && venue.blackbird) {
@@ -205,7 +212,7 @@ export function venueNextActions(
       program: 'Blackbird',
       kind: 'program',
       action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
-      exclusivityGroup: 'card-linked',
+      exclusivityGroup: 'check-in',
     });
   }
   // The venue itself: directions always work, reservation only when the record carries a link.
