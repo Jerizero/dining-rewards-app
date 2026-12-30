@@ -65,61 +65,62 @@ export const Header: React.FC<HeaderProps> = ({
   const nearLabel = manualLabel ? `Near ${manualLabel}` : 'Near Me';
 
   return (
-    <header className="relative z-20 min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
-      <div className="flex items-baseline gap-1.5 sm:gap-2 min-w-0">
-        <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic text-balance sm:truncate sm:whitespace-nowrap">
-          Dining Arbitrage
-        </h1>
-        <span className="hidden sm:inline-block text-[10px] font-mono tracking-widest uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
-          NYC
-        </span>
-      </div>
+    <header className="relative z-20 min-h-14 sm:h-14 py-2 sm:py-0 bg-[#0B0E14]/95 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center">
+      <div className="max-w-7xl mx-auto w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 gap-y-2">
+        <div className="flex items-baseline gap-1.5 sm:gap-2 min-w-0">
+          <h1 className="font-display text-lg sm:text-2xl tracking-normal text-slate-50 italic text-balance sm:truncate sm:whitespace-nowrap">
+            Dining Arbitrage
+          </h1>
+          <span className="hidden sm:inline-block text-[10px] font-mono tracking-widest uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+            NYC
+          </span>
+        </div>
 
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0">
-        {onToggleRentDay ? (
-          <button
-            type="button"
-            onClick={onToggleRentDay}
-            disabled={!biltEnabled}
-            aria-pressed={rentDayActive}
-            aria-label={
-              !biltEnabled
-                ? 'Rent Day, unavailable without Bilt Mastercard'
-                : rentDayActive
-                  ? 'Rent Day 2x, Bilt bonus enabled'
-                  : 'Rent Day, enable Bilt 2x bonus'
-            }
-            className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              !biltEnabled
-                ? 'bg-slate-800/40 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed'
-                : rentDayActive
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 motion-safe:active:scale-95'
-                  : 'bg-slate-800/70 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 motion-safe:active:scale-95'
-            }`}
-            title={
-              biltEnabled
-                ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${formatRuleEndLabel('bilt-rent-day-double')}`
-                : 'Enable Bilt Mastercard in Wallet to use Rent Day 2x'
-            }
-          >
-            <Sparkles className={`w-3.5 h-3.5 ${rentDayActive ? 'text-amber-300' : 'text-slate-400'}`} aria-hidden="true" />
-            <span className="hidden sm:inline">{rentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
-            <span className="sm:hidden">Rent Day</span>
-          </button>
-        ) : (
-          rentDayActive && (
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0">
+          {onToggleRentDay ? (
             <button
               type="button"
-              onClick={onOpenWalletModal}
-              aria-label="Rent Day 2x, Bilt bonus active"
-              className="flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border bg-amber-500/20 border-amber-400/60 text-amber-200 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-              title="Bilt Rent Day 2x active — manage in Wallet"
+              onClick={onToggleRentDay}
+              disabled={!biltEnabled}
+              aria-pressed={rentDayActive}
+              aria-label={
+                !biltEnabled
+                  ? 'Rent Day, unavailable without Bilt Mastercard'
+                  : rentDayActive
+                    ? 'Rent Day 2x, Bilt bonus enabled'
+                    : 'Rent Day, enable Bilt 2x bonus'
+              }
+              className={`flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                !biltEnabled
+                  ? 'bg-slate-800/40 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed'
+                  : rentDayActive
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 motion-safe:active:scale-95'
+                    : 'bg-slate-800/70 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 motion-safe:active:scale-95'
+              }`}
+              title={
+                biltEnabled
+                  ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${formatRuleEndLabel('bilt-rent-day-double')}`
+                  : 'Enable Bilt Mastercard in Wallet to use Rent Day 2x'
+              }
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-              <span>Rent Day 2x</span>
+              <Sparkles className={`w-3.5 h-3.5 ${rentDayActive ? 'text-amber-300' : 'text-slate-400'}`} aria-hidden="true" />
+              <span className="hidden sm:inline">{rentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
+              <span className="sm:hidden">Rent Day</span>
             </button>
-          )
-        )}
+          ) : (
+            rentDayActive && (
+              <button
+                type="button"
+                onClick={onOpenWalletModal}
+                aria-label="Rent Day 2x, Bilt bonus active"
+                className="flex items-center gap-1 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg border bg-amber-500/20 border-amber-400/60 text-amber-200 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                title="Bilt Rent Day 2x active — manage in Wallet"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>Rent Day 2x</span>
+              </button>
+            )
+          )}
 
         <button
           type="button"
@@ -157,72 +158,73 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        <div className="relative flex items-stretch">
-          <button
-            type="button"
-            onClick={onLocateMe}
-            disabled={locationLoading}
-            aria-busy={locationLoading}
-            aria-pressed={isNearMeActive}
-            aria-label={locationLoading ? 'Locating nearby venues' : nearLabel}
-            title={nearLabel}
-            className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-              onToggleLocationPicker ? 'rounded-l-lg' : 'rounded-lg'
-            } ${
-              isNearMeActive
-                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
-            }`}
-          >
-            {manualLabel && !locationLoading ? (
-              <MapPin className="w-3.5 h-3.5 shrink-0 text-sky-300" aria-hidden="true" />
-            ) : (
-              <Navigation className={`w-3.5 h-3.5 shrink-0 ${locationLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline max-w-[140px] truncate">
-              {locationLoading ? '...' : nearLabel}
-            </span>
-          </button>
-
-          {onToggleLocationPicker && (
+          <div className="relative flex items-stretch">
             <button
-              ref={locationTriggerRef}
               type="button"
-              onClick={onToggleLocationPicker}
+              onClick={onLocateMe}
               disabled={locationLoading}
-              aria-haspopup="dialog"
-              aria-expanded={isLocationPickerOpen}
-              aria-label="Choose starting point"
-              title="Choose starting point"
-              className={`flex items-center justify-center px-1.5 py-1.5 rounded-r-lg border border-l-0 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                isNearMeActive || isLocationPickerOpen
-                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30'
-                  : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-slate-100'
+              aria-busy={locationLoading}
+              aria-pressed={isNearMeActive}
+              aria-label={locationLoading ? 'Locating nearby venues' : nearLabel}
+              title={nearLabel}
+              className={`flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                onToggleLocationPicker ? 'rounded-l-lg' : 'rounded-lg'
+              } ${
+                isNearMeActive
+                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                  : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
               }`}
             >
-              <ChevronDown
-                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${isLocationPickerOpen ? 'rotate-180' : ''}`}
-                aria-hidden="true"
-              />
+              {manualLabel && !locationLoading ? (
+                <MapPin className="w-3.5 h-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+              ) : (
+                <Navigation className={`w-3.5 h-3.5 shrink-0 ${locationLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline max-w-[140px] truncate">
+                {locationLoading ? '...' : nearLabel}
+              </span>
             </button>
-          )}
 
-          {isLocationPickerOpen &&
-            locationCatalog &&
-            onSelectManualAnchor &&
-            onClearLocation &&
-            onCloseLocationPicker && (
-              <LocationPicker
-                userLocation={anchorForPicker}
-                locationLoading={locationLoading}
-                catalog={locationCatalog}
-                onUseMyLocation={onUseMyLocation ?? onLocateMe}
-                onSelectManualAnchor={onSelectManualAnchor}
-                onClearLocation={onClearLocation}
-                onClose={onCloseLocationPicker}
-                triggerRef={locationTriggerRef}
-              />
+            {onToggleLocationPicker && (
+              <button
+                ref={locationTriggerRef}
+                type="button"
+                onClick={onToggleLocationPicker}
+                disabled={locationLoading}
+                aria-haspopup="dialog"
+                aria-expanded={isLocationPickerOpen}
+                aria-label="Choose starting point"
+                title="Choose starting point"
+                className={`flex items-center justify-center px-1.5 py-1.5 rounded-r-lg border border-l-0 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isNearMeActive || isLocationPickerOpen
+                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30'
+                    : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-slate-100'
+                }`}
+              >
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${isLocationPickerOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
             )}
+
+            {isLocationPickerOpen &&
+              locationCatalog &&
+              onSelectManualAnchor &&
+              onClearLocation &&
+              onCloseLocationPicker && (
+                <LocationPicker
+                  userLocation={anchorForPicker}
+                  locationLoading={locationLoading}
+                  catalog={locationCatalog}
+                  onUseMyLocation={onUseMyLocation ?? onLocateMe}
+                  onSelectManualAnchor={onSelectManualAnchor}
+                  onClearLocation={onClearLocation}
+                  onClose={onCloseLocationPicker}
+                  triggerRef={locationTriggerRef}
+                />
+              )}
+          </div>
         </div>
       </div>
     </header>
