@@ -289,7 +289,7 @@ export function formatMarginLabel(stack: Recommendation, isLeader = true): strin
 
 export function getMarginTone(stack: Recommendation, isLeader = true): MarginTone | null {
   if (stack.marginVsNextPct === undefined) return null;
-  if (stack.isExactTie || stack.marginVsNextPct === 0) return 'tie';
+  if (stack.isExactTie) return 'tie';
   if (!isLeader || stack.marginVsNextPct < 0) return 'trailing';
   return stack.marginVsNextPct <= CLOSE_MARGIN_THRESHOLD_PP ? 'close' : 'lead';
 }
@@ -316,14 +316,18 @@ export function formatCloseMarginCue(
   stack: Recommendation,
   hasHigherOverallStack = false
 ): string | null {
-  if (hasHigherOverallStack) return null;
+  if (
+    hasHigherOverallStack ||
+    stack.marginVsNextPct === undefined ||
+    stack.marginVsNextPct < 0 ||
+    stack.marginVsNextPct > CLOSE_MARGIN_THRESHOLD_PP
+  ) {
+    return null;
+  }
   const tone = getMarginTone(stack, true);
   if (tone !== 'tie' && tone !== 'close') return null;
-  const summary =
-    stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
-      ? formatMarginLabel(stack, true)
-      : null;
-  if (tone === 'tie') {
+  const summary = stack.runnerUpPlatform ? formatMarginLabel(stack, true) : null;
+  if (tone === 'tie' && stack.isExactTie) {
     return summary ?? 'Tied for best (0pp)';
   }
   return summary ? `Close call · ${summary}` : null;

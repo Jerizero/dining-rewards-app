@@ -4181,18 +4181,32 @@ test('margin helpers classify tie, close (<= 2pp), lead (> 2pp), non-leader, and
   assert.equal(formatMarginLabel(missingMargin, true), null);
   assert.equal(formatCloseMarginCue(missingMargin, false), null);
 
-  // Exact tie (0pp) — leader, runner-up, and omitted isExactTie/runnerUpPlatform
+  // Exact tie (0pp) — leader, runner-up, and exact tie without runnerUpPlatform
   const tieLeader = makeRec({ marginVsNextPct: 0, isExactTie: true, runnerUpPlatform: 'inKind' });
   const tieRunnerUp = makeRec({ primaryPlatform: 'inKind', marginVsNextPct: 0, isExactTie: true });
-  const tieZeroImplicit = makeRec({ marginVsNextPct: 0 });
+  const tieNoRunnerUp = makeRec({ marginVsNextPct: 0, isExactTie: true });
   assert.equal(getMarginTone(tieLeader, true), 'tie');
   assert.equal(getMarginTone(tieRunnerUp, false), 'tie');
-  assert.equal(getMarginTone(tieZeroImplicit, true), 'tie');
+  assert.equal(getMarginTone(tieNoRunnerUp, true), 'tie');
   assert.equal(getMarginToneClass('tie', 'header'), 'text-sky-300');
   assert.equal(getMarginToneClass('tie', 'comparison'), 'text-sky-300');
   assert.equal(formatCloseMarginCue(tieLeader, false), 'Tied with inKind (0pp)');
-  assert.equal(formatCloseMarginCue(tieZeroImplicit, false), 'Tied for best (0pp)');
+  assert.equal(formatCloseMarginCue(tieNoRunnerUp, false), 'Tied for best (0pp)');
   assert.equal(formatCloseMarginCue(tieLeader, true), null);
+
+  // 0pp without isExactTie — treated as close call (amber) for leaders, trailing for non-leaders,
+  // and suppressed when runnerUpPlatform is absent
+  const zeroNonExactWithRunnerUp = makeRec({ marginVsNextPct: 0, isExactTie: false, runnerUpPlatform: 'inKind' });
+  const zeroNonExactNoRunnerUp = makeRec({ marginVsNextPct: 0, isExactTie: false });
+  const zeroOmittedExactNoRunnerUp = makeRec({ marginVsNextPct: 0 });
+  assert.equal(getMarginTone(zeroNonExactWithRunnerUp, true), 'close');
+  assert.equal(getMarginTone(zeroNonExactWithRunnerUp, false), 'trailing');
+  assert.equal(formatCloseMarginCue(zeroNonExactWithRunnerUp, false), 'Close call · +0pp vs inKind');
+  assert.equal(formatCloseMarginCue(zeroNonExactWithRunnerUp, true), null);
+  assert.equal(getMarginTone(zeroNonExactNoRunnerUp, true), 'close');
+  assert.equal(formatCloseMarginCue(zeroNonExactNoRunnerUp, false), null);
+  assert.equal(getMarginTone(zeroOmittedExactNoRunnerUp, true), 'close');
+  assert.equal(formatCloseMarginCue(zeroOmittedExactNoRunnerUp, false), null);
 
   // Close margin (<= 2pp, including exact 2pp boundary)
   const closeSubBoundary = makeRec({ marginVsNextPct: 0.5, isExactTie: false, runnerUpPlatform: 'inKind' });
