@@ -183,7 +183,9 @@ export function computeEmptyStateRecovery(
   venues: readonly Venue[],
   criteria: VenueFilterCriteria,
   now: Date = new Date(),
-  venueSearchTextSource?: ReadonlyMap<string, string> | VenueSearchIndex
+  venueSearchTextSource?: ReadonlyMap<string, string> | VenueSearchIndex,
+  isVenueOpen: (venue: Venue, currentNow: Date) => boolean = (venue, currentNow) =>
+    isOpenNow(venue.hours, currentNow)
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
@@ -244,14 +246,14 @@ export function computeEmptyStateRecovery(
     }
 
     if (cheapMissCount === 0) {
-      if (criteria.openNowOnly && !isOpenNow(venue.hours, now)) {
+      if (criteria.openNowOnly && !isVenueOpen(venue, now)) {
         counts.openNow += 1;
       }
       continue;
     }
 
     // cheapMissCount === 1
-    if (criteria.openNowOnly && !isOpenNow(venue.hours, now)) {
+    if (criteria.openNowOnly && !isVenueOpen(venue, now)) {
       continue;
     }
     if (missKind) {
