@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, use
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
+import { VenueCompareTable } from './components/VenueCompareTable';
 import { VenueDetailModal } from './components/VenueDetailModal';
 import { DesktopStackWorkbench } from './components/DesktopStackWorkbench';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
@@ -14,8 +15,9 @@ import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyState
 import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
+import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
+import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
@@ -37,6 +39,7 @@ import {
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
+  VIEW_MODE_KEY,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -46,6 +49,8 @@ import {
   resetHiddenVenues,
   loadViewState,
   saveViewState,
+  loadViewMode,
+  saveViewMode,
   getLocalDateKey,
   loadWalletCards,
   saveWalletCards,
@@ -139,6 +144,12 @@ export const App: React.FC = () => {
   const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
     initialViewState.includeUnverifiedBilt
   );
+  const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  );
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
@@ -162,33 +173,32 @@ export const App: React.FC = () => {
   >(null);
 
   const mainRef = useRef<HTMLElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const primaryRecoveryActionRef = useRef<HTMLButtonElement>(null);
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
 
-  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 1024px)').matches
-      : false
-  );
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const detailVenueRef = useRef<Venue | null>(null);
   detailVenueRef.current = detailVenue;
+  const viewModeRef = useRef<ViewMode>(viewMode);
+  viewModeRef.current = viewMode;
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(min-width: 1024px)');
     const sync = () => {
       setIsDesktop(mq.matches);
-      if (mq.matches) {
+      if (mq.matches && viewModeRef.current === 'cards') {
         if (detailVenueRef.current) {
           setSelectedVenueId(detailVenueRef.current.id);
         }
         setDetailVenue(null);
       }
     };
+    setIsDesktop(mq.matches);
     if (typeof mq.addEventListener === 'function') {
       mq.addEventListener('change', sync);
       return () => mq.removeEventListener('change', sync);
@@ -430,6 +440,9 @@ export const App: React.FC = () => {
           void resumeClosestLocation(cached !== null);
         }
       }
+      if (e.key === null || e.key === VIEW_MODE_KEY) {
+        setViewMode(loadViewMode());
+      }
       if (
         e.key === null ||
         e.key === CARDS_STORAGE_KEY ||
@@ -488,6 +501,15 @@ export const App: React.FC = () => {
     updateViewField('isRentDay', setIsRentDay, !isRentDay, {
       rentDayDate: getLocalDateKey(),
     });
+  };
+
+  const handleViewModeChange = (nextMode: ViewMode) => {
+    setViewMode(nextMode);
+    saveViewMode(nextMode);
+    if (nextMode === 'cards' && isDesktop && detailVenueRef.current) {
+      setSelectedVenueId(detailVenueRef.current.id);
+      setDetailVenue(null);
+    }
   };
 
   const handleToggleIncludeUnverifiedBilt = () => {
@@ -711,15 +733,18 @@ export const App: React.FC = () => {
     setFeedbackTarget({ surface: 'venue-detail', venue });
   }, []);
 
+  const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
+  const showDesktopWorkbench = isDesktop && effectiveViewMode === 'cards';
+
   const handleShowDetails = useCallback(
     (venue: Venue) => {
-      if (isDesktop) {
+      if (showDesktopWorkbench) {
         setSelectedVenueId(venue.id);
         return;
       }
       setDetailVenue(venue);
     },
-    [isDesktop]
+    [showDesktopWorkbench]
   );
 
   const handleSelectVenue = useCallback((venue: Venue) => {
@@ -1045,11 +1070,19 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean((!isDesktop && detailVenue) || isModalOpen || isWalletOpen || feedbackTarget);
+  const isAnyModalOpen = Boolean((!showDesktopWorkbench && detailVenue) || isModalOpen || isWalletOpen || feedbackTarget);
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
+
+  useFeedKeyboardNav({
+    mainRef,
+    searchInputRef,
+    visibleVenues,
+    isModalOpen: isAnyModalOpen,
+    onOpenDetails: handleShowDetails,
+  });
 
   const handleLocationNoticeFocus = (e: React.FocusEvent<HTMLDivElement>) => {
     const prevTarget = e.relatedTarget as HTMLElement | null;
@@ -1123,6 +1156,9 @@ export const App: React.FC = () => {
           onToggleIncludeUnverifiedBilt={handleToggleIncludeUnverifiedBilt}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
+          searchInputRef={searchInputRef}
         />
 
         {locationNotice && (
@@ -1177,8 +1213,8 @@ export const App: React.FC = () => {
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+            Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+            <strong className="text-slate-200">{filteredVenues.length}</strong> spots
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
@@ -1199,82 +1235,122 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <div className="lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-5">
-          <div className="min-w-0">
-            {filteredVenues.length === 0 && emptyStateRecovery ? (
-              <EmptyStateRecovery
-                recovery={emptyStateRecovery}
-                hiddenCount={hiddenVenuesList.length}
-                onRelaxFilter={handleRelaxFilter}
-                onUnhideMatching={handleUnhideMatchingVenues}
-                onOpenHiddenModal={handleOpenHiddenModal}
-                onResetAllFilters={() => {
-                  mainRef.current?.focus();
-                  handleResetFilters();
-                }}
-                primaryActionButtonRef={primaryRecoveryActionRef}
-                resetFiltersButtonRef={resetFiltersButtonRef}
+        {effectiveViewMode === 'table' ? (
+          filteredVenues.length === 0 && emptyStateRecovery ? (
+            <EmptyStateRecovery
+              recovery={emptyStateRecovery}
+              hiddenCount={hiddenVenuesList.length}
+              onRelaxFilter={handleRelaxFilter}
+              onUnhideMatching={handleUnhideMatchingVenues}
+              onOpenHiddenModal={handleOpenHiddenModal}
+              onResetAllFilters={() => {
+                mainRef.current?.focus();
+                handleResetFilters();
+              }}
+              primaryActionButtonRef={primaryRecoveryActionRef}
+              resetFiltersButtonRef={resetFiltersButtonRef}
+            />
+          ) : (
+            <div className="space-y-4">
+              <VenueCompareTable
+                items={visibleVenues}
+                onShowDetails={handleShowDetails}
+                onHideVenue={handleHideVenue}
               />
-            ) : (
-              <div className="space-y-3.5">
-                {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
-                  <VenueCard
-                    key={venue.id}
-                    venue={venue}
-                    userCards={cards}
-                    isRentDay={isRentDay}
-                    includeUnverifiedBilt={includeUnverifiedBilt}
-                    valuations={valuations}
-                    tipPercent={tipPercent}
-                    distance={distance}
-                    stack={stack}
-                    higherOverallStack={higherOverallStack}
-                    isOpen={isOpen}
-                    isSelected={isDesktop && effectiveSelectedVenueId === venue.id}
-                    onSelectVenue={isDesktop ? handleSelectVenue : undefined}
-                    onHideVenue={handleHideVenue}
-                    onFlagVenue={handleFlagVenue}
-                    onShowDetails={handleShowDetails}
-                    now={now}
-                  />
-                ))}
 
-                {filteredVenues.length > visibleCount && (
-                  <div className="pt-4 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                      className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
-                    >
-                      <span>
-                        Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
-                      </span>
-                    </button>
-                  </div>
-                )}
+              {filteredVenues.length > visibleCount && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
+                    className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                  >
+                    <span>
+                      Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        ) : (
+          <div className="lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-5">
+            <div className="min-w-0">
+              {filteredVenues.length === 0 && emptyStateRecovery ? (
+                <EmptyStateRecovery
+                  recovery={emptyStateRecovery}
+                  hiddenCount={hiddenVenuesList.length}
+                  onRelaxFilter={handleRelaxFilter}
+                  onUnhideMatching={handleUnhideMatchingVenues}
+                  onOpenHiddenModal={handleOpenHiddenModal}
+                  onResetAllFilters={() => {
+                    mainRef.current?.focus();
+                    handleResetFilters();
+                  }}
+                  primaryActionButtonRef={primaryRecoveryActionRef}
+                  resetFiltersButtonRef={resetFiltersButtonRef}
+                />
+              ) : (
+                <div className="space-y-3.5">
+                  {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
+                    <VenueCard
+                      key={venue.id}
+                      venue={venue}
+                      userCards={cards}
+                      isRentDay={isRentDay}
+                      includeUnverifiedBilt={includeUnverifiedBilt}
+                      valuations={valuations}
+                      tipPercent={tipPercent}
+                      distance={distance}
+                      stack={stack}
+                      higherOverallStack={higherOverallStack}
+                      isOpen={isOpen}
+                      isSelected={showDesktopWorkbench && effectiveSelectedVenueId === venue.id}
+                      onSelectVenue={showDesktopWorkbench ? handleSelectVenue : undefined}
+                      onHideVenue={handleHideVenue}
+                      onFlagVenue={handleFlagVenue}
+                      onShowDetails={handleShowDetails}
+                      now={now}
+                    />
+                  ))}
+
+                  {filteredVenues.length > visibleCount && (
+                    <div className="pt-4 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
+                        className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                      >
+                        <span>
+                          Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {showDesktopWorkbench && (
+              <div className="hidden lg:block min-w-0">
+                <DesktopStackWorkbench
+                  venue={selectedVenueEntry?.venue ?? null}
+                  userCards={cards}
+                  isRentDay={isRentDay}
+                  includeUnverifiedBilt={includeUnverifiedBilt}
+                  valuations={valuations}
+                  tipPercent={tipPercent}
+                  rankedStacks={selectedRankedStacks}
+                  activePlatformFilter={platformFilter}
+                  isOpen={selectedVenueEntry?.isOpen}
+                  distance={selectedVenueEntry?.distance}
+                  now={now}
+                  onResetFilters={handleResetFilters}
+                />
               </div>
             )}
           </div>
-
-          {isDesktop && (
-            <div className="hidden lg:block min-w-0">
-              <DesktopStackWorkbench
-                venue={selectedVenueEntry?.venue ?? null}
-                userCards={cards}
-                isRentDay={isRentDay}
-                includeUnverifiedBilt={includeUnverifiedBilt}
-                valuations={valuations}
-                tipPercent={tipPercent}
-                rankedStacks={selectedRankedStacks}
-                activePlatformFilter={platformFilter}
-                isOpen={selectedVenueEntry?.isOpen}
-                distance={selectedVenueEntry?.distance}
-                now={now}
-                onResetFilters={handleResetFilters}
-              />
-            </div>
-          )}
-        </div>
+        )}
       </main>
 
       {/* Page Footer with global Improve feedback link */}
@@ -1326,7 +1402,7 @@ export const App: React.FC = () => {
 
       {/* Hidden Places Management Bottom Sheet */}
       <VenueDetailModal
-        venue={isDesktop ? null : detailVenue}
+        venue={showDesktopWorkbench ? null : detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
