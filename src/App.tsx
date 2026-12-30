@@ -17,7 +17,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, matchesPlatformFilter, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, getBestEnabledAmexCard, isVerifiedBilt, matchesPlatformFilter, clampTipPercent } from './utils/calculator';
 import { offerFreshnessState } from './utils/freshness';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
@@ -952,6 +952,46 @@ export const App: React.FC = () => {
     venueRankedStacks,
   ]);
 
+  const excludedUnverifiedBiltCount = useMemo(() => {
+    if (platformFilter !== 'Bilt' || includeUnverifiedBilt) {
+      return 0;
+    }
+    const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const staticCriteria = {
+      hiddenIdSet,
+      selectedCuisine,
+      selectedNeighborhood,
+      platformFilter: 'Bilt',
+    };
+    let count = 0;
+    for (const venue of VENUES) {
+      if (!matchesVenueStaticFilters(venue, staticCriteria, searchTokens, venueSearchIndex)) {
+        continue;
+      }
+      if (
+        !venue.bilt?.available ||
+        isVerifiedBilt(venue.bilt) ||
+        offerFreshnessState(venue.bilt, CATALOG_AS_OF, now) === 'hidden'
+      ) {
+        continue;
+      }
+      if (openNowOnly && (hasEstimatedHours(venue) || !isOpenNow(venue.hours, now))) {
+        continue;
+      }
+      count += 1;
+    }
+    return count;
+  }, [
+    platformFilter,
+    includeUnverifiedBilt,
+    hiddenIdSet,
+    selectedCuisine,
+    selectedNeighborhood,
+    deferredSearchQuery,
+    openNowOnly,
+    now,
+  ]);
+
   const wouldMatchResyWithAmex = useMemo(() => {
     if (filteredVenues.length > 0 || platformFilter !== 'Resy Rewards' || hasAmexMrCard) {
       return false;
@@ -1156,6 +1196,7 @@ export const App: React.FC = () => {
           onSortModeChange={handleSortModeChange}
           includeUnverifiedBilt={includeUnverifiedBilt}
           onToggleIncludeUnverifiedBilt={handleToggleIncludeUnverifiedBilt}
+          excludedUnverifiedBiltCount={excludedUnverifiedBiltCount}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
           viewMode={viewMode}

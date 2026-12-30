@@ -21,6 +21,7 @@ interface FilterBarProps {
   onSortModeChange: (m: SortMode) => void;
   includeUnverifiedBilt?: boolean;
   onToggleIncludeUnverifiedBilt?: () => void;
+  excludedUnverifiedBiltCount?: number;
   locationLoading?: boolean;
   onResetFilters?: () => void;
   viewMode?: ViewMode;
@@ -45,6 +46,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortModeChange,
   includeUnverifiedBilt = false,
   onToggleIncludeUnverifiedBilt,
+  excludedUnverifiedBiltCount,
   locationLoading = false,
   onResetFilters,
   viewMode = 'cards',
@@ -293,6 +295,27 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         {openNowOnly && (
           <p className="text-[11px] text-slate-400">
             Verified hours only — venues with unverified hours are excluded.
+          </p>
+        )}
+        {platformFilter === 'Bilt' && !includeUnverifiedBilt && (
+          <p className="text-[11px] text-slate-400">
+            {excludedUnverifiedBiltCount !== undefined && excludedUnverifiedBiltCount > 0
+              ? `Verified Bilt Dining only — ${excludedUnverifiedBiltCount.toLocaleString()} unverified Rewards Network proxy ${
+                  excludedUnverifiedBiltCount === 1 ? 'listing is' : 'listings are'
+                } hidden.`
+              : 'Verified Bilt Dining only — unverified Rewards Network proxy listings are excluded.'}
+            {onToggleIncludeUnverifiedBilt && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={onToggleIncludeUnverifiedBilt}
+                  className="text-amber-300 hover:text-amber-200 underline underline-offset-2 font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+                >
+                  Show unverified listings
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>

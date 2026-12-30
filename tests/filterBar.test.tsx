@@ -389,6 +389,61 @@ describe('Resy Rewards platform eligibility in FilterBar and App', () => {
       await unmount();
     }
   });
+
+  it('explains excluded unverified Bilt listings when Bilt Dining filter is active by default and lets user show them', async () => {
+    localStorage.clear();
+    saveCards(USER_CARDS);
+    const { container, unmount } = await mountElement(<App />);
+
+    try {
+      const platformSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]');
+      assert.ok(platformSelect, 'Rewards Program select renders');
+
+      await act(async () => {
+        platformSelect.value = 'Bilt';
+        platformSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+
+      assert.ok(
+        container.textContent?.includes('Verified Bilt Dining only'),
+        'explains why unverified Bilt Dining listings are hidden by default'
+      );
+      assert.match(
+        container.textContent ?? '',
+        /1,775 unverified Rewards Network proxy listings are hidden/,
+        'reports exact count of excluded unverified Bilt proxy listings'
+      );
+      assert.match(
+        container.textContent ?? '',
+        /Showing\s+\d+\s+of\s+44\s+spots/,
+        'shows 44 verified Bilt Dining spots by default'
+      );
+
+      const showUnverifiedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Show unverified listings')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(showUnverifiedBtn, 'renders inline Show unverified listings button');
+
+      await act(async () => {
+        showUnverifiedBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(
+        container.textContent?.includes('Verified Bilt Dining only'),
+        false,
+        'hides unverified-excluded notice once unverified Bilt listings are included'
+      );
+      assert.match(
+        container.textContent ?? '',
+        /Showing\s+\d+\s+of\s+1819\s+spots/,
+        'expands Bilt Dining feed to all 1,819 listings after opting in'
+      );
+    } finally {
+      localStorage.clear();
+      saveCards(USER_CARDS);
+      await unmount();
+    }
+  });
 });
 
 describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardNav', () => {
