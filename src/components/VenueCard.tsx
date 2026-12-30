@@ -4,6 +4,7 @@ import {
   Clock, 
   EyeOff, 
   Flag,
+  Bookmark,
   CreditCard, 
   ChevronDown, 
   ChevronUp, 
@@ -51,9 +52,16 @@ interface VenueCardProps {
   onHideVenue: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
+  isSaved?: boolean;
+  onToggleSave?: (venue: Venue) => void;
+  onWent?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
 }
+
+/** On the catalog card these stay in the card's own dark palette. */
+const CARD_ACTION =
+  'inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg border border-slate-600 bg-white/[0.03] text-sm font-semibold text-slate-100 hover:bg-white/[0.08] transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
 
 export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
@@ -69,6 +77,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   onHideVenue,
   onFlagVenue,
   onShowDetails,
+  isSaved = false,
+  onToggleSave,
+  onWent,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -569,6 +580,35 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           </>
           )}
         </div>
+
+        {(onToggleSave || onWent) && (
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            {onToggleSave && (
+              <button
+                type="button"
+                onClick={() => onToggleSave(venue)}
+                aria-label={isSaved ? `Saved. Remove ${venue.name} from your places` : `Save ${venue.name}`}
+                className={CARD_ACTION}
+              >
+                <Bookmark
+                  className={`w-4 h-4 ${isSaved ? 'fill-[#d96629] text-[#d96629]' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{isSaved ? 'Saved' : 'Save'}</span>
+              </button>
+            )}
+            {onWent && (
+              <button
+                type="button"
+                onClick={() => onWent(venue)}
+                aria-label={`I went to ${venue.name}`}
+                className={CARD_ACTION}
+              >
+                I went
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );

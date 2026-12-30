@@ -627,6 +627,7 @@ export function markWalletConfirmed(): void {
   }
 }
 
+/** Saved places and visits survive this on purpose; see personalStorage.ts. */
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);

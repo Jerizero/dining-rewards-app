@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
+import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag, Bookmark } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
@@ -20,6 +20,9 @@ interface VenueDetailModalProps {
   activePlatformFilter?: string;
   onClose: () => void;
   onFlagVenue?: (venue: Venue) => void;
+  isSaved?: boolean;
+  onToggleSave?: (venue: Venue) => void;
+  onWent?: (venue: Venue) => void;
   asOf?: string | Date;
   now?: Date;
 }
@@ -35,6 +38,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   activePlatformFilter = 'all',
   onClose,
   onFlagVenue,
+  isSaved = false,
+  onToggleSave,
+  onWent,
   asOf = CATALOG_AS_OF,
   now,
 }) => {
@@ -163,6 +169,31 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 </a>
               )}
             </div>
+            {(onToggleSave || onWent) && (
+              <div className="flex items-center gap-2 pt-2">
+                {onToggleSave && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleSave(venue)}
+                    aria-label={isSaved ? `Saved. Remove ${venue.name} from your places` : `Save ${venue.name}`}
+                    className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-lg border border-white/25 bg-white/[0.03] hover:bg-white/[0.08] text-sm font-semibold text-zinc-100 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[#d96629] text-[#d96629]' : ''}`} aria-hidden="true" />
+                    <span>{isSaved ? 'Saved' : 'Save'}</span>
+                  </button>
+                )}
+                {onWent && (
+                  <button
+                    type="button"
+                    onClick={() => onWent(venue)}
+                    aria-label={`I went to ${venue.name}`}
+                    className="inline-flex items-center min-h-11 px-4 rounded-lg border border-white/25 bg-white/[0.03] hover:bg-white/[0.08] text-sm font-semibold text-zinc-100 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    I went
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <button
             ref={closeButtonRef}
