@@ -31,6 +31,7 @@ export interface CalculateOptions {
   now?: Date;
   checkDollars?: number;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   walletContext?: WalletContext;
   includeUnverifiedBilt?: boolean;
   taxRate?: number;
@@ -156,6 +157,9 @@ export const MIN_MULTIPLIER = 0.5;
 export const MAX_MULTIPLIER = 20;
 export const MIN_VALUATION_CPP = 0.5;
 export const MAX_VALUATION_CPP = 5.0;
+export const DEFAULT_INKIND_CREDIT_DISCOUNT_PCT = 0;
+export const MIN_INKIND_CREDIT_DISCOUNT_PCT = 0;
+export const MAX_INKIND_CREDIT_DISCOUNT_PCT = 35;
 
 export function clampTipPercent(value: number, fallback = DEFAULT_TIP_PERCENT): number {
   if (!Number.isFinite(value)) return fallback;
@@ -170,6 +174,17 @@ export function clampMultiplier(value: number, fallback = 3): number {
 export function clampValuation(value: number, fallback = 1.0): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(MAX_VALUATION_CPP, Math.max(MIN_VALUATION_CPP, Math.round(value * 100) / 100));
+}
+
+export function clampInKindDiscount(
+  value: number,
+  fallback = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(
+    MAX_INKIND_CREDIT_DISCOUNT_PCT,
+    Math.max(MIN_INKIND_CREDIT_DISCOUNT_PCT, Math.round(value * 10) / 10)
+  );
 }
 
 export function getPointCpp(
@@ -961,6 +976,9 @@ export function calculateRankedStacks(
       ? roundPercent((blackbirdFly * FLY_CENTS_PER_TOKEN) / totalBillDollars)
       : 0;
   const blackbirdFlyDollars = (blackbirdFly * FLY_CENTS_PER_TOKEN) / 100;
+  const inKindDiscountPct = clampInKindDiscount(
+    options?.inKindCreditDiscountPct ?? DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
+  );
 
   const inKindCap = inKindActive ? makeOfferCapWarning('inKind', venue.inKind?.capNote) : null;
   const seatedCap = seatedActive ? makeOfferCapWarning('Seated', venue.seated?.capNote) : null;
@@ -1027,19 +1045,31 @@ export function calculateRankedStacks(
 
     const stackBlackbird = blackbirdFlyPct > 0;
     const rawVal = roundPercent(
-      bonus * fbShare + ikCardPct * taxAndTipShare + (stackBlackbird ? blackbirdFlyPct : 0)
+      (bonus + inKindDiscountPct) * fbShare +
+        ikCardPct * taxAndTipShare +
+        (stackBlackbird ? blackbirdFlyPct : 0)
     );
     const estimatedDollars = roundDollars(
-      ((bonus * fbShare + (ikCard ? ikCardExactPct * taxAndTipShare : 0)) / 100) *
+      (((bonus + inKindDiscountPct) * fbShare + (ikCard ? ikCardExactPct * taxAndTipShare : 0)) /
+        100) *
         totalBillDollars +
         (stackBlackbird ? blackbirdFlyDollars : 0)
     );
     const inKindProgramPct = roundPercent(bonus * fbShare);
+    const inKindDiscountLayerPct =
+      inKindDiscountPct > 0
+        ? roundPercent(roundPercent((bonus + inKindDiscountPct) * fbShare) - inKindProgramPct)
+        : 0;
     const hasCardTaxAndTipEarn = Boolean(ikCard) && taxAndTipShare > 0;
     const inKindCardPct = hasCardTaxAndTipEarn
-      ? roundPercent(rawVal - inKindProgramPct - (stackBlackbird ? blackbirdFlyPct : 0))
+      ? roundPercent(
+          rawVal - inKindProgramPct - inKindDiscountLayerPct - (stackBlackbird ? blackbirdFlyPct : 0)
+        )
       : 0;
     const showCardLayer = hasCardTaxAndTipEarn && inKindCardPct > 0;
+    const discountDisplay = formatPercent(inKindDiscountPct);
+    const discountClause =
+      inKindDiscountPct > 0 ? ` + ${discountDisplay}% user credit discount` : '';
     const cardLegLabel =
       taxRate > 0 && tipPercent > 0
         ? `tax + ${formatPercent(tipPercent)}% tip`
@@ -1062,11 +1092,26 @@ export function calculateRankedStacks(
         : null;
     const breakdown: StackBreakdownLayer[] = [
       { label: 'inKind', formula: `${bonus}% pre-tax F&B bonus`, percentValue: inKindProgramPct, kind: 'program' },
+      ...(inKindDiscountLayerPct > 0
+        ? [
+            {
+              label: 'Credit discount',
+              formula: `+${discountDisplay}% user-configured discount (pre-tax F&B)`,
+              percentValue: inKindDiscountLayerPct,
+              kind: 'bonus' as const,
+            },
+          ]
+        : []),
       ...(inKindCardLayer ? [inKindCardLayer] : []),
       ...(stackBlackbird ? [buildBlackbirdBonusLayer()] : []),
     ];
     const details = [
       `Pay pre-tax food & beverage in the inKind app for ${bonus}% bonus credit (~${formatPercent(inKindProgramPct)}% effective on total bill)`,
+      ...(inKindDiscountPct > 0
+        ? [
+            `Includes +${discountDisplay}% user-configured inKind credit discount on pre-tax F&B (~+${formatPercent(inKindDiscountLayerPct)}% effective on total bill)`,
+          ]
+        : []),
       ikCard && showCardLayer
         ? `Pay ${cardLegLabel} with ${ikCardShort} (${ikCardPoints}) for +${formatPercent(inKindCardPct)}% effective on total bill`
         : ikCard
@@ -1092,15 +1137,19 @@ export function calculateRankedStacks(
                 : `${ikCardShort} ${ikCardMult}x`,
           ...(ikCardIsRentDay ? { rentDay: true } : {}),
         };
+    const upfrontSavingsPct = roundPercent(bonus + inKindDiscountPct);
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `inKind ${bonus}%` }];
+    if (inKindDiscountPct > 0) {
+      stackComponents.push({ kind: 'bonus', label: `+${discountDisplay}% discount` });
+    }
     if (stackBlackbird) {
       stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
     }
     if (ikCardComponent && showCardLayer) stackComponents.push(ikCardComponent);
     candidates.push({
       primaryPlatform: 'inKind',
-      headline: `Save ${bonus}% upfront with inKind`,
-      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${ikCard && showCardLayer ? ` + ${ikCardShort} on ${cardLegLabel}` : ''})${blackbirdSuffix}`,
+      headline: `Save ${formatPercent(upfrontSavingsPct)}% upfront with inKind`,
+      directive: `Pay in-app with inKind credit (${bonus}% F&B bonus${discountClause}${ikCard && showCardLayer ? ` + ${ikCardShort} on ${cardLegLabel}` : ''})${blackbirdSuffix}`,
       effectiveValue: `~${formatPercent(rawVal)}% back`,
       rawPercentValue: rawVal,
       recommendedCard: ikCardName,

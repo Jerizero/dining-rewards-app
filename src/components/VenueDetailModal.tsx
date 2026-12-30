@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   isOpenNow,
   hasEstimatedHours,
   formatSchedule,
@@ -30,6 +31,7 @@ interface VenueDetailModalProps {
   checkDollars?: number;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
@@ -46,6 +48,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   checkDollars,
   includeUnverifiedBilt = false,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -83,6 +86,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           now,
           valuations,
           checkDollars,
+          inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
         });
