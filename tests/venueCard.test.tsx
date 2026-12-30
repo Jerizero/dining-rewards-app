@@ -365,6 +365,12 @@ describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
       blackbird: { available: true, flyEarn: 200, perkTitle: 'Priority Bar Access & 200 $FLY' },
       resyRewards: { available: true, bonusMultiplier: 4 },
     };
+    const rentDayBiltVenue: Venue = {
+      ...baseVenue,
+      id: 'v-rent-day-cap-copy',
+      seated: undefined,
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -393,15 +399,28 @@ describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
               asOf="2026-12-06"
               now={new Date('2026-12-11T12:00:00Z')}
             />
+            <VenueCard
+              venue={rentDayBiltVenue}
+              userCards={sampleCards}
+              isRentDay
+              isOpen
+              onHideVenue={() => {}}
+              onFlagVenue={() => {}}
+              asOf="2026-12-06"
+              now={new Date('2026-12-11T12:00:00Z')}
+            />
           </>
         )
       );
       const mobileSpan = container.querySelector('header button[aria-pressed] span.sm\\:hidden');
       assert.equal(mobileSpan?.textContent?.trim(), 'Rent Day');
 
-      const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
-      assert.ok(expandBtn.className.includes('select-none'));
-      await act(async () => expandBtn.click());
+      const expandBtns = Array.from(container.querySelectorAll('button[aria-expanded="false"]')) as HTMLButtonElement[];
+      assert.ok(expandBtns.length >= 2);
+      assert.ok(expandBtns[0].className.includes('select-none'));
+      for (const btn of expandBtns) {
+        await act(async () => btn.click());
+      }
       assert.ok(container.querySelector('button[aria-label^="Flag "]')!.className.includes('select-none'));
       assert.ok(container.querySelector('button[aria-label^="Hide "]')!.className.includes('select-none'));
 
@@ -414,7 +433,10 @@ describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
 
       await act(async () =>
         root.render(
-          <VenueDetailModal venue={jargonVenue} userCards={sampleCards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />
+          <>
+            <VenueDetailModal venue={jargonVenue} userCards={sampleCards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />
+            <VenueDetailModal venue={rentDayBiltVenue} userCards={sampleCards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />
+          </>
         )
       );
       const modalText = container.textContent ?? '';

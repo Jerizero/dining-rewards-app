@@ -4,7 +4,6 @@ import { formatRuleEndLabel } from '../data/programRules';
 import { COPY } from '../utils/copy';
 
 interface HeaderProps {
-  userLocation?: { lat: number; lng: number } | null;
   isNearMeActive?: boolean;
   locationLoading: boolean;
   onLocateMe: () => void;
