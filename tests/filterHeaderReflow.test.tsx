@@ -159,10 +159,17 @@ describe('FilterBar mobile reflow', () => {
     assert.ok(openDrawerClasses.includes('grid-cols-1'), 'open drawer uses single column without empty fourth grid slot');
     assert.ok(!openDrawerClasses.includes('grid-cols-2'), 'open drawer no longer uses 2-column grid');
 
-    // Pressing Escape closes drawer and restores focus to Filters toggle
+    // Pressing Escape while focused on a drawer <select> leaves the drawer open and preserves focus
     selects[0].focus();
     await act(async () => {
-      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      selects[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    assert.equal(filtersButton.getAttribute('aria-expanded'), 'true', 'Escape on focused select keeps mobile filter drawer open');
+    assert.equal(document.activeElement, selects[0], 'Escape on focused select preserves focus on select');
+
+    // Pressing Escape on a non-input/select target closes drawer and restores focus to Filters toggle
+    await act(async () => {
+      drawer.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
     assert.equal(filtersButton.getAttribute('aria-expanded'), 'false', 'Escape closes mobile filter drawer');
     assert.equal(document.activeElement, filtersButton, 'Escape restores focus to Filters toggle button');
