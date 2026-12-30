@@ -476,6 +476,61 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   }
 });
 
+test('venueNextActions classifies Blackbird under check-in without conflict flags alongside inKind, Seated, and Bilt', () => {
+  const multiVenue = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/david-burke-tavern',
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 13 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(multiVenue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+
+  assert.ok(byProgram.Blackbird, 'missing Blackbird action');
+  assert.equal(byProgram.Blackbird.exclusivityGroup, 'check-in');
+  assert.equal(byProgram.Blackbird.conflictsWith, undefined);
+  assert.equal(byProgram.Blackbird.conflictNote, undefined);
+
+  // inKind still conflicts only with card-linked Bilt & Seated, not Blackbird
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Bilt', 'Seated']);
+  assert.equal(byProgram.Seated.exclusivityGroup, 'card-linked');
+  assert.equal(byProgram.Bilt.exclusivityGroup, 'card-linked');
+});
+
+test('venueNextActions marks mutual inKind vs Resy Rewards conflicts alone and alongside Bilt and Seated', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const inKindAndResy = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
+    inKind: { available: true, bonusPercentage: 20 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(inKindAndResy, 'https://maps.example.com', { now });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Resy Rewards']);
+  assert.match(byProgram.inKind.conflictNote ?? '', /Resy Rewards/);
+  assert.deepEqual(byProgram['Resy Rewards'].conflictsWith, ['inKind']);
+  assert.match(byProgram['Resy Rewards'].conflictNote ?? '', /inKind/i);
+
+  const allThree = {
+    ...inKindAndResy,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+  } as unknown as Venue;
+  const allActions = Object.fromEntries(
+    venueNextActions(allThree, 'https://maps.example.com', { now }).map((a) => [a.program, a])
+  );
+  assert.deepEqual(allActions.inKind.conflictsWith, ['Bilt', 'Seated', 'Resy Rewards']);
+  assert.match(allActions.inKind.conflictNote ?? '', /Bilt & Seated & Resy Rewards/);
+  assert.deepEqual(allActions['Resy Rewards'].conflictsWith, ['inKind']);
+});
+
 test('generate_full_catalog.cjs marks unmatched Blackbird venues with coordinatesApproximate: true', async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');
