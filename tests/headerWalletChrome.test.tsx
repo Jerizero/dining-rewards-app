@@ -6,7 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { Header } from '../src/components/Header';
 import { WalletModal } from '../src/components/WalletModal';
-import { getSavedCards } from '../src/utils/storage';
+import { USER_CARDS } from '../src/data/venues';
+import { loadWalletCards } from '../src/utils/storage';
 
 async function mount(element: React.ReactElement) {
   const container = document.createElement('div');
@@ -27,7 +28,7 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
 
   it('Header hides Rent Day when Bilt is disabled and shows Rent Day 2x pill only when Bilt and Rent Day are active', async () => {
     const base = {
-      userLocation: null,
+      isNearMeActive: false,
       locationLoading: false,
       onLocateMe: () => {},
       hiddenCount: 0,
@@ -40,6 +41,8 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
       assert.equal(buttons.length, 2, 'only Wallet and Near Me render when Bilt is disabled');
       assert.ok(!buttons.some((b) => /Rent Day/i.test(b.textContent ?? '')), 'Rent Day hidden when Bilt is disabled');
       assert.ok(!buttons.some((b) => /Improve/i.test(b.textContent ?? '')), 'Improve is not in Header');
+      const nearMeBtn = buttons.find((b) => /Near Me/i.test(b.textContent ?? ''));
+      assert.equal(nearMeBtn?.getAttribute('aria-pressed'), 'false', 'Near Me reflects isNearMeActive=false');
     } finally {
       await m1.unmount();
     }
@@ -56,7 +59,7 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
 
   it('WalletModal renders Rent Day toggle beside Bilt row and disables it when Bilt is turned off', async () => {
     let toggled = 0;
-    const enabledCards = getSavedCards().map((c) => ({ ...c, enabled: true }));
+    const enabledCards = loadWalletCards(USER_CARDS).map((c) => ({ ...c, enabled: true }));
     const m1 = await mount(
       <WalletModal isOpen={true} onClose={() => {}} cards={enabledCards} onToggleCard={() => {}} isRentDay={false} onToggleRentDay={() => { toggled += 1; }} />
     );
@@ -70,7 +73,7 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
       await m1.unmount();
     }
 
-    const biltDisabledCards = getSavedCards().map((c) => (c.rentDayMultiplier ? { ...c, enabled: false } : c));
+    const biltDisabledCards = loadWalletCards(USER_CARDS).map((c) => (c.rentDayMultiplier ? { ...c, enabled: false } : c));
     const m2 = await mount(
       <WalletModal isOpen={true} onClose={() => {}} cards={biltDisabledCards} onToggleCard={() => {}} isRentDay={true} onToggleRentDay={() => {}} />
     );
