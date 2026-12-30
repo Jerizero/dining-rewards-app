@@ -17,7 +17,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS } from './data/venues';
 import { CuisineType, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampMultiplier, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampMultiplier, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -34,6 +34,7 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
@@ -55,6 +56,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadInKindCreditDiscount,
+  saveInKindCreditDiscount,
   loadTipPercent,
   saveTipPercent,
   isWalletConfirmed,
@@ -196,6 +199,9 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
+    loadInKindCreditDiscount()
+  );
   const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
@@ -472,6 +478,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === INKIND_DISCOUNT_KEY) {
+        setInKindCreditDiscountPct(loadInKindCreditDiscount());
+      }
       if (e.key === null || e.key === TIP_PERCENT_KEY) {
         setTipPercent(loadTipPercent());
       }
@@ -581,6 +590,12 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateInKindCreditDiscount = (next: number) => {
+    const clamped = clampInKindDiscount(next);
+    setInKindCreditDiscountPct(clamped);
+    saveInKindCreditDiscount(clamped);
   };
 
   const handleUpdateTipPercent = (next: number) => {
@@ -882,13 +897,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -1264,6 +1279,7 @@ export const App: React.FC = () => {
                     isRentDay={isRentDay}
                     includeUnverifiedBilt={includeUnverifiedBilt}
                     valuations={valuations}
+                    inKindCreditDiscountPct={inKindCreditDiscountPct}
                     tipPercent={tipPercent}
                     distance={distance}
                     stack={stack}
@@ -1349,6 +1365,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
@@ -1372,13 +1389,15 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
-        isRentDay={isRentDay && canUseRentDay}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
+        isRentDay={isRentDay && canUseRentDay}
         onToggleRentDay={handleToggleRentDay}
         rentDayOfferLive={rentDayOfferLive}
         now={now}
