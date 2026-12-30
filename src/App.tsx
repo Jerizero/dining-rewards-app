@@ -258,11 +258,14 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const hasMountedFilterEffectRef = useRef(false);
+  const pendingFilterScrollResetRef = useRef(false);
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
   useEffect(() => {
     if (!canUseRentDay && isRentDay) {
+      pendingFilterScrollResetRef.current = false;
       setIsRentDay(false);
     }
   }, [canUseRentDay, isRentDay]);
@@ -283,9 +286,28 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Reset pagination on filter change
+  // Reset pagination and scroll to top on user-driven filter changes
   useEffect(() => {
+    if (!hasMountedFilterEffectRef.current) {
+      hasMountedFilterEffectRef.current = true;
+      pendingFilterScrollResetRef.current = false;
+      return;
+    }
+
     setVisibleCount(40);
+
+    if (!pendingFilterScrollResetRef.current) {
+      return;
+    }
+    pendingFilterScrollResetRef.current = false;
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function' &&
+      window.scrollY > 0
+    ) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [
     searchQuery,
     selectedCuisine,
@@ -307,6 +329,7 @@ export const App: React.FC = () => {
 
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      pendingFilterScrollResetRef.current = false;
       const syncDate = new Date();
       const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
@@ -505,9 +528,13 @@ export const App: React.FC = () => {
     field: K,
     setter: (value: PersistedViewState[K]) => void,
     value: PersistedViewState[K],
-    extraDelta?: Parameters<typeof saveViewState>[0]
+    extraDelta?: Parameters<typeof saveViewState>[0],
+    options?: { scrollToTop?: boolean }
   ) => {
     syncStaleViewStateBeforeWrite([field]);
+    if (options?.scrollToTop !== false) {
+      pendingFilterScrollResetRef.current = true;
+    }
     setter(value);
     persistViewDelta([field], {
       ...extraDelta,
@@ -653,7 +680,9 @@ export const App: React.FC = () => {
             userLocationRef.current = null;
             setUserLocation(null);
             saveManualLocation(null);
-            updateViewField('sortMode', setSortMode, 'top-reward');
+            updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
+              scrollToTop: false,
+            });
           }
         }
         setLocationNotice(
@@ -740,6 +769,7 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
+    pendingFilterScrollResetRef.current = true;
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -763,9 +793,7 @@ export const App: React.FC = () => {
     mainRef.current?.focus();
     switch (kind) {
       case 'openNow':
-        syncStaleViewStateBeforeWrite(['openNowOnly']);
-        setOpenNowOnly(false);
-        persistViewDelta(['openNowOnly'], { openNowOnly: false });
+        updateViewField('openNowOnly', setOpenNowOnly, false);
         break;
       case 'neighborhood':
         handleNeighborhoodChange('All');
