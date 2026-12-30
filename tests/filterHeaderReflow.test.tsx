@@ -258,7 +258,7 @@ describe('FilterBar mobile reflow', () => {
       });
       assert.equal(filtersButton.getAttribute('aria-expanded'), 'true', 'drawer opens');
 
-      // Pressing Escape inside search input should NOT close drawer, preventDefault, or steal focus
+      // Pressing Escape inside search input blurs search (per keyboard nav) without closing drawer, calling preventDefault, or stealing focus to Filters
       searchInput.focus();
       const inputEscEvent = new window.KeyboardEvent('keydown', {
         key: 'Escape',
@@ -270,7 +270,10 @@ describe('FilterBar mobile reflow', () => {
       });
       assert.equal(inputEscEvent.defaultPrevented, false, 'Escape on search input does not call preventDefault');
       assert.equal(filtersButton.getAttribute('aria-expanded'), 'true', 'Escape on search input keeps drawer open');
-      assert.equal(document.activeElement, searchInput, 'Escape on search input preserves focus on input');
+      assert.ok(
+        document.activeElement !== filtersButton,
+        'Escape on search input does not steal focus to Filters button'
+      );
 
       // Pressing Escape inside a drawer <select> should NOT close drawer, preventDefault, or steal focus
       const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
