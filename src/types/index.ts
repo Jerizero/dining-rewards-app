@@ -56,7 +56,9 @@ export type Neighborhood =
 
 export type SortMode = 'top-reward' | 'closest';
 
-export type ViewMode = 'list' | 'map';
+export type ViewMode = 'cards' | 'table';
+
+export type DisplayMode = 'list' | 'map';
 
 export interface FilteredVenueItem {
   venue: Venue;
@@ -64,6 +66,13 @@ export interface FilteredVenueItem {
   stack: Recommendation;
   higherOverallStack?: Recommendation;
   isOpen: boolean;
+}
+
+export interface StackComponent {
+  kind: 'platform' | 'card' | 'bonus';
+  label: string;
+  unverified?: boolean;
+  rentDay?: boolean;
 }
 
 export interface OperatingHours {
@@ -191,4 +200,5 @@ export interface Recommendation {
   warnings: RecommendationWarning[];
   conflicts: ProgramConflict[];
   freshness?: 'fresh' | 'muted' | 'hidden';
+  stackComponents?: StackComponent[];
 }
