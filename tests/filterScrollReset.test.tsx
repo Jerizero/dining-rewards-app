@@ -526,4 +526,76 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await second.unmount();
     }
   });
+
+  it('does not leave pendingFilterScrollResetRef set when a filter is set to its current value', async () => {
+    const originalPermissions = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+    let pendingResumeResolve: GeoSuccess | null = null;
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: {
+        query: async () => ({ state: 'granted' }),
+      },
+    });
+    installGeolocation((ok) => {
+      pendingResumeResolve = ok;
+    });
+    localStorage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        sortMode: 'closest',
+      })
+    );
+
+    const { container, unmount } = await mountApp();
+    try {
+      // Wait for resumeClosestLocation to pass permissions.query and await geolocation
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.ok(pendingResumeResolve, 'resumeClosestLocation should be awaiting geolocation');
+
+      const searchInput = getSearchInput(container);
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+
+      setScrollY(640);
+      scrollCalls.length = 0;
+
+      // Re-setting filters to the exact values they already have must not arm scroll reset
+      await act(async () => {
+        setInputValue(searchInput, '');
+        setSelectValue(cuisineSelect, 'All');
+        setSelectValue(neighborhoodSelect, 'All');
+        setSelectValue(programSelect, 'all');
+      });
+      assert.equal(scrollCalls.length, 0, 'no-op filter updates must not scroll');
+
+      // Later unrelated effectiveSortMode update (auto-resumed geolocation) must not scroll either
+      await act(async () => {
+        pendingResumeResolve!({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+      });
+      assert.equal(
+        scrollCalls.length,
+        0,
+        'later unrelated filter-effect run must not scroll after no-op filter updates'
+      );
+      assert.equal(window.scrollY, 640, 'scroll position stays untouched');
+
+      // A genuine user filter change afterwards still scrolls to top as expected
+      await act(async () => {
+        setSelectValue(cuisineSelect, 'Japanese');
+      });
+      assert.equal(scrollCalls.length, 1, 'real user filter change still scrolls to top');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(window.scrollY, 0);
+    } finally {
+      await unmount();
+      if (originalPermissions) {
+        Object.defineProperty(navigator, 'permissions', originalPermissions);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).permissions;
+      }
+    }
+  });
 });
