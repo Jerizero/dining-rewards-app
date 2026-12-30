@@ -16,6 +16,7 @@ import {
 import { ProgramBadge } from './ProgramBadge';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   isOpenNow,
   hasEstimatedHours,
   formatSchedule,
@@ -45,6 +46,7 @@ interface VenueCardProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   tipPercent?: number;
   distance?: number;
   stack?: Recommendation;
@@ -65,6 +67,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   distance,
   stack: precomputedStack,
@@ -100,6 +103,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       asOf,
       now,
       valuations,
+      inKindCreditDiscountPct,
       includeUnverifiedBilt,
       tipPercent,
     });

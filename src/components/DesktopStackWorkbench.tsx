@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { CardProfile, PointValuations, Recommendation, Venue } from '../types';
 import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   calculateRankedStacks,
   formatDistance,
   formatHours,
@@ -29,6 +30,7 @@ export interface DesktopStackWorkbenchProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
@@ -45,6 +47,7 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
@@ -92,6 +95,7 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
           asOf,
           now,
           valuations,
+          inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
         });
