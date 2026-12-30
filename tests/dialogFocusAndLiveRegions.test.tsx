@@ -1062,6 +1062,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       }
     } finally {
       await probe.unmount();
+      window.history.replaceState(null, '', '/');
     }
 
     assert.ok(targetCuisine, 'found a cuisine where catalog order differs from sorted feed order');
@@ -1107,6 +1108,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
     const pastSliceVenue = VENUES.find((v) => !top40Set.has(v.id));
     if (pastSliceVenue) {
       localStorage.clear();
+      window.history.replaceState(null, '', '/');
       localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([pastSliceVenue.id]));
       const sliceView = mount(<App />);
       await sliceView.render();
