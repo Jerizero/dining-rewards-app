@@ -1250,13 +1250,16 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
       assert.equal(document.activeElement, closeBtn, 'initial focus lands on Close details');
 
-      // Verify focusable DOM order includes header links, close button, scroll region, and partner portal links
+      // Verify focusable DOM order includes header links, close button, scroll region, and partner portal links.
+      // Both querySelectorAll (DOM pre-order) and HTML sequential focus navigation (Tab order for tabindex="0"
+      // and native focusables) visit the focusable scrollRegion container before its descendant partnerLinks.
       const focusables = Array.from(
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
       );
       const partnerLinks = Array.from(scrollRegion.querySelectorAll<HTMLAnchorElement>('a[href]'));
+      assert.ok(partnerLinks.length > 0, 'partner portal links render inside the scrollable reward details region');
       const expectedOrder: HTMLElement[] = bookLink
         ? [directionsLink, bookLink, closeBtn, scrollRegion, ...partnerLinks]
         : [directionsLink, closeBtn, scrollRegion, ...partnerLinks];
@@ -1266,8 +1269,13 @@ describe('Fallback focus restoration and persistent live regions', () => {
         'Tab order cycles through header links, Close details, scrollable reward details region, and partner links'
       );
 
-      // Shift+Tab from first focusable (Directions) wraps to last focusable element
+      // Shift+Tab from first focusable (Directions) wraps to last focusable element (final partner link)
       const lastFocusable = expectedOrder[expectedOrder.length - 1];
+      assert.equal(
+        lastFocusable,
+        partnerLinks[partnerLinks.length - 1],
+        'last focusable element is the final descendant partner link inside the scroll region'
+      );
       directionsLink.focus();
       await act(async () => {
         window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
