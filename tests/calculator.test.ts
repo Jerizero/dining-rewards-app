@@ -3044,6 +3044,43 @@ test('calculateRankedStacks creates distinct warnings arrays per candidate and s
   assert.deepEqual(zeroRanked.Bilt.warnings.map((w) => w.label), ['Bilt zero cap']);
 });
 
+test('calculateRankedStacks Direct Card fallback preserves active offer capNote warnings on Rent Day and regular days', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const opts = { asOf: '2026-12-06', now };
+  const resyCappedVenue: Venue = {
+    ...baseVenue,
+    resyRewards: { available: true, bonusMultiplier: 4, capNote: '  Resy $250 cap  ' },
+  };
+
+  // Without an Amex MR card enabled, Resy Rewards is skipped and Direct Card fallback is emitted
+  const nonAmexWallet = walletWithOnly(['bilt', 'csr']);
+
+  const rentDayFallback = calculateRankedStacks(resyCappedVenue, nonAmexWallet, true, opts);
+  assert.equal(rentDayFallback.length, 1);
+  assert.equal(rentDayFallback[0].primaryPlatform, 'Direct Card');
+  assert.deepEqual(
+    rentDayFallback[0].warnings.map((w) => `${w.code}:${w.label}`),
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:Resy $250 cap']
+  );
+  assert.equal(rentDayFallback[0].warnings[1].detail, 'Resy Rewards: Resy $250 cap');
+
+  const regularDayFallback = calculateRankedStacks(resyCappedVenue, nonAmexWallet, false, opts);
+  assert.equal(regularDayFallback.length, 1);
+  assert.equal(regularDayFallback[0].primaryPlatform, 'Direct Card');
+  assert.deepEqual(
+    regularDayFallback[0].warnings.map((w) => `${w.code}:${w.label}`),
+    ['offer-cap:Resy $250 cap']
+  );
+
+  const emptyWalletFallback = calculateRankedStacks(resyCappedVenue, [], true, opts);
+  assert.equal(emptyWalletFallback.length, 1);
+  assert.equal(emptyWalletFallback[0].primaryPlatform, 'Direct Card');
+  assert.deepEqual(
+    emptyWalletFallback[0].warnings.map((w) => `${w.code}:${w.label}`),
+    ['offer-cap:Resy $250 cap']
+  );
+});
+
 test('detectVenueConflicts includes inKind vs Resy Rewards individually and alongside Bilt and Seated', () => {
   const now = new Date('2026-12-11T12:00:00Z');
   const opts = { asOf: '2026-12-06', now };

@@ -1233,7 +1233,15 @@ export function calculateRankedStacks(
           bestCard ? `Use ${bestDiningCardShort} for ${defaultCardPoints}` : 'Open My Card Wallet to enable at least one credit card',
         ],
         breakdown: bestCardLayer ? [bestCardLayer] : [],
-        warnings: buildStackWarnings(true, false),
+        warnings: buildStackWarnings(
+          true,
+          false,
+          inKindCap,
+          seatedCap,
+          biltCap,
+          resyCap,
+          blackbirdCap
+        ),
         conflicts,
         freshness,
       },
