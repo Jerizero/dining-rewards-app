@@ -7,7 +7,7 @@ import { App } from '../src/App';
 import { WalletOnboardingBanner } from '../src/components/WalletOnboardingBanner';
 import { USER_CARDS } from '../src/data/venues';
 import { CardProfile } from '../src/types';
-import { CARDS_STORAGE_KEY, CARDS_V2_KEY, WALLET_CONFIRMED_KEY, saveCards } from '../src/utils/storage';
+import { CARDS_STORAGE_KEY, CARDS_V2_KEY, WALLET_CONFIRMED_KEY } from '../src/utils/storage';
 
 function mount(element: React.ReactElement) {
   const container = document.createElement('div');
@@ -160,7 +160,7 @@ describe('WalletOnboardingBanner', () => {
 
   it('suppresses the banner for returning users with saved cards or prior confirmation', async () => {
     // 1. Returning user with dining_arbitrage_cards_v1
-    saveCards(USER_CARDS);
+    localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(USER_CARDS));
     const viewWithCards = mount(<App />);
     await viewWithCards.render();
     try {
