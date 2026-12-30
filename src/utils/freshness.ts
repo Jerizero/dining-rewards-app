@@ -127,15 +127,6 @@ export function venueFreshnessState(
   return evaluateVenueFreshness(venue, fallbackAsOf, now).freshness;
 }
 
-/** Earliest verifiedAt (with fallbackAsOf) across visible offers, or all offers if all are hidden. */
-export function effectiveVerifiedAt(
-  venue: Venue,
-  fallbackAsOf: string | Date,
-  now: Date = new Date()
-): string | Date {
-  return evaluateVenueFreshness(venue, fallbackAsOf, now).effectiveVerifiedAt;
-}
-
 /** "Oct 25, 2026" */
 export function formatAsOf(asOf: string | Date): string {
   if (typeof asOf === 'string') {
@@ -294,11 +285,6 @@ function formatRewardTermsLine(
     return `Reward terms checked ${formatAsOf(asOf)}, no changes since ${formatAsOf(changedAt)}${stale}${src}`;
   }
   return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
-}
-
-/** The one-line source/freshness caption shown with a venue's reward numbers. */
-export function rewardTermsLine(asOf: string | Date, programs: string[], now?: Date): string {
-  return formatRewardTermsLine(asOf, freshnessState(asOf, now), programs);
 }
 
 /** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */
