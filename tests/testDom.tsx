@@ -88,3 +88,92 @@ export async function withMockFetch<T>(
     globalThis.fetch = originalFetch;
   }
 }
+
+export interface MemoryStorageOptions {
+  initialEntries?: Record<string, string> | Iterable<readonly [string, string]>;
+  throwOnSet?: boolean | ((key: string, value: string) => boolean);
+}
+
+export function createMemoryStorage(options?: MemoryStorageOptions): Storage {
+  const store = new Map<string, string>();
+  if (options?.initialEntries) {
+    const entries =
+      Symbol.iterator in options.initialEntries
+        ? (options.initialEntries as Iterable<readonly [string, string]>)
+        : Object.entries(options.initialEntries);
+    for (const [key, value] of entries) {
+      store.set(key, String(value));
+    }
+  }
+
+  return {
+    get length(): number {
+      return store.size;
+    },
+    key(index: number): string | null {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    getItem(key: string): string | null {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    setItem(key: string, value: string): void {
+      const shouldThrow =
+        typeof options?.throwOnSet === 'function'
+          ? options.throwOnSet(key, value)
+          : Boolean(options?.throwOnSet);
+      if (shouldThrow) {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      store.set(key, String(value));
+    },
+    removeItem(key: string): void {
+      store.delete(key);
+    },
+    clear(): void {
+      store.clear();
+    },
+  };
+}
+
+function isStorageLike(value: MemoryStorageOptions | Storage): value is Storage {
+  return typeof (value as Storage).getItem === 'function';
+}
+
+export async function withMockLocalStorage<T>(
+  fn: (storage: Storage) => Promise<T> | T
+): Promise<T>;
+export async function withMockLocalStorage<T>(
+  optionsOrStorage: MemoryStorageOptions | Storage,
+  fn: (storage: Storage) => Promise<T> | T
+): Promise<T>;
+export async function withMockLocalStorage<T>(
+  first: ((storage: Storage) => Promise<T> | T) | MemoryStorageOptions | Storage,
+  second?: (storage: Storage) => Promise<T> | T
+): Promise<T> {
+  const storage =
+    typeof first === 'function'
+      ? createMemoryStorage()
+      : isStorageLike(first)
+        ? first
+        : createMemoryStorage(first);
+  const fn = typeof first === 'function' ? first : second!;
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: storage,
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    return await fn(storage);
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
+  }
+}
