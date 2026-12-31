@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
@@ -10,7 +11,7 @@ import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { calculateBestStack } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
-import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
+import { KEYBOARD_SHORTCUTS_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
 
@@ -971,6 +972,245 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
     } finally {
       await act(async () => root.unmount());
       container.remove();
+    }
+  });
+
+  it('skips bare /, j, and k when enableCharacterShortcuts is false while keeping Enter and Ctrl+K/Cmd+K active', async () => {
+    const opened: string[] = [];
+    let setModalOpenExternal: (open: boolean) => void = () => {};
+
+    function Harness() {
+      const mainRef = useRef<HTMLElement>(null);
+      const searchInputRef = useRef<HTMLInputElement>(null);
+      const [modalOpen, setModalOpen] = useState(false);
+      setModalOpenExternal = setModalOpen;
+
+      const items = sampleVenues.map((venue) => ({ venue }));
+      useFeedKeyboardNav({
+        mainRef,
+        searchInputRef,
+        visibleVenues: items,
+        isModalOpen: modalOpen,
+        onOpenDetails: (v) => opened.push(v.id),
+        enableCharacterShortcuts: false,
+      });
+
+      return (
+        <div>
+          <input ref={searchInputRef} type="text" aria-label="Search" defaultValue="ramen" />
+          <button type="button" data-test-trigger="true">Open</button>
+          <main ref={mainRef}>
+            {sampleVenues.map((v) => (
+              <article key={v.id} tabIndex={-1} data-venue-item={v.id}>
+                <a href="https://example.com" data-venue-primary-link={v.id}>{v.name}</a>
+              </article>
+            ))}
+          </main>
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Harness />));
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+      const triggerBtn = container.querySelector<HTMLButtonElement>('button[data-test-trigger="true"]')!;
+      const items = Array.from(container.querySelectorAll<HTMLElement>('[data-venue-item]'));
+
+      // Bare /, j, k do not move focus or call preventDefault when disabled
+      triggerBtn.focus();
+      for (const key of ['/', 'j', 'k']) {
+        const ev = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        await act(async () => {
+          triggerBtn.dispatchEvent(ev);
+        });
+        assert.equal(ev.defaultPrevented, false, `bare "${key}" does not call preventDefault when disabled`);
+        assert.ok(document.activeElement === triggerBtn, `bare "${key}" does not move focus away from button`);
+      }
+
+      // Enter on focused venue item still opens details when single-character shortcuts are off
+      items[0].focus();
+      const enterEv = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      await act(async () => {
+        items[0].dispatchEvent(enterEv);
+      });
+      assert.equal(enterEv.defaultPrevented, true, 'Enter on focused venue item still prevents default');
+      assert.deepEqual(opened, ['v-table-1'], 'Enter on focused venue item still opens details');
+
+      // Ctrl+K focuses and selects search input even when single-character shortcuts are off
+      let selectCalls = 0;
+      const origSelect = searchInput.select.bind(searchInput);
+      searchInput.select = () => {
+        selectCalls += 1;
+        origSelect();
+      };
+
+      triggerBtn.focus();
+      const ctrlK = new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+      await act(async () => {
+        window.dispatchEvent(ctrlK);
+      });
+      assert.equal(ctrlK.defaultPrevented, true, 'Ctrl+K prevents default');
+      assert.ok(document.activeElement === searchInput, 'Ctrl+K focuses search input when character shortcuts are off');
+      assert.equal(selectCalls, 1, 'Ctrl+K selects search input text');
+
+      // Cmd+K (metaKey) focuses and selects search input too
+      triggerBtn.focus();
+      const cmdK = new window.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true });
+      await act(async () => {
+        window.dispatchEvent(cmdK);
+      });
+      assert.equal(cmdK.defaultPrevented, true, 'Cmd+K prevents default');
+      assert.ok(document.activeElement === searchInput, 'Cmd+K focuses search input when character shortcuts are off');
+      assert.equal(selectCalls, 2, 'Cmd+K selects search input text');
+
+      // Ctrl+K and Cmd+K are ignored when a modal is open
+      triggerBtn.focus();
+      await act(async () => setModalOpenExternal(true));
+      const modalCtrlK = new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+      const modalCmdK = new window.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true });
+      await act(async () => {
+        window.dispatchEvent(modalCtrlK);
+        window.dispatchEvent(modalCmdK);
+      });
+      assert.equal(modalCtrlK.defaultPrevented, false, 'Ctrl+K ignored when modal is open');
+      assert.equal(modalCmdK.defaultPrevented, false, 'Cmd+K ignored when modal is open');
+      assert.ok(document.activeElement === triggerBtn, 'focus does not jump on Ctrl/Cmd+K while modal is open');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('hides the bare / shortcut hint in FilterBar when characterShortcutsEnabled is false', async (t) => {
+    const { container: enabledContainer, unmount: unmountEnabled } = await mountElement(
+      <FilterBar {...createFilterBarProps({ searchQuery: '' })} />
+    );
+    t.after(unmountEnabled);
+    const enabledKbd = enabledContainer.querySelector('kbd');
+    assert.ok(enabledKbd, 'renders decorative kbd hint by default');
+    assert.equal(enabledKbd.textContent?.trim(), '/', 'shows / hint when character shortcuts are enabled');
+
+    const { container: disabledContainer, unmount: unmountDisabled } = await mountElement(
+      <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
+    );
+    t.after(unmountDisabled);
+    const disabledKbd = disabledContainer.querySelector('kbd');
+    assert.notEqual(
+      disabledKbd?.textContent?.trim(),
+      '/',
+      'does not display bare / hint when character shortcuts are disabled'
+    );
+    assert.equal(disabledKbd?.textContent?.trim(), '⌘K', 'shows modifier shortcut hint when character shortcuts are disabled');
+  });
+
+  it('toggles single-character shortcuts in App status bar with persistence, cross-tab sync, and blocked-storage resilience', async () => {
+    window.localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let root = createRoot(container);
+
+    const findShortcutsButton = () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Shortcuts:')
+      );
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const toggleBtn = findShortcutsButton();
+      assert.ok(toggleBtn, 'feed status bar renders keyboard shortcuts toggle button');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'shortcuts toggle starts pressed/on');
+      assert.match(toggleBtn.textContent || '', /Shortcuts:\s*On/);
+
+      // Focus toggle button and click to turn off; focus stays on toggle button
+      toggleBtn.focus();
+      await act(async () => {
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'clicking toggle turns shortcuts off');
+      assert.match(toggleBtn.textContent || '', /Shortcuts:\s*Off/);
+      assert.ok(document.activeElement === toggleBtn, 'toggling shortcuts does not jump focus away from toggle button');
+      assert.equal(window.localStorage.getItem(KEYBOARD_SHORTCUTS_KEY), 'false', 'persists disabled state to localStorage');
+
+      // FilterBar no longer displays bare /
+      const kbd = container.querySelector('search kbd');
+      assert.notEqual(kbd?.textContent?.trim(), '/', 'FilterBar hides bare / after turning shortcuts off');
+
+      // Bare / and j do not hijack focus while shortcuts are off, but Ctrl+K still focuses search
+      const slashEv = new window.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      const jEv = new window.KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true });
+      await act(async () => {
+        toggleBtn.dispatchEvent(slashEv);
+        toggleBtn.dispatchEvent(jEv);
+      });
+      assert.equal(slashEv.defaultPrevented, false, 'bare / does not preventDefault when toggled off in App');
+      assert.equal(jEv.defaultPrevented, false, 'bare j does not preventDefault when toggled off in App');
+      assert.ok(document.activeElement === toggleBtn, 'bare / and j keep focus on toggle button when off');
+
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const ctrlK = new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+      await act(async () => {
+        window.dispatchEvent(ctrlK);
+      });
+      assert.ok(document.activeElement === searchInput, 'Ctrl+K still focuses search input when shortcuts are off');
+
+      // Remount App to simulate page reload: disabled state is preserved
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await act(async () => root.render(<App />));
+      const reloadedToggleBtn = findShortcutsButton();
+      assert.ok(reloadedToggleBtn, 'shortcuts toggle renders after reload');
+      assert.equal(reloadedToggleBtn.getAttribute('aria-pressed'), 'false', 'reload preserves disabled preference');
+
+      // Cross-tab storage event updates state
+      window.localStorage.setItem(KEYBOARD_SHORTCUTS_KEY, 'true');
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: KEYBOARD_SHORTCUTS_KEY,
+            newValue: 'true',
+          })
+        );
+      });
+      assert.equal(reloadedToggleBtn.getAttribute('aria-pressed'), 'true', 'storage event syncs shortcuts preference across tabs');
+
+      // Blocked localStorage still toggles in memory without throwing
+      const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const originalConsoleError = console.error;
+      console.error = () => {};
+      try {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: {
+            getItem() {
+              throw new Error('Blocked');
+            },
+            setItem() {
+              throw new Error('Blocked');
+            },
+            removeItem() {
+              throw new Error('Blocked');
+            },
+          },
+          configurable: true,
+          writable: true,
+        });
+        await act(async () => {
+          reloadedToggleBtn.click();
+        });
+        assert.equal(reloadedToggleBtn.getAttribute('aria-pressed'), 'false', 'toggle works in memory when localStorage throws');
+      } finally {
+        console.error = originalConsoleError;
+        if (originalDescriptor) {
+          Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+        }
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      window.localStorage.clear();
     }
   });
 });

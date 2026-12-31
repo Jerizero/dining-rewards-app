@@ -27,6 +27,7 @@ interface FilterBarProps {
   displayMode?: DisplayMode;
   onDisplayModeChange?: (mode: DisplayMode) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  characterShortcutsEnabled?: boolean;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -52,6 +53,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   displayMode = 'list',
   onDisplayModeChange,
   searchInputRef: externalSearchInputRef,
+  characterShortcutsEnabled = true,
 }) => {
   const internalSearchInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = externalSearchInputRef ?? internalSearchInputRef;
@@ -125,7 +127,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 aria-hidden="true"
                 className="hidden lg:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700/80 rounded pointer-events-none"
               >
-                /
+                {characterShortcutsEnabled ? '/' : '⌘K'}
               </kbd>
             )}
           </div>
