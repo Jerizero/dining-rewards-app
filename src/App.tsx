@@ -578,6 +578,22 @@ export const App: React.FC = () => {
     updateWalletCards((prev) => prev.filter((c) => c.id !== cardId));
   };
 
+  const handleClearAllCards = () => {
+    updateWalletCards((prev) => prev.map((c) => ({ ...c, enabled: false })));
+  };
+
+  const handleResetDefaultCards = () => {
+    updateWalletCards((prev) => {
+      const defaultCardIds = new Set(USER_CARDS.map((card) => card.id));
+      const restoredDefaults = USER_CARDS.map((card) => ({
+        ...card,
+        enabled: card.enabled !== false,
+      }));
+      const customCards = prev.filter((card) => card.isCustom || !defaultCardIds.has(card.id));
+      return [...restoredDefaults, ...customCards];
+    });
+  };
+
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
@@ -601,7 +617,11 @@ export const App: React.FC = () => {
     mainRef.current?.focus();
   }, []);
 
-  const handleCloseWallet = useCallback(() => {
+  const handleDismissWallet = useCallback(() => {
+    setIsWalletOpen(false);
+  }, []);
+
+  const handleConfirmWallet = useCallback(() => {
     markWalletConfirmed();
     setWalletConfirmed(true);
     setIsWalletOpen(false);
@@ -1516,7 +1536,9 @@ export const App: React.FC = () => {
       {/* Wallet Settings Modal */}
       <WalletModal
         isOpen={isWalletOpen}
-        onClose={handleCloseWallet}
+        onDismiss={handleDismissWallet}
+        onConfirm={handleConfirmWallet}
+        walletConfirmed={walletConfirmed}
         cards={cards}
         valuations={valuations}
         inKindCreditDiscountPct={inKindCreditDiscountPct}
@@ -1525,6 +1547,8 @@ export const App: React.FC = () => {
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
+        onClearAllCards={handleClearAllCards}
+        onResetDefaultCards={handleResetDefaultCards}
         onUpdateValuations={handleUpdateValuations}
         onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
         isRentDay={isRentDay}
