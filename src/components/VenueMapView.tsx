@@ -736,9 +736,9 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
 
             {effectiveFreshness !== 'hidden' && badges.length > 0 && (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                {badges.map((badge) => (
+                {badges.map((badge, index) => (
                   <ProgramBadge
-                    key={badge.program}
+                    key={`${badge.program}-${index}`}
                     program={badge.program}
                     label={badge.label}
                     tone={badge.tone}

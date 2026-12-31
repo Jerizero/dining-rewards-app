@@ -597,9 +597,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
           ) : (
           <>
-          {programBadges.map((badge) => (
+          {programBadges.map((badge, index) => (
             <ProgramBadge
-              key={badge.program}
+              key={`${badge.program}-${index}`}
               program={badge.program}
               label={badge.label}
               tone={badge.tone}
