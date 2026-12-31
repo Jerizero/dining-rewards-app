@@ -67,7 +67,15 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
   const bookingProvider = safeBookingUrl ? getBookingProviderName(safeBookingUrl) : undefined;
   const bookLabel = bookingProvider ? `Book on ${bookingProvider}` : 'Book';
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
+  const actions = visibleActions(
+    venueNextActions(venue, mapsUrl, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      inKindCreditDiscountPct,
+    }),
+    freshness
+  );
   const programActions = actions.filter((a) => a.kind === 'program');
 
   const baseAlerts = extractRewardAlerts(stack);

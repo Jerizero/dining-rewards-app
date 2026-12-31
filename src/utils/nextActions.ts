@@ -7,7 +7,16 @@
 
 import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { isBiltPointsCard, isRentDayBoosted, isVerifiedBilt, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
+import {
+  clampInKindDiscount,
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  formatPercent,
+  isBiltPointsCard,
+  isRentDayBoosted,
+  isVerifiedBilt,
+  pickBestAmexMrCard,
+  pickBestDiningCard,
+} from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 import { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl } from './sharedHelpers.cjs';
 
@@ -41,6 +50,7 @@ interface NextActionsOptions {
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
 }
 
 export function venueNextActions(
@@ -101,10 +111,15 @@ export function venueNextActions(
       cardLinkedConflictsForInKind.length > 0
         ? `Mutually exclusive with ${cardLinkedConflictsForInKind.join(' & ')} — paying in-app with inKind forfeits card-linked rewards.`
         : undefined;
+    const inKindDiscountPct = clampInKindDiscount(
+      options?.inKindCreditDiscountPct ?? DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
+    );
+    const discountClause =
+      inKindDiscountPct > 0 ? ` + ${formatPercent(inKindDiscountPct)}% user credit discount` : '';
     out.push({
       program: 'inKind',
       kind: 'program',
-      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit on food and beverage only (excludes tax and tip).`,
+      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit${discountClause} on food and beverage only (excludes tax and tip).`,
       url: validateHttpUrl(PARTNER_ACTION_URLS.inKind),
       exclusivityGroup: 'in-app-exclusive',
       ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
