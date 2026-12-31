@@ -170,7 +170,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
     const { container, unmount } = await mountApp();
     try {
-      const initialCardNames = Array.from(container.querySelectorAll('article a.font-display')).map((a) => a.textContent);
+      const initialCardNames = Array.from(container.querySelectorAll('article .font-display')).map((el) => el.textContent);
       assert.ok(initialCardNames.length > 0, 'renders initial venue cards');
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
 
@@ -198,7 +198,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       // Feed remains in top-reward order and status never falsely claims proximity
       assert.match(getStatusBannerText(container), /sorted by highest reward/);
       assert.doesNotMatch(getStatusBannerText(container), /sorted by proximity/);
-      const pendingCardNames = Array.from(container.querySelectorAll('article a.font-display')).map((a) => a.textContent);
+      const pendingCardNames = Array.from(container.querySelectorAll('article .font-display')).map((el) => el.textContent);
       assert.deepEqual(pendingCardNames, initialCardNames, 'order stays top-reward while pending');
 
       // Resolve with West Village coordinates
@@ -730,7 +730,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.equal(cards.length, 40, 'renders first 40 Midtown Near Me cards');
 
       const cardIds = cards.map((card) => {
-        const link = card.querySelector<HTMLAnchorElement>('a[data-venue-primary-link]');
+        const link = card.querySelector<HTMLElement>('[data-venue-primary-link]');
         assert.ok(link, 'card has primary venue link');
         return link.getAttribute('data-venue-primary-link')!;
       });
@@ -746,7 +746,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       );
 
       // Genuine Midtown venues near Times Square rank at the top
-      const topNames = cards.slice(0, 10).map((card) => card.querySelector('a.font-display')?.textContent?.trim());
+      const topNames = cards.slice(0, 10).map((card) => card.querySelector('[data-venue-primary-link]')?.textContent?.trim());
       assert.ok(
         topNames.some((name) => name?.includes("Junior's")),
         `expected Junior's near Times Square in top 10, got: ${topNames.join(', ')}`
@@ -807,7 +807,7 @@ describe('Closest toggle geolocation & unified reset', () => {
       assert.ok(expectedGeocodedCount > 0 && expectedPlaceholderCount > 0, 'LIC has both geocoded and placeholder venues');
 
       const cardMeta = cards.map((card) => {
-        const id = card.querySelector<HTMLAnchorElement>('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+        const id = card.querySelector<HTMLElement>('[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
         const venue = venueById.get(id)!;
         const badge = Array.from(card.querySelectorAll('span.font-mono')).find((el) =>
           /Steps away|\d+\.\d+\s*mi/.test(el.textContent ?? '')
