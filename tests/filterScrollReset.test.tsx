@@ -397,7 +397,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
 
       // Hide first venue -> focus moves to next venue link without scrolling
       const primaryLinksBefore = Array.from(
-        container.querySelectorAll<HTMLAnchorElement>('a[data-venue-primary-link]')
+        container.querySelectorAll<HTMLElement>('[data-venue-primary-link]')
       );
       const firstId = primaryLinksBefore[0].getAttribute('data-venue-primary-link');
       const secondId = primaryLinksBefore[1].getAttribute('data-venue-primary-link');
