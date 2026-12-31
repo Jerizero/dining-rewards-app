@@ -653,7 +653,7 @@ for (const v of finalVenues) {
 }
 
 // Write final combined venues.json
-fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
+fs.writeFileSync(jsonOutputPath, `${JSON.stringify(finalVenues, null, 2)}\n`, 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
 }
 

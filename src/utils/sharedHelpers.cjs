@@ -59,6 +59,32 @@ const BOOKING_STRIP_PARAMS = new Set([
   'source',
   'callback_url',
 ]);
+const OPENTABLE_STRIP_PARAMS = new Set([
+  // OpenTable hardcoded slot/party/availability params
+  'sd',
+  'p',
+  'avt',
+  // OpenTable Google Ads PPC tracking params
+  'sp',
+  'cmid',
+  'aid',
+  'tid',
+  'locp',
+  'loci',
+  'mt',
+  'nw',
+  'd',
+  'cid',
+  'pos',
+]);
+const PROVIDER_STRIP_PARAMS = new Set([
+  // SpotHopper popup/promo referrer params leaked onto Resy/Yelp links
+  'spot_id',
+  'destination',
+  'promotion',
+  // Provider referral tracking param (e.g. SevenRooms ?tracking=yelp)
+  'tracking',
+]);
 function matchesHost(hostname, domain) {
   return hostname === domain || hostname.endsWith(`.${domain}`);
 }
@@ -102,9 +128,17 @@ function sanitizeBookingUrl(raw) {
     return undefined;
   }
 
+  const provider = getBookingProviderNameFromHost(normalizedHost);
+  const isOpenTable = matchesHost(normalizedHost, 'opentable.com');
+
   for (const key of Array.from(parsed.searchParams.keys())) {
     const lower = key.toLowerCase();
-    if (BOOKING_STRIP_PARAMS.has(lower) || lower.startsWith('utm_')) {
+    if (
+      BOOKING_STRIP_PARAMS.has(lower) ||
+      lower.startsWith('utm_') ||
+      (isOpenTable && OPENTABLE_STRIP_PARAMS.has(lower)) ||
+      (provider && PROVIDER_STRIP_PARAMS.has(lower))
+    ) {
       parsed.searchParams.delete(key);
       continue;
     }
@@ -127,7 +161,6 @@ function sanitizeBookingUrl(raw) {
     parsed.search = '';
   }
 
-  const provider = getBookingProviderNameFromHost(normalizedHost);
   const isBarePath = parsed.pathname === '/' || parsed.pathname === '';
   if (provider && isBarePath && Array.from(parsed.searchParams.keys()).length === 0) {
     return undefined;

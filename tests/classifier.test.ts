@@ -241,13 +241,36 @@ test('12b. sanitizeBookingUrl strips stale dates, tracking, foreign locales, rew
     sanitizeBookingUrl('https://www.yelp.com/reservations/mangetsu-sushi-new-york?source=yelp_biz&date=2026-05-19&time=1900&covers=2'),
     'https://www.yelp.com/reservations/mangetsu-sushi-new-york'
   );
+  // OpenTable /r/ links strip stale sd/p/avt slot params and Google Ads PPC params while keeping ref/lang
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/r/altair-new-york?corrid=600040c9&avt=eyJ2IjoyfQ&p=2&sd=2023-11-15T19%3A00%3A00'),
+    'https://www.opentable.com/r/altair-new-york'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/r/ltauha-restaurant-ridgewood?lang=EN&ref=18014&sp=ppc_g_us_restaurants&cmid=12654247124&aid=135252700969&tid=kwd-101&locp=1022698&loci=9004405&mt=&nw=g&d=c&cid=576180033306&pos=&gclid=Cj0'),
+    'https://www.opentable.com/r/ltauha-restaurant-ridgewood?lang=EN&ref=18014'
+  );
+  // SpotHopper popup params (spot_id, destination, promotion) are stripped on Resy/Yelp but spot_id stays on spotapps.co
+  assert.equal(
+    sanitizeBookingUrl('https://resy.com/cities/new-york-ny/venues/cordial?rwg_token=abc&date=2025-11-25&seats=2&source=pop_up&spot_id=634322&destination=reservations&promotion=reservations'),
+    'https://resy.com/cities/new-york-ny/venues/cordial'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.yelp.com/reservations/otani-new-york?spot_id=527535&destination=private_parties&promotion=private_parties'),
+    'https://www.yelp.com/reservations/otani-new-york'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.sevenrooms.com/explore/holywater/reservations/create/search?tracking=yelp'),
+    'https://www.sevenrooms.com/explore/holywater/reservations/create/search'
+  );
   // Non-booking pages rejected: Yelp /biz/ and bare provider homepages
   assert.equal(sanitizeBookingUrl('https://www.yelp.com/biz/tavola-new-york'), undefined);
   assert.equal(sanitizeBookingUrl('https://resy.com/'), undefined);
   assert.equal(sanitizeBookingUrl('https://www.opentable.com/?utm_source=test'), undefined);
-  // Direct restaurant websites (including root paths) stay valid
+  // Direct restaurant websites (including root paths and non-OpenTable ?p= params) stay valid
   assert.equal(sanitizeBookingUrl('https://www.gigino-trattoria.com/reservations/'), 'https://www.gigino-trattoria.com/reservations/');
   assert.equal(sanitizeBookingUrl('https://barmilagro.com/'), 'https://barmilagro.com/');
+  assert.equal(sanitizeBookingUrl('https://example-bistro.com/?p=123'), 'https://example-bistro.com/?p=123');
   assert.equal(sanitizeBookingUrl('https://cantina138.as.me/schedule.php'), 'https://cantina138.as.me/schedule.php');
 });
 

@@ -318,6 +318,16 @@ test('all existing catalog bookingUrls are sanitized, clean, and valid in venueN
     assert.equal(parsed.searchParams.has('sourceurl'), false, `${venue.name} should not contain Chrome sourceurl`);
     assert.equal(parsed.searchParams.has('date'), false, `${venue.name} should not contain hardcoded date`);
     assert.equal(parsed.searchParams.has('rwg_token'), false, `${venue.name} should not contain rwg_token`);
+    if (parsed.hostname.toLowerCase().endsWith('opentable.com')) {
+      for (const param of ['sd', 'p', 'avt', 'sp']) {
+        assert.equal(parsed.searchParams.has(param), false, `${venue.name} should not contain OpenTable ${param}`);
+      }
+    }
+    if (parsed.hostname.toLowerCase().endsWith('resy.com') || parsed.hostname.toLowerCase().endsWith('yelp.com')) {
+      for (const param of ['spot_id', 'destination', 'promotion']) {
+        assert.equal(parsed.searchParams.has(param), false, `${venue.name} should not contain ${param}`);
+      }
+    }
     const actions = venueNextActions(venue, 'https://maps.example.com');
     const book = actions.find((a) => a.program === 'Book');
     assert.ok(book?.url, `expected Book action with valid url for ${venue.name}`);

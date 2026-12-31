@@ -52733,7 +52733,7 @@
       "bookingRequired": false,
       "notes": "21% back via Seated (gift cards for Amazon/Lyft)"
     },
-    "bookingUrl": "https://www.sevenrooms.com/explore/holywater/reservations/create/search?tracking=yelp"
+    "bookingUrl": "https://www.sevenrooms.com/explore/holywater/reservations/create/search"
   },
   {
     "id": "high-tide",
@@ -59044,7 +59044,7 @@
     "rating": 4.8,
     "reviewCount": 1249,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Altair%20351%20W%2038th%20St%2C%20New%20York%20City%2C%20NY%2010018",
-    "bookingUrl": "https://www.opentable.com/r/altair-new-york?avt=eyJ2IjoyLCJtIjowLCJwIjowLCJzIjowLCJuIjowfQ&p=2&sd=2023-11-15T19%3A00%3A00"
+    "bookingUrl": "https://www.opentable.com/r/altair-new-york"
   },
   {
     "id": "suram-sushi-ramen-hudson-yards",
@@ -76238,7 +76238,7 @@
     "rating": 4.7,
     "reviewCount": 836,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Otani%2059%20Nassau%20St%2C%20New%20York%2C%20NY%2010038",
-    "bookingUrl": "https://www.yelp.com/reservations/otani-new-york?spot_id=527535&destination=private_parties&promotion=private_parties"
+    "bookingUrl": "https://www.yelp.com/reservations/otani-new-york"
   },
   {
     "id": "clove",
@@ -76684,7 +76684,7 @@
     "rating": 4.8,
     "reviewCount": 121,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Cordial%203448%20Broadway%20Store%20%235%2C%20New%20York%20City%2C%20NY%2010031",
-    "bookingUrl": "https://resy.com/cities/new-york-ny/venues/cordial?spot_id=634322&destination=reservations&promotion=reservations",
+    "bookingUrl": "https://resy.com/cities/new-york-ny/venues/cordial",
     "bilt": {
       "available": true,
       "baseMultiplier": 3,
@@ -80742,7 +80742,7 @@
     "rating": 4.6,
     "reviewCount": 726,
     "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Ltauha%2055-50%20Myrtle%20Ave%2C%20New%20York%20City%2C%20NY%2011385%2C%20USA",
-    "bookingUrl": "https://www.opentable.com/r/ltauha-restaurant-ridgewood?lang=EN&ref=18014&sp=ppc_g_us_restaurants&cmid=12654247124&aid=135252700969&tid=kwd-1019495580928&locp=1022698&loci=9004405&mt=&nw=g&d=c&cid=576180033306&pos="
+    "bookingUrl": "https://www.opentable.com/r/ltauha-restaurant-ridgewood?lang=EN&ref=18014"
   },
   {
     "id": "mr-wonton",
