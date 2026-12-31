@@ -1,14 +1,23 @@
-import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode } from '../types';
-import { USER_CARDS } from '../data/venues';
-import { DEFAULT_POINT_VALUATIONS, DEFAULT_TIP_PERCENT, clampMultiplier, clampTipPercent, clampValuation } from './calculator';
+import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
+import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  DEFAULT_POINT_VALUATIONS,
+  DEFAULT_TIP_PERCENT,
+  clampInKindDiscount,
+  clampMultiplier,
+  clampTipPercent,
+  clampValuation,
+} from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
+export const VIEW_MODE_KEY = 'dining_arbitrage_view_mode_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
+export const INKIND_DISCOUNT_KEY = 'dining_arbitrage_inkind_discount_v1';
 export const TIP_PERCENT_KEY = 'dining_arbitrage_tip_percent_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
@@ -164,7 +173,9 @@ export function loadPointValuations(): PointValuations {
       if (parsed && typeof parsed === 'object') {
         const result = { ...DEFAULT_POINT_VALUATIONS };
         for (const key of Object.keys(DEFAULT_POINT_VALUATIONS) as PointType[]) {
-          if (key in parsed) {
+          if (key === 'Cash Back') {
+            result[key] = 1.0;
+          } else if (key in parsed) {
             result[key] = clampValuation(Number(parsed[key]), DEFAULT_POINT_VALUATIONS[key]);
           }
         }
@@ -179,9 +190,35 @@ export function loadPointValuations(): PointValuations {
 
 export function savePointValuations(valuations: PointValuations): void {
   try {
-    localStorage.setItem(VALUATIONS_KEY, JSON.stringify(valuations));
+    localStorage.setItem(VALUATIONS_KEY, JSON.stringify({ ...valuations, 'Cash Back': 1.0 }));
   } catch (e) {
     console.error('Failed to save point valuations to localStorage', e);
+  }
+}
+
+export function loadInKindCreditDiscount(): number {
+  try {
+    const raw = localStorage.getItem(INKIND_DISCOUNT_KEY);
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'number') {
+        return clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load inKind credit discount from localStorage', e);
+  }
+  return DEFAULT_INKIND_CREDIT_DISCOUNT_PCT;
+}
+
+export function saveInKindCreditDiscount(discountPct: number): void {
+  try {
+    localStorage.setItem(
+      INKIND_DISCOUNT_KEY,
+      JSON.stringify(clampInKindDiscount(discountPct, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT))
+    );
+  } catch (e) {
+    console.error('Failed to save inKind credit discount to localStorage', e);
   }
 }
 
@@ -246,10 +283,12 @@ export const VALID_PLATFORMS = [
 ] as const;
 
 export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
+export const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
 const VALID_SORT_MODE_SET = new Set<string>(VALID_SORT_MODES);
+const VALID_VIEW_MODE_SET = new Set<string>(VALID_VIEW_MODES);
 
 export interface PersistedViewState {
   searchQuery: string;
@@ -295,19 +334,6 @@ function resolveNeighborhoodValue(value: unknown, validSet: Set<string>): Neighb
     return normalized as Neighborhood;
   }
   return null;
-}
-
-export function hasSavedRentDay(now: Date = new Date()): boolean {
-  try {
-    const raw = localStorage.getItem(VIEW_STATE_KEY);
-    if (!raw) return false;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-    const obj = parsed as Record<string, unknown>;
-    return typeof obj.isRentDay === 'boolean' && obj.rentDayDate === getLocalDateKey(now);
-  } catch {
-    return false;
-  }
 }
 
 export function loadViewState(
@@ -424,6 +450,31 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
     return true;
   } catch (e) {
     console.error('Failed to save view state to localStorage', e);
+    return false;
+  }
+}
+
+export function loadViewMode(): ViewMode {
+  try {
+    const raw = localStorage.getItem(VIEW_MODE_KEY);
+    if (raw && VALID_VIEW_MODE_SET.has(raw)) {
+      return raw as ViewMode;
+    }
+  } catch (e) {
+    console.error('Failed to read view mode from localStorage', e);
+  }
+  return 'cards';
+}
+
+export function saveViewMode(mode: ViewMode): boolean {
+  if (!VALID_VIEW_MODE_SET.has(mode)) {
+    return false;
+  }
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, mode);
+    return true;
+  } catch (e) {
+    console.error('Failed to save view mode to localStorage', e);
     return false;
   }
 }
@@ -573,39 +624,6 @@ export function getSavedNeighborhood(): string | null {
   }
 }
 
-export function saveNeighborhood(neighborhood: string): void {
-  try {
-    localStorage.setItem(NEIGHBORHOOD_KEY, JSON.stringify(neighborhood));
-  } catch (e) {
-    console.error('Failed to save neighborhood', e);
-  }
-}
-
-export function getSavedCards(defaultCards: CardProfile[] = USER_CARDS): CardProfile[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(CARDS_STORAGE_KEY) || 'null');
-    if (!Array.isArray(parsed)) return defaultCards.map((c) => ({ ...c }));
-    const enabledById = new Map<string, boolean>();
-    for (const item of parsed) {
-      if (item && typeof item === 'object' && typeof item.id === 'string' && typeof item.enabled === 'boolean') {
-        enabledById.set(item.id, item.enabled);
-      }
-    }
-    return defaultCards.map((c) => (enabledById.has(c.id) ? { ...c, enabled: enabledById.get(c.id) } : { ...c }));
-  } catch (e) {
-    console.error('Failed to read saved cards from localStorage', e);
-    return defaultCards.map((c) => ({ ...c }));
-  }
-}
-
-export function saveCards(cards: CardProfile[]): void {
-  try {
-    localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(cards));
-  } catch (e) {
-    console.error('Failed to save cards', e);
-  }
-}
-
 export function isWalletConfirmed(): boolean {
   try {
     return (
@@ -634,9 +652,11 @@ export function clearAppStorage(): void {
     localStorage.removeItem(CARDS_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
+    localStorage.removeItem(VIEW_MODE_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }

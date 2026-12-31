@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
+import { VenueCompareTable } from './components/VenueCompareTable';
 import { VenueDetailModal } from './components/VenueDetailModal';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
@@ -12,12 +13,14 @@ import type { QuickStackTarget } from './utils/quickStackVenue';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
+import { MapErrorBoundary } from './components/MapErrorBoundary';
 import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
+import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS } from './data/venues';
-import { CuisineType, Neighborhood, SortMode, CardProfile, Venue, Recommendation, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampTipPercent } from './utils/calculator';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -34,10 +37,12 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   VIEW_STATE_KEY,
+  VIEW_MODE_KEY,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -47,11 +52,15 @@ import {
   resetHiddenVenues,
   loadViewState,
   saveViewState,
+  loadViewMode,
+  saveViewMode,
   getLocalDateKey,
   loadWalletCards,
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadInKindCreditDiscount,
+  saveInKindCreditDiscount,
   loadTipPercent,
   saveTipPercent,
   isWalletConfirmed,
@@ -61,6 +70,8 @@ import {
   clearSessionLocation,
 } from './utils/storage';
 import { X, MessageSquarePlus } from 'lucide-react';
+
+const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
@@ -136,10 +147,33 @@ export const App: React.FC = () => {
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
+  const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
   const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
     initialViewState.includeUnverifiedBilt
   );
+  const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(min-width: 1024px)').matches;
+    }
+    return window.innerWidth >= 1024;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mql.matches);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, []);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
@@ -163,6 +197,7 @@ export const App: React.FC = () => {
   >(null);
 
   const mainRef = useRef<HTMLElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const primaryRecoveryActionRef = useRef<HTMLButtonElement>(null);
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
@@ -171,6 +206,9 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
+    loadInKindCreditDiscount()
+  );
   const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [quickStackTarget, setQuickStackTarget] = useState<QuickStackTarget | null>(null);
@@ -210,11 +248,14 @@ export const App: React.FC = () => {
   // Pagination / Virtual lazy slice for 1,300+ venues
   const [visibleCount, setVisibleCount] = useState(40);
   const [now, setNow] = useState(() => new Date());
+  const hasMountedFilterEffectRef = useRef(false);
+  const pendingFilterScrollResetRef = useRef(false);
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
   useEffect(() => {
     if (!canUseRentDay && isRentDay) {
+      pendingFilterScrollResetRef.current = false;
       setIsRentDay(false);
     }
   }, [canUseRentDay, isRentDay]);
@@ -235,9 +276,28 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Reset pagination on filter change
+  // Reset pagination and scroll to top on user-driven filter changes
   useEffect(() => {
+    if (!hasMountedFilterEffectRef.current) {
+      hasMountedFilterEffectRef.current = true;
+      pendingFilterScrollResetRef.current = false;
+      return;
+    }
+
     setVisibleCount(40);
+
+    if (!pendingFilterScrollResetRef.current) {
+      return;
+    }
+    pendingFilterScrollResetRef.current = false;
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function' &&
+      window.scrollY > 0
+    ) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [
     searchQuery,
     selectedCuisine,
@@ -259,6 +319,7 @@ export const App: React.FC = () => {
 
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
+      pendingFilterScrollResetRef.current = false;
       const syncDate = new Date();
       const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
@@ -403,6 +464,9 @@ export const App: React.FC = () => {
           void resumeClosestLocation(cached !== null);
         }
       }
+      if (e.key === null || e.key === VIEW_MODE_KEY) {
+        setViewMode(loadViewMode());
+      }
       if (
         e.key === null ||
         e.key === CARDS_STORAGE_KEY ||
@@ -414,6 +478,9 @@ export const App: React.FC = () => {
       }
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
+      }
+      if (e.key === null || e.key === INKIND_DISCOUNT_KEY) {
+        setInKindCreditDiscountPct(loadInKindCreditDiscount());
       }
       if (e.key === null || e.key === TIP_PERCENT_KEY) {
         setTipPercent(loadTipPercent());
@@ -427,9 +494,13 @@ export const App: React.FC = () => {
     field: K,
     setter: (value: PersistedViewState[K]) => void,
     value: PersistedViewState[K],
-    extraDelta?: Parameters<typeof saveViewState>[0]
+    extraDelta?: Parameters<typeof saveViewState>[0],
+    options?: { scrollToTop?: boolean }
   ) => {
     syncStaleViewStateBeforeWrite([field]);
+    if (options?.scrollToTop !== false) {
+      pendingFilterScrollResetRef.current = true;
+    }
     setter(value);
     persistViewDelta([field], {
       ...extraDelta,
@@ -461,6 +532,12 @@ export const App: React.FC = () => {
     updateViewField('isRentDay', setIsRentDay, !isRentDay, {
       rentDayDate: getLocalDateKey(),
     });
+  };
+
+  const handleViewModeChange = (nextMode: ViewMode) => {
+    setViewMode(nextMode);
+    saveViewMode(nextMode);
+    setDisplayMode('list');
   };
 
   const handleToggleIncludeUnverifiedBilt = () => {
@@ -507,6 +584,12 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateInKindCreditDiscount = (next: number) => {
+    const clamped = clampInKindDiscount(next);
+    setInKindCreditDiscountPct(clamped);
+    saveInKindCreditDiscount(clamped);
   };
 
   const handleUpdateTipPercent = (next: number) => {
@@ -558,7 +641,9 @@ export const App: React.FC = () => {
           clearSessionLocation();
           userLocationRef.current = null;
           setUserLocation(null);
-          updateViewField('sortMode', setSortMode, 'top-reward');
+          updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
+            scrollToTop: false,
+          });
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
@@ -611,6 +696,7 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
+    pendingFilterScrollResetRef.current = true;
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -634,9 +720,7 @@ export const App: React.FC = () => {
     mainRef.current?.focus();
     switch (kind) {
       case 'openNow':
-        syncStaleViewStateBeforeWrite(['openNowOnly']);
-        setOpenNowOnly(false);
-        persistViewDelta(['openNowOnly'], { openNowOnly: false });
+        updateViewField('openNowOnly', setOpenNowOnly, false);
         break;
       case 'neighborhood':
         handleNeighborhoodChange('All');
@@ -807,13 +891,13 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent };
+    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -826,14 +910,7 @@ export const App: React.FC = () => {
       selectedNeighborhood,
       platformFilter,
     };
-    const result: Array<{
-      venue: Venue;
-      distance: number | undefined;
-      stack: Recommendation;
-      higherOverallStack?: Recommendation;
-      isOpen: boolean;
-      relevanceTier: number;
-    }> = [];
+    const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
 
     for (const venue of VENUES) {
       if (
@@ -923,7 +1000,7 @@ export const App: React.FC = () => {
     if (!pendingFeedFocus) return;
 
     const findVenuePrimaryLink = (venueId: string): HTMLElement | null => {
-      const links = mainRef.current?.querySelectorAll<HTMLElement>('a[data-venue-primary-link]');
+      const links = mainRef.current?.querySelectorAll<HTMLElement>('[data-venue-primary-link]');
       if (!links) return null;
       for (const link of links) {
         if (link.getAttribute('data-venue-primary-link') === venueId) {
@@ -997,6 +1074,22 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
+  const hasActiveMapFilters =
+    deferredSearchQuery.trim() !== '' ||
+    selectedCuisine !== 'All' ||
+    selectedNeighborhood !== 'All' ||
+    platformFilter !== 'all' ||
+    openNowOnly;
+
+  const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
+  useFeedKeyboardNav({
+    mainRef,
+    searchInputRef,
+    visibleVenues,
+    isModalOpen: isAnyModalOpen,
+    onOpenDetails: handleShowDetails,
+  });
 
   const handleLocationNoticeFocus = (e: React.FocusEvent<HTMLDivElement>) => {
     const prevTarget = e.relatedTarget as HTMLElement | null;
@@ -1038,7 +1131,6 @@ export const App: React.FC = () => {
       <div ref={stickyChromeRef} data-sticky-chrome className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
-          userLocation={userLocation}
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
@@ -1071,6 +1163,11 @@ export const App: React.FC = () => {
           onToggleIncludeUnverifiedBilt={handleToggleIncludeUnverifiedBilt}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
+          displayMode={displayMode}
+          onDisplayModeChange={setDisplayMode}
+          searchInputRef={searchInputRef}
         />
 
         {locationNotice && (
@@ -1114,7 +1211,9 @@ export const App: React.FC = () => {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="flex-1 p-4 max-w-2xl w-full mx-auto pb-24 focus:outline-none"
+        className={`flex-1 p-4 max-w-7xl w-full mx-auto focus:outline-none ${
+          displayMode === 'map' ? 'pb-8' : 'pb-24'
+        }`}
       >
         {!walletConfirmed && (
           <WalletOnboardingBanner
@@ -1125,8 +1224,23 @@ export const App: React.FC = () => {
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            Showing <strong className="text-zinc-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-            <strong className="text-zinc-200">{filteredVenues.length}</strong> spots
+            {displayMode === 'map' ? (
+              mapAreaCount !== null ? (
+                <>
+                  Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
+                  <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots in map area ·
+                </>
+              ) : (
+                <>
+                  Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
+                </>
+              )
+            ) : (
+              <>
+                Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+                <strong className="text-slate-200">{filteredVenues.length}</strong> spots
+              </>
+            )}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
@@ -1163,34 +1277,74 @@ export const App: React.FC = () => {
             primaryActionButtonRef={primaryRecoveryActionRef}
             resetFiltersButtonRef={resetFiltersButtonRef}
           />
-        ) : (
-          <div className="space-y-3.5">
-            {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
-              <VenueCard
-                key={venue.id}
-                venue={venue}
+        ) : displayMode === 'map' ? (
+          <MapErrorBoundary onReturnToList={() => setDisplayMode('list')}>
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="w-full h-[calc(100dvh-14.5rem)] min-h-[460px] sm:min-h-[540px] rounded-xl border border-slate-800 bg-[#0b111c] flex items-center justify-center text-xs text-slate-400"
+                >
+                  Loading interactive map...
+                </div>
+              }
+            >
+              <VenueMapView
+                venues={filteredVenues}
+                totalCatalogCount={VENUES.length}
+                hasActiveFilters={hasActiveMapFilters}
+                userLocation={userLocation}
                 userCards={cards}
                 isRentDay={isRentDay}
-                includeUnverifiedBilt={includeUnverifiedBilt}
-                valuations={valuations}
-                tipPercent={tipPercent}
-                distance={distance}
-                stack={stack}
-                higherOverallStack={higherOverallStack}
-                isOpen={isOpen}
-                now={now}
+                filterKey={mapFilterKey}
+                onAreaCountChange={setMapAreaCount}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
+                onSwitchToList={() => setDisplayMode('list')}
               />
-            ))}
+            </Suspense>
+          </MapErrorBoundary>
+        ) : (
+          <div className="space-y-4">
+            {effectiveViewMode === 'table' ? (
+              <VenueCompareTable
+                items={visibleVenues}
+                onShowDetails={handleShowDetails}
+                onHideVenue={handleHideVenue}
+              />
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+                {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
+                  <VenueCard
+                    key={venue.id}
+                    venue={venue}
+                    userCards={cards}
+                    isRentDay={isRentDay}
+                    includeUnverifiedBilt={includeUnverifiedBilt}
+                    valuations={valuations}
+                    inKindCreditDiscountPct={inKindCreditDiscountPct}
+                    tipPercent={tipPercent}
+                    distance={distance}
+                    stack={stack}
+                    higherOverallStack={higherOverallStack}
+                    isOpen={isOpen}
+                    onHideVenue={handleHideVenue}
+                    onFlagVenue={handleFlagVenue}
+                    onShowDetails={handleShowDetails}
+                    now={now}
+                  />
+                ))}
+              </div>
+            )}
 
             {filteredVenues.length > visibleCount && (
-              <div className="pt-4 text-center">
+              <div className="pt-2 text-center">
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                  className="w-full py-3.5 bg-[#141417] hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold tracking-wide uppercase text-zinc-300 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                  className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>
                     Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
@@ -1256,6 +1410,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
@@ -1293,12 +1448,14 @@ export const App: React.FC = () => {
         onClose={handleCloseWallet}
         cards={cards}
         valuations={valuations}
+        inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
         isRentDay={isRentDay}
         onToggleRentDay={handleToggleRentDay}
         rentDayOfferLive={rentDayOfferLive}

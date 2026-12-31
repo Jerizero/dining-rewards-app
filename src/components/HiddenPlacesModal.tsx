@@ -1,7 +1,7 @@
 import React, { RefObject, useEffect, useMemo, useRef, useState } from 'react';
-import { X, Eye, RotateCcw, MapPin } from 'lucide-react';
+import { Eye, RotateCcw, MapPin } from 'lucide-react';
 import { Venue } from '../types';
-import { useDialogA11y } from '../hooks/useDialogA11y';
+import { ModalDialog } from './ModalDialog';
 import { useLiveAnnouncer } from '../hooks/useLiveAnnouncer';
 import { LiveRegionAnnouncer } from './LiveRegionAnnouncer';
 
@@ -24,7 +24,6 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   onRestoreAll,
   fallbackFocusRef,
 }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const unhideButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const {
@@ -33,14 +32,6 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
     clear: clearStatus,
   } = useLiveAnnouncer();
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
-
-  const { backdropProps } = useDialogA11y({
-    isOpen,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: closeButtonRef,
-    fallbackFocusRef,
-  });
 
   useEffect(() => {
     if (!isOpen) {
@@ -110,20 +101,20 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
       className={
         isMatch
           ? 'flex items-center justify-between gap-2 p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40'
-          : 'flex items-center justify-between gap-2 p-3 rounded-xl bg-zinc-950 border border-zinc-800/80'
+          : 'flex items-center justify-between gap-2 p-3 rounded-xl bg-[#10141D] border border-slate-800/90'
       }
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <h3 className="text-sm font-semibold text-white break-words">{venue.name}</h3>
+          <h3 className="text-sm font-semibold text-slate-50 wrap-break-word">{venue.name}</h3>
           {isMatch && (
             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">
               Matches current filters
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400 mt-0.5">
-          <MapPin className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400 mt-0.5">
+          <MapPin className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
           <span>{venue.neighborhood}</span>
           <span aria-hidden="true">•</span>
           <span>{venue.cuisine}</span>
@@ -141,7 +132,7 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
         type="button"
         onClick={() => handleUnhideClick(venue, orderedIndex)}
         aria-label={`Unhide ${venue.name}`}
-        className="shrink-0 flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+        className="shrink-0 flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-100 font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
       >
         <Eye className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Unhide</span>
@@ -150,50 +141,28 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
   );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="hidden-places-title"
-      {...backdropProps}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm"
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="hidden-places-title"
+      title="Hidden Places"
+      subtitle={`${hiddenVenues.length} ${hiddenVenues.length === 1 ? 'place' : 'places'} hidden from your feed`}
+      closeLabel="Close hidden places dialog"
+      closeButtonRef={closeButtonRef}
+      fallbackFocusRef={fallbackFocusRef}
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-md bg-zinc-900 border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl focus:outline-none"
-      >
         <LiveRegionAnnouncer announcement={statusAnnouncement} />
-
-        {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-          <div>
-            <h2 id="hidden-places-title" className="font-bold text-white text-base text-balance">Hidden Places</h2>
-            <p className="text-xs text-zinc-400 text-pretty">
-              {hiddenVenues.length} {hiddenVenues.length === 1 ? 'place' : 'places'} hidden from your feed
-            </p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close hidden places dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
         {/* Content list */}
         <div className="p-4 overflow-y-auto space-y-4 flex-1">
           {hiddenVenues.length === 0 ? (
             <div className="text-center py-8 space-y-3">
-              <p className="text-text-muted-neutral text-sm text-pretty">
+              <p className="text-text-muted text-sm text-pretty">
                 No hidden places right now.
               </p>
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-100 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 Back to feed
               </button>
@@ -222,11 +191,11 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
                   <div className="flex items-center justify-between gap-2 px-0.5">
                     <h3
                       id="hidden-others-heading"
-                      className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+                      className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
                     >
                       Other hidden places
                     </h3>
-                    <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
+                    <span className="text-[11px] font-medium text-text-muted tabular-nums">
                       {otherHiddenVenues.length}
                     </span>
                   </div>
@@ -247,18 +216,17 @@ export const HiddenPlacesModal: React.FC<HiddenPlacesModalProps> = ({
 
         {/* Footer */}
         {hiddenVenues.length > 0 && (
-          <div className="p-4 border-t border-zinc-800 bg-zinc-900/50">
+          <div className="p-4 border-t border-slate-800/90 bg-[#10141D]">
             <button
               type="button"
               onClick={onRestoreAll}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-100 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Unhide All Places</span>
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 };
