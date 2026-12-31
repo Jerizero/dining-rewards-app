@@ -654,11 +654,12 @@ function formatDollarAmount(amount: number): string {
 function buildRentDayCapWarning(
   biltCard: CardProfile,
   pool: CardProfile[],
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): RecommendationWarning {
   const biltCpp = getPointCpp(biltCard.pointType, valuations);
-  const biltBaseMult = getEffectiveCardMultiplier(biltCard, false);
-  const biltRentDayMult = getEffectiveCardMultiplier(biltCard, true);
+  const biltBaseMult = getEffectiveCardMultiplier(biltCard, false, at);
+  const biltRentDayMult = getEffectiveCardMultiplier(biltCard, true, at);
   const biltBaseRate = biltBaseMult * biltCpp;
   const bonusMultiplierDiff = biltRentDayMult - biltBaseMult;
   const capSpend = bonusMultiplierDiff > 0 ? BILT_RENT_DAY_BONUS_CAP_POINTS / bonusMultiplierDiff : 0;
@@ -669,7 +670,7 @@ function buildRentDayCapWarning(
   let runnerUpRate = biltBaseRate;
   for (const card of pool) {
     if (card.id === biltCard.id) continue;
-    const rate = getEffectiveCardMultiplier(card, false) * getPointCpp(card.pointType, valuations);
+    const rate = getEffectiveCardMultiplier(card, false, at) * getPointCpp(card.pointType, valuations);
     if (rate > runnerUpRate + 1e-9) {
       runnerUp = card;
       runnerUpRate = rate;
@@ -719,16 +720,19 @@ export function pickBestDiningCard(
   cards: CardProfile[],
   isRentDay: boolean,
   valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
-  checkDollars?: number,
+  checkDollarsOrAt?: number | Date,
   at?: Date
 ): EvaluatedCard | null {
-  const normalizedCheck = normalizeCheckDollars(checkDollars);
+  const resolvedAt = checkDollarsOrAt instanceof Date ? checkDollarsOrAt : at;
+  const normalizedCheck = normalizeCheckDollars(
+    checkDollarsOrAt instanceof Date ? undefined : checkDollarsOrAt
+  );
   const activeCards = cards.filter((c) => c.enabled !== false);
   const evaluatedCards = activeCards.map((card) => {
     const baseMult = clampMultiplier(card.diningMultiplier);
     const rentDayMult = card.rentDayMultiplier ? clampMultiplier(card.rentDayMultiplier) : undefined;
     const isRentDayCapped = Boolean(
-      isRentDayBoosted(card, isRentDay, at) && rentDayMult && rentDayMult > baseMult
+      isRentDayBoosted(card, isRentDay, resolvedAt) && rentDayMult && rentDayMult > baseMult
     );
     const effectiveMultiplier = isRentDayCapped
       ? baseMult +
@@ -764,21 +768,24 @@ export function prepareWalletContext(
   cards: CardProfile[],
   isRentDay: boolean,
   valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
-  checkDollars?: number,
+  checkDollarsOrAt?: number | Date,
   taxRate: number = NYC_SALES_TAX_RATE,
   tipPercent: number = DEFAULT_TIP_PERCENT,
   at?: Date
 ): WalletContext {
-  const normalizedCheck = normalizeCheckDollars(checkDollars);
+  const resolvedAt = checkDollarsOrAt instanceof Date ? checkDollarsOrAt : at;
+  const normalizedCheck = normalizeCheckDollars(
+    checkDollarsOrAt instanceof Date ? undefined : checkDollarsOrAt
+  );
   const resolvedTaxRate =
     Number.isFinite(taxRate) && taxRate >= 0 ? taxRate : NYC_SALES_TAX_RATE;
   const resolvedTipPercent = clampTipPercent(tipPercent);
   const cardSpendDollars = normalizedCheck * (1 + resolvedTaxRate + resolvedTipPercent / 100);
   const activeCards = cards.filter((c) => c.enabled !== false);
   const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
-  const effectiveRentDay = isRentDay && hasRentDayCard && isBiltRentDayDoubleActive(at);
+  const effectiveRentDay = isRentDay && hasRentDayCard && isBiltRentDayDoubleActive(resolvedAt);
 
-  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, cardSpendDollars, at);
+  const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, cardSpendDollars, resolvedAt);
   const bestCard = bestCardEntry?.card;
 
   const bestAmexEntry = pickBestAmexMrCard(activeCards);
@@ -786,7 +793,7 @@ export function prepareWalletContext(
   const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
-  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay, at);
+  const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay, resolvedAt);
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
@@ -813,7 +820,7 @@ export function prepareWalletContext(
 
   const rentDayCapWarning =
     isRentDayWinner && bestCard
-      ? buildRentDayCapWarning(bestCard, activeCards, valuations)
+      ? buildRentDayCapWarning(bestCard, activeCards, valuations, resolvedAt)
       : null;
 
   return {
@@ -987,6 +994,19 @@ export function calculateRankedStacks(
   const resyCap = resyActive ? makeOfferCapWarning('Resy Rewards', venue.resyRewards?.capNote) : null;
   const blackbirdCap = blackbirdActive ? makeOfferCapWarning('Blackbird', venue.blackbird?.capNote) : null;
 
+  const formatCardOnlyRentDayCapWarning = (
+    warning: RecommendationWarning,
+    legLabel: string
+  ): RecommendationWarning => {
+    if (taxAndTipShare <= 0) return { ...warning };
+    return {
+      ...warning,
+      detail: warning.detail
+        .replace(/ spend\)\./, ` card spend on ${legLabel}, not total bill).`)
+        .replace(/Bonus earn drops after (\$[\d,]+\.\d{2})/, 'Bonus earn drops after $1 in card spend'),
+    };
+  };
+
   const buildStackWarnings = (
     usesBestCard: boolean,
     usesBiltPoints: boolean,
@@ -1157,7 +1177,11 @@ export function calculateRankedStacks(
       recommendedCardId: ikCard?.id,
       details,
       breakdown,
-      warnings: buildStackWarnings(true, false, inKindCap),
+      warnings: buildStackWarnings(showCardLayer, false, inKindCap).map((w) =>
+        w.code === 'rent-day-cap' && taxAndTipShare > 0
+          ? formatCardOnlyRentDayCapWarning(w, cardLegLabel)
+          : w
+      ),
       conflicts,
       freshness,
       estimatedDollars,
