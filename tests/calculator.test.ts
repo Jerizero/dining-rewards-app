@@ -31,12 +31,16 @@ import {
   MIN_TIP_PERCENT,
   MAX_TIP_PERCENT,
   clampTipPercent,
+  clampInKindDiscount,
 } from '../src/utils/calculator';
 import {
+  INKIND_DISCOUNT_KEY,
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
   resetHiddenVenues,
+  loadInKindCreditDiscount,
+  saveInKindCreditDiscount,
 } from '../src/utils/storage';
 import {
   normalizeSearchText,
@@ -4552,6 +4556,72 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   }
 });
 
+test('pins Cash Back to 1.0 cpp across getPointCpp, pickBestDiningCard, and stack calculations', () => {
+  const robinhood: CardProfile = {
+    id: 'robinhood',
+    name: 'Robinhood Gold Card',
+    diningMultiplier: 3,
+    pointType: 'Cash Back',
+    enabled: true,
+  };
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'American Express Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const biltVenue: Venue = {
+    ...baseVenue,
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true },
+  };
+
+  for (const bogusCashBackCpp of [3.0, 0.5, 5.0]) {
+    const customValuations = {
+      ...DEFAULT_POINT_VALUATIONS,
+      'Cash Back': bogusCashBackCpp,
+    };
+
+    assert.equal(getPointCpp('Cash Back', customValuations), 1.0);
+    assert.equal(pickBestDiningCard([robinhood], false, customValuations)?.pct, 3.0);
+
+    // Direct card stack with Cash Back only stays at 3.0%
+    const directStack = calculateBestStack(baseVenue, [robinhood], false, customValuations);
+    assert.equal(directStack.primaryPlatform, 'Direct Card');
+    assert.equal(directStack.recommendedCard, 'Robinhood Gold Card');
+    assert.equal(directStack.rawPercentValue, 3.0);
+
+    // Bilt 5x (9%) + 3% Cash Back = 12%, never inflated to 18%
+    const biltCashBackStack = calculateBestStack(biltVenue, [robinhood], false, customValuations);
+    assert.equal(biltCashBackStack.primaryPlatform, 'Bilt');
+    assert.equal(biltCashBackStack.headline, '5x Bilt + 3% Cash Back');
+    assert.equal(biltCashBackStack.rawPercentValue, 12.0);
+    assert.equal(biltCashBackStack.effectiveValue, '~12% back');
+
+    // Amex Gold (4x * 2.0¢ = 8.0%) still beats 3% Cash Back (3.0%) even when Cash Back is passed as 3.0¢
+    const multiCardStack = calculateBestStack(biltVenue, [robinhood, amexGold], false, customValuations);
+    assert.equal(multiCardStack.recommendedCard, 'American Express Gold');
+    assert.equal(multiCardStack.rawPercentValue, 17.0); // 9% Bilt + 8% Amex Gold
+  }
+
+  // Disabled Cash Back card is skipped completely
+  const disabledRobinhood: CardProfile = { ...robinhood, enabled: false };
+  const disabledDirect = calculateBestStack(baseVenue, [disabledRobinhood], false, {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Cash Back': 3.0,
+  });
+  assert.equal(disabledDirect.recommendedCard, 'None');
+  assert.equal(disabledDirect.rawPercentValue, 0);
+
+  const disabledBilt = calculateBestStack(biltVenue, [disabledRobinhood], false, {
+    ...DEFAULT_POINT_VALUATIONS,
+    'Cash Back': 3.0,
+  });
+  assert.equal(disabledBilt.primaryPlatform, 'Bilt');
+  assert.equal(disabledBilt.recommendedCard, 'None');
+  assert.equal(disabledBilt.rawPercentValue, 9.0);
+});
+
 test('Blackbird check-in stacks onto inKind for Employees Only, Superiority Burger, David Burke Tavern, and Sotto La Luna', () => {
   const byId = new Map(VENUES.map((v) => [v.id, v]));
 
@@ -5264,3 +5334,118 @@ test('inKind recommendations omit Costco advice and disclose pre-tax F&B scope a
   assert.doesNotMatch(emptyZeroTaxTipRec.details[1], /0% tip/i);
 });
 
+test('inKindCreditDiscountPct clamps cleanly, normalizes onto pre-tax F&B, preserves breakdown sum, and updates rankings', () => {
+  assert.equal(clampInKindDiscount(-5), 0);
+  assert.equal(clampInKindDiscount(0), 0);
+  assert.equal(clampInKindDiscount(10.25), 10.3);
+  assert.equal(clampInKindDiscount(50), 35);
+  assert.equal(clampInKindDiscount(Number.NaN), 0);
+  assert.equal(clampInKindDiscount(Number.POSITIVE_INFINITY), 0);
+
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-discount-test',
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  const amexOnly = walletWithOnly(['amex-gold']);
+
+  const atDefault = calculateRankedStacks(inKindVenue, amexOnly, false)[0];
+  assert.equal(atDefault.primaryPlatform, 'inKind');
+  assert.equal(atDefault.headline, 'Save 20% upfront with inKind');
+  assert.equal(atDefault.rawPercentValue, 17.3);
+  assert.deepEqual(
+    atDefault.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['inKind', 'program', 15.5], ['Amex Gold', 'card', 1.8]]
+  );
+  assert.doesNotMatch(atDefault.directive, /user credit discount/i);
+  assert.ok(atDefault.details.every((d) => !/user-configured/i.test(d)));
+
+  const atTenPct = calculateRankedStacks(inKindVenue, amexOnly, false, { inKindCreditDiscountPct: 10 })[0];
+  assert.equal(atTenPct.primaryPlatform, 'inKind');
+  assert.equal(atTenPct.headline, 'Save 30% upfront with inKind');
+  assert.equal(atTenPct.rawPercentValue, 25.1);
+  assert.deepEqual(
+    atTenPct.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['inKind', 'program', 15.5], ['Credit discount', 'bonus', 7.8], ['Amex Gold', 'card', 1.8]]
+  );
+  assert.equal(formatStackEquation(atTenPct), '15.5% inKind + 7.8% Credit discount + 1.8% Amex Gold = ~25.1%');
+  assert.match(atTenPct.directive, /\+ 10% user credit discount/i);
+  assert.ok(atTenPct.details.some((d) => d.includes('+10%') && /user-configured/i.test(d) && d.includes('~+7.8%')));
+
+  const atFractionalPct = calculateRankedStacks(inKindVenue, amexOnly, false, { inKindCreditDiscountPct: 12.5 })[0];
+  assert.equal(atFractionalPct.headline, 'Save 32.5% upfront with inKind');
+
+  const emptyWallet = USER_CARDS.map((c) => ({ ...c, enabled: false }));
+  const emptyAtTenPct = calculateRankedStacks(inKindVenue, emptyWallet, false, { inKindCreditDiscountPct: 10 })[0];
+  assert.equal(emptyAtTenPct.headline, 'Save 30% upfront with inKind');
+  assert.equal(emptyAtTenPct.rawPercentValue, 23.3);
+  assert.deepEqual(
+    emptyAtTenPct.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['inKind', 'program', 15.5], ['Credit discount', 'bonus', 7.8]]
+  );
+  assert.doesNotMatch(
+    [emptyAtTenPct.headline, emptyAtTenPct.directive, emptyAtTenPct.recommendedCard, ...emptyAtTenPct.details].join(' '),
+    /Amex|American Express|Bilt|Chase|Sapphire|Robinhood|Capital One/i
+  );
+
+  const noTaxNoTip = calculateRankedStacks(inKindVenue, amexOnly, false, {
+    taxRate: 0,
+    tipPercent: 0,
+    inKindCreditDiscountPct: 10,
+  })[0];
+  assert.equal(noTaxNoTip.headline, 'Save 30% upfront with inKind');
+  assert.equal(noTaxNoTip.rawPercentValue, 30);
+  assert.deepEqual(
+    noTaxNoTip.breakdown.map((l) => [l.label, l.kind, l.percentValue]),
+    [['inKind', 'program', 20], ['Credit discount', 'bonus', 10]]
+  );
+
+  const overlapVenue: Venue = {
+    ...baseVenue,
+    id: 'inkind-discount-flip-test',
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+  };
+  const defaultRanked = calculateRankedStacks(overlapVenue, amexOnly, false);
+  assert.equal(defaultRanked[0].primaryPlatform, 'Seated');
+  assert.equal(defaultRanked[0].rawPercentValue, 23.5);
+  const discountedRanked = calculateRankedStacks(overlapVenue, amexOnly, false, { inKindCreditDiscountPct: 10 });
+  assert.equal(discountedRanked[0].primaryPlatform, 'inKind');
+  assert.equal(discountedRanked[0].headline, 'Save 30% upfront with inKind');
+  assert.equal(discountedRanked[0].rawPercentValue, 25.1);
+});
+
+test('inKind credit discount storage helpers persist, clamp, clear, and recover from errors', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  try {
+    assert.equal(loadInKindCreditDiscount(), 0);
+    saveInKindCreditDiscount(12.5);
+    assert.equal(loadInKindCreditDiscount(), 12.5);
+    saveInKindCreditDiscount(99);
+    assert.equal(loadInKindCreditDiscount(), 35);
+    store.set(INKIND_DISCOUNT_KEY, '{corrupt');
+    assert.equal(loadInKindCreditDiscount(), 0);
+    store.set(INKIND_DISCOUNT_KEY, '"not-a-number"');
+    assert.equal(loadInKindCreditDiscount(), 0);
+    saveInKindCreditDiscount(10);
+    clearAppStorage();
+    assert.equal(store.has(INKIND_DISCOUNT_KEY), false);
+    assert.equal(loadInKindCreditDiscount(), 0);
+
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('quota'); },
+      removeItem: () => { throw new Error('blocked'); },
+    };
+    assert.equal(loadInKindCreditDiscount(), 0);
+    assert.doesNotThrow(() => saveInKindCreditDiscount(15));
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
