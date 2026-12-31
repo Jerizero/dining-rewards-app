@@ -1,5 +1,5 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isOpenNow } from './calculator';
+import { getPlatformDisplayName, hasEstimatedHours, isOpenNow } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import {
   buildVenueSearchText,
@@ -15,9 +15,11 @@ export interface VenueFilterCriteria {
   platformFilter: string;
   searchQuery: string;
   openNowOnly: boolean;
+  includeUnverifiedHours?: boolean;
 }
 
 export type RecoveryActionKind =
+  | 'includeUnverifiedHours'
   | 'openNow'
   | 'neighborhood'
   | 'cuisine'
@@ -37,16 +39,18 @@ export interface EmptyStateRecoveryResult {
   actions: RecoveryAction[];
   hiddenMatchCount: number;
   hiddenMatchIds: string[];
+  unverifiedHoursMatchCount?: number;
   hasFilterConstraint: boolean;
 }
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
-  openNow: 0,
-  platform: 1,
-  neighborhood: 2,
-  cuisine: 3,
-  search: 4,
-  hidden: 5,
+  includeUnverifiedHours: 0,
+  openNow: 1,
+  platform: 2,
+  neighborhood: 3,
+  cuisine: 4,
+  search: 5,
+  hidden: 6,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -142,6 +146,7 @@ function buildDiagnosticCopy(
   truncatedSearch: string,
   actions: readonly RecoveryAction[],
   hiddenMatchCount: number,
+  unverifiedHoursMatchCount: number,
   hasFilterConstraint: boolean
 ): string {
   const subject = buildSubjectPhrase(criteria, truncatedSearch);
@@ -155,6 +160,14 @@ function buildDiagnosticCopy(
     const verb = hiddenMatchCount === 1 ? 'is' : 'are';
     const pronoun = hiddenMatchCount === 1 ? 'it' : 'them';
     return `${hiddenMatchCount} ${hiddenSubject}${openSuffix} ${verb} currently hidden. Unhide ${pronoun} to see ${pronoun}.`;
+  }
+
+  if (criteria.openNowOnly && !criteria.includeUnverifiedHours && unverifiedHoursMatchCount > 0) {
+    const unverifiedPhrase =
+      unverifiedHoursMatchCount === 1
+        ? '1 matching spot has unverified hours'
+        : `${unverifiedHoursMatchCount.toLocaleString()} matching spots have unverified hours`;
+    return `No ${subject} have verified open hours right now, but ${unverifiedPhrase}.`;
   }
 
   if (actions.length > 0) {
@@ -193,10 +206,12 @@ export function computeEmptyStateRecovery(
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
+  const includeUnverifiedHours = Boolean(criteria.includeUnverifiedHours);
   const hasFilterConstraint =
     hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
+    includeUnverifiedHours: 0,
     openNow: 0,
     neighborhood: 0,
     cuisine: 0,
@@ -204,10 +219,11 @@ export function computeEmptyStateRecovery(
     search: 0,
     hidden: 0,
   };
+  let verifiedClosedCount = 0;
   const hiddenMatchIds: string[] = [];
 
   for (const venue of venues) {
-    let missKind: Exclude<RecoveryActionKind, 'openNow'> | null = null;
+    let missKind: Exclude<RecoveryActionKind, 'openNow' | 'includeUnverifiedHours'> | null = null;
     let cheapMissCount = 0;
 
     if (hasHidden && criteria.hiddenIdSet.has(venue.id)) {
@@ -246,15 +262,25 @@ export function computeEmptyStateRecovery(
     }
 
     if (cheapMissCount === 0) {
-      if (criteria.openNowOnly && !isVenueOpen(venue, now)) {
-        counts.openNow += 1;
+      if (criteria.openNowOnly) {
+        const estimatedHours = hasEstimatedHours(venue);
+        if (!includeUnverifiedHours && estimatedHours) {
+          counts.includeUnverifiedHours += 1;
+        } else if (!estimatedHours && !isVenueOpen(venue, now)) {
+          verifiedClosedCount += 1;
+        }
       }
       continue;
     }
 
     // cheapMissCount === 1
-    if (criteria.openNowOnly && !isVenueOpen(venue, now)) {
-      continue;
+    if (criteria.openNowOnly) {
+      const passesOpenFilter = includeUnverifiedHours
+        ? hasEstimatedHours(venue) || isVenueOpen(venue, now)
+        : isVenueOpen(venue, now);
+      if (!passesOpenFilter) {
+        continue;
+      }
     }
     if (missKind) {
       counts[missKind] += 1;
@@ -264,9 +290,18 @@ export function computeEmptyStateRecovery(
     }
   }
 
+  counts.openNow = verifiedClosedCount > 0 ? verifiedClosedCount + counts.includeUnverifiedHours : 0;
+
   const truncatedSearch = hasSearch ? truncateSearchLabel(criteria.searchQuery) : '';
   const actions: RecoveryAction[] = [];
 
+  if (counts.includeUnverifiedHours > 0) {
+    actions.push({
+      kind: 'includeUnverifiedHours',
+      label: `Include unverified hours (${counts.includeUnverifiedHours} ${pluralizeSpot(counts.includeUnverifiedHours)})`,
+      count: counts.includeUnverifiedHours,
+    });
+  }
   if (counts.openNow > 0) {
     actions.push({
       kind: 'openNow',
@@ -322,11 +357,13 @@ export function computeEmptyStateRecovery(
       truncatedSearch,
       actions,
       counts.hidden,
+      counts.includeUnverifiedHours,
       hasFilterConstraint
     ),
     actions,
     hiddenMatchCount: counts.hidden,
     hiddenMatchIds,
+    unverifiedHoursMatchCount: counts.includeUnverifiedHours,
     hasFilterConstraint,
   };
 }

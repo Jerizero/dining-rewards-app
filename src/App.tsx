@@ -107,6 +107,7 @@ const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'selectedCuisine',
   'selectedNeighborhood',
   'openNowOnly',
+  'includeUnverifiedHours',
   'platformFilter',
   'sortMode',
   'includeUnverifiedBilt',
@@ -143,6 +144,9 @@ export const App: React.FC = () => {
     initialViewState.selectedNeighborhood
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
+  const [includeUnverifiedHours, setIncludeUnverifiedHours] = useState(
+    initialViewState.includeUnverifiedHours
+  );
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
@@ -300,6 +304,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     openNowOnly,
+    includeUnverifiedHours,
     platformFilter,
     effectiveSortMode,
     isRentDay,
@@ -328,6 +333,9 @@ export const App: React.FC = () => {
       if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
       if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
+      if (shouldApply('includeUnverifiedHours')) {
+        setIncludeUnverifiedHours(synced.includeUnverifiedHours);
+      }
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
       if (shouldApply('sortMode')) {
         setSortMode(synced.sortMode);
@@ -521,6 +529,14 @@ export const App: React.FC = () => {
     updateViewField('openNowOnly', setOpenNowOnly, !openNowOnly);
   };
 
+  const handleToggleIncludeUnverifiedHours = () => {
+    updateViewField(
+      'includeUnverifiedHours',
+      setIncludeUnverifiedHours,
+      !includeUnverifiedHours
+    );
+  };
+
   const handlePlatformFilterChange = (value: string) => {
     updateViewField('platformFilter', setPlatformFilter, value);
   };
@@ -698,6 +714,7 @@ export const App: React.FC = () => {
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
+    setIncludeUnverifiedHours(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
     setIncludeUnverifiedBilt(false);
@@ -707,6 +724,7 @@ export const App: React.FC = () => {
       selectedCuisine: 'All',
       selectedNeighborhood: 'All',
       openNowOnly: false,
+      includeUnverifiedHours: false,
       platformFilter: 'all',
       sortMode: 'top-reward',
       includeUnverifiedBilt: false,
@@ -716,6 +734,9 @@ export const App: React.FC = () => {
   const handleRelaxFilter = (kind: RelaxableFilterKind) => {
     mainRef.current?.focus();
     switch (kind) {
+      case 'includeUnverifiedHours':
+        updateViewField('includeUnverifiedHours', setIncludeUnverifiedHours, true);
+        break;
       case 'openNow':
         updateViewField('openNowOnly', setOpenNowOnly, false);
         break;
@@ -897,7 +918,7 @@ export const App: React.FC = () => {
   }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
 
   // Filtered & Sorted Venues
-  const filteredVenues = useMemo(() => {
+  const { filteredVenues, excludedUnverifiedHoursCount } = useMemo(() => {
     const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
     const hasSearchQuery = searchTokens.length > 0;
     const normalizedSearchQuery = hasSearchQuery ? normalizeSearchQuery(deferredSearchQuery) : '';
@@ -908,6 +929,7 @@ export const App: React.FC = () => {
       platformFilter,
     };
     const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
+    let excludedUnverified = 0;
 
     for (const venue of VENUES) {
       if (
@@ -921,9 +943,19 @@ export const App: React.FC = () => {
         continue;
       }
 
-      // Open now check (single Date per filter pass; exclude unverified placeholder hours)
-      const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
-      if (openNowOnly && !isOpen) continue;
+      // Open now check (single Date per filter pass; optionally include unverified placeholder hours)
+      const estimatedHours = hasEstimatedHours(venue);
+      const isOpen = !estimatedHours && isOpenNow(venue.hours, now);
+      if (openNowOnly) {
+        if (estimatedHours) {
+          if (!includeUnverifiedHours) {
+            excludedUnverified += 1;
+            continue;
+          }
+        } else if (!isOpen) {
+          continue;
+        }
+      }
 
       const distance =
         userLocation && hasReliableCoordinates(venue)
@@ -946,10 +978,11 @@ export const App: React.FC = () => {
     // Sorting
     result.sort((a, b) => compareVenuesForSortMode(a, b, effectiveSortMode, hasSearchQuery));
 
-    return result;
+    return { filteredVenues: result, excludedUnverifiedHoursCount: excludedUnverified };
   }, [
     hiddenIdSet,
     openNowOnly,
+    includeUnverifiedHours,
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
@@ -971,6 +1004,7 @@ export const App: React.FC = () => {
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
+        includeUnverifiedHours,
       },
       now,
       venueSearchIndex,
@@ -984,6 +1018,7 @@ export const App: React.FC = () => {
     platformFilter,
     deferredSearchQuery,
     openNowOnly,
+    includeUnverifiedHours,
     now,
   ]);
 
@@ -1071,7 +1106,7 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
-  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}|${includeUnverifiedHours}`;
   const hasActiveMapFilters =
     deferredSearchQuery.trim() !== '' ||
     selectedCuisine !== 'All' ||
@@ -1151,6 +1186,9 @@ export const App: React.FC = () => {
           neighborhoods={NEIGHBORHOOD_OPTIONS}
           openNowOnly={openNowOnly}
           onToggleOpenNow={handleToggleOpenNow}
+          includeUnverifiedHours={includeUnverifiedHours}
+          onToggleIncludeUnverifiedHours={handleToggleIncludeUnverifiedHours}
+          excludedUnverifiedHoursCount={excludedUnverifiedHoursCount}
           platformFilter={platformFilter}
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}

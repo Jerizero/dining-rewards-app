@@ -5,7 +5,12 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
-import { EmptyStateRecovery } from '../src/components/EmptyStateRecovery';
+import { EmptyStateRecovery, type RelaxableFilterKind } from '../src/components/EmptyStateRecovery';
+import { App } from '../src/App';
+import { VENUES } from '../src/data/venues';
+import { hasEstimatedHours } from '../src/utils/calculator';
+import { normalizeNeighborhood } from '../src/utils/neighborhoods';
+import { VIEW_STATE_KEY, clearAppStorage } from '../src/utils/storage';
 import { extractRewardAlerts } from '../src/utils/rewardAlerts';
 import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
@@ -616,5 +621,163 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         );
       }
     );
+  });
+
+  it('invokes onRelaxFilter("includeUnverifiedHours") from EmptyStateRecovery and keeps VenueCard labeled Hours unverified', async () => {
+    const relaxed: RelaxableFilterKind[] = [];
+    await withMounted(
+      <EmptyStateRecovery
+        recovery={{
+          heading: 'No spots match your filters',
+          diagnostic:
+            'No spots in Upper West Side have verified open hours right now, but 128 matching spots have unverified hours.',
+          hiddenMatchCount: 0,
+          hiddenMatchIds: [],
+          unverifiedHoursMatchCount: 128,
+          hasFilterConstraint: true,
+          actions: [
+            {
+              kind: 'includeUnverifiedHours',
+              label: 'Include unverified hours (128 spots)',
+              count: 128,
+            },
+          ],
+        }}
+        onRelaxFilter={(kind) => relaxed.push(kind)}
+        onUnhideMatching={() => {}}
+        onOpenHiddenModal={() => {}}
+        onResetAllFilters={() => {}}
+      />,
+      async (container) => {
+        const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Include unverified hours (128 spots)')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(btn, 'renders Include unverified hours recovery button');
+        await act(async () => btn.click());
+        assert.deepEqual(relaxed, ['includeUnverifiedHours']);
+      }
+    );
+
+    // VenueCard for an estimated-hours venue never labels it Open Now
+    await withMounted(
+      <VenueCard
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        isOpen={false}
+        onHideVenue={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T19:30:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hours unverified/);
+        assert.doesNotMatch(text, /Open Now/);
+      }
+    );
+  });
+
+  it('recovers Upper West Side unverified-hours spots in App via EmptyStateRecovery, persists across storage events, and resets cleanly', async () => {
+    clearAppStorage();
+    const uwsUnverifiedCount = VENUES.filter(
+      (v) => normalizeNeighborhood(v.neighborhood) === 'Upper West Side' && hasEstimatedHours(v)
+    ).length;
+    assert.ok(uwsUnverifiedCount > 0, 'Upper West Side has unverified-hours venues in catalog');
+
+    try {
+      await withMounted(<App />, async (container) => {
+        const neighborhoodSelect = container.querySelector<HTMLSelectElement>(
+          'select[aria-label="Neighborhood"]'
+        )!;
+        const openBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Open'
+        ) as HTMLButtonElement;
+        assert.ok(neighborhoodSelect && openBtn, 'Neighborhood select and Open button render');
+
+        // Filter to Upper West Side and turn on Open
+        await act(async () => {
+          const setter = Object.getOwnPropertyDescriptor(
+            window.HTMLSelectElement.prototype,
+            'value'
+          )!.set!;
+          setter.call(neighborhoodSelect, 'Upper West Side');
+          neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+        });
+        await act(async () => openBtn.click());
+
+        // FilterBar reports exact excluded count and EmptyStateRecovery renders honest copy
+        const filterStatus = container.querySelector('search p[role="status"]');
+        assert.ok(filterStatus, 'FilterBar renders unverified-hours status text');
+        assert.match(
+          filterStatus.textContent ?? '',
+          new RegExp(`Verified hours only\\. ${uwsUnverifiedCount.toLocaleString()} matching spots with unverified hours are hidden\\.`)
+        );
+
+        const emptyStateBtn = Array.from(
+          container.querySelectorAll('[data-empty-state-actions] button')
+        ).find((b) =>
+          b.textContent?.includes(`Include unverified hours (${uwsUnverifiedCount} spots)`)
+        ) as HTMLButtonElement | undefined;
+        assert.ok(emptyStateBtn, 'EmptyStateRecovery renders Include unverified hours button with exact count');
+        assert.match(
+          container.querySelector('main')?.textContent ?? '',
+          new RegExp(`No spots in Upper West Side have verified open hours right now, but ${uwsUnverifiedCount.toLocaleString()} matching spots have unverified hours\\.`)
+        );
+
+        // Click Include unverified hours from EmptyStateRecovery
+        await act(async () => emptyStateBtn.click());
+
+        assert.equal(
+          container.querySelector('[data-empty-state-actions]'),
+          null,
+          'empty state disappears once unverified-hours venues are included'
+        );
+        const cardsRendered = container.querySelectorAll('main article');
+        assert.ok(cardsRendered.length > 0, 'unverified-hours Upper West Side venues render');
+        assert.match(cardsRendered[0].textContent ?? '', /Hours unverified/);
+        assert.doesNotMatch(cardsRendered[0].textContent ?? '', /Open Now/);
+
+        const savedAfterInclude = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+        assert.equal(savedAfterInclude.openNowOnly, true);
+        assert.equal(savedAfterInclude.includeUnverifiedHours, true);
+
+        // Cross-tab storage event switching includeUnverifiedHours back to false syncs state
+        localStorage.setItem(
+          VIEW_STATE_KEY,
+          JSON.stringify({
+            ...savedAfterInclude,
+            includeUnverifiedHours: false,
+          })
+        );
+        await act(async () => {
+          window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY }));
+        });
+        assert.ok(
+          container.querySelector('[data-empty-state-actions]'),
+          'cross-tab storage event returns to strict verified-only empty state'
+        );
+
+        // Turn back on via FilterBar inline toggle, then Reset filters
+        const filterToggleBtn = Array.from(container.querySelectorAll('search button')).find((b) =>
+          b.textContent?.includes('Include unverified hours')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(filterToggleBtn, 'FilterBar inline toggle renders');
+        await act(async () => filterToggleBtn.click());
+        assert.equal(
+          JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}').includeUnverifiedHours,
+          true
+        );
+
+        const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]')!;
+        assert.ok(resetBtn, 'Reset button renders');
+        await act(async () => resetBtn.click());
+
+        const savedAfterReset = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+        assert.equal(savedAfterReset.openNowOnly, false);
+        assert.equal(savedAfterReset.includeUnverifiedHours, false);
+      });
+    } finally {
+      clearAppStorage();
+    }
   });
 });

@@ -14,6 +14,9 @@ interface FilterBarProps {
   neighborhoods?: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
+  includeUnverifiedHours?: boolean;
+  onToggleIncludeUnverifiedHours?: () => void;
+  excludedUnverifiedHoursCount?: number;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
@@ -39,6 +42,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
+  includeUnverifiedHours = false,
+  onToggleIncludeUnverifiedHours,
+  excludedUnverifiedHoursCount = 0,
   platformFilter,
   onPlatformFilterChange,
   sortMode,
@@ -66,6 +72,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onCuisineChange('All');
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
+    if (includeUnverifiedHours && onToggleIncludeUnverifiedHours) {
+      onToggleIncludeUnverifiedHours();
+    }
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
     if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
@@ -77,6 +86,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
+    includeUnverifiedHours ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward' ||
     includeUnverifiedBilt;
@@ -322,9 +332,30 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           )}
         </div>
         {openNowOnly && (
-          <p className="text-[11px] text-slate-400">
-            Verified hours only — venues with unverified hours are excluded.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg bg-[#141923]/80 border border-slate-800/90 px-2.5 py-1.5 text-xs text-slate-300">
+            <p role="status" aria-live="polite" className="min-w-0 leading-snug tabular-nums">
+              {includeUnverifiedHours
+                ? 'Verified-closed spots are hidden; spots with unverified hours are shown.'
+                : excludedUnverifiedHoursCount > 0
+                  ? `Verified hours only. ${excludedUnverifiedHoursCount.toLocaleString()} matching ${excludedUnverifiedHoursCount === 1 ? 'spot' : 'spots'} with unverified hours ${excludedUnverifiedHoursCount === 1 ? 'is' : 'are'} hidden.`
+                  : 'Verified hours only — venues with unverified hours are excluded.'}
+            </p>
+            {onToggleIncludeUnverifiedHours &&
+              (includeUnverifiedHours || excludedUnverifiedHoursCount > 0) && (
+                <button
+                  type="button"
+                  aria-pressed={includeUnverifiedHours}
+                  onClick={onToggleIncludeUnverifiedHours}
+                  className={`shrink-0 inline-flex items-center justify-center min-h-7 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    includeUnverifiedHours
+                      ? 'bg-slate-800/90 hover:bg-slate-700/90 border-slate-600/80 text-slate-100'
+                      : 'bg-emerald-950/60 hover:bg-emerald-900/70 border-emerald-500/40 text-emerald-200'
+                  }`}
+                >
+                  {includeUnverifiedHours ? 'Verified hours only' : 'Include unverified hours'}
+                </button>
+              )}
+          </div>
         )}
       </div>
     </search>

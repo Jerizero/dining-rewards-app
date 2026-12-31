@@ -974,3 +974,114 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
     }
   });
 });
+
+describe('FilterBar unverified-hours status row and fallback toggle', () => {
+  it('shows exact excluded count with Include unverified hours toggle, switches to Verified hours only, and resets cleanly', async () => {
+    function Wrapper() {
+      const [openNowOnly, setOpenNowOnly] = useState(true);
+      const [includeUnverifiedHours, setIncludeUnverifiedHours] = useState(false);
+      return (
+        <FilterBar
+          {...createFilterBarProps({
+            openNowOnly,
+            onToggleOpenNow: () => setOpenNowOnly((prev) => !prev),
+          })}
+          includeUnverifiedHours={includeUnverifiedHours}
+          onToggleIncludeUnverifiedHours={() => setIncludeUnverifiedHours((prev) => !prev)}
+          excludedUnverifiedHoursCount={includeUnverifiedHours ? 0 : 128}
+        />
+      );
+    }
+
+    const { container, unmount } = await mountElement(<Wrapper />);
+    try {
+      const statusEl = container.querySelector('p[role="status"][aria-live="polite"]');
+      assert.ok(statusEl, 'renders polite status paragraph when openNowOnly is active');
+      assert.equal(
+        statusEl.textContent?.trim(),
+        'Verified hours only. 128 matching spots with unverified hours are hidden.'
+      );
+      const statusRow = statusEl.parentElement!;
+      assert.ok(statusRow.className.includes('flex-wrap'), 'status row wraps cleanly on narrow screens');
+
+      const toggleBtn = Array.from(statusRow.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Include unverified hours')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(toggleBtn, 'renders inline Include unverified hours button');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+      assert.ok(
+        toggleBtn.className.includes('focus-visible:ring-2'),
+        'toggle button has visible focus ring'
+      );
+
+      // Escape does not toggle
+      toggleBtn.focus();
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+
+      // Click enables includeUnverifiedHours
+      await act(async () => {
+        toggleBtn.click();
+      });
+      assert.equal(
+        statusEl.textContent?.trim(),
+        'Verified-closed spots are hidden; spots with unverified hours are shown.'
+      );
+      assert.equal(toggleBtn.textContent?.trim(), 'Verified hours only');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+
+      // Click again switches back to strict verified-only mode
+      await act(async () => {
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.textContent?.trim(), 'Include unverified hours');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+
+      // Enable again, then click Reset -> clears both openNowOnly and includeUnverifiedHours
+      await act(async () => {
+        toggleBtn.click();
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset button renders while filters are active');
+      await act(async () => {
+        resetBtn.click();
+      });
+      assert.equal(
+        container.querySelector('p[role="status"]'),
+        null,
+        'status row hides after Reset turns off openNowOnly'
+      );
+      assert.equal(
+        container.querySelector('button[title="Reset filters"]'),
+        null,
+        'Reset clears both openNowOnly and includeUnverifiedHours'
+      );
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('uses singular grammar when 1 matching spot with unverified hours is hidden', async () => {
+    const { container, unmount } = await mountElement(
+      <FilterBar
+        {...createFilterBarProps({ openNowOnly: true })}
+        includeUnverifiedHours={false}
+        onToggleIncludeUnverifiedHours={() => {}}
+        excludedUnverifiedHoursCount={1}
+      />
+    );
+    try {
+      const statusEl = container.querySelector('p[role="status"]');
+      assert.equal(
+        statusEl?.textContent?.trim(),
+        'Verified hours only. 1 matching spot with unverified hours is hidden.'
+      );
+    } finally {
+      await unmount();
+    }
+  });
+});

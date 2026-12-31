@@ -478,4 +478,145 @@ describe('computeEmptyStateRecovery', () => {
     );
     assert.equal(noSpotsMatch.heading, 'No spots match your filters');
   });
+
+  it('reports unverified-hours matches separately with honest diagnostic copy and includeUnverifiedHours action', () => {
+    const uwsVenues: Venue[] = [
+      makeVenue({
+        id: 'uws-1',
+        name: 'Swagat',
+        neighborhood: 'Upper West Side',
+        cuisine: 'Indian',
+        hours: ALL_DAY_OPEN, // 11-23 7-day placeholder -> hasEstimatedHours === true
+      }),
+      makeVenue({
+        id: 'uws-2',
+        name: 'Barney Greengrass',
+        neighborhood: 'Upper West Side',
+        cuisine: 'American',
+        hours: ALL_DAY_OPEN,
+      }),
+    ];
+
+    const strictResult = computeEmptyStateRecovery(
+      uwsVenues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'Upper West Side',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: true,
+        includeUnverifiedHours: false,
+      },
+      WEDNESDAY_1PM_NYC,
+      undefined,
+      (venue, currentNow) => venue.hours !== ALL_DAY_OPEN && currentNow.getTime() > 0
+    );
+
+    assert.equal(strictResult.unverifiedHoursMatchCount, 2);
+    assert.equal(
+      strictResult.diagnostic,
+      'No spots in Upper West Side have verified open hours right now, but 2 matching spots have unverified hours.'
+    );
+    assert.doesNotMatch(strictResult.diagnostic, /are open right now/);
+    assert.deepEqual(strictResult.actions, [
+      { kind: 'includeUnverifiedHours', label: 'Include unverified hours (2 spots)', count: 2 },
+    ]);
+
+    // Singular grammar when 1 matching spot has unverified hours
+    const singleResult = computeEmptyStateRecovery(
+      [uwsVenues[0]],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Indian',
+        selectedNeighborhood: 'Upper West Side',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: true,
+        includeUnverifiedHours: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(singleResult.unverifiedHoursMatchCount, 1);
+    assert.equal(
+      singleResult.diagnostic,
+      'No Indian spots in Upper West Side have verified open hours right now, but 1 matching spot has unverified hours.'
+    );
+    assert.deepEqual(singleResult.actions, [
+      { kind: 'includeUnverifiedHours', label: 'Include unverified hours (1 spot)', count: 1 },
+    ]);
+  });
+
+  it('keeps Turn off Open Now alongside Include unverified hours when verified-closed matches also exist', () => {
+    const mixedVenues: Venue[] = [
+      makeVenue({
+        id: 'unverified-1',
+        name: 'Placeholder Bistro',
+        neighborhood: 'SoHo',
+        cuisine: 'French',
+        hours: ALL_DAY_OPEN, // unverified placeholder
+      }),
+      makeVenue({
+        id: 'unverified-2',
+        name: 'Placeholder Cafe',
+        neighborhood: 'SoHo',
+        cuisine: 'French',
+        hours: ALL_DAY_OPEN,
+      }),
+      makeVenue({
+        id: 'verified-closed-1',
+        name: 'Dinner Only SoHo',
+        neighborhood: 'SoHo',
+        cuisine: 'French',
+        hours: DINNER_ONLY, // verified closed at 1pm
+      }),
+    ];
+
+    const strictMixed = computeEmptyStateRecovery(
+      mixedVenues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'French',
+        selectedNeighborhood: 'SoHo',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: true,
+        includeUnverifiedHours: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+
+    assert.equal(strictMixed.unverifiedHoursMatchCount, 2);
+    assert.equal(
+      strictMixed.diagnostic,
+      'No French spots in SoHo have verified open hours right now, but 2 matching spots have unverified hours.'
+    );
+    assert.deepEqual(strictMixed.actions, [
+      { kind: 'openNow', label: 'Turn off Open Now (3 spots)', count: 3 },
+      { kind: 'includeUnverifiedHours', label: 'Include unverified hours (2 spots)', count: 2 },
+    ]);
+
+    // When includeUnverifiedHours is already true and only verified-closed spots remain
+    const relaxedOnlyClosed = computeEmptyStateRecovery(
+      [mixedVenues[2]],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'French',
+        selectedNeighborhood: 'SoHo',
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: true,
+        includeUnverifiedHours: true,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.equal(relaxedOnlyClosed.unverifiedHoursMatchCount, 0);
+    assert.equal(
+      relaxedOnlyClosed.diagnostic,
+      'No French spots in SoHo are open right now. Relax one filter to see matches:'
+    );
+    assert.deepEqual(relaxedOnlyClosed.actions, [
+      { kind: 'openNow', label: 'Turn off Open Now (1 spot)', count: 1 },
+    ]);
+  });
 });
