@@ -11,7 +11,8 @@ import {
   Smartphone,
   Radio,
   Star,
-  Check
+  Check,
+  ExternalLink
 } from 'lucide-react';
 import { ProgramBadge } from './ProgramBadge';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
@@ -39,6 +40,7 @@ import {
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
+import { validateHttpUrl } from '../utils/nextActions';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueCardProps {
@@ -105,6 +107,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       tipPercent,
     });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const activeCards = userCards.filter((c) => c.enabled !== false);
   const winningCard = stack.recommendedCardId
     ? activeCards.find((c) => c.id === stack.recommendedCardId)
@@ -444,20 +447,32 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 
       {/* Card Body: Venue & Meta */}
       <div className="flex-1 flex flex-col p-3.5 sm:p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="flex-1 min-w-[180px]">
             <div className="flex items-baseline gap-2 flex-wrap">
               <h2 id={headingId} className="leading-tight">
-                <a
-                  href={mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-venue-primary-link={venue.id}
-                  className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
-                  title={`Open ${venue.name} in Google Maps`}
-                >
-                  {venue.name}
-                </a>
+                {onShowDetails ? (
+                  <button
+                    type="button"
+                    onClick={() => onShowDetails(venue)}
+                    data-venue-primary-link={venue.id}
+                    className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance cursor-pointer"
+                    title={`View details and programs for ${venue.name}`}
+                  >
+                    {venue.name}
+                  </button>
+                ) : (
+                  <a
+                    href={mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-venue-primary-link={venue.id}
+                    className="text-left font-display text-2xl tracking-wide text-slate-50 leading-tight hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded text-balance"
+                    title={`Open ${venue.name} in Google Maps`}
+                  >
+                    {venue.name}
+                  </a>
+                )}
               </h2>
               <span className="text-xs text-slate-400 font-mono font-medium">{venue.priceRange}</span>
               <span className="text-[11px] font-medium tracking-wide uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700/80">
@@ -516,7 +531,33 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </div>
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
+            {onShowDetails && (
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open ${venue.name} in Google Maps`}
+                title={`Open ${venue.name} in Google Maps`}
+                className="inline-flex items-center gap-1 min-h-6 px-2 py-1 text-[11px] font-medium rounded-md bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <MapPin className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                <span>Maps</span>
+              </a>
+            )}
+            {safeBookingUrl && (
+              <a
+                href={safeBookingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Book a table at ${venue.name}`}
+                title={`Book a table at ${venue.name}`}
+                className="inline-flex items-center gap-1 min-h-6 px-2 py-1 text-[11px] font-medium rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <span>Book</span>
+                <ExternalLink className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+              </a>
+            )}
             {onFlagVenue && (
               <button
                 type="button"

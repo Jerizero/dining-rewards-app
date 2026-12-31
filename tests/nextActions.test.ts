@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { venueNextActions } from '../src/utils/nextActions';
+import { PARTNER_ACTION_URLS, venueNextActions } from '../src/utils/nextActions';
 import {
   clusterVenues,
   computeBounds,
@@ -66,8 +66,10 @@ test('Seated and Bilt actions do not link to the venue booking page (that skips 
   const seated = actions.find((a) => a.program === 'Seated');
   const bilt = actions.find((a) => a.program === 'Bilt');
   assert.ok(seated && bilt, 'missing Seated or Bilt action');
-  assert.equal(seated.url, undefined);
-  assert.equal(bilt.url, undefined);
+  assert.equal(seated.url, PARTNER_ACTION_URLS.Seated);
+  assert.equal(bilt.url, PARTNER_ACTION_URLS.Bilt);
+  assert.notEqual(seated.url, venue.bookingUrl);
+  assert.notEqual(bilt.url, venue.bookingUrl);
   // The booking page stays reachable from its own action
   assert.equal(actions.find((a) => a.program === 'Book')?.url, 'https://resy.com/cities/ny/le-pavillon');
 });
@@ -335,7 +337,7 @@ test('Seated next action displays base-to-max range and monthly activation copy 
   const actions = venueNextActions(venue, 'https://maps.example.com');
   const seated = actions.find((a) => a.program === 'Seated');
   assert.ok(seated, 'missing Seated action');
-  assert.equal(seated.url, undefined);
+  assert.equal(seated.url, PARTNER_ACTION_URLS.Seated);
   assert.match(seated.action, /10% to 30%/);
   assert.match(seated.action, /activate this restaurant for the month in Seated/i);
   assert.match(seated.action, /no receipt upload/i);
@@ -354,7 +356,7 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
   } as unknown as Venue;
   const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
   assert.ok(proxyBilt, 'missing proxy Bilt action');
-  assert.equal(proxyBilt.url, undefined);
+  assert.equal(proxyBilt.url, PARTNER_ACTION_URLS.Bilt);
   assert.match(proxyBilt.action, /Confirm enrollment in the Bilt app/i);
   assert.match(proxyBilt.action, /~3x/);
   assert.match(proxyBilt.action, /~6x total/);
@@ -583,6 +585,42 @@ test('generate_full_catalog.cjs marks unmatched Blackbird venues with coordinate
   }
 });
 
+test('all partner actions link to official portals and Resy Rewards falls back to resy.com when bookingUrl is absent', () => {
+  const bookingUrl = 'https://www.opentable.com/r/le-pavillon';
+  const venueWithBooking = {
+    ...base,
+    bookingUrl,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+    bilt: { available: true, baseMultiplier: 3 },
+    blackbird: { available: true, flyEarn: 50 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+
+  const actionsWithBooking = venueNextActions(venueWithBooking, 'https://maps.example.com');
+  const byProgram = Object.fromEntries(actionsWithBooking.map((a) => [a.program, a]));
+
+  assert.equal(byProgram.inKind.url, PARTNER_ACTION_URLS.inKind);
+  assert.equal(byProgram.Seated.url, PARTNER_ACTION_URLS.Seated);
+  assert.equal(byProgram.Bilt.url, PARTNER_ACTION_URLS.Bilt);
+  assert.equal(byProgram.Blackbird.url, PARTNER_ACTION_URLS.Blackbird);
+  assert.notEqual(byProgram.inKind.url, bookingUrl);
+  assert.notEqual(byProgram.Seated.url, bookingUrl);
+  assert.notEqual(byProgram.Bilt.url, bookingUrl);
+  assert.notEqual(byProgram.Blackbird.url, bookingUrl);
+  assert.equal(byProgram['Resy Rewards'].url, bookingUrl);
+
+  const resyWithoutBooking = {
+    ...base,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+  const fallbackActions = venueNextActions(resyWithoutBooking, 'https://maps.example.com');
+  assert.equal(
+    fallbackActions.find((a) => a.program === 'Resy Rewards')?.url,
+    PARTNER_ACTION_URLS['Resy Rewards']
+  );
+});
+
 test('clusterVenues clusters all 3,444 catalog venues cleanly with exact total count conservation', async () => {
   const { default: venues } = await import('../src/data/venues.json');
   const items = (venues as Venue[]).map((venue, idx) => ({
@@ -697,7 +735,6 @@ test('Web Mercator projection round-trips accurately and computes fit view and v
   assert.ok(tiles.length >= 6 && tiles.length <= 40, `expected reasonable tile grid count, got ${tiles.length}`);
   assert.ok(tiles.every((t) => t.z === 12 && t.x >= 0 && t.y >= 0));
 });
-
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
   const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3, verified: true }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
   const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
