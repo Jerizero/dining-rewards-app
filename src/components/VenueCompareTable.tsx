@@ -43,8 +43,14 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
   onHideVenue,
 }) => {
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-700/60 bg-[#141923] shadow-sm">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="Restaurant rewards comparison table"
+      className="overflow-x-auto rounded-xl border border-slate-700/60 bg-[#141923] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+    >
       <table className="w-full border-collapse text-left text-xs">
+        <caption className="sr-only">Restaurant rewards comparison</caption>
         <thead>
           <tr className="border-b border-slate-800 bg-[#0d131d] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <th scope="col" className="px-3.5 py-2.5">Spot</th>
@@ -85,7 +91,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                 data-venue-item={venue.id}
                 className="hover:bg-white/[0.025] transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-400"
               >
-                <td className="px-3.5 py-2.5 align-top">
+                <th scope="row" className="px-3.5 py-2.5 align-top font-normal">
                   <div className="flex items-baseline gap-2">
                     <a
                       href={mapsUrl}
@@ -101,7 +107,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       {venue.priceRange}
                     </span>
                   </div>
-                </td>
+                </th>
 
                 <td className="px-3 py-2.5 align-top text-slate-300 whitespace-nowrap">
                   <div>{venue.neighborhood || 'NYC'}</div>
