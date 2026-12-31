@@ -189,25 +189,11 @@ export const App: React.FC = () => {
 
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
-  const detailVenueRef = useRef<Venue | null>(null);
-  detailVenueRef.current = detailVenue;
-  const viewModeRef = useRef<ViewMode>(viewMode);
-  viewModeRef.current = viewMode;
-  const displayModeRef = useRef<DisplayMode>(displayMode);
-  displayModeRef.current = displayMode;
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(min-width: 1024px)');
-    const sync = () => {
-      setIsDesktop(mq.matches);
-      if (mq.matches && displayModeRef.current === 'list' && viewModeRef.current === 'cards') {
-        if (detailVenueRef.current) {
-          setSelectedVenueId(detailVenueRef.current.id);
-        }
-        setDetailVenue(null);
-      }
-    };
+    const sync = () => setIsDesktop(mq.matches);
     setIsDesktop(mq.matches);
     if (typeof mq.addEventListener === 'function') {
       mq.addEventListener('change', sync);
@@ -550,10 +536,6 @@ export const App: React.FC = () => {
     setViewMode(nextMode);
     saveViewMode(nextMode);
     setDisplayMode('list');
-    if (nextMode === 'cards' && isDesktop && detailVenueRef.current) {
-      setSelectedVenueId(detailVenueRef.current.id);
-      setDetailVenue(null);
-    }
   };
 
   const handleToggleIncludeUnverifiedBilt = () => {
@@ -786,6 +768,13 @@ export const App: React.FC = () => {
 
   const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
   const showDesktopWorkbench = isDesktop && displayMode === 'list' && effectiveViewMode === 'cards';
+
+  useEffect(() => {
+    if (showDesktopWorkbench && detailVenue) {
+      setSelectedVenueId(detailVenue.id);
+      setDetailVenue(null);
+    }
+  }, [showDesktopWorkbench, detailVenue]);
 
   const handleShowDetails = useCallback(
     (venue: Venue) => {

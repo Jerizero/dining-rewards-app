@@ -398,4 +398,85 @@ describe('App desktop split-pane vs mobile modal behavior', () => {
       restore();
     }
   });
+
+  it('hands off VenueDetailModal to desktop workbench on map-to-list and table-to-cards switches', async () => {
+    window.localStorage.clear();
+    const restore = mockMatchMedia(true);
+    const findBtn = (root: ParentNode, text: string) =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === text)!;
+    try {
+      await withMounted(<App />, async (container) => {
+        const cards = Array.from(container.querySelectorAll<HTMLElement>('article[data-venue-card]'));
+        assert.ok(cards.length >= 2, 'renders venue cards on desktop');
+        const firstCardName = cards[0].querySelector('h2')?.textContent?.trim() ?? '';
+        const secondCardName = cards[1].querySelector('h2')?.textContent?.trim() ?? '';
+        const nonFirstVisibleNames = new Set(
+          cards.slice(1).map((c) => c.querySelector('h2')?.textContent?.trim() ?? '').filter(Boolean)
+        );
+
+        // 1. Desktop map -> list handoff
+        const viewModeGroup = container.querySelector('[role="group"][aria-label="View mode"]')!;
+        await act(async () => findBtn(viewModeGroup, 'Map').click());
+        await act(async () => new Promise((r) => setTimeout(r, 50)));
+
+        let targetVenueName = '';
+        let targetPin: HTMLButtonElement | null = null;
+        for (let i = 0; i < 5 && !targetPin; i++) {
+          for (const pin of container.querySelectorAll<HTMLButtonElement>('button[aria-label$=" back"]')) {
+            const name = (pin.getAttribute('aria-label') ?? '').split(',')[0]?.trim() ?? '';
+            if (name && name !== firstCardName && nonFirstVisibleNames.has(name)) {
+              targetVenueName = name;
+              targetPin = pin;
+              break;
+            }
+          }
+          if (!targetPin) {
+            const zoomIn = container.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]');
+            if (!zoomIn || zoomIn.disabled) break;
+            await act(async () => zoomIn.click());
+          }
+        }
+        assert.ok(targetPin && targetVenueName, 'finds a non-first visible venue pin on the map');
+
+        await act(async () => targetPin!.click());
+        await act(async () => findBtn(container, 'View Details').click());
+        assert.ok(container.querySelector('[role="dialog"][aria-modal="true"]'), 'opens modal from map view');
+
+        await act(async () => findBtn(viewModeGroup, 'List').click());
+        assert.equal(container.querySelector('[role="dialog"][aria-modal="true"]'), null, 'closes modal on map-to-list');
+        assert.equal(
+          container.querySelector('aside[aria-label="Pre-payment stack inspector"] h2')?.textContent?.trim(),
+          targetVenueName,
+          'hands off map-inspected venue to desktop workbench'
+        );
+
+        await act(async () => restore.setMatches(false));
+        assert.equal(container.querySelector('[role="dialog"][aria-modal="true"]'), null, 'no stale modal on narrow');
+
+        // 2. Desktop table -> cards handoff
+        await act(async () => restore.setMatches(true));
+        const feedViewGroup = container.querySelector('[role="group"][aria-label="Feed view"]')!;
+        await act(async () => findBtn(feedViewGroup, 'Table').click());
+        const tableAllPrograms = container.querySelector<HTMLButtonElement>(
+          `button[aria-label="All programs for ${secondCardName.replace(/"/g, '\\"')}"]`
+        )!;
+        assert.ok(tableAllPrograms, 'renders All programs button in table view');
+        await act(async () => tableAllPrograms.click());
+        assert.ok(container.querySelector('[role="dialog"][aria-modal="true"]'), 'opens modal from table view');
+
+        await act(async () => findBtn(feedViewGroup, 'Cards').click());
+        assert.equal(container.querySelector('[role="dialog"][aria-modal="true"]'), null, 'closes modal on table-to-cards');
+        assert.equal(
+          container.querySelector('aside[aria-label="Pre-payment stack inspector"] h2')?.textContent?.trim(),
+          secondCardName,
+          'hands off table-inspected venue to desktop workbench'
+        );
+
+        await act(async () => restore.setMatches(false));
+        assert.equal(container.querySelector('[role="dialog"][aria-modal="true"]'), null, 'no stale modal on narrow');
+      });
+    } finally {
+      restore();
+    }
+  });
 });
