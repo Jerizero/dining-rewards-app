@@ -648,10 +648,11 @@ export function getPlatformDisplayName(platform: string): string {
 export function buildRentDayCapWarning(
   biltCard: CardProfile,
   activeCards: CardProfile[],
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): RecommendationWarning {
-  const baseMult = clampMultiplier(biltCard.diningMultiplier);
-  const rentDayMult = clampMultiplier(biltCard.rentDayMultiplier ?? baseMult);
+  const baseMult = getEffectiveCardMultiplier(biltCard, false, at);
+  const rentDayMult = getEffectiveCardMultiplier(biltCard, true, at);
   const bonusMult = Math.max(0.1, rentDayMult - baseMult);
   const biltCpp = getPointCpp(biltCard.pointType, valuations);
   const capSpend = BILT_RENT_DAY_BONUS_CAP_POINTS / bonusMult;
@@ -664,10 +665,10 @@ export function buildRentDayCapWarning(
   let bestCompetitorRate = -1;
   let bestCompetitorMult = -1;
   for (const card of activeCards) {
-    if (card.enabled === false || card.id === biltCard.id || isRentDayBoosted(card, true)) {
+    if (card.enabled === false || card.id === biltCard.id || isRentDayBoosted(card, true, at)) {
       continue;
     }
-    const mult = clampMultiplier(card.diningMultiplier);
+    const mult = getEffectiveCardMultiplier(card, false, at);
     const rate = (mult * getPointCpp(card.pointType, valuations)) / 100;
     if (
       rate > bestCompetitorRate + 1e-9 ||
@@ -809,7 +810,9 @@ export function prepareWalletContext(
         ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
   const rentDayCapWarning =
-    isRentDayWinner && bestCard ? buildRentDayCapWarning(bestCard, activeCards, valuations) : null;
+    isRentDayWinner && bestCard
+      ? buildRentDayCapWarning(bestCard, activeCards, valuations, at)
+      : null;
   const bestCardComponent: StackComponent | null = !bestCard
     ? null
     : {
@@ -822,7 +825,6 @@ export function prepareWalletContext(
               : `${bestDiningCardShort} ${bestCardMult}x`,
         ...(isRentDayWinner ? { rentDay: true } : {}),
       };
-
   return {
     activeCards,
     effectiveRentDay,
@@ -1040,6 +1042,20 @@ export function calculateRankedStacks(
       });
     }
   }
+
+  const formatCardOnlyRentDayCapWarning = (
+    warning: RecommendationWarning,
+    legLabel: string
+  ): RecommendationWarning => {
+    if (taxAndTipShare <= 0) return { ...warning };
+    return {
+      ...warning,
+      detail: warning.detail
+        .replace(/ spend\)\./, ` card spend on ${legLabel}, not total bill).`)
+        .replace(/Bonus earn drops after (\$[\d,]+\.\d{2})/, 'Bonus earn drops after $1 in card spend'),
+    };
+  };
+
   const buildStackWarnings = ({
     usesRentDayBilt,
     programs,
@@ -1219,7 +1235,11 @@ export function calculateRankedStacks(
         warnings: buildStackWarnings({
           usesRentDayBilt: isRentDayWinner && showCardLayer,
           programs: ['inKind'],
-        }),
+        }).map((w) =>
+          w.code === 'rent-day-cap' && taxAndTipShare > 0
+            ? formatCardOnlyRentDayCapWarning(w, cardLegLabel)
+            : w
+        ),
         conflicts,
         freshness,
         estimatedDollars: roundDollars(exactDollars),
