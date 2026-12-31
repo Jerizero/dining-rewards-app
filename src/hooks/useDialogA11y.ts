@@ -61,8 +61,7 @@ export function useDialogA11y({
         return;
       }
       const preferred = initialFocusRef?.current;
-      if (isFocusableElement(preferred)) {
-        preferred.focus();
+      if (tryFocusElement(preferred)) {
         return;
       }
       if (!container) return;
