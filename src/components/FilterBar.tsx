@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, SlidersHorizontal, AlertTriangle, LayoutGrid, Table2 } from 'lucide-react';
-import { CuisineType, Neighborhood, SortMode, ViewMode } from '../types';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
 
@@ -24,6 +24,8 @@ interface FilterBarProps {
   onResetFilters?: () => void;
   viewMode?: ViewMode;
   onViewModeChange?: (mode: ViewMode) => void;
+  displayMode?: DisplayMode;
+  onDisplayModeChange?: (mode: DisplayMode) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
@@ -47,6 +49,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onResetFilters,
   viewMode = 'cards',
   onViewModeChange,
+  displayMode = 'list',
+  onDisplayModeChange,
   searchInputRef: externalSearchInputRef,
 }) => {
   const internalSearchInputRef = useRef<HTMLInputElement>(null);
@@ -236,10 +240,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               >
                 <button
                   type="button"
-                  aria-pressed={viewMode === 'cards'}
+                  aria-pressed={displayMode !== 'map' && viewMode === 'cards'}
                   onClick={() => onViewModeChange('cards')}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                    viewMode === 'cards'
+                    displayMode !== 'map' && viewMode === 'cards'
                       ? 'bg-emerald-500/20 text-emerald-200'
                       : 'text-slate-400 hover:text-white'
                   }`}
@@ -249,16 +253,48 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 </button>
                 <button
                   type="button"
-                  aria-pressed={viewMode === 'table'}
+                  aria-pressed={displayMode !== 'map' && viewMode === 'table'}
                   onClick={() => onViewModeChange('table')}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                    viewMode === 'table'
+                    displayMode !== 'map' && viewMode === 'table'
                       ? 'bg-emerald-500/20 text-emerald-200'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Table</span>
+                </button>
+              </div>
+            )}
+            {onDisplayModeChange && (
+              <div
+                role="group"
+                aria-label="View mode"
+                className="inline-flex items-center p-0 sm:p-0.5 rounded-xl sm:rounded-lg bg-[#131822] sm:bg-[#141923] border border-[var(--color-control-border)] shrink-0"
+              >
+                <button
+                  type="button"
+                  aria-pressed={displayMode === 'list'}
+                  onClick={() => onDisplayModeChange('list')}
+                  className={`px-2.5 py-1 min-h-[44px] min-w-[44px] sm:min-h-6 sm:min-w-0 rounded-xl sm:rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    displayMode === 'list'
+                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-semibold'
+                      : 'border border-transparent text-slate-400 hover:text-slate-100 font-medium'
+                  }`}
+                >
+                  List
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={displayMode === 'map'}
+                  onClick={() => onDisplayModeChange('map')}
+                  className={`px-2.5 py-1 min-h-[44px] min-w-[44px] sm:min-h-6 sm:min-w-0 rounded-xl sm:rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    displayMode === 'map'
+                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-semibold'
+                      : 'border border-transparent text-slate-400 hover:text-slate-100 font-medium'
+                  }`}
+                >
+                  Map
                 </button>
               </div>
             )}
@@ -340,6 +376,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <span>Include unverified Bilt</span>
             </button>
           )}
+
         </div>
         {openNowOnly && (
           <p className="mt-1.5 text-[11px] text-slate-400">
