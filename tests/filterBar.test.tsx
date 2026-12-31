@@ -1,9 +1,15 @@
 import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, useState } from 'react';
+import { act, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
-import type { SortMode } from '../src/types';
+import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
+import VenueMapView from '../src/components/VenueMapView';
+import { VenueCompareTable } from '../src/components/VenueCompareTable';
+import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
+import { calculateBestStack } from '../src/utils/calculator';
+import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
@@ -97,6 +103,79 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(sortBtn.textContent?.trim(), 'Top %');
     assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
 
+  });
+});
+
+describe('FilterBar List / Map view mode toggle', () => {
+  it('renders List and Map toggle buttons with aria-pressed and switches modes while preserving filters', async () => {
+    const modeHistory: DisplayMode[] = [];
+    function Wrapper() {
+      const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
+      const [searchQuery, setSearchQuery] = useState('Italian');
+      const [openNowOnly, setOpenNowOnly] = useState(true);
+      return (
+        <FilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          selectedCuisine="Italian"
+          onCuisineChange={() => {}}
+          selectedNeighborhood="Nolita"
+          onNeighborhoodChange={() => {}}
+          neighborhoods={['All', 'Nolita']}
+          openNowOnly={openNowOnly}
+          onToggleOpenNow={() => setOpenNowOnly((prev) => !prev)}
+          platformFilter="Seated"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+          displayMode={displayMode}
+          onDisplayModeChange={(next) => {
+            modeHistory.push(next);
+            setDisplayMode(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Wrapper />));
+
+    const group = container.querySelector('[role="group"][aria-label="View mode"]');
+    assert.ok(group, 'View mode toggle group renders');
+    const buttons = Array.from(group.querySelectorAll('button'));
+    assert.equal(buttons.length, 2, 'renders List and Map buttons');
+    const [listBtn, mapBtn] = buttons;
+    assert.equal(listBtn.textContent?.trim(), 'List');
+    assert.equal(mapBtn.textContent?.trim(), 'Map');
+    assert.equal(listBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(mapBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => {
+      mapBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.deepEqual(modeHistory, ['map']);
+    assert.equal(listBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(mapBtn.getAttribute('aria-pressed'), 'true');
+
+    // Filters stay intact after switching to Map
+    const searchInput = container.querySelector<HTMLInputElement>('input[type="text"]');
+    assert.equal(searchInput?.value, 'Italian');
+    const selects = Array.from(container.querySelectorAll('select'));
+    assert.equal(selects[0].value, 'Nolita');
+    assert.equal(selects[1].value, 'Italian');
+    assert.equal(selects[2].value, 'Seated');
+
+    await act(async () => {
+      listBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.deepEqual(modeHistory, ['map', 'list']);
+    assert.equal(listBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(mapBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => root.unmount());
+    container.remove();
   });
 });
 
@@ -227,6 +306,671 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
       assert.equal(container.querySelector('button[title="Reset filters"]'), null);
     } finally {
       await unmount();
+    }
+  });
+});
+
+function makeMapVenueItem(id: string, name: string, lat: number, lng: number, pct = 20): FilteredVenueItem {
+  const venue: Venue = {
+    id,
+    name,
+    neighborhood: 'Midtown',
+    address: '100 Main St, New York, NY',
+    lat,
+    lng,
+    cuisine: 'American',
+    priceRange: '$$',
+    description: `${name} test venue`,
+    hours: [],
+  };
+  return {
+    venue,
+    distance: undefined,
+    isOpen: true,
+    stack: {
+      primaryPlatform: 'inKind',
+      headline: 'inKind',
+      effectiveValue: `${pct}% Back`,
+      rawPercentValue: pct,
+      directive: 'Pay via inKind',
+      recommendedCard: 'Amex Gold',
+      details: ['Test'],
+      breakdown: [],
+      warnings: [],
+      conflicts: [],
+    },
+  };
+}
+
+describe('VenueMapView review fixes & MapErrorBoundary', () => {
+  it('fits active filtered venues instead of saved userLocation when opening Map', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const uesVenue = makeMapVenueItem('ues-1', 'Upper East Spot', 40.774, -73.956, 25);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[uesVenue]}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={{ lat: 40.65, lng: -73.95 }}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="ues"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const pin = container.querySelector('button[aria-label="Upper East Spot, 25% back"]');
+      assert.ok(pin, 'filtered venue pin is visible even when saved userLocation is far away');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('reruns initial fit once after first real viewport measurement on narrow screens', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const wideVenues = [
+      makeMapVenueItem('west-spot', 'West Side Spot', 40.74, -74.005, 18),
+      makeMapVenueItem('east-spot', 'East Side Spot', 40.74, -73.972, 22),
+    ];
+    const origGetBCR = window.HTMLElement.prototype.getBoundingClientRect;
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.getAttribute('role') === 'region') {
+        return { width: 375, height: 500, top: 0, left: 0, right: 375, bottom: 500, x: 0, y: 0, toJSON: () => {} } as DOMRect;
+      }
+      return origGetBCR.call(this);
+    };
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={wideVenues}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="wide"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const westPin = container.querySelector<HTMLButtonElement>('button[aria-label="West Side Spot, 18% back"]');
+      const eastPin = container.querySelector<HTMLButtonElement>('button[aria-label="East Side Spot, 22% back"]');
+      assert.ok(westPin && eastPin, 'both widely spaced pins render inside the 375px viewport');
+      const westLeft = parseFloat(westPin.style.left);
+      const eastLeft = parseFloat(eastPin.style.left);
+      assert.ok(westLeft >= 0 && westLeft <= 375, `west pin left (${westLeft}) fits within 375px width`);
+      assert.ok(eastLeft >= 0 && eastLeft <= 375, `east pin left (${eastLeft}) fits within 375px width`);
+    } finally {
+      window.HTMLElement.prototype.getBoundingClientRect = origGetBCR;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('opens a venue list when clicking a same-coordinate cluster so every co-located venue is selectable', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const sameBuilding = [
+      makeMapVenueItem('bldg-1', 'Floor One Bistro', 40.758, -73.9855, 28),
+      makeMapVenueItem('bldg-2', 'Rooftop Lounge', 40.758, -73.9855, 19),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={sameBuilding}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="bldg"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const clusterBtn = container.querySelector('button[aria-label="Cluster of 2 spots"]');
+      assert.ok(clusterBtn, 'same-coordinate venues stay clustered');
+
+      await act(async () => {
+        clusterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const listRegion = container.querySelector('[aria-label="2 spots at this location"]');
+      assert.ok(listRegion, 'clicking same-coordinate cluster opens venue list');
+      const items = Array.from(listRegion.querySelectorAll('ul button'));
+      assert.equal(items.length, 2, 'lists both co-located venues');
+
+      await act(async () => {
+        items[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Rooftop Lounge"]'), 'second co-located venue is selectable');
+
+      const backBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Back to 2 spots here')
+      );
+      assert.ok(backBtn, 'preview card offers Back to 2 spots here button');
+      await act(async () => {
+        backBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('[aria-label="2 spots at this location"]'), 'returns to co-located list');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('reports area-filtered spot count up via onAreaCountChange and clears drag when buttons === 0', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const reportedCounts: Array<number | null> = [];
+    const venues = [
+      makeMapVenueItem('center-spot', 'Center Spot', 40.728, -73.994, 24),
+      makeMapVenueItem('far-spot', 'Far Bronx Spot', 40.88, -73.85, 16),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={venues}
+            totalCatalogCount={2}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="all"
+            onAreaCountChange={(count) => reportedCounts.push(count)}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      // Simulate pointerdown then pointermove with buttons === 0 (released outside): should NOT pan or show Search this area
+      const canvas = container.querySelector('[role="region"]')!;
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 0, clientX: 250, clientY: 250 }));
+      });
+      const searchAreaAfterReleasedDrag = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Search this area')
+      );
+      assert.equal(searchAreaAfterReleasedDrag, undefined, 'pointermove with buttons === 0 clears drag without panning');
+
+      // Zoom in to trigger Search this area, then apply and clear
+      const zoomInBtn = container.querySelector('button[aria-label="Zoom in"]')!;
+      await act(async () => {
+        zoomInBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const searchAreaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Search this area')
+      );
+      assert.ok(searchAreaBtn, 'Search this area appears after zooming');
+      await act(async () => {
+        searchAreaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(reportedCounts[reportedCounts.length - 1], 1, 'reports 1 venue in zoomed map area');
+
+      const clearAreaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('1 in area')
+      );
+      assert.ok(clearAreaBtn, 'shows 1 in area pill');
+      await act(async () => {
+        clearAreaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(reportedCounts[reportedCounts.length - 1], null, 'clears reported area count when pill is dismissed');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('MapErrorBoundary contains map chunk load errors and offers Return to List and Reload', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let returnedToList = 0;
+    let reloaded = 0;
+    const origError = console.error;
+    console.error = () => {};
+
+    function BrokenMap(): React.ReactElement {
+      throw new Error('Failed to fetch dynamically imported module');
+    }
+
+    try {
+      await act(async () =>
+        root.render(
+          <MapErrorBoundary
+            onReturnToList={() => { returnedToList += 1; }}
+            onReload={() => { reloaded += 1; }}
+          >
+            <BrokenMap />
+          </MapErrorBoundary>
+        )
+      );
+
+      const alert = container.querySelector('[role="alert"]');
+      assert.ok(alert, 'renders contained error alert');
+      assert.match(alert.textContent ?? '', /Couldn't load the map/);
+
+      const buttons = Array.from(alert.querySelectorAll('button'));
+      const listBtn = buttons.find((b) => b.textContent?.includes('Return to List'));
+      const reloadBtn = buttons.find((b) => b.textContent?.includes('Reload'));
+      assert.ok(listBtn && reloadBtn, 'offers both Return to List and Reload actions');
+
+      await act(async () => {
+        reloadBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(reloaded, 1);
+
+      await act(async () => {
+        listBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(returnedToList, 1);
+    } finally {
+      console.error = origError;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('clears areaBounds when recentering to userLocation so venues there render and the in-area pill clears', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const reportedCounts: Array<number | null> = [];
+    const midtownVenue = makeMapVenueItem('midtown-1', 'Midtown Spot', 40.758, -73.9855, 24);
+    const brooklynVenue = makeMapVenueItem('bk-1', 'Brooklyn Spot', 40.6782, -73.9442, 21);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[midtownVenue, brooklynVenue]}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={{ lat: 40.6782, lng: -73.9442 }}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="midtown-bk"
+            onAreaCountChange={(count) => reportedCounts.push(count)}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      // Zoom in and pan north to Midtown so Midtown Spot is in view and Brooklyn Spot is outside
+      const zoomInBtn = container.querySelector('button[aria-label="Zoom in"]')!;
+      const canvas = container.querySelector('[role="region"]')!;
+      await act(async () => {
+        zoomInBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      });
+
+      const searchAreaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Search this area')
+      );
+      assert.ok(searchAreaBtn, 'Search this area appears after zooming and panning');
+      await act(async () => {
+        searchAreaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(
+        Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('in area')),
+        'in-area pill appears after searching Midtown area'
+      );
+      assert.equal(reportedCounts[reportedCounts.length - 1], 1, 'area filter clips to Midtown venue');
+
+      // Tap Recenter -> jumps to Brooklyn userLocation and clears Midtown areaBounds
+      const recenterBtn = container.querySelector('button[aria-label="Recenter map"]')!;
+      assert.ok(recenterBtn, 'Recenter map button exists');
+      await act(async () => {
+        recenterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.equal(reportedCounts[reportedCounts.length - 1], null, 'recenter clears areaBounds and resets reported area count');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('in area')),
+        undefined,
+        'in-area pill is dismissed on recenter'
+      );
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'Search this area remains hidden on recenter'
+      );
+      const brooklynPin = container.querySelector('button[aria-label="Brooklyn Spot, 21% back"]');
+      assert.ok(brooklynPin, 'Brooklyn venue pin is visible after recentering to Brooklyn');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardNav', () => {
+  const cards: CardProfile[] = [
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+  ];
+  const sampleVenues: Venue[] = [
+    {
+      id: 'v-table-1',
+      name: 'Via Carota',
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      priceRange: '$$$',
+      address: '51 Grove St, New York, NY 10014',
+      lat: 40.7331,
+      lng: -74.0036,
+      description: 'Rustic Italian trattoria',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+      seated: { available: true, rewardPercentage: 20, bookingRequired: false },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    },
+    {
+      id: 'v-table-2',
+      name: 'Cote',
+      neighborhood: 'Flatiron',
+      cuisine: 'Korean',
+      priceRange: '$$$$',
+      address: '16 W 22nd St, New York, NY 10010',
+      lat: 40.741,
+      lng: -73.9914,
+      description: 'Korean steakhouse',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 }],
+      inKind: { available: true, bonusPercentage: 20 },
+    },
+  ];
+
+  it('renders desktop-only Cards/Table toggle in FilterBar and invokes onViewModeChange', async () => {
+    const changes: ViewMode[] = [];
+    function Wrapper() {
+      const [mode, setMode] = useState<ViewMode>('cards');
+      return (
+        <FilterBar
+          searchQuery=""
+          onSearchChange={() => {}}
+          selectedCuisine="All"
+          onCuisineChange={() => {}}
+          selectedNeighborhood="All"
+          onNeighborhoodChange={() => {}}
+          neighborhoods={['All']}
+          openNowOnly={false}
+          onToggleOpenNow={() => {}}
+          platformFilter="all"
+          onPlatformFilterChange={() => {}}
+          sortMode="top-reward"
+          onSortModeChange={() => {}}
+          viewMode={mode}
+          onViewModeChange={(next) => {
+            changes.push(next);
+            setMode(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Wrapper />));
+      const group = container.querySelector('[role="group"][aria-label="Feed view"]');
+      assert.ok(group, 'Feed view toggle group renders');
+      assert.ok(group.className.includes('hidden') && group.className.includes('lg:inline-flex'));
+
+      const buttons = Array.from(group.querySelectorAll('button'));
+      assert.equal(buttons.length, 2);
+      assert.equal(buttons[0].getAttribute('aria-pressed'), 'true');
+      assert.equal(buttons[1].getAttribute('aria-pressed'), 'false');
+
+      await act(async () => {
+        buttons[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.deepEqual(changes, ['table']);
+      assert.equal(buttons[1].getAttribute('aria-pressed'), 'true');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders VenueCompareTable as a semantic table with stack pills, primary link, All programs, and Hide actions', async () => {
+    const shown: string[] = [];
+    const hidden: string[] = [];
+    const items = sampleVenues.map((venue) => ({
+      venue,
+      stack: calculateBestStack(venue, cards, false),
+      isOpen: true,
+    }));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={items}
+            onShowDetails={(v) => shown.push(v.id)}
+            onHideVenue={(id) => hidden.push(id)}
+          />
+        )
+      );
+
+      const table = container.querySelector('table');
+      assert.ok(table, 'renders semantic HTML table');
+      const rows = table.querySelectorAll('tbody tr');
+      assert.equal(rows.length, 2, 'renders one row per visible venue');
+      assert.ok(
+        table.querySelector('a[data-venue-primary-link="v-table-1"]'),
+        'preserves data-venue-primary-link on each row'
+      );
+      const firstRowPills = rows[0].querySelector('[data-stack-pills="true"]');
+      assert.ok(firstRowPills, 'renders inline stack breakdown pills in table row');
+      assert.match(firstRowPills.textContent || '', /Seated 20%.*Bilt 3x.*Amex Gold 4x/);
+      assert.doesNotMatch(firstRowPills.textContent || '', /~Bilt 3x/);
+
+      const detailsBtn = table.querySelector<HTMLButtonElement>('button[aria-label="All programs for Via Carota"]');
+      const hideBtn = table.querySelector<HTMLButtonElement>('button[aria-label="Hide Cote"]');
+      assert.ok(detailsBtn && hideBtn, 'renders All programs and Hide buttons');
+
+      await act(async () => {
+        detailsBtn.click();
+        hideBtn.click();
+      });
+      assert.deepEqual(shown, ['v-table-1']);
+      assert.deepEqual(hidden, ['v-table-2']);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('fails closed in VenueCompareTable for Bilt venues when verified is undefined or false, and confirms only when verified is true', async () => {
+    const baseBiltVenue: Venue = {
+      id: 'v-bilt-table',
+      name: 'Bilt Table Spot',
+      neighborhood: 'SoHo',
+      cuisine: 'American',
+      priceRange: '$$',
+      address: '100 Spring St, New York, NY 10012',
+      lat: 40.723,
+      lng: -74.0,
+      description: 'Neighborhood spot',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    };
+    const biltCases: Array<{ verified: boolean | undefined; expectedMechanic: RegExp; expectedPill: RegExp }> = [
+      { verified: undefined, expectedMechanic: /Confirm in Bilt App \+ Linked Card/, expectedPill: /~Bilt 3x/ },
+      { verified: false, expectedMechanic: /Confirm in Bilt App \+ Linked Card/, expectedPill: /~Bilt 3x/ },
+      { verified: true, expectedMechanic: /Swipe Any Linked Card/, expectedPill: /^Bilt 3x/ },
+    ];
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      for (const tc of biltCases) {
+        const venue: Venue = { ...baseBiltVenue, bilt: { ...baseBiltVenue.bilt!, verified: tc.verified } };
+        const items = [{ venue, stack: calculateBestStack(venue, cards, false, { includeUnverifiedBilt: true }), isOpen: true }];
+        await act(async () =>
+          root.render(<VenueCompareTable items={items} onShowDetails={() => {}} onHideVenue={() => {}} />)
+        );
+        const row = container.querySelector('tbody tr')!;
+        assert.match(row.textContent || '', tc.expectedMechanic);
+        const pills = row.querySelector('[data-stack-pills="true"]')!;
+        assert.match(pills.textContent || '', tc.expectedPill);
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('handles /, j, k, and Enter in useFeedKeyboardNav and ignores form fields, open modals, and native links/buttons', async () => {
+    const opened: string[] = [];
+    let setModalOpenExternal: (open: boolean) => void = () => {};
+
+    function Harness() {
+      const mainRef = useRef<HTMLElement>(null);
+      const searchInputRef = useRef<HTMLInputElement>(null);
+      const [modalOpen, setModalOpen] = useState(false);
+      setModalOpenExternal = setModalOpen;
+
+      const items = sampleVenues.map((venue) => ({ venue }));
+      useFeedKeyboardNav({
+        mainRef,
+        searchInputRef,
+        visibleVenues: items,
+        isModalOpen: modalOpen,
+        onOpenDetails: (v) => opened.push(v.id),
+      });
+
+      return (
+        <div>
+          <input ref={searchInputRef} type="text" aria-label="Search" />
+          <div contentEditable="true" data-editable="true" tabIndex={0}>edit</div>
+          <main ref={mainRef}>
+            {sampleVenues.map((v) => (
+              <article key={v.id} tabIndex={-1} data-venue-item={v.id}>
+                <a href="https://example.com" data-venue-primary-link={v.id}>{v.name}</a>
+                <button type="button">Action</button>
+              </article>
+            ))}
+          </main>
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Harness />));
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+      const items = Array.from(container.querySelectorAll<HTMLElement>('[data-venue-item]'));
+
+      // `/` focuses search input
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, searchInput, '/ focuses search input');
+
+      // `j` inside search input is ignored
+      await act(async () => {
+        searchInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, searchInput, 'j ignored inside input');
+
+      // Blur search, step with j/k, open with Enter
+      searchInput.blur();
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, items[0], 'first j focuses first venue item');
+
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, items[1], 'second j advances to second venue item');
+
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'k', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, items[0], 'k moves back to first venue item');
+
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      });
+      assert.deepEqual(opened, ['v-table-1'], 'Enter on focused venue item opens details');
+
+      // Native Enter on focused link or button is NOT intercepted
+      const link = items[0].querySelector('a')!;
+      link.focus();
+      const linkEnter = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      await act(async () => {
+        link.dispatchEvent(linkEnter);
+      });
+      assert.equal(linkEnter.defaultPrevented, false, 'does not intercept native Enter on link');
+      assert.deepEqual(opened, ['v-table-1']);
+
+      // Contenteditable target ignores shortcuts
+      const editable = container.querySelector<HTMLElement>('[data-editable="true"]')!;
+      editable.focus();
+      await act(async () => {
+        editable.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, editable, 'ignores j inside contenteditable');
+
+      // Open modal ignores /, j, k, Enter
+      items[0].focus();
+      await act(async () => setModalOpenExternal(true));
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      });
+      assert.equal(document.activeElement, items[0], '/ ignored when modal is open');
+      assert.deepEqual(opened, ['v-table-1'], 'Enter ignored when modal is open');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });

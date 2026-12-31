@@ -158,6 +158,42 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     );
   });
 
+  it('formats integer ratings with .toFixed(1) in VenueDetailModal, omits zero/missing ratings, and uses navy-slate modal chrome', async () => {
+    const ratedVenue: Venue = {
+      ...swagatVenue,
+      rating: 4,
+      reviewCount: 88,
+    };
+    await withMounted(
+      <VenueDetailModal venue={ratedVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /4\.0\s*\(88\)/, 'formats integer rating 4 as 4.0 (88)');
+        const starSvg = container.querySelector('svg.fill-current');
+        assert.ok(starSvg, 'renders filled Lucide Star icon');
+        assert.equal(starSvg.getAttribute('aria-hidden'), 'true');
+
+        const title = container.querySelector('#venue-detail-title');
+        assert.ok(title?.className.includes('font-display'), 'modal title uses font-display serif styling');
+        const sheet = container.querySelector('[tabindex="-1"]');
+        assert.ok(sheet?.className.includes('bg-[#141923]'), 'modal sheet uses #141923 surface');
+        assert.ok(sheet?.className.includes('border-slate-700/80'), 'modal sheet uses slate border');
+        assert.ok(sheet?.className.includes('rounded-t-2xl'), 'modal sheet uses rounded-t-2xl');
+      }
+    );
+
+    for (const rating of [0, undefined]) {
+      const unratedVenue: Venue = { ...swagatVenue, rating, reviewCount: undefined };
+      await withMounted(
+        <VenueDetailModal venue={unratedVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
+        (container) => {
+          assert.equal(container.querySelectorAll('svg.fill-current').length, 0, 'omits Star icon when rating is zero or missing');
+          assert.doesNotMatch(container.textContent ?? '', /0\.0/, 'does not display 0.0 rating');
+        }
+      );
+    }
+  });
+
   it('deduplicates inKind exclusivity warning to once, omits chevrons on static rows, filters template-echo descriptions, and shows header Directions/Book links', async () => {
     const boilerplateVenue: Venue = {
       ...swagatVenue,
@@ -172,8 +208,14 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const exclusivityMatches = text.match(/forfeits card-linked/gi) ?? [];
         assert.equal(exclusivityMatches.length, 1, 'exclusivity warning renders exactly once');
 
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li > a'));
+        assert.equal(partnerLinks.length, 3, 'Seated, Bilt, and inKind render as official partner portal links');
+        for (const link of partnerLinks) {
+          assert.equal(link.getAttribute('target'), '_blank');
+          assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+          assert.ok(link.querySelector('svg'), 'linked partner action rows display external icon');
+        }
         const staticRows = Array.from(container.querySelectorAll('li > div'));
-        assert.equal(staticRows.length, 3, 'Seated, Bilt, and inKind render as static div rows');
         for (const row of staticRows) {
           assert.equal(row.querySelector('svg'), null, 'static action rows render without ChevronRight or any SVG');
         }
@@ -213,6 +255,91 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.match(text, /Swagat/);
         assert.match(text, /1,000 pt cap/);
       }
+    );
+  });
+
+  it('links partner actions to official portals and omits ChevronRight on non-link rows in VenueDetailModal', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
+        const partnerHrefs = partnerLinks.map((a) => a.getAttribute('href'));
+        const allHrefs = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).map((a) => a.getAttribute('href'));
+        assert.ok(partnerHrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
+        assert.ok(partnerHrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
+        assert.ok(partnerHrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
+        assert.ok(allHrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
+      }
+    );
+
+    const malformedResyVenue: Venue = {
+      ...swagatVenue,
+      inKind: undefined,
+      seated: undefined,
+      bilt: undefined,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={malformedResyVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const resyRow = Array.from(container.querySelectorAll('li')).find((li) =>
+          li.textContent?.includes('Resy Rewards')
+        );
+        assert.ok(resyRow, 'Resy Rewards action row renders');
+        assert.equal(resyRow.querySelector('a'), null, 'disallowed bookingUrl renders Resy Rewards row as non-link');
+        assert.equal(resyRow.querySelector('svg'), null, 'non-link action row omits misleading ChevronRight or ExternalLink icon');
+      }
+    );
+  });
+
+  it('renders Blackbird in a separate Check-in section outside card-linked and inKind conflict groups on Sotto La Luna and David Burke Tavern', async () => {
+    const { default: venues } = await import('../src/data/venues.json');
+    const byId = new Map((venues as Venue[]).map((v) => [v.id, v]));
+    const sottoLaLuna = byId.get('sotto-la-luna');
+    const davidBurkeTavern = byId.get('david-burke-tavern');
+    assert.ok(sottoLaLuna && davidBurkeTavern, 'Expected Sotto La Luna and David Burke Tavern in catalog');
+
+    const assertCheckInSection = (container: HTMLDivElement, expectedCardLinked: string[]) => {
+      const text = container.textContent ?? '';
+      assert.match(text, /~18\.9% back/);
+      assert.match(text, /tap Blackbird puck at arrival/i);
+      assert.match(text, /Check-in \(stacks with any payment\)/i);
+
+      const headings = Array.from(container.querySelectorAll('p'));
+      const cardLinkedHeading = headings.find((p) => /Stackable with card/i.test(p.textContent ?? ''));
+      const exclusiveHeading = headings.find((p) => /Mutually exclusive — in-app payment/i.test(p.textContent ?? ''));
+      const checkInHeading = headings.find((p) => /Check-in \(stacks with any payment\)/i.test(p.textContent ?? ''));
+
+      assert.ok(cardLinkedHeading && exclusiveHeading && checkInHeading, 'Expected all three grouped program action headings');
+
+      const cardLinkedText = cardLinkedHeading.parentElement?.textContent ?? '';
+      const exclusiveText = exclusiveHeading.parentElement?.textContent ?? '';
+      const checkInText = checkInHeading.parentElement?.textContent ?? '';
+
+      for (const prog of expectedCardLinked) {
+        assert.ok(cardLinkedText.includes(prog), `Expected ${prog} inside Stackable with card`);
+      }
+      assert.doesNotMatch(cardLinkedText, /Blackbird/, 'Blackbird must not be grouped under Stackable with card');
+      assert.doesNotMatch(exclusiveText, /Blackbird/, 'Blackbird must not be inside the mutually exclusive inKind box');
+      assert.match(checkInText, /Blackbird/);
+      assert.match(checkInText, /200 \$FLY/);
+
+      // Verify Check-in appears after Mutually exclusive box
+      assert.ok(
+        headings.indexOf(exclusiveHeading) < headings.indexOf(checkInHeading),
+        'Check-in section should appear after Mutually exclusive box'
+      );
+    };
+
+    await withMounted(
+      <VenueDetailModal venue={sottoLaLuna} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => assertCheckInSection(container, ['Bilt'])
+    );
+
+    await withMounted(
+      <VenueDetailModal venue={davidBurkeTavern} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => assertCheckInSection(container, ['Seated', 'Bilt'])
     );
   });
 

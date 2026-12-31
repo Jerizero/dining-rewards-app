@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { venueNextActions } from '../src/utils/nextActions';
+import { PARTNER_ACTION_URLS, venueNextActions } from '../src/utils/nextActions';
+import {
+  clusterVenues,
+  computeBounds,
+  computeFitView,
+  computeViewportBounds,
+  computeVisibleTiles,
+  filterItemsByBounds,
+  formatPinPercent,
+  latLngToWorldPx,
+  worldPxToLatLng,
+} from '../src/utils/mapCluster';
 import { calculateRankedStacks } from '../src/utils/calculator';
 import { VENUES, CATALOG_AS_OF } from '../src/data/venues';
 import { CardProfile, Venue } from '../src/types';
@@ -55,8 +66,10 @@ test('Seated and Bilt actions do not link to the venue booking page (that skips 
   const seated = actions.find((a) => a.program === 'Seated');
   const bilt = actions.find((a) => a.program === 'Bilt');
   assert.ok(seated && bilt, 'missing Seated or Bilt action');
-  assert.equal(seated.url, undefined);
-  assert.equal(bilt.url, undefined);
+  assert.equal(seated.url, PARTNER_ACTION_URLS.Seated);
+  assert.equal(bilt.url, PARTNER_ACTION_URLS.Bilt);
+  assert.notEqual(seated.url, venue.bookingUrl);
+  assert.notEqual(bilt.url, venue.bookingUrl);
   // The booking page stays reachable from its own action
   assert.equal(actions.find((a) => a.program === 'Book')?.url, 'https://resy.com/cities/ny/le-pavillon');
 });
@@ -324,7 +337,7 @@ test('Seated next action displays base-to-max range and monthly activation copy 
   const actions = venueNextActions(venue, 'https://maps.example.com');
   const seated = actions.find((a) => a.program === 'Seated');
   assert.ok(seated, 'missing Seated action');
-  assert.equal(seated.url, undefined);
+  assert.equal(seated.url, PARTNER_ACTION_URLS.Seated);
   assert.match(seated.action, /10% to 30%/);
   assert.match(seated.action, /activate this restaurant for the month in Seated/i);
   assert.match(seated.action, /no receipt upload/i);
@@ -343,7 +356,7 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
   } as unknown as Venue;
   const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
   assert.ok(proxyBilt, 'missing proxy Bilt action');
-  assert.equal(proxyBilt.url, undefined);
+  assert.equal(proxyBilt.url, PARTNER_ACTION_URLS.Bilt);
   assert.match(proxyBilt.action, /Confirm enrollment in the Bilt app/i);
   assert.match(proxyBilt.action, /~3x/);
   assert.match(proxyBilt.action, /~6x total/);
@@ -474,6 +487,61 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
   }
 });
 
+test('venueNextActions classifies Blackbird under check-in without conflict flags alongside inKind, Seated, and Bilt', () => {
+  const multiVenue = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/david-burke-tavern',
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 13 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(multiVenue, 'https://maps.example.com', {
+    now: new Date('2026-12-11T12:00:00Z'),
+  });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+
+  assert.ok(byProgram.Blackbird, 'missing Blackbird action');
+  assert.equal(byProgram.Blackbird.exclusivityGroup, 'check-in');
+  assert.equal(byProgram.Blackbird.conflictsWith, undefined);
+  assert.equal(byProgram.Blackbird.conflictNote, undefined);
+
+  // inKind still conflicts only with card-linked Bilt & Seated, not Blackbird
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Bilt', 'Seated']);
+  assert.equal(byProgram.Seated.exclusivityGroup, 'card-linked');
+  assert.equal(byProgram.Bilt.exclusivityGroup, 'card-linked');
+});
+
+test('venueNextActions marks mutual inKind vs Resy Rewards conflicts alone and alongside Bilt and Seated', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const inKindAndResy = {
+    ...base,
+    bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
+    inKind: { available: true, bonusPercentage: 20 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+
+  const actions = venueNextActions(inKindAndResy, 'https://maps.example.com', { now });
+  const byProgram = Object.fromEntries(actions.map((a) => [a.program, a]));
+  assert.deepEqual(byProgram.inKind.conflictsWith, ['Resy Rewards']);
+  assert.match(byProgram.inKind.conflictNote ?? '', /Resy Rewards/);
+  assert.deepEqual(byProgram['Resy Rewards'].conflictsWith, ['inKind']);
+  assert.match(byProgram['Resy Rewards'].conflictNote ?? '', /inKind/i);
+
+  const allThree = {
+    ...inKindAndResy,
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+  } as unknown as Venue;
+  const allActions = Object.fromEntries(
+    venueNextActions(allThree, 'https://maps.example.com', { now }).map((a) => [a.program, a])
+  );
+  assert.deepEqual(allActions.inKind.conflictsWith, ['Bilt', 'Seated', 'Resy Rewards']);
+  assert.match(allActions.inKind.conflictNote ?? '', /Bilt & Seated & Resy Rewards/);
+  assert.deepEqual(allActions['Resy Rewards'].conflictsWith, ['inKind']);
+});
+
 test('generate_full_catalog.cjs marks unmatched Blackbird venues with coordinatesApproximate: true', async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');
@@ -517,6 +585,156 @@ test('generate_full_catalog.cjs marks unmatched Blackbird venues with coordinate
   }
 });
 
+test('all partner actions link to official portals and Resy Rewards falls back to resy.com when bookingUrl is absent', () => {
+  const bookingUrl = 'https://www.opentable.com/r/le-pavillon';
+  const venueWithBooking = {
+    ...base,
+    bookingUrl,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
+    bilt: { available: true, baseMultiplier: 3 },
+    blackbird: { available: true, flyEarn: 50 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+
+  const actionsWithBooking = venueNextActions(venueWithBooking, 'https://maps.example.com');
+  const byProgram = Object.fromEntries(actionsWithBooking.map((a) => [a.program, a]));
+
+  assert.equal(byProgram.inKind.url, PARTNER_ACTION_URLS.inKind);
+  assert.equal(byProgram.Seated.url, PARTNER_ACTION_URLS.Seated);
+  assert.equal(byProgram.Bilt.url, PARTNER_ACTION_URLS.Bilt);
+  assert.equal(byProgram.Blackbird.url, PARTNER_ACTION_URLS.Blackbird);
+  assert.notEqual(byProgram.inKind.url, bookingUrl);
+  assert.notEqual(byProgram.Seated.url, bookingUrl);
+  assert.notEqual(byProgram.Bilt.url, bookingUrl);
+  assert.notEqual(byProgram.Blackbird.url, bookingUrl);
+  assert.equal(byProgram['Resy Rewards'].url, bookingUrl);
+
+  const resyWithoutBooking = {
+    ...base,
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  } as unknown as Venue;
+  const fallbackActions = venueNextActions(resyWithoutBooking, 'https://maps.example.com');
+  assert.equal(
+    fallbackActions.find((a) => a.program === 'Resy Rewards')?.url,
+    PARTNER_ACTION_URLS['Resy Rewards']
+  );
+});
+
+test('clusterVenues clusters all 3,444 catalog venues cleanly with exact total count conservation', async () => {
+  const { default: venues } = await import('../src/data/venues.json');
+  const items = (venues as Venue[]).map((venue, idx) => ({
+    venue,
+    stack: { rawPercentValue: (idx % 40) + 5 },
+  }));
+
+  assert.equal(items.length, 3444, 'catalog contains 3,444 venues');
+
+  const cityZoom = clusterVenues(items, 12);
+  assert.ok(cityZoom.length < items.length / 4, `city zoom clusters 3,444 venues down to manageable markers (got ${cityZoom.length})`);
+  const totalAtCity = cityZoom.reduce((sum, entry) => sum + (entry.type === 'cluster' ? entry.count : 1), 0);
+  assert.equal(totalAtCity, items.length, 'sum of cluster counts and points equals exact filtered total');
+
+  const streetZoom = clusterVenues(items, 16);
+  const totalAtStreet = streetZoom.reduce((sum, entry) => sum + (entry.type === 'cluster' ? entry.count : 1), 0);
+  assert.equal(totalAtStreet, items.length, 'zoom >= 16 conserves exact total count across points and co-located clusters');
+  assert.ok(
+    streetZoom.every(
+      (entry) =>
+        entry.type === 'point' ||
+        (entry.bounds.north - entry.bounds.south < 1e-6 && entry.bounds.east - entry.bounds.west < 1e-6)
+    ),
+    'zoom >= 16 only keeps venues with identical coordinates clustered'
+  );
+});
+
+test('clusterVenues keeps venues with identical coordinates clustered at max zoom while separating distinct coordinates', () => {
+  const items = [
+    { venue: { id: 'same-1', lat: 40.758, lng: -73.9855 }, stack: { rawPercentValue: 30 } },
+    { venue: { id: 'same-2', lat: 40.758, lng: -73.9855 }, stack: { rawPercentValue: 20 } },
+    { venue: { id: 'other', lat: 40.759, lng: -73.9845 }, stack: { rawPercentValue: 15 } },
+  ];
+
+  const atZoom16 = clusterVenues(items, 16);
+  assert.equal(atZoom16.length, 2);
+  const cluster = atZoom16.find((entry) => entry.type === 'cluster');
+  const point = atZoom16.find((entry) => entry.type === 'point');
+  assert.ok(cluster && cluster.type === 'cluster', 'identical coordinates stay clustered at zoom 16');
+  assert.equal(cluster.count, 2);
+  assert.equal(cluster.bounds.south, cluster.bounds.north);
+  assert.equal(cluster.bounds.west, cluster.bounds.east);
+  assert.ok(point && point.type === 'point' && point.id === 'other', 'distinct coordinate renders as individual point');
+});
+
+test('clusterVenues keeps selectedVenueId as a standalone point and expands on zoom', () => {
+  const items = [
+    { venue: { id: 'a', lat: 40.7200, lng: -73.9970 }, stack: { rawPercentValue: 43 } },
+    { venue: { id: 'b', lat: 40.7201, lng: -73.9971 }, stack: { rawPercentValue: 25 } },
+    { venue: { id: 'c', lat: 40.7202, lng: -73.9972 }, stack: { rawPercentValue: 30 } },
+  ];
+
+  const clustered = clusterVenues(items, 12);
+  assert.equal(clustered.length, 1);
+  assert.equal(clustered[0].type, 'cluster');
+  if (clustered[0].type === 'cluster') {
+    assert.equal(clustered[0].count, 3);
+    assert.equal(clustered[0].maxPercent, 43);
+  }
+
+  const withSelected = clusterVenues(items, 12, { selectedVenueId: 'a' });
+  const selectedPoint = withSelected.find((entry) => entry.type === 'point' && entry.id === 'a');
+  const remainingCluster = withSelected.find((entry) => entry.type === 'cluster');
+  assert.ok(selectedPoint, 'selected venue stays visible as an individual pin');
+  assert.ok(remainingCluster && remainingCluster.type === 'cluster' && remainingCluster.count === 2);
+});
+
+test('computeBounds and filterItemsByBounds handle empty, single, and multi-point subsets', () => {
+  assert.equal(computeBounds([]), null);
+
+  const single = computeBounds([{ lat: 40.7196, lng: -73.9977 }]);
+  assert.ok(single && single.north > single.south && single.east > single.west, 'single point gets padded bounds');
+
+  const multi = computeBounds([
+    { lat: 40.71, lng: -74.01 },
+    { lat: 40.75, lng: -73.97 },
+  ]);
+  assert.deepEqual(multi, { south: 40.71, west: -74.01, north: 40.75, east: -73.97 });
+
+  const venues = [
+    { venue: { id: 'inside', lat: 40.73, lng: -73.99 } },
+    { venue: { id: 'outside', lat: 40.80, lng: -73.95 } },
+  ];
+  assert.equal(filterItemsByBounds(venues, null).length, 2);
+  const filtered = filterItemsByBounds(venues, multi);
+  assert.deepEqual(filtered.map((v) => v.venue.id), ['inside']);
+  assert.equal(formatPinPercent({ rawPercentValue: 42.6 }), '43%');
+});
+
+test('Web Mercator projection round-trips accurately and computes fit view and visible tiles', () => {
+  const nyc = { lat: 40.728, lng: -73.994 };
+  const px = latLngToWorldPx(nyc.lat, nyc.lng, 12);
+  const back = worldPxToLatLng(px.x, px.y, 12);
+  assert.ok(Math.abs(back.lat - nyc.lat) < 1e-6, 'latitude round-trips within 1e-6 deg');
+  assert.ok(Math.abs(back.lng - nyc.lng) < 1e-6, 'longitude round-trips within 1e-6 deg');
+
+  const viewport = computeViewportBounds(nyc, 12, 800, 540);
+  assert.ok(viewport.north > nyc.lat && viewport.south < nyc.lat);
+  assert.ok(viewport.east > nyc.lng && viewport.west < nyc.lng);
+
+  const fit = computeFitView(
+    { south: 40.71, west: -74.01, north: 40.75, east: -73.97 },
+    800,
+    540,
+    { padding: 48, minZoom: 10, maxZoom: 16 }
+  );
+  assert.ok(fit.zoom >= 12 && fit.zoom <= 15, `expected NYC neighborhood fit zoom in [12, 15], got ${fit.zoom}`);
+  assert.ok(Math.abs(fit.center.lat - 40.73) < 0.01);
+  assert.ok(Math.abs(fit.center.lng - -73.99) < 0.01);
+
+  const tiles = computeVisibleTiles(nyc, 12, 800, 540);
+  assert.ok(tiles.length >= 6 && tiles.length <= 40, `expected reasonable tile grid count, got ${tiles.length}`);
+  assert.ok(tiles.every((t) => t.z === 12 && t.x >= 0 && t.y >= 0));
+});
 test('venueNextActions honors custom valuations and custom Amex MR / Bilt cards', () => {
   const comboVenue = { ...base, bilt: { available: true, baseMultiplier: 3, verified: true }, resyRewards: { available: true, bonusMultiplier: 4 } } as unknown as Venue;
   const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };

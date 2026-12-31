@@ -313,4 +313,179 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       await view.unmount();
     }
   });
+
+  it('wires aria-describedby hints and announces clamped/reverted edits for #inkind-credit-discount and #tip-percent-input', async () => {
+    const noop = () => {};
+
+    function Harness() {
+      const [valuations, setValuations] = useState<PointValuations>({ ...DEFAULT_POINT_VALUATIONS });
+      const [inKindDiscount, setInKindDiscount] = useState(0);
+      const [tipPercent, setTipPercent] = useState(20);
+      return (
+        <WalletModal
+          isOpen
+          onClose={noop}
+          cards={USER_CARDS}
+          valuations={valuations}
+          inKindCreditDiscountPct={inKindDiscount}
+          tipPercent={tipPercent}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={setValuations}
+          onUpdateInKindCreditDiscount={setInKindDiscount}
+          onUpdateTipPercent={setTipPercent}
+        />
+      );
+    }
+
+    const view = mount(<Harness />);
+    await view.render();
+
+    try {
+      const liveRegion = view.container.querySelector<HTMLElement>(
+        '[role="dialog"] [role="status"][aria-live="polite"][aria-atomic="true"]'
+      )!;
+      assert.ok(liveRegion, 'persistent polite live region is mounted');
+
+      await act(async () => view.container.querySelector<HTMLButtonElement>('#wallet-tab-valuations')!.click());
+      const panel = view.container.querySelector<HTMLElement>('#wallet-panel-valuations')!;
+
+      // --- #inkind-credit-discount ---
+      const inKindInput = panel.querySelector<HTMLInputElement>('#inkind-credit-discount')!;
+      assert.ok(inKindInput, '#inkind-credit-discount renders');
+      const inKindDescribedBy = inKindInput.getAttribute('aria-describedby');
+      assert.ok(inKindDescribedBy, '#inkind-credit-discount sets aria-describedby');
+      const inKindIds = inKindDescribedBy.split(/\s+/);
+      assert.ok(inKindIds.includes('inkind-credit-discount-hint'), 'references range hint ID');
+      assert.ok(inKindIds.includes('inkind-credit-discount-unit'), 'references % unit ID');
+      for (const id of inKindIds) {
+        const target = panel.querySelector(`#${id}`);
+        assert.ok(target, `referenced aria-describedby target #${id} exists in #wallet-panel-valuations`);
+      }
+
+      // Lower bound clamp: -5 -> 0
+      await act(async () => setInputValue(inKindInput, '-5'));
+      await act(async () => {
+        inKindInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(inKindInput.value, '0', 'clamps -5 up to 0');
+      assert.match(liveRegion.textContent || '', /inKind credit discount clamped to 0%.*0%-35%/i);
+      assert.equal(liveRegion.classList.contains('sr-only'), false);
+
+      // Upper bound clamp: 99 -> 35
+      await act(async () => setInputValue(inKindInput, '99'));
+      await act(async () => {
+        inKindInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      });
+      assert.equal(inKindInput.value, '35', 'clamps 99 down to 35');
+      const firstInKindMaxSpan = liveRegion.querySelector('span');
+      assert.ok(firstInKindMaxSpan, 'renders keyed span for upper clamp');
+      assert.match(firstInKindMaxSpan.textContent || '', /inKind credit discount clamped to 35%.*0%-35%/i);
+
+      // Repeated identical clamp (99 again) replaces keyed span for re-announcement
+      await act(async () => setInputValue(inKindInput, '99'));
+      await act(async () => {
+        inKindInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      const secondInKindMaxSpan = liveRegion.querySelector('span');
+      assert.ok(secondInKindMaxSpan, 'renders new keyed span on repeated clamp');
+      assert.equal(secondInKindMaxSpan.textContent, firstInKindMaxSpan.textContent);
+      assert.notEqual(secondInKindMaxSpan, firstInKindMaxSpan, 'replaces span node on repeated identical clamp');
+
+      // Non-numeric input ('abc') reverts and announces
+      await act(async () => setInputValue(inKindInput, 'abc'));
+      await act(async () => {
+        inKindInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      });
+      assert.equal(inKindInput.value, '35', 'reverts non-numeric input to previous value');
+      assert.match(liveRegion.textContent || '', /inKind credit discount reverted to 35%.*0%-35%/i);
+
+      // Valid in-range decimal (12.56 -> rounds to 12.6 without clamping) clears notice
+      await act(async () => setInputValue(inKindInput, '12.56'));
+      await act(async () => {
+        inKindInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(inKindInput.value, '12.6', 'accepts and rounds in-range decimal');
+      assert.equal(liveRegion.textContent?.trim(), '', 'valid in-range edit clears live region');
+      assert.equal(liveRegion.classList.contains('sr-only'), true);
+
+      // --- #tip-percent-input ---
+      const tipInput = panel.querySelector<HTMLInputElement>('#tip-percent-input')!;
+      assert.ok(tipInput, '#tip-percent-input renders');
+      const tipDescribedBy = tipInput.getAttribute('aria-describedby');
+      assert.ok(tipDescribedBy, '#tip-percent-input sets aria-describedby');
+      const tipIds = tipDescribedBy.split(/\s+/);
+      assert.ok(tipIds.includes('tip-percent-hint'), 'references range hint ID');
+      assert.ok(tipIds.includes('tip-percent-unit'), 'references % unit ID');
+      for (const id of tipIds) {
+        const target = panel.querySelector(`#${id}`);
+        assert.ok(target, `referenced aria-describedby target #${id} exists in #wallet-panel-valuations`);
+      }
+
+      // Lower bound clamp: -10 -> 0
+      await act(async () => setInputValue(tipInput, '-10'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(tipInput.value, '0', 'clamps -10 up to 0');
+      assert.match(liveRegion.textContent || '', /Assumed tip rate clamped to 0%.*0%-50%/i);
+      assert.equal(liveRegion.classList.contains('sr-only'), false);
+
+      // Upper bound clamp: 99 -> 50
+      await act(async () => setInputValue(tipInput, '99'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      });
+      assert.equal(tipInput.value, '50', 'clamps 99 down to 50');
+      const firstTipMaxSpan = liveRegion.querySelector('span');
+      assert.ok(firstTipMaxSpan, 'renders keyed span for upper tip clamp');
+      assert.match(firstTipMaxSpan.textContent || '', /Assumed tip rate clamped to 50%.*0%-50%/i);
+
+      // Repeated identical clamp (99 again) replaces keyed span
+      await act(async () => setInputValue(tipInput, '99'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      const secondTipMaxSpan = liveRegion.querySelector('span');
+      assert.ok(secondTipMaxSpan, 'renders new keyed span on repeated tip clamp');
+      assert.equal(secondTipMaxSpan.textContent, firstTipMaxSpan.textContent);
+      assert.notEqual(secondTipMaxSpan, firstTipMaxSpan, 'replaces span node on repeated identical tip clamp');
+
+      // Non-numeric input ('abc') reverts and announces
+      await act(async () => setInputValue(tipInput, 'abc'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      });
+      assert.equal(tipInput.value, '50', 'reverts non-numeric tip input to previous value');
+      assert.match(liveRegion.textContent || '', /Assumed tip rate reverted to 50%.*0%-50%/i);
+
+      // Valid in-range decimal (18.5) clears notice without announcing clamp
+      await act(async () => setInputValue(tipInput, '18.5'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(tipInput.value, '18.5', 'accepts valid decimal tip rate');
+      assert.equal(liveRegion.textContent?.trim(), '', 'valid tip edit clears live region');
+      assert.equal(liveRegion.classList.contains('sr-only'), true);
+
+      // Tip preset click clears stale feedback notice
+      await act(async () => setInputValue(tipInput, '99'));
+      await act(async () => {
+        tipInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(liveRegion.classList.contains('sr-only'), false, 'notice visible before preset click');
+      const presetBtn = Array.from(panel.querySelectorAll<HTMLButtonElement>('[role="group"] button')).find(
+        (b) => b.textContent?.trim() === '20%'
+      )!;
+      assert.ok(presetBtn, '20% tip preset button renders');
+      await act(async () => presetBtn.click());
+      assert.equal(tipInput.value, '20', 'preset updates tip rate to 20');
+      assert.equal(liveRegion.textContent?.trim(), '', 'tip preset click clears live region');
+      assert.equal(liveRegion.classList.contains('sr-only'), true, 'tip preset click hides visible notice');
+    } finally {
+      await view.unmount();
+    }
+  });
 });
