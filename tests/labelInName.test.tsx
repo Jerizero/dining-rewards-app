@@ -2,13 +2,14 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { Header } from '../src/components/Header';
 import { WalletModal } from '../src/components/WalletModal';
 import { VenueCard } from '../src/components/VenueCard';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 import { USER_CARDS } from '../src/data/venues';
-import type { CardProfile, Recommendation, Venue } from '../src/types';
+import type { CardProfile, Recommendation } from '../src/types';
+import { mountElement } from './testDom';
+import { createCards, createVenue } from './testFixtures';
 
 function normalizeLabelText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -144,28 +145,24 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       },
     ];
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, rerender, unmount } = await mountElement(<></>);
 
     try {
       for (const state of states) {
-        await act(async () =>
-          root.render(
-            <Header
-              isNearMeActive={state.isNearMeActive}
-              locationLoading={false}
-              onLocateMe={noop}
-              isRentDay={state.isRentDay}
-              onToggleRentDay={noop}
-              hiddenCount={state.hiddenCount}
-              onOpenHiddenModal={noop}
-              onOpenWalletModal={noop}
-              onOpenImprove={noop}
-              activeCardCount={state.activeCardCount}
-              hasBiltCard={state.hasBiltCard}
-            />
-          )
+        await rerender(
+          <Header
+            isNearMeActive={state.isNearMeActive}
+            locationLoading={false}
+            onLocateMe={noop}
+            isRentDay={state.isRentDay}
+            onToggleRentDay={noop}
+            hiddenCount={state.hiddenCount}
+            onOpenHiddenModal={noop}
+            onOpenWalletModal={noop}
+            onOpenImprove={noop}
+            activeCardCount={state.activeCardCount}
+            hasBiltCard={state.hasBiltCard}
+          />
         );
 
         assertButtonsSatisfyLabelInName(container, 'desktop', `Header [${state.name}]`);
@@ -206,54 +203,52 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         );
       }
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
   it('WalletModal non-icon-only buttons and multiplier edit buttons satisfy Label in Name across card states', async () => {
     const noop = () => {};
-    const customCard: CardProfile = {
-      id: 'custom-citi',
-      name: 'Citi Custom Cash',
-      diningMultiplier: 5,
-      pointType: 'Cash Back',
-      enabled: true,
-      isCustom: true,
-    };
-    const disabledCard: CardProfile = {
-      id: 'amex-disabled',
-      name: 'Amex Green',
-      diningMultiplier: 3.5,
-      pointType: 'Amex MR',
-      enabled: false,
-    };
-    const cardsWithStates: CardProfile[] = [...USER_CARDS, customCard, disabledCard];
+    const extraCards = createCards([
+      {
+        id: 'custom-citi',
+        name: 'Citi Custom Cash',
+        diningMultiplier: 5,
+        pointType: 'Cash Back',
+        enabled: true,
+        isCustom: true,
+      },
+      {
+        id: 'amex-disabled',
+        name: 'Amex Green',
+        diningMultiplier: 3.5,
+        rentDayMultiplier: undefined,
+        pointType: 'Amex MR',
+        enabled: false,
+      },
+    ]);
+    const cardsWithStates: CardProfile[] = [...USER_CARDS, ...extraCards];
     const allDisabledCards: CardProfile[] = cardsWithStates.map((c) => ({ ...c, enabled: false }));
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, rerender, unmount } = await mountElement(<></>);
 
     try {
       for (const [label, cards] of [
         ['mixed enabled, disabled, and custom cards', cardsWithStates],
         ['zero active cards', allDisabledCards],
       ] as const) {
-        await act(async () =>
-          root.render(
-            <WalletModal
-              isOpen
-              onClose={noop}
-              cards={cards}
-              valuations={DEFAULT_POINT_VALUATIONS}
-              onToggleCard={noop}
-              onUpdateCardMultiplier={noop}
-              onAddCustomCard={noop}
-              onDeleteCustomCard={noop}
-              onUpdateValuations={noop}
-            />
-          )
+        await rerender(
+          <WalletModal
+            isOpen
+            onClose={noop}
+            cards={cards}
+            valuations={DEFAULT_POINT_VALUATIONS}
+            onToggleCard={noop}
+            onUpdateCardMultiplier={noop}
+            onAddCustomCard={noop}
+            onDeleteCustomCard={noop}
+            onUpdateValuations={noop}
+          />
         );
 
         assertButtonsSatisfyLabelInName(container, 'desktop', `WalletModal [${label}]`);
@@ -273,29 +268,22 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         }
       }
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
   it('VenueCard disclosure and action buttons satisfy Label in Name across collapsed, expanded, warning, conflict, and higher-offer states', async () => {
     const noop = () => {};
-    const richVenue: Venue = {
+    const richVenue = createVenue({
       id: 'swagat-test',
       name: 'Swagat Indian Cuisine',
-      neighborhood: 'Upper West Side',
       address: '411A Amsterdam Ave, New York, NY',
-      lat: 40.7834,
-      lng: -73.9776,
-      cuisine: 'Indian',
-      priceRange: '$$',
       description: 'Neighborhood Indian dining room.',
-      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
       inKind: { available: true, bonusPercentage: 20 },
       seated: { available: true, rewardPercentage: 30, bookingRequired: true },
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
-    };
-    const minimalVenue: Venue = {
+    });
+    const minimalVenue = createVenue({
       id: 'simple-bistro-test',
       name: 'Simple Bistro',
       neighborhood: 'SoHo',
@@ -303,11 +291,12 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       lat: 40.7233,
       lng: -74.0007,
       cuisine: 'Bistro',
-      priceRange: '$$',
       description: 'Classic neighborhood bistro.',
       hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 22 }],
       inKind: { available: true, bonusPercentage: 20 },
-    };
+      seated: undefined,
+      bilt: undefined,
+    });
     const minimalStack: Recommendation = {
       primaryPlatform: 'inKind',
       headline: 'Pay with inKind',
@@ -331,28 +320,23 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       conflicts: [],
     };
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, rerender, unmount } = await mountElement(
+      <VenueCard
+        key={richVenue.id}
+        venue={richVenue}
+        userCards={USER_CARDS}
+        isRentDay={true}
+        higherOverallStack={higherOverallStack}
+        onHideVenue={noop}
+        onFlagVenue={noop}
+        onShowDetails={noop}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />
+    );
 
     try {
       // 1. Rich venue with Rent Day cap warnings, conflict pills, and higher-offer callout
-      await act(async () =>
-        root.render(
-          <VenueCard
-            key={richVenue.id}
-            venue={richVenue}
-            userCards={USER_CARDS}
-            isRentDay={true}
-            higherOverallStack={higherOverallStack}
-            onHideVenue={noop}
-            onFlagVenue={noop}
-            onShowDetails={noop}
-            asOf="2026-12-06"
-            now={new Date('2026-12-11T12:00:00Z')}
-          />
-        )
-      );
 
       for (const viewport of ['desktop', 'mobile'] as const) {
         assertButtonsSatisfyLabelInName(container, viewport, 'VenueCard [rich collapsed]');
@@ -391,21 +375,19 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       }
 
       // 2. Minimal venue without optional marginCueLabel, stackEquation, capWarnings, or conflictPills
-      await act(async () =>
-        root.render(
-          <VenueCard
-            key={minimalVenue.id}
-            venue={minimalVenue}
-            userCards={USER_CARDS}
-            isRentDay={false}
-            stack={minimalStack}
-            onHideVenue={noop}
-            onFlagVenue={noop}
-            onShowDetails={noop}
-            asOf="2026-12-06"
-            now={new Date('2026-12-11T12:00:00Z')}
-          />
-        )
+      await rerender(
+        <VenueCard
+          key={minimalVenue.id}
+          venue={minimalVenue}
+          userCards={USER_CARDS}
+          isRentDay={false}
+          stack={minimalStack}
+          onHideVenue={noop}
+          onFlagVenue={noop}
+          onShowDetails={noop}
+          asOf="2026-12-06"
+          now={new Date('2026-12-11T12:00:00Z')}
+        />
       );
 
       for (const viewport of ['desktop', 'mobile'] as const) {
@@ -422,19 +404,17 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       );
 
       // 3. Stale/hidden freshness venue renders no disclosure button and remaining buttons satisfy SC 2.5.3
-      await act(async () =>
-        root.render(
-          <VenueCard
-            venue={richVenue}
-            userCards={USER_CARDS}
-            isRentDay={false}
-            onHideVenue={noop}
-            onFlagVenue={noop}
-            onShowDetails={noop}
-            asOf="2026-10-15"
-            now={new Date('2026-12-11T12:00:00Z')}
-          />
-        )
+      await rerender(
+        <VenueCard
+          venue={richVenue}
+          userCards={USER_CARDS}
+          isRentDay={false}
+          onHideVenue={noop}
+          onFlagVenue={noop}
+          onShowDetails={noop}
+          asOf="2026-10-15"
+          now={new Date('2026-12-11T12:00:00Z')}
+        />
       );
 
       assert.equal(
@@ -446,8 +426,7 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         assertButtonsSatisfyLabelInName(container, viewport, 'VenueCard [freshness hidden]');
       }
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 });

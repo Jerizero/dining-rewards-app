@@ -2,7 +2,6 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
@@ -107,7 +106,7 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
 });
 
 describe('FilterBar List / Map view mode toggle', () => {
-  it('renders List and Map toggle buttons with aria-pressed and switches modes while preserving filters', async () => {
+  it('renders List and Map toggle buttons with aria-pressed and switches modes while preserving filters', async (t) => {
     const modeHistory: DisplayMode[] = [];
     function Wrapper() {
       const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
@@ -137,10 +136,8 @@ describe('FilterBar List / Map view mode toggle', () => {
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => root.render(<Wrapper />));
+    const { container, rerender, unmount } = await mountElement(<Wrapper />);
+    t.after(unmount);
 
     const group = container.querySelector('[role="group"][aria-label="View mode"]');
     assert.ok(group, 'View mode toggle group renders');
@@ -174,13 +171,12 @@ describe('FilterBar List / Map view mode toggle', () => {
     assert.equal(listBtn.getAttribute('aria-pressed'), 'true');
     assert.equal(mapBtn.getAttribute('aria-pressed'), 'false');
 
-    await act(async () => root.unmount());
-    container.remove();
+    await unmount();
   });
 });
 
 describe('FilterBar cuisine and rewards program options', () => {
-  it('renders all 19 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 3', async () => {
+  it('renders all 19 cuisines in exact VALID_CUISINES order with Cocktails & Bar at index 3', async (t) => {
     const { container, unmount } = await mountElement(
       <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
     );
@@ -205,7 +201,7 @@ describe('FilterBar cuisine and rewards program options', () => {
     }
   });
 
-  it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async () => {
+  it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async (t) => {
     const { container, unmount } = await mountElement(
       <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
     );
@@ -236,7 +232,7 @@ describe('FilterBar cuisine and rewards program options', () => {
 });
 
 describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', () => {
-  it('defaults off, toggles via click/Enter/Space, ignores Escape, and resets cleanly', async () => {
+  it('defaults off, toggles via click/Enter/Space, ignores Escape, and resets cleanly', async (t) => {
     function Wrapper() {
       const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(false);
       return (
@@ -343,15 +339,13 @@ function makeMapVenueItem(id: string, name: string, lat: number, lng: number, pc
 }
 
 describe('VenueMapView review fixes & MapErrorBoundary', () => {
-  it('fits active filtered venues instead of saved userLocation when opening Map', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('fits active filtered venues instead of saved userLocation when opening Map', async (t) => {
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     const uesVenue = makeMapVenueItem('ues-1', 'Upper East Spot', 40.774, -73.956, 25);
 
     try {
-      await act(async () =>
-        root.render(
+      await rerender(
           <VenueMapView
             venues={[uesVenue]}
             totalCatalogCount={100}
@@ -365,21 +359,18 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
             onShowDetails={() => {}}
             onSwitchToList={() => {}}
           />
-        )
       );
 
       const pin = container.querySelector('button[aria-label="Upper East Spot, 25% back"]');
       assert.ok(pin, 'filtered venue pin is visible even when saved userLocation is far away');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('reruns initial fit once after first real viewport measurement on narrow screens', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('reruns initial fit once after first real viewport measurement on narrow screens', async (t) => {
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     const wideVenues = [
       makeMapVenueItem('west-spot', 'West Side Spot', 40.74, -74.005, 18),
       makeMapVenueItem('east-spot', 'East Side Spot', 40.74, -73.972, 22),
@@ -393,8 +384,7 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
     };
 
     try {
-      await act(async () =>
-        root.render(
+      await rerender(
           <VenueMapView
             venues={wideVenues}
             totalCatalogCount={100}
@@ -408,7 +398,6 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
             onShowDetails={() => {}}
             onSwitchToList={() => {}}
           />
-        )
       );
 
       const westPin = container.querySelector<HTMLButtonElement>('button[aria-label="West Side Spot, 18% back"]');
@@ -420,23 +409,20 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       assert.ok(eastLeft >= 0 && eastLeft <= 375, `east pin left (${eastLeft}) fits within 375px width`);
     } finally {
       window.HTMLElement.prototype.getBoundingClientRect = origGetBCR;
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('opens a venue list when clicking a same-coordinate cluster so every co-located venue is selectable', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('opens a venue list when clicking a same-coordinate cluster so every co-located venue is selectable', async (t) => {
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     const sameBuilding = [
       makeMapVenueItem('bldg-1', 'Floor One Bistro', 40.758, -73.9855, 28),
       makeMapVenueItem('bldg-2', 'Rooftop Lounge', 40.758, -73.9855, 19),
     ];
 
     try {
-      await act(async () =>
-        root.render(
+      await rerender(
           <VenueMapView
             venues={sameBuilding}
             totalCatalogCount={100}
@@ -450,7 +436,6 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
             onShowDetails={() => {}}
             onSwitchToList={() => {}}
           />
-        )
       );
 
       const clusterBtn = container.querySelector('button[aria-label="Cluster of 2 spots"]');
@@ -479,15 +464,13 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       });
       assert.ok(container.querySelector('[aria-label="2 spots at this location"]'), 'returns to co-located list');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('reports area-filtered spot count up via onAreaCountChange and clears drag when buttons === 0', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('reports area-filtered spot count up via onAreaCountChange and clears drag when buttons === 0', async (t) => {
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     const reportedCounts: Array<number | null> = [];
     const venues = [
       makeMapVenueItem('center-spot', 'Center Spot', 40.728, -73.994, 24),
@@ -495,8 +478,7 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
     ];
 
     try {
-      await act(async () =>
-        root.render(
+      await rerender(
           <VenueMapView
             venues={venues}
             totalCatalogCount={2}
@@ -511,7 +493,6 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
             onShowDetails={() => {}}
             onSwitchToList={() => {}}
           />
-        )
       );
 
       // Simulate pointerdown then pointermove with buttons === 0 (released outside): should NOT pan or show Search this area
@@ -548,15 +529,13 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       });
       assert.equal(reportedCounts[reportedCounts.length - 1], null, 'clears reported area count when pill is dismissed');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('MapErrorBoundary contains map chunk load errors and offers Return to List and Reload', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('MapErrorBoundary contains map chunk load errors and offers Return to List and Reload', async (t) => {
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     let returnedToList = 0;
     let reloaded = 0;
     const origError = console.error;
@@ -567,15 +546,13 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
     }
 
     try {
-      await act(async () =>
-        root.render(
+      await rerender(
           <MapErrorBoundary
             onReturnToList={() => { returnedToList += 1; }}
             onReload={() => { reloaded += 1; }}
           >
             <BrokenMap />
           </MapErrorBoundary>
-        )
       );
 
       const alert = container.querySelector('[role="alert"]');
@@ -598,22 +575,19 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       assert.equal(returnedToList, 1);
     } finally {
       console.error = origError;
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('clears areaBounds when recentering to userLocation so venues there render and the in-area pill clears', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+  it('clears areaBounds when recentering to userLocation so venues there render and the in-area pill clears', async (t) => {
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     const reportedCounts: Array<number | null> = [];
     const midtownVenue = makeMapVenueItem('midtown-1', 'Midtown Spot', 40.758, -73.9855, 24);
     const brooklynVenue = makeMapVenueItem('bk-1', 'Brooklyn Spot', 40.6782, -73.9442, 21);
 
     try {
-      await act(async () =>
-        root.render(
+      await rerender(
           <VenueMapView
             venues={[midtownVenue, brooklynVenue]}
             totalCatalogCount={100}
@@ -628,7 +602,6 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
             onShowDetails={() => {}}
             onSwitchToList={() => {}}
           />
-        )
       );
 
       // Zoom in and pan north to Midtown so Midtown Spot is in view and Brooklyn Spot is outside
@@ -677,8 +650,7 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       const brooklynPin = container.querySelector('button[aria-label="Brooklyn Spot, 21% back"]');
       assert.ok(brooklynPin, 'Brooklyn venue pin is visible after recentering to Brooklyn');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 });
@@ -718,7 +690,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
     },
   ];
 
-  it('renders desktop-only Cards/Table toggle in FilterBar and invokes onViewModeChange', async () => {
+  it('renders desktop-only Cards/Table toggle in FilterBar and invokes onViewModeChange', async (t) => {
     const changes: ViewMode[] = [];
     function Wrapper() {
       const [mode, setMode] = useState<ViewMode>('cards');
@@ -746,11 +718,10 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     try {
-      await act(async () => root.render(<Wrapper />));
+      await rerender(<Wrapper />);
       const group = container.querySelector('[role="group"][aria-label="Feed view"]');
       assert.ok(group, 'Feed view toggle group renders');
       assert.ok(group.className.includes('hidden') && group.className.includes('lg:inline-flex'));
@@ -766,12 +737,11 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       assert.deepEqual(changes, ['table']);
       assert.equal(buttons[1].getAttribute('aria-pressed'), 'true');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('renders VenueCompareTable as a semantic table with stack pills, primary link, All programs, and Hide actions', async () => {
+  it('renders VenueCompareTable as a semantic table with stack pills, primary link, All programs, and Hide actions', async (t) => {
     const shown: string[] = [];
     const hidden: string[] = [];
     const items = sampleVenues.map((venue) => ({
@@ -780,19 +750,14 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       isOpen: true,
     }));
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(
+    const { container, rerender, unmount } = await mountElement(
           <VenueCompareTable
             items={items}
             onShowDetails={(v) => shown.push(v.id)}
             onHideVenue={(id) => hidden.push(id)}
           />
-        )
-      );
+    );
+    try {
 
       const table = container.querySelector('table');
       assert.ok(table, 'renders semantic HTML table');
@@ -818,12 +783,11 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       assert.deepEqual(shown, ['v-table-1']);
       assert.deepEqual(hidden, ['v-table-2']);
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('fails closed in VenueCompareTable for Bilt venues when verified is undefined or false, and confirms only when verified is true', async () => {
+  it('fails closed in VenueCompareTable for Bilt venues when verified is undefined or false, and confirms only when verified is true', async (t) => {
     const baseBiltVenue: Venue = {
       id: 'v-bilt-table',
       name: 'Bilt Table Spot',
@@ -843,15 +807,14 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       { verified: true, expectedMechanic: /Swipe Any Linked Card/, expectedPill: /^Bilt 3x/ },
     ];
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     try {
       for (const tc of biltCases) {
         const venue: Venue = { ...baseBiltVenue, bilt: { ...baseBiltVenue.bilt!, verified: tc.verified } };
         const items = [{ venue, stack: calculateBestStack(venue, cards, false, { includeUnverifiedBilt: true }), isOpen: true }];
-        await act(async () =>
-          root.render(<VenueCompareTable items={items} onShowDetails={() => {}} onHideVenue={() => {}} />)
+        await rerender(
+          <VenueCompareTable items={items} onShowDetails={() => {}} onHideVenue={() => {}} />
         );
         const row = container.querySelector('tbody tr')!;
         assert.match(row.textContent || '', tc.expectedMechanic);
@@ -859,12 +822,11 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         assert.match(pills.textContent || '', tc.expectedPill);
       }
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 
-  it('handles /, j, k, and Enter in useFeedKeyboardNav and ignores form fields, open modals, and native links/buttons', async () => {
+  it('handles /, j, k, and Enter in useFeedKeyboardNav and ignores form fields, open modals, and native links/buttons', async (t) => {
     const opened: string[] = [];
     let setModalOpenExternal: (open: boolean) => void = () => {};
 
@@ -899,11 +861,10 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       );
     }
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    const { container, rerender, unmount } = await mountElement(<></>);
+    t.after(unmount);
     try {
-      await act(async () => root.render(<Harness />));
+      await rerender(<Harness />);
       const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
       const items = Array.from(container.querySelectorAll<HTMLElement>('[data-venue-item]'));
 
@@ -969,8 +930,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       assert.equal(document.activeElement, items[0], '/ ignored when modal is open');
       assert.deepEqual(opened, ['v-table-1'], 'Enter ignored when modal is open');
     } finally {
-      await act(async () => root.unmount());
-      container.remove();
+      await unmount();
     }
   });
 });

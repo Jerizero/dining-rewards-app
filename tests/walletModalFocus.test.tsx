@@ -2,16 +2,12 @@ import './domSetup';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { WalletModal } from '../src/components/WalletModal';
 import { useDialogA11y } from '../src/hooks/useDialogA11y';
 import { CardProfile, PointValuations } from '../src/types';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
-
-function setInputValue(el: HTMLInputElement, value: string) {
-  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
-  el.dispatchEvent(new window.Event('input', { bubbles: true }));
-}
+import { mountElement, typeIntoInput } from './testDom';
+import { createCards } from './testFixtures';
 
 function dispatchKey(el: EventTarget, key: string) {
   el.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -23,21 +19,10 @@ function findBtn(container: HTMLElement, text: string) {
   )!;
 }
 
-function mount(element: React.ReactElement) {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  return {
-    container,
-    render: async (el: React.ReactElement = element) => { await act(async () => root.render(el)); },
-    unmount: async () => { await act(async () => root.unmount()); container.remove(); },
-  };
-}
-
-const BASE_CARDS: CardProfile[] = [
-  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
-  { id: 'chase-sapphire', name: 'Chase Sapphire', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
-];
+const BASE_CARDS: CardProfile[] = createCards([
+  { id: 'amex-gold', name: 'Amex Gold' },
+  { id: 'chase-sapphire', name: 'Chase Sapphire', diningMultiplier: 3, rentDayMultiplier: undefined, pointType: 'Chase UR', enabled: true },
+]);
 
 function WalletModalHarness({
   initialCards = BASE_CARDS,
@@ -79,18 +64,17 @@ describe('WalletModal focus restoration and Escape containment', () => {
   it('contains Escape in inline multiplier input, discards draft without blur commit, and restores focus to edit button', async () => {
     let closeCalls = 0;
     const updates: Array<{ id: string; mult: number }> = [];
-    const view = mount(
+    const view = await mountElement(
       <WalletModalHarness
         onCloseSpy={() => { closeCalls += 1; }}
         onUpdateMultiplierSpy={(id, mult) => updates.push({ id, mult })}
       />
     );
-    await view.render();
     try {
       await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
       const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
       input.focus();
-      await act(async () => setInputValue(input, '6'));
+      await act(async () => typeIntoInput(input, '6'));
       await act(async () => dispatchKey(input, 'Escape'));
 
       assert.equal(closeCalls, 0);
@@ -105,18 +89,17 @@ describe('WalletModal focus restoration and Escape containment', () => {
   it('commits inline multiplier on Enter and restores focus to the card edit button', async () => {
     let closeCalls = 0;
     const updates: Array<{ id: string; mult: number }> = [];
-    const view = mount(
+    const view = await mountElement(
       <WalletModalHarness
         onCloseSpy={() => { closeCalls += 1; }}
         onUpdateMultiplierSpy={(id, mult) => updates.push({ id, mult })}
       />
     );
-    await view.render();
     try {
       await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
       const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
       input.focus();
-      await act(async () => setInputValue(input, '5'));
+      await act(async () => typeIntoInput(input, '5'));
       await act(async () => dispatchKey(input, 'Enter'));
 
       assert.equal(closeCalls, 0);
@@ -129,13 +112,12 @@ describe('WalletModal focus restoration and Escape containment', () => {
 
   it('commits inline multiplier onBlur without stealing focus from the newly focused control', async () => {
     const updates: Array<{ id: string; mult: number }> = [];
-    const view = mount(<WalletModalHarness onUpdateMultiplierSpy={(id, mult) => updates.push({ id, mult })} />);
-    await view.render();
+    const view = await mountElement(<WalletModalHarness onUpdateMultiplierSpy={(id, mult) => updates.push({ id, mult })} />);
     try {
       await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
       const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
       input.focus();
-      await act(async () => setInputValue(input, '4.5'));
+      await act(async () => typeIntoInput(input, '4.5'));
       const doneBtn = findBtn(view.container, 'Done');
       await act(async () => doneBtn.focus());
 
@@ -148,14 +130,13 @@ describe('WalletModal focus restoration and Escape containment', () => {
 
   it('contains first Escape in Point Values input when draft exists and closes dialog on second Escape', async () => {
     let closeCalls = 0;
-    const view = mount(<WalletModalHarness onCloseSpy={() => { closeCalls += 1; }} />);
-    await view.render();
+    const view = await mountElement(<WalletModalHarness onCloseSpy={() => { closeCalls += 1; }} />);
     try {
       await act(async () => view.container.querySelector<HTMLButtonElement>('#wallet-tab-valuations')!.click());
       const amexInput = view.container.querySelector<HTMLInputElement>('#cpp-amex-mr')!;
       const initialVal = amexInput.value;
       amexInput.focus();
-      await act(async () => setInputValue(amexInput, '2.75'));
+      await act(async () => typeIntoInput(amexInput, '2.75'));
       assert.equal(amexInput.value, '2.75');
 
       await act(async () => dispatchKey(amexInput, 'Escape'));
@@ -171,8 +152,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
   });
 
   it('moves focus to #custom-card-name on + Add Custom Card and back on Cancel', async () => {
-    const view = mount(<WalletModalHarness />);
-    await view.render();
+    const view = await mountElement(<WalletModalHarness />);
     try {
       const addBtn = findBtn(view.container, '+ Add Custom Card');
       addBtn.focus();
@@ -190,11 +170,10 @@ describe('WalletModal focus restoration and Escape containment', () => {
 
   it('moves focus to the new card edit button after submitting custom card, with fallback to + Add Custom Card', async () => {
     for (const ignoreAdd of [false, true]) {
-      const view = mount(<WalletModalHarness ignoreAdd={ignoreAdd} />);
-      await view.render();
+      const view = await mountElement(<WalletModalHarness ignoreAdd={ignoreAdd} />);
       try {
         await act(async () => findBtn(view.container, '+ Add Custom Card').click());
-        await act(async () => setInputValue(view.container.querySelector<HTMLInputElement>('#custom-card-name')!, 'Citi Custom Cash'));
+        await act(async () => typeIntoInput(view.container.querySelector<HTMLInputElement>('#custom-card-name')!, 'Citi Custom Cash'));
         await act(async () => {
           view.container.querySelector<HTMLFormElement>('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
         });
@@ -214,8 +193,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
       { id: 'custom-2', name: 'Card Two', diningMultiplier: 4, pointType: 'Cash Back', enabled: true, isCustom: true },
       { id: 'custom-3', name: 'Card Three', diningMultiplier: 5, pointType: 'Cash Back', enabled: true, isCustom: true },
     ];
-    const view = mount(<WalletModalHarness initialCards={customCards} />);
-    await view.render();
+    const view = await mountElement(<WalletModalHarness initialCards={customCards} />);
     try {
       await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="Delete Card One"]')!.click());
       const toggleTwo = view.container.querySelector<HTMLButtonElement>('button[aria-label="Disable Card Two"]')!;
@@ -243,8 +221,7 @@ describe('WalletModal focus restoration and Escape containment', () => {
         </div>
       );
     }
-    const view = mount(<TestDialog />);
-    await view.render();
+    const view = await mountElement(<TestDialog />);
     try {
       const input = view.container.querySelector<HTMLInputElement>('#handled-escape-input')!;
       input.focus();

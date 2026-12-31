@@ -2,40 +2,18 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { WalletModal } from '../src/components/WalletModal';
 import { USER_CARDS } from '../src/data/venues';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
 import { CardProfile, PointValuations } from '../src/types';
-
-function setInputValue(el: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-  setter.call(el, value);
-  el.dispatchEvent(new window.Event('input', { bubbles: true }));
-}
-
-function mount(element: React.ReactElement) {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  return {
-    container,
-    render: async (el: React.ReactElement = element) => {
-      await act(async () => root.render(el));
-    },
-    unmount: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-    },
-  };
-}
+import { mountElement, typeIntoInput } from './testDom';
 
 describe('WalletModal form validation, input hints, and clamping live announcements', () => {
   it('shows accessible error on empty and whitespace-only custom card submit, clears on typing, and submits valid card', async () => {
     const addedCards: CardProfile[] = [];
     const noop = () => {};
 
-    const view = mount(
+    const view = await mountElement(
       <WalletModal
         isOpen
         onClose={noop}
@@ -48,7 +26,6 @@ describe('WalletModal form validation, input hints, and clamping live announceme
         onUpdateValuations={noop}
       />
     );
-    await view.render();
 
     try {
       const addTrigger = Array.from(view.container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
@@ -87,7 +64,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       assert.equal(addedCards.length, 0, 'does not add a card on empty submit');
 
       // 2. Typing whitespace-only keeps error, and submitting whitespace-only still blocks and focuses input
-      await act(async () => setInputValue(nameInput, '   '));
+      await act(async () => typeIntoInput(nameInput, '   '));
       assert.ok(view.container.querySelector('#custom-card-name-error'), 'whitespace-only input does not clear error');
       submitBtn.focus();
       await act(async () => submitBtn.click());
@@ -95,7 +72,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       assert.equal(addedCards.length, 0, 'does not add a card on whitespace-only submit');
 
       // 3. Typing a non-empty name clears error and aria-invalid
-      await act(async () => setInputValue(nameInput, '  Citi Custom Cash  '));
+      await act(async () => typeIntoInput(nameInput, '  Citi Custom Cash  '));
       assert.equal(view.container.querySelector('#custom-card-name-error'), null, 'non-empty typing clears error');
       assert.equal(nameInput.getAttribute('aria-invalid'), null, 'non-empty typing removes aria-invalid');
       assert.equal(nameInput.getAttribute('aria-describedby'), null, 'non-empty typing removes aria-describedby');
@@ -136,8 +113,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       );
     }
 
-    const view = mount(<Harness />);
-    await view.render();
+    const view = await mountElement(<Harness />);
 
     try {
       // Trigger nameError, then click Cancel -> reopen form -> error must be cleared
@@ -173,7 +149,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       // Trigger cpp clamp announcement, close and reopen modal -> status announcement and notice must be cleared
       await act(async () => view.container.querySelector<HTMLButtonElement>('#wallet-tab-valuations')!.click());
       const amexInput = view.container.querySelector<HTMLInputElement>('#cpp-amex-mr')!;
-      await act(async () => setInputValue(amexInput, '10'));
+      await act(async () => typeIntoInput(amexInput, '10'));
       await act(async () => {
         amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
@@ -221,8 +197,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       );
     }
 
-    const view = mount(<Harness />);
-    await view.render();
+    const view = await mountElement(<Harness />);
 
     try {
       // Persistent polite live region is mounted before any edits occur
@@ -260,7 +235,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       const amexInput = panel.querySelector<HTMLInputElement>('#cpp-amex-mr')!;
 
       // 1. Below-min clamp: 0.1 -> 0.5
-      await act(async () => setInputValue(amexInput, '0.1'));
+      await act(async () => typeIntoInput(amexInput, '0.1'));
       await act(async () => {
         amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
@@ -269,7 +244,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       assert.equal(liveRegion.classList.contains('sr-only'), false, 'renders visible clamping notice');
 
       // 2. Above-max clamp: 10 -> 5.0
-      await act(async () => setInputValue(amexInput, '10'));
+      await act(async () => typeIntoInput(amexInput, '10'));
       await act(async () => {
         amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
       });
@@ -279,7 +254,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       assert.match(firstMaxSpan.textContent || '', /Amex MR.*5\.0¢\/pt/, 'announces upper bound clamp');
 
       // 3. Repeated identical out-of-range input (10 again) replaces keyed span for re-announcement
-      await act(async () => setInputValue(amexInput, '10'));
+      await act(async () => typeIntoInput(amexInput, '10'));
       await act(async () => {
         amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
@@ -293,7 +268,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       );
 
       // 4. Non-numeric input ('abc') reverts and announces
-      await act(async () => setInputValue(amexInput, 'abc'));
+      await act(async () => typeIntoInput(amexInput, 'abc'));
       await act(async () => {
         amexInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
       });
@@ -302,7 +277,7 @@ describe('WalletModal form validation, input hints, and clamping live announceme
       assert.match(liveRegion.textContent || '', /reverted to 5\.0¢\/pt/i);
 
       // 5. Valid in-range edit clears previous clamping notice
-      await act(async () => setInputValue(amexInput, '1.8'));
+      await act(async () => typeIntoInput(amexInput, '1.8'));
       await act(async () => {
         amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
