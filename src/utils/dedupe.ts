@@ -9,13 +9,56 @@
 
 import { Venue } from '../types';
 import { calculateDistance } from './calculator';
-import { foldDiacritics, normalizeVenueName } from './sharedHelpers.cjs';
+import { foldDiacritics } from './sharedHelpers.cjs';
 
 const DUPLICATE_RADIUS_MILES = 300 / 1609.34;
 const ADDRESS_DUPLICATE_RADIUS_MILES = 0.15;
 const CENTROID_RADIUS_MILES = 2;
 
-export { normalizeVenueName };
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const HAS_STREET_ADDR_RE = /^\d+\s/;
+const LEADING_STREET_NUM_RE = /^\d+(?:-\d+)?[a-z]?\s/;
+const HYPHEN_HOUSE_NUM_RE = /^(\d+)\s*-\s*(\d+)\b/;
+const NON_ALNUM_SPACE_RE = /[^a-z0-9 ]/g;
+const ORDINAL_RE = /\b(\d+)(?:st|nd|rd|th)\b/g;
+const MULTI_SPACE_RE = /\s+/g;
+const TRAILING_NYC_RE = / nyc$/;
+
+const STREET_ABBREV_MAP: Record<string, string> = {
+  west: 'w',
+  east: 'e',
+  north: 'n',
+  south: 's',
+  street: 'st',
+  avenue: 'ave',
+  boulevard: 'blvd',
+  road: 'rd',
+  place: 'pl',
+  plaza: 'plz',
+  lane: 'ln',
+};
+const STREET_ABBREV_RE = /\b(?:west|east|north|south|street|avenue|boulevard|road|place|plaza|lane)\b/g;
+
+const BRAND_SPLIT_RE = /\s+[-–—@]\s+|\s*[-–—]\s+/;
+const APOSTROPHE_RE = /['’`]/g;
+const AMP_PLUS_RE = /[&+]/g;
+const LEADING_THE_RE = /^the\s+/;
+const TRAILING_THE_RE = /\s+the$/;
+const HAS_ALPHA_RE = /[a-z]/;
+
+function foldDiacriticsFast(value: string): string {
+  if (!value) return '';
+  return NON_ASCII_RE.test(value) ? foldDiacritics(value) : value;
+}
+
+export function normalizeVenueName(name: string): string {
+  return foldDiacriticsFast(name)
+    .toLowerCase()
+    .replace(NON_ALNUM_SPACE_RE, ' ')
+    .replace(MULTI_SPACE_RE, ' ')
+    .trim()
+    .replace(TRAILING_NYC_RE, '');
+}
 
 const TRAILING_BRAND_DESCRIPTORS = new Set([
   'nyc',
@@ -91,62 +134,64 @@ const GENERIC_BRAND_TOKENS = new Set([
 ]);
 
 function hasStreetAddress(v: Venue): boolean {
-  return /^\d+\s/.test(v.address.trim());
+  return HAS_STREET_ADDR_RE.test(v.address.trim());
 }
 
 export function normalizeStreetAddress(address: string): string {
-  const street = foldDiacritics(address.split(',')[0] || '').trim().toLowerCase();
-  if (!/^\d+(?:-\d+)?[a-z]?\s/i.test(street)) return '';
-  return street
-    .replace(/^(\d+)\s*-\s*(\d+)\b/, '$1$2')
-    .replace(/[^a-z0-9 ]/g, ' ')
-    .replace(/\b(\d+)(?:st|nd|rd|th)\b/g, '$1')
-    .replace(/\bwest\b/g, 'w')
-    .replace(/\beast\b/g, 'e')
-    .replace(/\bnorth\b/g, 'n')
-    .replace(/\bsouth\b/g, 's')
-    .replace(/\bstreet\b/g, 'st')
-    .replace(/\bavenue\b/g, 'ave')
-    .replace(/\bboulevard\b/g, 'blvd')
-    .replace(/\broad\b/g, 'rd')
-    .replace(/\bplace\b/g, 'pl')
-    .replace(/\bplaza\b/g, 'plz')
-    .replace(/\blane\b/g, 'ln')
-    .replace(/\s+/g, ' ')
+  if (!address) return '';
+  const commaIdx = address.indexOf(',');
+  const rawStreet = commaIdx === -1 ? address : address.slice(0, commaIdx);
+  const street = foldDiacriticsFast(rawStreet).trim().toLowerCase();
+  if (!LEADING_STREET_NUM_RE.test(street)) return '';
+  const normalized = street.indexOf('-') !== -1
+    ? street.replace(HYPHEN_HOUSE_NUM_RE, '$1$2')
+    : street;
+  return normalized
+    .replace(NON_ALNUM_SPACE_RE, ' ')
+    .replace(ORDINAL_RE, '$1')
+    .replace(STREET_ABBREV_RE, (word) => STREET_ABBREV_MAP[word])
+    .replace(MULTI_SPACE_RE, ' ')
     .trim();
 }
 
 function extractCanonicalBrandTokens(name: string): string[] {
-  const primary = name.split(/\s+[-–—@]\s+|\s*[-–—]\s+/)[0];
-  const cleaned = foldDiacritics(primary)
+  const primary = name.split(BRAND_SPLIT_RE)[0];
+  const cleaned = foldDiacriticsFast(primary)
     .toLowerCase()
-    .replace(/['’`]/g, '')
-    .replace(/[&+]/g, ' and ')
-    .replace(/[^a-z0-9 ]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(APOSTROPHE_RE, '')
+    .replace(AMP_PLUS_RE, ' and ')
+    .replace(NON_ALNUM_SPACE_RE, ' ')
+    .replace(MULTI_SPACE_RE, ' ')
     .trim()
-    .replace(/^the\s+/, '')
-    .replace(/\s+the$/, '');
+    .replace(LEADING_THE_RE, '')
+    .replace(TRAILING_THE_RE, '');
 
   const tokens = cleaned ? cleaned.split(' ') : [];
   while (tokens.length > 1 && TRAILING_BRAND_DESCRIPTORS.has(tokens[tokens.length - 1])) {
     const remaining = tokens.slice(0, -1);
-    if (!remaining.some((t) => /[a-z]/.test(t))) break;
+    if (!remaining.some((t) => HAS_ALPHA_RE.test(t))) break;
     tokens.pop();
   }
   return tokens;
 }
 
-function brandsMatch(nameA: string, nameB: string): boolean {
-  const tokensA = extractCanonicalBrandTokens(nameA);
-  const tokensB = extractCanonicalBrandTokens(nameB);
+function brandTokensMatch(tokensA: string[], tokensB: string[]): boolean {
   if (tokensA.length === 0 || tokensB.length === 0) return false;
-  if (tokensA.join(' ') === tokensB.join(' ')) return true;
+  if (tokensA.length === tokensB.length) {
+    let exact = true;
+    for (let i = 0; i < tokensA.length; i++) {
+      if (tokensA[i] !== tokensB[i]) {
+        exact = false;
+        break;
+      }
+    }
+    if (exact) return true;
+  }
 
   const [shorter, longer] = tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
   const longerSet = new Set(longer);
   if (!shorter.every((t) => longerSet.has(t))) return false;
-  return shorter.some((t) => /[a-z]/.test(t) && !GENERIC_BRAND_TOKENS.has(t));
+  return shorter.some((t) => HAS_ALPHA_RE.test(t) && !GENERIC_BRAND_TOKENS.has(t));
 }
 
 function addToIndex(index: Map<string, number[]>, key: string, idx: number): void {
@@ -219,6 +264,8 @@ export interface DedupeDrop {
 
 export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: DedupeDrop[] } {
   const kept: Venue[] = [];
+  const keptHasStreet: boolean[] = [];
+  const keptBrandTokens: (string[] | undefined)[] = [];
   const dropped: DedupeDrop[] = [];
   const byNormalizedName = new Map<string, number[]>();
   const byStreetAddress = new Map<string, number[]>();
@@ -228,6 +275,7 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
     const streetKey = normalizeStreetAddress(v.address);
     const bucket = byNormalizedName.get(norm);
     const vHasStreet = hasStreetAddress(v);
+    let vBrandTokens: string[] | undefined;
 
     let twinIndex = -1;
     if (bucket) {
@@ -236,7 +284,7 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
         const miles = calculateDistance(k.lat, k.lng, v.lat, v.lng);
         if (
           miles <= DUPLICATE_RADIUS_MILES ||
-          ((!hasStreetAddress(k) || !vHasStreet) && miles <= CENTROID_RADIUS_MILES)
+          ((!keptHasStreet[idx] || !vHasStreet) && miles <= CENTROID_RADIUS_MILES)
         ) {
           twinIndex = idx;
           break;
@@ -250,9 +298,19 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
         for (const idx of addressBucket) {
           const k = kept[idx];
           const miles = calculateDistance(k.lat, k.lng, v.lat, v.lng);
-          if (miles <= ADDRESS_DUPLICATE_RADIUS_MILES && brandsMatch(k.name, v.name)) {
-            twinIndex = idx;
-            break;
+          if (miles <= ADDRESS_DUPLICATE_RADIUS_MILES) {
+            if (vBrandTokens === undefined) {
+              vBrandTokens = extractCanonicalBrandTokens(v.name);
+            }
+            let kBrandTokens = keptBrandTokens[idx];
+            if (kBrandTokens === undefined) {
+              kBrandTokens = extractCanonicalBrandTokens(k.name);
+              keptBrandTokens[idx] = kBrandTokens;
+            }
+            if (brandTokensMatch(kBrandTokens, vBrandTokens)) {
+              twinIndex = idx;
+              break;
+            }
           }
         }
       }
@@ -261,6 +319,8 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
     if (twinIndex === -1) {
       const nextIndex = kept.length;
       kept.push(v);
+      keptHasStreet.push(vHasStreet);
+      keptBrandTokens.push(vBrandTokens);
       addToIndex(byNormalizedName, norm, nextIndex);
       addToIndex(byStreetAddress, streetKey, nextIndex);
       continue;
@@ -269,6 +329,10 @@ export function dedupeVenues(venues: Venue[]): { venues: Venue[]; dropped: Dedup
     const winner = richerVenue(kept[twinIndex], v);
     const loser = winner === kept[twinIndex] ? v : kept[twinIndex];
     kept[twinIndex] = mergeVenues(winner, loser);
+    if (winner === v) {
+      keptHasStreet[twinIndex] = vHasStreet;
+      keptBrandTokens[twinIndex] = vBrandTokens;
+    }
     addToIndex(byNormalizedName, norm, twinIndex);
     addToIndex(byStreetAddress, streetKey, twinIndex);
     dropped.push({ keptId: winner.id, droppedId: loser.id, name: winner.name });
