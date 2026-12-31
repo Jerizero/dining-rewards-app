@@ -65,6 +65,16 @@ export type SortMode = 'top-reward' | 'closest';
 
 export type ViewMode = 'cards' | 'table';
 
+export type DisplayMode = 'list' | 'map';
+
+export interface FilteredVenueItem {
+  venue: Venue;
+  distance: number | undefined;
+  stack: Recommendation;
+  higherOverallStack?: Recommendation;
+  isOpen: boolean;
+}
+
 export interface StackComponent {
   kind: 'platform' | 'card' | 'bonus';
   label: string;
