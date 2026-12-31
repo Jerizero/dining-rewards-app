@@ -1,6 +1,7 @@
 import './domSetup';
 import './venueUi.test';
 import './filterFocusSuite.test';
+import './filterScrollReset.test';
 import './semanticStructureSuite.test';
 import './stickyChromeOffset.test';
 import './stickyLocationNoticeAndBackToTop.test';
@@ -32,7 +33,7 @@ import { FilterBar } from '../src/components/FilterBar';
 import { VenueCard } from '../src/components/VenueCard';
 import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
-import { HIDDEN_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
+import { HIDDEN_KEY, VALUATIONS_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
 
 function typeInto(el: HTMLTextAreaElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -1463,6 +1464,52 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     container.remove();
   });
 
+  it('commits, reverts on Escape without closing, and resets inKind Credit Discount (%) in WalletModal', async () => {
+    const discountUpdates: number[] = [];
+    let closeCalls = 0;
+    const noop = () => {};
+    function Harness() {
+      const [valuations, setValuations] = useState({ ...DEFAULT_POINT_VALUATIONS });
+      const [discount, setDiscount] = useState(0);
+      return (
+        <WalletModal isOpen onClose={() => { closeCalls += 1; }} cards={USER_CARDS} valuations={valuations}
+          inKindCreditDiscountPct={discount} onToggleCard={noop} onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={setValuations}
+          onUpdateInKindCreditDiscount={(next) => { discountUpdates.push(next); setDiscount(next); }} />
+      );
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Harness />));
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+      const input = document.getElementById('inkind-credit-discount') as HTMLInputElement;
+      assert.equal(input.value, '0');
+      const setVal = (val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+      await act(async () => setVal('10'));
+      await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+      assert.deepEqual(discountUpdates, [10]);
+      assert.equal(input.value, '10');
+      input.focus();
+      await act(async () => setVal('25'));
+      await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      assert.equal(input.value, '10');
+      assert.equal(closeCalls, 0);
+      assert.equal(document.activeElement, input);
+      const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset defaults')) as HTMLButtonElement;
+      await act(async () => resetBtn.click());
+      assert.equal(discountUpdates[discountUpdates.length - 1], 0);
+      assert.equal(input.value, '0');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
     const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
     const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
@@ -1572,17 +1619,203 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
 
       const valuationPanel = container.querySelector('#wallet-panel-valuations');
       assert.ok(valuationPanel, 'Point Values panel renders');
+      const valuationRows = Array.from(valuationPanel.querySelectorAll('[data-point-type]')).map((el) =>
+        el.getAttribute('data-point-type')
+      );
+      assert.deepEqual(valuationRows, expectedPointTypes);
       const valuationLabels = Array.from(valuationPanel.querySelectorAll('label')).map((el) =>
         el.textContent?.trim()
       );
-      assert.deepEqual(valuationLabels, expectedPointTypes);
+      assert.deepEqual(valuationLabels, ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles']);
     } finally {
       await act(async () => root.unmount());
       container.remove();
     }
   });
 
-  it('applies control-field and emerald focus-visible rings to all 8 WalletModal form controls while preserving Enter and Escape behavior', async () => {
+  it('renders Cash Back as read-only 1.0 cpp in Point Values while keeping transferable inputs and custom Cash Back card creation', async () => {
+    const addedCards: Array<{ name: string; pointType: string; diningMultiplier: number }> = [];
+    const valuationUpdates: Array<Record<string, number>> = [];
+    let closeCount = 0;
+    const noop = () => {};
+
+    function Harness() {
+      const [valuations, setValuations] = useState({
+        ...DEFAULT_POINT_VALUATIONS,
+        'Cash Back': 3.0,
+      });
+      return (
+        <WalletModal
+          isOpen
+          onClose={() => {
+            closeCount += 1;
+          }}
+          cards={USER_CARDS}
+          valuations={valuations}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={(card) => {
+            addedCards.push({
+              name: card.name,
+              pointType: card.pointType,
+              diningMultiplier: card.diningMultiplier,
+            });
+          }}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={(next) => {
+            valuationUpdates.push({ ...next });
+            setValuations(next);
+          }}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<Harness />));
+
+      // Verify Cash Back remains selectable and submittable in Add Custom Card form
+      const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Add Custom Card')
+      )!;
+      await act(async () => addButton.click());
+      const nameInput = container.querySelector<HTMLInputElement>('#custom-card-name')!;
+      const typeSelect = container.querySelector<HTMLSelectElement>('#custom-card-type')!;
+      assert.equal(typeSelect.value, 'Cash Back');
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(
+          nameInput,
+          'Custom 4% Cash'
+        );
+        nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      const form = container.querySelector('form')!;
+      await act(async () => {
+        form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.equal(addedCards.length, 1);
+      assert.deepEqual(addedCards[0], {
+        name: 'Custom 4% Cash',
+        pointType: 'Cash Back',
+        diningMultiplier: 3,
+      });
+
+      // Switch to Point Values tab
+      const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement;
+      await act(async () => valuationsTab.click());
+
+      const panel = container.querySelector('#wallet-panel-valuations')!;
+      assert.equal(panel.querySelector('#cpp-cash-back'), null, 'renders no input for Cash Back');
+      const cppInputs = Array.from(panel.querySelectorAll('[data-point-type] input'));
+      assert.deepEqual(
+        cppInputs.map((i) => i.id),
+        ['cpp-amex-mr', 'cpp-bilt-points', 'cpp-chase-ur', 'cpp-capone-miles']
+      );
+
+      const cashBackRow = panel.querySelector('[data-point-type="Cash Back"]')!;
+      assert.ok(cashBackRow, 'renders Cash Back row');
+      assert.equal(cashBackRow.querySelector('label'), null, 'uses plain text instead of orphaned label');
+      assert.equal(cashBackRow.querySelector('input'), null, 'renders no input inside Cash Back row');
+      assert.match(cashBackRow.textContent ?? '', /Fixed at face value/);
+      assert.match(cashBackRow.textContent ?? '', /1\.0/);
+      assert.doesNotMatch(cashBackRow.textContent ?? '', /3\.0/);
+
+      // Escape reverts active draft without closing the dialog or committing; a second Escape with no draft closes the dialog
+      const chaseInput = panel.querySelector<HTMLInputElement>('#cpp-chase-ur')!;
+      const setInputVal = (input: HTMLInputElement, val: string) => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      };
+      await act(async () => setInputVal(chaseInput, '4.5'));
+      assert.equal(chaseInput.value, '4.5');
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      assert.equal(chaseInput.value, '2');
+      assert.equal(valuationUpdates.length, 0);
+      assert.equal(closeCount, 0, 'Escape while editing a cpp draft does not close WalletModal');
+
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      assert.equal(closeCount, 1, 'Escape with no active cpp draft closes WalletModal');
+
+      await act(async () => setInputVal(chaseInput, '2.5'));
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(valuationUpdates.length, 1);
+      assert.equal(valuationUpdates[0]['Chase UR'], 2.5);
+      assert.equal(valuationUpdates[0]['Cash Back'], 1.0);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('sanitizes non-1.0 Cash Back valuation on cross-tab VALUATIONS_KEY storage event', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Simulate another tab writing a legacy/tampered non-1.0 Cash Back valuation alongside a custom Amex MR value
+      localStorage.setItem(
+        VALUATIONS_KEY,
+        JSON.stringify({
+          ...DEFAULT_POINT_VALUATIONS,
+          'Amex MR': 2.5,
+          'Cash Back': 3.0,
+        })
+      );
+      await act(async () => {
+        window.dispatchEvent(new window.StorageEvent('storage', { key: VALUATIONS_KEY }));
+      });
+
+      const walletBtn = container.querySelector<HTMLButtonElement>('header button[aria-label*="Wallet"], header button[aria-label*="cards"]')
+        ?? Array.from(container.querySelectorAll<HTMLButtonElement>('header button')).find((b) =>
+          /wallet|cards/i.test(b.textContent ?? '')
+        );
+      assert.ok(walletBtn, 'header wallet button renders');
+      await act(async () => walletBtn.click());
+
+      const valuationsTab = document.getElementById('wallet-tab-valuations') as HTMLButtonElement;
+      assert.ok(valuationsTab, 'Point Values tab renders');
+      await act(async () => valuationsTab.click());
+
+      const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+      assert.equal(amexInput.value, '2.5', 'preserves custom transferable valuation from cross-tab sync');
+      assert.equal(document.getElementById('cpp-cash-back'), null, 'Cash Back remains read-only');
+      const cashBackRow = document.querySelector('[data-point-type="Cash Back"]')!;
+      assert.match(cashBackRow.textContent ?? '', /1\.0/);
+
+      // Committing a transferable point edit after cross-tab sync persists sanitized Cash Back: 1.0 to localStorage
+      const chaseInput = document.getElementById('cpp-chase-ur') as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(chaseInput, '2.2');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      const persisted = JSON.parse(localStorage.getItem(VALUATIONS_KEY) || '{}') as Record<string, number>;
+      assert.equal(persisted['Amex MR'], 2.5);
+      assert.equal(persisted['Chase UR'], 2.2);
+      assert.equal(persisted['Cash Back'], 1.0, 'rewrites persisted Cash Back to 1.0 after cross-tab sync');
+    } finally {
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('applies control-field and emerald focus-visible rings to all editable WalletModal form controls while preserving Enter and Escape behavior', async () => {
     const updates: Array<Record<string, number>> = [];
     const addedCards: Array<{ name: string; diningMultiplier: number; pointType: string }> = [];
     let closeCalls = 0;
@@ -1670,7 +1903,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(addedCards.length, 1, 'Add Custom Card submits normally');
       assert.equal(addedCards[0].name, 'Citi Custom Cash');
 
-      // Switch to Point Values tab and verify all 5 cpp-* inputs
+      // Switch to Point Values tab and verify all 4 editable transferable cpp-* inputs (Cash Back is read-only)
       const valuationsTab = container.querySelector('#wallet-tab-valuations') as HTMLButtonElement;
       await act(async () => valuationsTab.click());
 
@@ -1679,14 +1912,14 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
         'cpp-bilt-points',
         'cpp-chase-ur',
         'cpp-capone-miles',
-        'cpp-cash-back',
       ];
       for (const id of expectedCppIds) {
         const input = container.querySelector(`#${id}`) as HTMLInputElement | null;
         assertControlFieldClasses(input, `#${id}`);
       }
+      assert.equal(container.querySelector('#cpp-cash-back'), null, 'Cash Back renders read-only without input');
 
-      // Verify Enter commits and Escape clears draft + closes modal
+      // Verify Enter commits, first Escape reverts active draft without closing, and second Escape closes modal
       const chaseInput = container.querySelector('#cpp-chase-ur') as HTMLInputElement;
       await act(async () => {
         inputSetter.call(chaseInput, '1.8');
@@ -1705,7 +1938,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       });
       assert.equal(chaseInput.value, '4.2');
       await act(async () => {
-        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       });
       assert.equal(updates.length, 1, 'Escape does not commit draft');
       assert.equal(chaseInput.value, '1.8', 'Escape reverts uncommitted cpp draft');
@@ -1713,7 +1946,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       await act(async () => {
         chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       });
-      assert.equal(closeCalls, 1, 'Escape still closes WalletModal via dialog handler');
+      assert.equal(closeCalls, 1, 'Escape with no active cpp draft closes WalletModal via dialog handler');
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -1729,7 +1962,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       await act(async () =>
         root.render(
           <Header
-            userLocation={null}
+            isNearMeActive={false}
             locationLoading={false}
             onLocateMe={noop}
             isRentDay={true}
@@ -1751,6 +1984,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
       const sparkleIcon = rentDayBtn.querySelector('svg');
       assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+      assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false', 'Near Me button is inactive');
     } finally {
       await act(async () => root.unmount());
       container.remove();

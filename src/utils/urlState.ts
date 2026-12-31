@@ -1,5 +1,5 @@
 import type { CuisineType, Neighborhood, SortMode, Venue } from '../types';
-import { normalizeNeighborhood, resolveSavedNeighborhood } from './neighborhoods';
+import { normalizeNeighborhood } from './neighborhoods';
 
 export const MANAGED_QUERY_KEYS = [
   'q',
@@ -105,9 +105,12 @@ export function parseUrlState(
   let selectedNeighborhood: Neighborhood = 'All';
   let hasValidUrlArea = false;
   if (rawArea && rawArea.trim().length > 0) {
-    const resolved = resolveSavedNeighborhood(rawArea, neighborhoodOptions);
-    if (resolved !== 'All' || normalizeNeighborhood(rawArea) === 'All') {
-      selectedNeighborhood = resolved;
+    const normalized = normalizeNeighborhood(rawArea);
+    if (normalized === 'All') {
+      selectedNeighborhood = 'All';
+      hasValidUrlArea = true;
+    } else if (normalized && neighborhoodOptions.includes(normalized as Neighborhood)) {
+      selectedNeighborhood = normalized as Neighborhood;
       hasValidUrlArea = true;
     }
   }

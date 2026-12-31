@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { VENUES } from '../src/data/venues';
 import { buildNeighborhoodOptions } from '../src/utils/neighborhoods';
-import { getSavedNeighborhood, saveNeighborhood, saveViewState, VIEW_STATE_KEY } from '../src/utils/storage';
+import { getSavedNeighborhood, saveViewState, VIEW_STATE_KEY } from '../src/utils/storage';
 import {
   buildShareUrl,
   parseUrlState,
@@ -270,7 +270,7 @@ describe('App URL sync and share controls', () => {
   it('gives URL area precedence over localStorage without overwriting localStorage', async () => {
     const savedArea = NEIGHBORHOOD_OPTIONS.find((n) => n !== 'All')!;
     const urlArea = NEIGHBORHOOD_OPTIONS.find((n) => n !== 'All' && n !== savedArea)!;
-    saveNeighborhood(savedArea);
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify(savedArea));
     window.history.replaceState(null, '', `/?area=${encodeURIComponent(urlArea)}&cuisine=Italian`);
 
     const container = document.createElement('div');
