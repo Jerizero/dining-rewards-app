@@ -25,7 +25,10 @@ import {
 
 interface WalletModalProps {
   isOpen: boolean;
-  onClose: () => void;
+  onClose?: () => void;
+  onDismiss?: () => void;
+  onConfirm?: () => void;
+  walletConfirmed?: boolean;
   cards: CardProfile[];
   valuations?: PointValuations;
   inKindCreditDiscountPct?: number;
@@ -34,6 +37,8 @@ interface WalletModalProps {
   onUpdateCardMultiplier?: (id: string, multiplier: number) => void;
   onAddCustomCard?: (card: CardProfile) => void;
   onDeleteCustomCard?: (id: string) => void;
+  onClearAllCards?: () => void;
+  onResetDefaultCards?: () => void;
   onUpdateValuations?: (valuations: PointValuations) => void;
   onUpdateInKindCreditDiscount?: (discountPct: number) => void;
   onUpdateTipPercent?: (tipPercent: number) => void;
@@ -76,6 +81,9 @@ type PendingFocusTarget =
 export const WalletModal: React.FC<WalletModalProps> = ({
   isOpen,
   onClose,
+  onDismiss,
+  onConfirm,
+  walletConfirmed = true,
   cards,
   valuations = DEFAULT_POINT_VALUATIONS,
   inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
@@ -84,6 +92,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onUpdateCardMultiplier = noop,
   onAddCustomCard = noop,
   onDeleteCustomCard = noop,
+  onClearAllCards,
+  onResetDefaultCards,
   onUpdateValuations = noop,
   onUpdateInKindCreditDiscount,
   onUpdateTipPercent,
@@ -92,6 +102,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   rentDayOfferLive,
   now,
 }) => {
+  const handleDismiss = onDismiss ?? onClose ?? noop;
+  const handleConfirm = onConfirm ?? onClose ?? noop;
   const rentDayLive = rentDayOfferLive ?? isBiltRentDayDoubleActive(now);
   const rentDayEndLabel = formatRuleEndLabel('bilt-rent-day-double');
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -303,10 +315,31 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     setTipDraft(null);
   };
 
+  const handleClearAllCardsClick = () => {
+    if (activeCount === 0) return;
+    setEditingCardId(null);
+    setEditingMultValue('');
+    if (onClearAllCards) {
+      onClearAllCards();
+    } else {
+      cards
+        .filter((card) => card.enabled !== false)
+        .forEach((card) => onToggleCard(card.id));
+    }
+    announceFeedback('All cards disabled.');
+  };
+
+  const handleResetDefaultCardsClick = () => {
+    setEditingCardId(null);
+    setEditingMultValue('');
+    onResetDefaultCards?.();
+    announceFeedback('Default cards restored.');
+  };
+
   return (
     <ModalDialog
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleDismiss}
       titleId="wallet-modal-title"
       title={<><CreditCard className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />My Card Wallet</>}
       titleClassName="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 text-balance"
@@ -361,6 +394,30 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             aria-labelledby="wallet-tab-cards"
             className="px-4 pb-4 pt-1 space-y-2.5 overflow-y-auto flex-1"
           >
+            <div className="flex items-center justify-between gap-2 flex-wrap px-1 pt-0.5">
+              <span className="text-xs text-slate-400 tabular-nums">
+                {activeCount} of {cards.length} active
+              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleClearAllCardsClick}
+                  disabled={activeCount === 0}
+                  className="inline-flex items-center min-h-7 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Clear all
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDefaultCardsClick}
+                  className="inline-flex items-center gap-1 min-h-7 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 border border-slate-700/80 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Reset defaults
+                </button>
+              </div>
+            </div>
+
             {activeCount === 0 && (
               <div
                 role="status"
@@ -377,6 +434,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               const effectivePct = (card.diningMultiplier * cpp).toFixed(1);
               const isEditing = editingCardId === card.id;
               const hasRentDayControl = Boolean(card.rentDayMultiplier && onToggleRentDay);
+              const isRentDayActive = Boolean(isRentDay && isEnabled && rentDayLive);
 
               return (
                 <div
@@ -526,11 +584,11 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         role="switch"
                         onClick={onToggleRentDay}
                         disabled={!isEnabled || !rentDayLive}
-                        aria-checked={Boolean(isRentDay && isEnabled && rentDayLive)}
+                        aria-checked={isRentDayActive}
                         aria-label={
                           !rentDayLive
                             ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
-                            : isRentDay && isEnabled
+                            : isRentDayActive
                               ? 'Bilt Rent Day 2x enabled'
                               : 'Enable Bilt Rent Day 2x'
                         }
@@ -540,16 +598,16 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                             : `Bilt Rent Day 2x ended ${rentDayEndLabel}`
                         }
                         className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed ${
-                          isRentDay && isEnabled
+                          isRentDayActive
                             ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
                             : 'bg-slate-800/80 border-slate-700/80 text-slate-300 hover:text-slate-50 hover:bg-slate-800'
                         }`}
                       >
                         <Sparkles
-                          className={`w-3.5 h-3.5 ${isRentDay && isEnabled ? 'text-amber-300' : 'text-slate-400'}`}
+                          className={`w-3.5 h-3.5 ${isRentDayActive ? 'text-amber-300' : 'text-slate-400'}`}
                           aria-hidden="true"
                         />
-                        <span>{isRentDay && isEnabled ? 'Rent Day 2x' : 'Rent Day'}</span>
+                        <span>{isRentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
                       </button>
                     </div>
                   )}
@@ -700,17 +758,13 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 type="button"
                 onClick={() => {
                   setCppDrafts({});
-                  setInKindDiscountDraft(null);
-                  setTipDraft(null);
-                  clearFeedback();
                   onUpdateValuations({ ...DEFAULT_POINT_VALUATIONS });
-                  onUpdateInKindCreditDiscount?.(DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
-                  onUpdateTipPercent?.(DEFAULT_TIP_PERCENT);
+                  announceFeedback('Point values reset to defaults.');
                 }}
                 className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                Reset defaults
+                Reset point values
               </button>
             </div>
 
@@ -797,38 +851,54 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
             {onUpdateInKindCreditDiscount && (
               <div className="pt-2 border-t border-slate-800/90">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#10141D] border border-slate-800/90">
-                  <div className="min-w-0">
-                    <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-slate-50">
-                      inKind Credit Discount (%)
-                    </label>
-                    <p className="text-[11px] text-text-muted text-pretty">
-                      Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default 0%)
-                    </p>
+                <div className="p-3 rounded-xl bg-[#10141D] border border-slate-800/90 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-slate-50">
+                        inKind Credit Discount (%)
+                      </label>
+                      <p className="text-[11px] text-text-muted text-pretty">
+                        Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default {DEFAULT_INKIND_CREDIT_DISCOUNT_PCT}%)
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        id="inkind-credit-discount"
+                        type="text"
+                        inputMode="decimal"
+                        value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
+                        onChange={(e) => setInKindDiscountDraft(e.target.value)}
+                        onBlur={commitInKindDiscountEdit}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitInKindDiscountEdit();
+                          }
+                          if (e.key === 'Escape' && inKindDiscountDraft !== null) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.nativeEvent.stopImmediatePropagation();
+                            setInKindDiscountDraft(null);
+                          }
+                        }}
+                        className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      />
+                      <span className="text-xs text-slate-400 w-8">%</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <input
-                      id="inkind-credit-discount"
-                      type="text"
-                      inputMode="decimal"
-                      value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
-                      onChange={(e) => setInKindDiscountDraft(e.target.value)}
-                      onBlur={commitInKindDiscountEdit}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          commitInKindDiscountEdit();
-                        }
-                        if (e.key === 'Escape' && inKindDiscountDraft !== null) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          e.nativeEvent.stopImmediatePropagation();
-                          setInKindDiscountDraft(null);
-                        }
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInKindDiscountDraft(null);
+                        onUpdateInKindCreditDiscount(DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
+                        announceFeedback(`inKind credit discount reset to ${DEFAULT_INKIND_CREDIT_DISCOUNT_PCT}%.`);
                       }}
-                      className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                    />
-                    <span className="text-xs text-slate-400 w-8">%</span>
+                      className="inline-flex items-center gap-1 min-h-7 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      Reset to {DEFAULT_INKIND_CREDIT_DISCOUNT_PCT}%
+                    </button>
                   </div>
                 </div>
               </div>
@@ -889,6 +959,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTipDraft(null);
+                    onUpdateTipPercent?.(DEFAULT_TIP_PERCENT);
+                    announceFeedback(`Assumed tip rate reset to ${DEFAULT_TIP_PERCENT}%.`);
+                  }}
+                  className="ml-auto inline-flex items-center gap-1 min-h-7 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Reset to {DEFAULT_TIP_PERCENT}%
+                </button>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed text-pretty tabular-nums">
                 Normalizes pre-tax F&amp;B programs (inKind, Seated, Resy Rewards) against {NYC_TAX_PERCENT_DISPLAY} NYC sales tax + {formatPercent(tipPercent)}% tip.
@@ -914,10 +996,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           <span className="text-xs text-text-muted">Changes saved automatically</span>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleConfirm}
             className={`px-5 py-2 shadow-sm ${PRIMARY_BLUE_BUTTON_CLASSES}`}
           >
-            Done
+            {walletConfirmed ? 'Done' : 'Confirm wallet'}
           </button>
         </div>
     </ModalDialog>
