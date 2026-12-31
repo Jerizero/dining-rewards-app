@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { FilterBar } from '../src/components/FilterBar';
 import {
+  createMemoryStorage,
   getClassTokens,
   hasTokens,
   mountElement,
   typeIntoInput,
   withMockFetch,
+  withMockLocalStorage,
   withMounted,
 } from './testDom';
 import { createCards, createFilterBarProps, createVenue } from './testFixtures';
@@ -124,6 +126,128 @@ describe('testDom helpers', () => {
       /fetch boom/
     );
     assert.equal(globalThis.fetch, originalFetch);
+  });
+
+  it('createMemoryStorage supports default read/write, initial entries, and throwOnSet QuotaExceededError', () => {
+    const storage = createMemoryStorage();
+    assert.equal(storage.length, 0);
+    assert.equal(storage.getItem('missing'), null);
+    assert.equal(storage.key(0), null);
+
+    storage.setItem('a', '1');
+    storage.setItem('b', '2');
+    assert.equal(storage.length, 2);
+    assert.equal(storage.getItem('a'), '1');
+    assert.equal(storage.key(0), 'a');
+    assert.equal(storage.key(1), 'b');
+
+    storage.removeItem('a');
+    assert.equal(storage.getItem('a'), null);
+    assert.equal(storage.length, 1);
+
+    storage.clear();
+    assert.equal(storage.length, 0);
+
+    const fromRecord = createMemoryStorage({
+      initialEntries: { foo: 'bar', baz: 'qux' },
+    });
+    assert.equal(fromRecord.getItem('foo'), 'bar');
+    assert.equal(fromRecord.getItem('baz'), 'qux');
+    assert.equal(fromRecord.length, 2);
+
+    const fromIterable = createMemoryStorage({
+      initialEntries: [['k1', 'v1'], ['k2', 'v2']],
+    });
+    assert.equal(fromIterable.getItem('k1'), 'v1');
+    assert.equal(fromIterable.getItem('k2'), 'v2');
+
+    const throwingStorage = createMemoryStorage({ throwOnSet: true });
+    assert.throws(
+      () => throwingStorage.setItem('k', 'v'),
+      (err: unknown) => err instanceof Error && err.name === 'QuotaExceededError'
+    );
+
+    const selectiveThrowing = createMemoryStorage({
+      throwOnSet: (key) => key === 'blocked',
+    });
+    selectiveThrowing.setItem('ok', '1');
+    assert.equal(selectiveThrowing.getItem('ok'), '1');
+    assert.throws(
+      () => selectiveThrowing.setItem('blocked', '2'),
+      (err: unknown) => err instanceof Error && err.name === 'QuotaExceededError'
+    );
+  });
+
+  it('withMockLocalStorage installs mock storage with options and restores descriptor on return or throw', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
+    const value = await withMockLocalStorage(
+      { initialEntries: { seeded: 'yes' } },
+      (storage) => {
+        assert.equal(globalThis.localStorage, storage);
+        assert.equal(globalThis.localStorage.getItem('seeded'), 'yes');
+        globalThis.localStorage.setItem('written', '123');
+        return globalThis.localStorage.getItem('written');
+      }
+    );
+    assert.equal(value, '123');
+    assert.deepEqual(
+      Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+      originalDescriptor
+    );
+
+    await assert.rejects(
+      () =>
+        withMockLocalStorage({ throwOnSet: true }, () => {
+          globalThis.localStorage.setItem('fail', 'now');
+        }),
+      (err: unknown) => err instanceof Error && err.name === 'QuotaExceededError'
+    );
+    assert.deepEqual(
+      Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+      originalDescriptor
+    );
+
+    const customStorage = createMemoryStorage({ initialEntries: { custom: 'ok' } });
+    await withMockLocalStorage(customStorage, (storage) => {
+      assert.equal(storage, customStorage);
+      assert.equal(globalThis.localStorage.getItem('custom'), 'ok');
+    });
+    assert.deepEqual(
+      Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+      originalDescriptor
+    );
+
+    const defaultResult = await withMockLocalStorage((storage) => {
+      assert.equal(globalThis.localStorage, storage);
+      assert.equal(storage.length, 0);
+      storage.setItem('oneArg', 'works');
+      return globalThis.localStorage.getItem('oneArg');
+    });
+    assert.equal(defaultResult, 'works');
+    assert.deepEqual(
+      Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+      originalDescriptor
+    );
+  });
+
+  it('withMockLocalStorage deletes temporary localStorage property when none existed beforehand', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    try {
+      delete (globalThis as Record<string, unknown>).localStorage;
+      assert.equal(Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), undefined);
+
+      await withMockLocalStorage((storage) => {
+        storage.setItem('temp', '1');
+        assert.equal(globalThis.localStorage.getItem('temp'), '1');
+      });
+
+      assert.equal(Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), undefined);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      }
+    }
   });
 });
 
