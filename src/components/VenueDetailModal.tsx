@@ -1,12 +1,12 @@
-import React, { useRef } from 'react';
-import { X, MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Link2, Flag } from 'lucide-react';
+import React from 'react';
+import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Link2, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
-import { useDialogA11y } from '../hooks/useDialogA11y';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueDetailModalProps {
@@ -42,16 +42,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   asOf = CATALOG_AS_OF,
   now,
 }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  const { backdropProps } = useDialogA11y({
-    isOpen: venue !== null,
-    onClose,
-    containerRef: dialogRef,
-    initialFocusRef: closeButtonRef,
-  });
-
   if (!venue) return null;
 
   const estimatedHours = hasEstimatedHours(venue);
@@ -123,76 +113,63 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="venue-detail-title"
-      {...backdropProps}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-[680px] bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
-      >
-        {/* Header */}
-        <div className="shrink-0 p-4 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="venue-detail-title" className="font-display text-2xl tracking-wide text-slate-50 leading-tight text-balance">{venue.name}</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
-            </p>
-            <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
-              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
-            </p>
-            <div className="flex items-center gap-2 flex-wrap pt-2">
+    <ModalDialog
+      isOpen
+      onClose={onClose}
+      titleId="venue-detail-title"
+      title={venue.name}
+      titleClassName="font-display text-2xl tracking-wide text-slate-50 leading-tight text-balance"
+      subtitle={
+        <>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
+          </p>
+          <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
+            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
+          </p>
+          <div className="flex items-center gap-2 flex-wrap pt-2">
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Directions to ${venue.name}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <span>Directions</span>
+              <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
+            </a>
+            {safeBookingUrl && (
               <a
-                href={mapsUrl}
+                href={safeBookingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`Directions to ${venue.name}`}
+                aria-label={`Book ${venue.name}`}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <span>Directions</span>
+                <span>Book</span>
                 <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
-              {safeBookingUrl && (
-                <a
-                  href={safeBookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Book ${venue.name}`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  <span>Book</span>
-                  <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
-                </a>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onCopyVenueLink && (
-              <button
-                type="button"
-                onClick={() => onCopyVenueLink(venue)}
-                aria-label={`Copy link for ${venue.name}`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-lg whitespace-nowrap transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-              >
-                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Copy link</span>
-              </button>
             )}
-            <button
-              ref={closeButtonRef}
-              type="button"
-              onClick={onClose}
-              aria-label="Close details"
-              className="p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
           </div>
-        </div>
+        </>
+      }
+      headerActions={
+        onCopyVenueLink ? (
+          <button
+            type="button"
+            onClick={() => onCopyVenueLink(venue)}
+            aria-label={`Copy link for ${venue.name}`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-lg whitespace-nowrap transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Copy link</span>
+          </button>
+        ) : undefined
+      }
+      closeLabel="Close details"
+      maxWidthClassName="sm:max-w-[680px]"
+      headerAlign="start"
+    >
 
         <div
           tabIndex={0}
@@ -444,7 +421,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
         </div>
-
         {/* Pinned issue-reporting footer */}
         {onFlagVenue && (
           <div className="shrink-0 px-4 py-3 bg-[#10141D] border-t border-slate-800/90 flex items-center justify-between gap-3">
@@ -462,7 +438,6 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

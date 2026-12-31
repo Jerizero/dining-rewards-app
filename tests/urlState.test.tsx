@@ -443,7 +443,7 @@ describe('App URL sync and share controls', () => {
 
       // 3. Click first VenueCard Share button
       const firstCard = container.querySelector<HTMLElement>('main article')!;
-      const firstVenueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const firstVenueName = firstCard.querySelector('h2')!.textContent!.trim();
       const cardShareBtn = firstCard.querySelector<HTMLButtonElement>(
         `button[aria-label="Share ${firstVenueName}"]`
       )!;
