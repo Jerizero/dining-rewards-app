@@ -1297,6 +1297,7 @@ export const App: React.FC = () => {
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
                 onSwitchToList={() => setDisplayMode('list')}
+                now={now}
               />
             </Suspense>
           </MapErrorBoundary>

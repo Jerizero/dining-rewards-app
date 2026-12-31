@@ -1,16 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ChevronLeft, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, X,
+  AlertTriangle, ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, X,
 } from 'lucide-react';
 import type { CardProfile, FilteredVenueItem, Venue } from '../types';
-import { formatDistance } from '../utils/calculator';
-import { offerFreshnessState, venueFreshnessState } from '../utils/freshness';
-import { CATALOG_AS_OF } from '../data/venues';
+import { formatDistance, getPlatformDisplayName } from '../utils/calculator';
+import { evaluateVenueFreshness } from '../utils/freshness';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import {
   clusterVenues, computeBounds, computeFitView, computeViewportBounds, computeVisibleTiles,
   filterItemsByBounds, formatPinPercent, isWithinBounds, latLngToWorldPx, worldPxToLatLng,
   type MapBounds, type MapCenter,
 } from '../utils/mapCluster';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
+import {
+  buildVenueProgramBadges,
+  formatVenueHoursLabel,
+  resolveVenueHoursStatus,
+} from '../utils/venueDisplay';
+import { ProgramBadge } from './ProgramBadge';
+import { RewardAlertPills } from './RewardAlerts';
 
 export interface VenueMapViewProps {
   venues: readonly FilteredVenueItem[];
@@ -25,6 +33,8 @@ export interface VenueMapViewProps {
   onFlagVenue: (venue: Venue) => void;
   onShowDetails: (venue: Venue) => void;
   onSwitchToList: () => void;
+  asOf?: string | Date;
+  now?: Date;
 }
 
 const NYC_CENTER: MapCenter = { lat: 40.728, lng: -73.994 };
@@ -50,6 +60,7 @@ function fitVenuesView(
 const VenueMapView: React.FC<VenueMapViewProps> = ({
   venues, totalCatalogCount, hasActiveFilters, userLocation, userCards, isRentDay, filterKey,
   onAreaCountChange, onHideVenue, onFlagVenue, onShowDetails, onSwitchToList,
+  asOf = CATALOG_AS_OF, now,
 }) => {
   const filtersActive = hasActiveFilters ?? (venues.length > 0 && venues.length < totalCatalogCount);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -371,9 +382,6 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     return { left: px.x - originX, top: px.y - originY };
   }, [userLocation, view.zoom, originX, originY]);
 
-  const biltCard = userCards.find((c) => c.id === 'bilt' && c.enabled !== false);
-  const showBiltRentDay = Boolean(biltCard) && isRentDay;
-
   return (
     <section
       aria-label="Interactive restaurant rewards map"
@@ -461,14 +469,21 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
             }
 
             const isSelected = entry.item.venue.id === selectedVenueId;
-            const pctLabel = formatPinPercent(entry.item.stack);
+            const isHiddenFreshness = entry.item.stack.freshness === 'hidden';
+            const pctLabel = formatPinPercent(entry.item.stack, 'pin');
+            const pinAriaLabel = isHiddenFreshness
+              ? `${entry.item.venue.name}, Re-verify reward terms`
+              : `${entry.item.venue.name}, ${pctLabel} back`;
+            const pinTitle = isHiddenFreshness
+              ? `${entry.item.venue.name} (Re-verify)`
+              : `${entry.item.venue.name} (${pctLabel})`;
             return (
               <button
                 key={entry.id}
                 type="button"
-                aria-label={`${entry.item.venue.name}, ${pctLabel} back`}
+                aria-label={pinAriaLabel}
                 aria-pressed={isSelected}
-                title={`${entry.item.venue.name} (${pctLabel})`}
+                title={pinTitle}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -481,8 +496,12 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
                 }}
                 className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center whitespace-nowrap tabular-nums rounded-full transition-transform cursor-pointer ${FOCUS_RING} ${
                   isSelected
-                    ? 'w-[52px] h-[28px] bg-emerald-950/95 border-2 border-emerald-400 text-xs font-bold text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.45)]'
-                    : 'w-[44px] h-[24px] bg-[#141923]/95 border border-slate-600/90 hover:border-emerald-400/70 text-[11px] font-semibold text-emerald-400 shadow-md'
+                    ? isHiddenFreshness
+                      ? 'w-[52px] h-[28px] bg-amber-950/95 border-2 border-amber-400 text-xs font-bold text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.45)]'
+                      : 'w-[52px] h-[28px] bg-emerald-950/95 border-2 border-emerald-400 text-xs font-bold text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.45)]'
+                    : isHiddenFreshness
+                      ? 'w-[44px] h-[24px] bg-[#141923]/95 border border-amber-500/60 hover:border-amber-400 text-[11px] font-semibold text-amber-300 shadow-md'
+                      : 'w-[44px] h-[24px] bg-[#141923]/95 border border-slate-600/90 hover:border-emerald-400/70 text-[11px] font-semibold text-emerald-400 shadow-md'
                 }`}
               >
                 {pctLabel}
@@ -598,61 +617,69 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
             </button>
           </div>
           <ul className="mt-1.5 max-h-[220px] overflow-y-auto divide-y divide-slate-800/80">
-            {clusterEntries.map((entry) => (
-              <li key={entry.venue.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedVenueId(entry.venue.id)}
-                  className={`w-full py-2 px-1.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-slate-800/70 transition-colors ${FOCUS_RING}`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-100 truncate">{entry.venue.name}</div>
-                    <div className="text-[11px] text-slate-400 truncate">
-                      {entry.venue.cuisine} · {entry.venue.priceRange} · {entry.isOpen ? 'Open Now' : 'Closed'}
+            {clusterEntries.map((entry) => {
+              const hoursStatus = resolveVenueHoursStatus(entry.venue, entry.isOpen, now);
+              const isHiddenFreshness = entry.stack.freshness === 'hidden';
+              return (
+                <li key={entry.venue.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVenueId(entry.venue.id)}
+                    className={`w-full py-2 px-1.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-slate-800/70 transition-colors ${FOCUS_RING}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-100 truncate">{entry.venue.name}</div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {entry.venue.cuisine} · {entry.venue.priceRange} · {formatVenueHoursLabel(hoursStatus)}
+                      </div>
                     </div>
-                  </div>
-                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-mono font-semibold text-emerald-300 tabular-nums">
-                    {formatPinPercent(entry.stack)}
-                  </span>
-                </button>
-              </li>
-            ))}
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-full border text-[11px] font-mono font-semibold tabular-nums ${
+                        isHiddenFreshness
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      }`}
+                    >
+                      {formatPinPercent(entry.stack, 'row')}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
 
       {/* Floating Selected Venue Preview Card */}
       {selectedEntry && (() => {
-        const { venue, distance, stack, isOpen } = selectedEntry;
+        const { venue, distance, stack, higherOverallStack, isOpen } = selectedEntry;
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue.name} ${venue.address}`)}`;
-        const freshness = venueFreshnessState(venue, CATALOG_AS_OF);
-        const badges: string[] = [];
-        if (freshness !== 'hidden') {
-          if (venue.inKind?.available && offerFreshnessState(venue.inKind, CATALOG_AS_OF) !== 'hidden') {
-            badges.push(`inKind ${venue.inKind.bonusPercentage}%`);
-          }
-          if (venue.seated?.available && offerFreshnessState(venue.seated, CATALOG_AS_OF) !== 'hidden') {
-            badges.push(`Seated ${venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage}%`);
-          }
-          if (venue.bilt?.available && offerFreshnessState(venue.bilt, CATALOG_AS_OF) !== 'hidden') {
-            const mult = showBiltRentDay
-              ? `${venue.bilt.baseMultiplier + (biltCard?.rentDayMultiplier ?? 6)}x`
-              : biltCard ? `${venue.bilt.baseMultiplier + (biltCard.diningMultiplier ?? 3)}x` : `+${venue.bilt.baseMultiplier}x`;
-            badges.push(`Bilt ${mult}`);
-          }
-          if (venue.blackbird?.available && offerFreshnessState(venue.blackbird, CATALOG_AS_OF) !== 'hidden') {
-            badges.push(`Blackbird ${venue.blackbird.flyEarn} $FLY`);
-          }
-          if (venue.resyRewards?.available && offerFreshnessState(venue.resyRewards, CATALOG_AS_OF) !== 'hidden') {
-            badges.push(`Resy +${venue.resyRewards.bonusMultiplier}x`);
-          }
-        }
+        const freshnessEval = evaluateVenueFreshness(
+          venue,
+          asOf,
+          now,
+          asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined
+        );
+        const effectiveFreshness = stack.freshness === 'hidden' ? 'hidden' : freshnessEval.freshness;
+        const badges = effectiveFreshness === 'hidden'
+          ? []
+          : buildVenueProgramBadges({
+              venue,
+              userCards,
+              stack,
+              isRentDay,
+              freshnessEval,
+              asOf,
+              now,
+            });
+        const alerts = effectiveFreshness === 'hidden' ? null : extractRewardAlerts(stack);
+        const hoursStatus = resolveVenueHoursStatus(venue, isOpen, now);
 
         return (
           <article
             data-map-overlay="venue-preview"
             aria-label={`Selected spot: ${venue.name}`}
-            className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-auto z-30 sm:w-[360px] rounded-xl bg-[#111622]/95 backdrop-blur-md border border-slate-700/90 p-4 shadow-2xl"
+            className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-auto z-30 sm:w-[360px] max-h-[calc(100%-1.5rem)] sm:max-h-[calc(100%-2rem)] overflow-y-auto rounded-xl bg-[#111622]/95 backdrop-blur-md border border-slate-700/90 p-4 shadow-2xl"
           >
             {clusterEntries.length > 1 && (
               <button
@@ -693,29 +720,80 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
                   <span className="font-mono text-[11px] text-slate-300 tabular-nums">{formatDistance(distance)}</span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <span className={`inline-flex items-center gap-1 font-medium ${isOpen ? 'text-emerald-400' : 'text-slate-400'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
-                {isOpen ? 'Open Now' : 'Closed'}
-              </span>
+              {(venue.neighborhood || distance !== undefined) && <span aria-hidden="true">·</span>}
+              {hoursStatus === 'unverified' ? (
+                <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                  <Clock className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
+                  Hours unverified
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1 font-medium ${hoursStatus === 'open' ? 'text-emerald-400' : 'text-slate-400'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${hoursStatus === 'open' ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
+                  {formatVenueHoursLabel(hoursStatus)}
+                </span>
+              )}
             </div>
 
-            {badges.length > 0 && (
+            {effectiveFreshness !== 'hidden' && badges.length > 0 && (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                {badges.map((label) => (
-                  <span key={label} className="px-2 py-0.5 rounded bg-slate-800/90 border border-slate-700/80 text-[11px] font-medium text-slate-200">
-                    {label}
-                  </span>
+                {badges.map((badge) => (
+                  <ProgramBadge
+                    key={badge.program}
+                    program={badge.program}
+                    label={badge.label}
+                    tone={badge.tone}
+                    title={badge.title}
+                  />
                 ))}
               </div>
             )}
 
-            <div className="mt-3 pt-2.5 border-t border-slate-800 flex items-start gap-2">
-              <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-mono font-semibold text-emerald-300 shrink-0 tabular-nums">
-                {stack.effectiveValue}
-              </span>
-              <p className="text-[11px] leading-relaxed text-slate-200 line-clamp-2 text-pretty">{stack.directive}</p>
-            </div>
+            {effectiveFreshness === 'hidden' ? (
+              <div className="mt-3 pt-2.5 border-t border-slate-800 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[11px] font-mono font-semibold text-amber-300 shrink-0">
+                    Re-verify
+                  </span>
+                  <span className="text-xs font-medium text-slate-300 italic">
+                    Reward terms withheld — re-verify before paying
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-400 italic text-pretty">
+                  {freshnessEval.termsLine}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mt-3 pt-2.5 border-t border-slate-800 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[11px] font-mono font-semibold shrink-0 tabular-nums ${
+                        effectiveFreshness === 'muted'
+                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                          : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      }`}
+                    >
+                      {stack.effectiveValue}
+                    </span>
+                    <p className="text-[11px] leading-relaxed text-slate-200 line-clamp-2 text-pretty">{stack.directive}</p>
+                  </div>
+                  {alerts && alerts.pills.length > 0 && (
+                    <RewardAlertPills pills={alerts.pills} />
+                  )}
+                </div>
+
+                {higherOverallStack && (
+                  <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                    <span className={effectiveFreshness === 'muted' ? 'text-amber-300/80' : 'text-slate-400'}>
+                      Higher offer:{' '}
+                      <strong className={effectiveFreshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
+                        {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+                      </strong>
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
 
             <div className="mt-3 flex items-center gap-2">
               <button
