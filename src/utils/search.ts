@@ -186,6 +186,12 @@ function isWordChar(text: string, index: number): boolean {
       (code >= 65 && code <= 90)
     );
   }
+  if (code >= 0xdc00 && code <= 0xdfff && index > 0) {
+    const high = text.charCodeAt(index - 1);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return WORD_CHAR_RE.test(text.slice(index - 1, index + 1));
+    }
+  }
   return WORD_CHAR_RE.test(text[index]);
 }
 
@@ -235,19 +241,10 @@ export function matchesSearchTokens(
   });
 }
 
-let lastNormalizedQueryForStrip = '';
-let lastStrippedQuery = '';
-
-function getStrippedQuery(normalizedQuery: string): string {
-  if (normalizedQuery === lastNormalizedQueryForStrip) {
-    return lastStrippedQuery;
-  }
-  const stripped = normalizedQuery.includes("'")
+function stripQueryApostrophes(normalizedQuery: string): string {
+  return normalizedQuery.includes("'")
     ? stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ')
     : normalizedQuery;
-  lastNormalizedQueryForStrip = normalizedQuery;
-  lastStrippedQuery = stripped;
-  return stripped;
 }
 
 /**
@@ -292,7 +289,7 @@ export function getVenueSearchRelevanceTier(
   const normalizedName = hasValidPrecomputed
     ? precomputedSearchText!.slice(0, firstSep)
     : normalizeSearchQuery(venue.name || '');
-  const strippedQuery = getStrippedQuery(normalizedQuery);
+  const strippedQuery = stripQueryApostrophes(normalizedQuery);
   const strippedName = normalizedName.includes("'")
     ? stripApostrophes(normalizedName).trim().replace(/\s+/g, ' ')
     : normalizedName;

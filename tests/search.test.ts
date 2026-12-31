@@ -796,6 +796,13 @@ test('matchesSearchTokens single-character word-start boundaries match ASCII fas
   assert.equal(matchesSearchTokens('·pizza', ['p']), true);
   assert.equal(matchesSearchTokens('«pizza', ['p']), true);
   assert.equal(matchesSearchTokens('—pizza', ['p']), true);
+
+  // Supplementary-plane Unicode letters/numbers (UTF-16 surrogate pairs) block word-start matching,
+  // while supplementary-plane symbols/emoji remain word-start boundaries
+  assert.equal(matchesSearchTokens('𠀀pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('𝐀pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('𝟏pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('🍕pizza', ['p']), true);
 });
 
 test('buildVenueSearchText handles more than 1,024 unique categorical field values accurately with bounded cache', () => {
