@@ -594,7 +594,7 @@ function buildRentDayCapWarning(
   let runnerUpRate = biltBaseRate;
   for (const card of pool) {
     if (card.id === biltCard.id) continue;
-    const rate = getEffectiveCardMultiplier(card, false) * getPointCpp(card.pointType, valuations);
+    const rate = getEffectiveCardMultiplier(card, false, at) * getPointCpp(card.pointType, valuations);
     if (rate > runnerUpRate + 1e-9) {
       runnerUp = card;
       runnerUpRate = rate;
@@ -908,6 +908,19 @@ export function calculateRankedStacks(
   const resyCap = resyActive ? makeOfferCapWarning('Resy Rewards', venue.resyRewards?.capNote) : null;
   const blackbirdCap = blackbirdActive ? makeOfferCapWarning('Blackbird', venue.blackbird?.capNote) : null;
 
+  const formatCardOnlyRentDayCapWarning = (
+    warning: RecommendationWarning,
+    legLabel: string
+  ): RecommendationWarning => {
+    if (taxAndTipShare <= 0) return { ...warning };
+    return {
+      ...warning,
+      detail: warning.detail
+        .replace(/ spend\)\./, ` card spend on ${legLabel}, not total bill).`)
+        .replace(/Bonus earn drops after (\$[\d,]+\.\d{2})/, 'Bonus earn drops after $1 in card spend'),
+    };
+  };
+
   const buildStackWarnings = (
     usesBestCard: boolean,
     usesBiltPoints: boolean,
@@ -1042,7 +1055,11 @@ export function calculateRankedStacks(
       recommendedCardId: bestCard?.id,
       details,
       breakdown,
-      warnings: buildStackWarnings(true, false, inKindCap),
+      warnings: buildStackWarnings(showCardLayer, false, inKindCap).map((w) =>
+        w.code === 'rent-day-cap' && taxAndTipShare > 0
+          ? formatCardOnlyRentDayCapWarning(w, cardLegLabel)
+          : w
+      ),
       conflicts,
       freshness,
       stackComponents,

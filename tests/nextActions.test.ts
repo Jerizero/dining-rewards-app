@@ -879,3 +879,44 @@ test('venueNextActions emits Seated booking conflictNote without bookingUrl whil
   assert.equal(staleBook.conflictNote, undefined);
 });
 
+test('venueNextActions displays active inKindCreditDiscountPct and preserves base copy when 0, omitted, or NaN', () => {
+  const inKindVenue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+  } as unknown as Venue;
+  const now = new Date('2026-12-11T12:00:00Z');
+  const expectedBase =
+    'Pay with the inKind app to get 20% back in bonus credit on food and beverage only (excludes tax and tip).';
+
+  const discounted3Arg = venueNextActions(inKindVenue, 'https://maps.example.com', {
+    now,
+    inKindCreditDiscountPct: 25,
+  }).find((a) => a.program === 'inKind')!;
+  assert.equal(
+    discounted3Arg.action,
+    'Pay with the inKind app to get 20% back in bonus credit + 25% user credit discount on food and beverage only (excludes tax and tip).'
+  );
+
+  const discounted5Arg = venueNextActions(inKindVenue, 'https://maps.example.com', [], false, {
+    now,
+    inKindCreditDiscountPct: 25,
+  }).find((a) => a.program === 'inKind')!;
+  assert.equal(discounted5Arg.action, discounted3Arg.action);
+
+  // Clamps above max (35%) and rounds to 1 decimal place
+  const clampedHigh = venueNextActions(inKindVenue, 'https://maps.example.com', {
+    now,
+    inKindCreditDiscountPct: 50,
+  }).find((a) => a.program === 'inKind')!;
+  assert.match(clampedHigh.action, /\+ 35% user credit discount/);
+
+  // 0, omitted, NaN, and negative all preserve the exact base copy
+  for (const discount of [0, undefined, Number.NaN, -10]) {
+    const action = venueNextActions(inKindVenue, 'https://maps.example.com', {
+      now,
+      ...(discount !== undefined ? { inKindCreditDiscountPct: discount } : {}),
+    }).find((a) => a.program === 'inKind')!;
+    assert.equal(action.action, expectedBase);
+  }
+});
+
