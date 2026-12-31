@@ -7,6 +7,7 @@ import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
   DEFAULT_TIP_PERCENT,
+  MIN_INKIND_CREDIT_DISCOUNT_PCT,
   MAX_INKIND_CREDIT_DISCOUNT_PCT,
   MIN_MULTIPLIER,
   MAX_MULTIPLIER,
@@ -299,8 +300,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     if (inKindDiscountDraft === null) return;
     const parsed = parseFloat(inKindDiscountDraft);
     if (Number.isFinite(parsed)) {
-      onUpdateInKindCreditDiscount?.(
-        clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT)
+      const clamped = clampInKindDiscount(parsed, DEFAULT_INKIND_CREDIT_DISCOUNT_PCT);
+      onUpdateInKindCreditDiscount?.(clamped);
+      if (parsed < MIN_INKIND_CREDIT_DISCOUNT_PCT || parsed > MAX_INKIND_CREDIT_DISCOUNT_PCT) {
+        announceFeedback(
+          `inKind credit discount clamped to ${formatPercent(clamped)}% (allowed range ${MIN_INKIND_CREDIT_DISCOUNT_PCT}%-${MAX_INKIND_CREDIT_DISCOUNT_PCT}%).`
+        );
+      } else {
+        clearFeedback();
+      }
+    } else {
+      announceFeedback(
+        `inKind credit discount reverted to ${formatPercent(inKindCreditDiscountPct)}% (enter ${MIN_INKIND_CREDIT_DISCOUNT_PCT}%-${MAX_INKIND_CREDIT_DISCOUNT_PCT}%).`
       );
     }
     setInKindDiscountDraft(null);
@@ -310,7 +321,19 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     if (tipDraft === null) return;
     const parsed = parseFloat(tipDraft);
     if (Number.isFinite(parsed)) {
-      onUpdateTipPercent?.(clampTipPercent(parsed, DEFAULT_TIP_PERCENT));
+      const clamped = clampTipPercent(parsed, DEFAULT_TIP_PERCENT);
+      onUpdateTipPercent?.(clamped);
+      if (parsed < MIN_TIP_PERCENT || parsed > MAX_TIP_PERCENT) {
+        announceFeedback(
+          `Assumed tip rate clamped to ${formatPercent(clamped)}% (allowed range ${MIN_TIP_PERCENT}%-${MAX_TIP_PERCENT}%).`
+        );
+      } else {
+        clearFeedback();
+      }
+    } else {
+      announceFeedback(
+        `Assumed tip rate reverted to ${formatPercent(tipPercent)}% (enter ${MIN_TIP_PERCENT}%-${MAX_TIP_PERCENT}%).`
+      );
     }
     setTipDraft(null);
   };
@@ -497,7 +520,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                               setEditingMultValue('');
                             }
                           }}
-                          className="w-16 px-1.5 py-0.5 rounded-md text-xs font-medium bg-[#0B0E14] text-slate-50 border border-emerald-500 tabular-nums focus:outline-hidden"
+                          className="w-16 px-1.5 py-0.5 rounded-md text-xs font-medium bg-[#0B0E14] text-slate-50 border border-emerald-500 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                         />
                         <span className="text-[11px] text-slate-400 tabular-nums">{MIN_MULTIPLIER}x-{MAX_MULTIPLIER}x</span>
                         </>
@@ -857,8 +880,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       <label htmlFor="inkind-credit-discount" className="text-sm font-medium text-slate-50">
                         inKind Credit Discount (%)
                       </label>
-                      <p className="text-[11px] text-text-muted text-pretty">
-                        Optional pre-purchased credit discount (0–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default {DEFAULT_INKIND_CREDIT_DISCOUNT_PCT}%)
+                      <p id="inkind-credit-discount-hint" className="text-[11px] text-text-muted text-pretty">
+                        Optional pre-purchased credit discount ({MIN_INKIND_CREDIT_DISCOUNT_PCT}–{MAX_INKIND_CREDIT_DISCOUNT_PCT}%, default {DEFAULT_INKIND_CREDIT_DISCOUNT_PCT}%)
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -866,6 +889,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         id="inkind-credit-discount"
                         type="text"
                         inputMode="decimal"
+                        aria-describedby="inkind-credit-discount-hint inkind-credit-discount-unit"
                         value={inKindDiscountDraft ?? String(inKindCreditDiscountPct)}
                         onChange={(e) => setInKindDiscountDraft(e.target.value)}
                         onBlur={commitInKindDiscountEdit}
@@ -883,7 +907,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         }}
                         className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       />
-                      <span className="text-xs text-slate-400 w-8">%</span>
+                      <span id="inkind-credit-discount-unit" className="text-xs text-slate-400 w-8">%</span>
                     </div>
                   </div>
                   <div className="flex justify-end">
@@ -910,7 +934,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   <p id="wallet-tip-percent-label" className="text-sm font-medium text-slate-50">
                     Assumed Tip Rate
                   </p>
-                  <p className="text-[11px] text-text-muted tabular-nums">
+                  <p id="tip-percent-hint" className="text-[11px] text-text-muted tabular-nums">
                     Range {MIN_TIP_PERCENT}%–{MAX_TIP_PERCENT}% · Default {DEFAULT_TIP_PERCENT}%
                   </p>
                 </div>
@@ -920,11 +944,15 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     type="text"
                     inputMode="decimal"
                     aria-labelledby="wallet-tip-percent-label"
+                    aria-describedby="tip-percent-hint tip-percent-unit"
                     value={tipDraft ?? String(tipPercent)}
                     onChange={(e) => setTipDraft(e.target.value)}
                     onBlur={commitTipEdit}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitTipEdit();
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitTipEdit();
+                      }
                       if (e.key === 'Escape' && tipDraft !== null) {
                         e.preventDefault();
                         e.stopPropagation();
@@ -934,7 +962,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     }}
                     className="w-20 px-2.5 py-1.5 rounded-lg bg-[#0B0E14] control-field text-sm text-right text-slate-50 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
-                  <span className="text-xs text-slate-400 w-8">%</span>
+                  <span id="tip-percent-unit" className="text-xs text-slate-400 w-8">%</span>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Tip percentage presets">
@@ -947,6 +975,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       aria-pressed={isActive}
                       onClick={() => {
                         setTipDraft(null);
+                        clearFeedback();
                         onUpdateTipPercent?.(preset);
                       }}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
