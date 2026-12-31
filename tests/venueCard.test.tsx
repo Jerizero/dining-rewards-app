@@ -2,38 +2,57 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { FilterBar } from '../src/components/FilterBar';
 import { calculateBestStack } from '../src/utils/calculator';
 import type { CardProfile, Recommendation, Venue } from '../src/types';
-import { mountElement, withMounted } from './testDom';
-import { createCards, createFilterBarProps, createVenue } from './testFixtures';
 
-const baseVenue: Venue = createVenue({
+const baseVenue: Venue = {
+  id: 'v-swagat',
+  name: 'Swagat',
+  neighborhood: 'Upper West Side',
+  cuisine: 'Indian',
+  priceRange: '$$',
   address: '411A Amsterdam Ave, New York, NY 10024',
+  lat: 40.7834,
+  lng: -73.9776,
+  rating: 4.3,
+  reviewCount: 551,
+  tags: [],
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 22 }],
-});
+  seated: { available: true, rewardPercentage: 30, bookingRequired: false },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+};
 
-const sampleCards: CardProfile[] = createCards([
-  { id: 'amex-gold', name: 'Amex Gold' },
-  { id: 'bilt', name: 'Bilt' },
-]);
+const sampleCards: CardProfile[] = [
+  { id: 'amex-gold', name: 'Amex Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+];
 
 async function renderCard(venue: Venue, distance?: number) {
-  const view = await mountElement(
-    <VenueCard
-      venue={venue}
-      userCards={sampleCards}
-      isRentDay={false}
-      distance={distance}
-      isOpen={true}
-      onHideVenue={() => {}}
-    />
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <VenueCard
+        venue={venue}
+        userCards={sampleCards}
+        isRentDay={false}
+        distance={distance}
+        isOpen={true}
+        onHideVenue={() => {}}
+      />
+    )
   );
   return {
-    container: view.container,
-    cleanup: view.unmount,
+    container,
+    cleanup: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
   };
 }
 
@@ -148,11 +167,15 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       await cleanup();
     }
 
-    const modalView = await mountElement(
-      <VenueDetailModal venue={placeholderVenue} userCards={sampleCards} isRentDay={false} onClose={() => {}} />
-    );
-    const modalContainer = modalView.container;
+    const modalContainer = document.createElement('div');
+    document.body.appendChild(modalContainer);
+    const root = createRoot(modalContainer);
     try {
+      await act(async () =>
+        root.render(
+          <VenueDetailModal venue={placeholderVenue} userCards={sampleCards} isRentDay={false} onClose={() => {}} />
+        )
+      );
       const modalText = modalContainer.textContent ?? '';
       assert.match(modalText, /Hours unverified/);
       assert.doesNotMatch(modalText, /Open now|Closed/);
@@ -167,80 +190,122 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
           { days: [0, 6], openHour: 11, closeHour: 15 },
         ],
       };
-      await modalView.rerender(
-        <VenueDetailModal
-          venue={verifiedVenue}
-          userCards={sampleCards}
-          isRentDay={false}
-          onClose={() => {}}
-          now={new Date('2026-06-01T19:00:00-04:00')}
-        />
+      await act(async () =>
+        root.render(
+          <VenueDetailModal
+            venue={verifiedVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            onClose={() => {}}
+            now={new Date('2026-06-01T19:00:00-04:00')}
+          />
+        )
       );
       assert.match(modalContainer.textContent ?? '', /Open now/);
       assert.match(modalContainer.textContent ?? '', /Daily 5:00 PM to 11:00 PM · Sat–Sun 11:00 AM to 3:00 PM/);
 
-      await modalView.rerender(
-        <VenueDetailModal
-          venue={verifiedVenue}
-          userCards={sampleCards}
-          isRentDay={false}
-          onClose={() => {}}
-          now={new Date('2026-06-02T04:00:00-04:00')}
-        />
+      await act(async () =>
+        root.render(
+          <VenueDetailModal
+            venue={verifiedVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            onClose={() => {}}
+            now={new Date('2026-06-02T04:00:00-04:00')}
+          />
+        )
       );
       assert.match(modalContainer.textContent ?? '', /Closed/);
     } finally {
-      await modalView.unmount();
+      await act(async () => root.unmount());
+      modalContainer.remove();
     }
   });
 
   it('shows verified-hours-only note in FilterBar when Open toggle is active', async () => {
-    await withMounted(<FilterBar {...createFilterBarProps({ openNowOnly: true })} />, ({ container }) => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery=""
+            onSearchChange={() => {}}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            openNowOnly={true}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+          />
+        )
+      );
       assert.match(container.textContent ?? '', /Verified hours only/i);
-    });
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   it('renders a one-click View details button when onShowDetails is provided and uses Details on single-program venues', async () => {
     let openedVenue: Venue | null = null;
-    await withMounted(
-      <VenueCard
-        venue={baseVenue}
-        userCards={sampleCards}
-        isRentDay={false}
-        isOpen={true}
-        onHideVenue={() => {}}
-        onShowDetails={(v) => {
-          openedVenue = v;
-        }}
-      />,
-      async ({ container }) => {
-        const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
-          `button[aria-label="View details for ${baseVenue.name}"]`
-        );
-        assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
-        assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
-        await act(async () => viewDetailsBtn.click());
-        assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
-      }
-    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={baseVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={(v) => {
+              openedVenue = v;
+            }}
+          />
+        )
+      );
+
+      const viewDetailsBtn = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="View details for ${baseVenue.name}"]`
+      );
+      assert.ok(viewDetailsBtn, 'View details button renders in card metadata row');
+      assert.equal(viewDetailsBtn.textContent?.trim(), 'View details');
+      await act(async () => viewDetailsBtn.click());
+      assert.equal(openedVenue?.id, baseVenue.id, 'clicking View details invokes onShowDetails directly');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
 
     const singleProgramVenue: Venue = {
       ...baseVenue,
       id: 'v-single-program',
       bilt: undefined,
     };
-    const singleView = await mountElement(
-      <VenueCard
-        venue={singleProgramVenue}
-        userCards={sampleCards}
-        isRentDay={false}
-        isOpen={true}
-        onHideVenue={() => {}}
-        onShowDetails={() => {}}
-      />
-    );
-    const singleContainer = singleView.container;
+    const singleContainer = document.createElement('div');
+    document.body.appendChild(singleContainer);
+    const singleRoot = createRoot(singleContainer);
     try {
+      await act(async () =>
+        singleRoot.render(
+          <VenueCard
+            venue={singleProgramVenue}
+            userCards={sampleCards}
+            isRentDay={false}
+            isOpen={true}
+            onHideVenue={() => {}}
+            onShowDetails={() => {}}
+          />
+        )
+      );
 
       const toggle = singleContainer.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
       await act(async () => toggle.click());
@@ -254,7 +319,8 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
         false
       );
     } finally {
-      await singleView.unmount();
+      await act(async () => singleRoot.unmount());
+      singleContainer.remove();
     }
   });
 });
@@ -318,22 +384,30 @@ describe('VenueCard program brand badges and rating formatting', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     };
 
-    await withMounted(
-      <VenueCard
-        venue={verifiedBiltVenue}
-        userCards={sampleCards}
-        isRentDay={true}
-        isOpen={true}
-        onHideVenue={() => {}}
-      />,
-      ({ container }) => {
-        const rentDayBadge = container.querySelector<HTMLElement>('[data-program-badge="Bilt"]');
-        assert.ok(rentDayBadge, 'Rent Day Bilt badge renders');
-        assert.ok(rentDayBadge.className.includes('bg-amber-500/20'), 'Rent Day badge uses amber-500/20 highlight');
-        assert.match(rentDayBadge.textContent ?? '', /Bilt 9x Rent Day/);
-        assert.ok(rentDayBadge.querySelector('svg[aria-hidden="true"]'), 'Rent Day badge keeps Bilt SVG mark');
-      }
-    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard
+            venue={verifiedBiltVenue}
+            userCards={sampleCards}
+            isRentDay={true}
+            isOpen={true}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const rentDayBadge = container.querySelector<HTMLElement>('[data-program-badge="Bilt"]');
+      assert.ok(rentDayBadge, 'Rent Day Bilt badge renders');
+      assert.ok(rentDayBadge.className.includes('bg-amber-500/20'), 'Rent Day badge uses amber-500/20 highlight');
+      assert.match(rentDayBadge.textContent ?? '', /Bilt 9x Rent Day/);
+      assert.ok(rentDayBadge.querySelector('svg[aria-hidden="true"]'), 'Rent Day badge keeps Bilt SVG mark');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   it('formats integer ratings with .toFixed(1) and a Lucide Star icon, and omits zero or missing ratings', async () => {
@@ -378,23 +452,29 @@ describe('VenueCard program brand badges and rating formatting', () => {
 });
 
 describe('VenueCard', () => {
-  const defaultWallet: CardProfile[] = createCards([
-    { id: 'bilt' },
-    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, rentDayMultiplier: undefined, pointType: 'Chase UR', enabled: true },
-    { id: 'amex-gold' },
-    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, rentDayMultiplier: undefined, pointType: 'Cash Back', enabled: true },
-  ]);
+  const defaultWallet: CardProfile[] = [
+    { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+    { id: 'csr', name: 'Chase Sapphire Reserve', diningMultiplier: 3, pointType: 'Chase UR', enabled: true },
+    { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+    { id: 'robinhood', name: 'Robinhood Gold Card', diningMultiplier: 3, pointType: 'Cash Back', enabled: true },
+  ];
 
-  const swagatVenue: Venue = createVenue({
+  const swagatVenue: Venue = {
     id: 'swagat',
+    name: 'Swagat',
+    neighborhood: 'Upper West Side',
     address: '411 Amsterdam Ave, New York, NY',
     lat: 40.7836,
     lng: -73.9781,
+    cuisine: 'Indian',
+    priceRange: '$$',
     description: 'Classic Upper West Side Indian dining room.',
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+    seated: { available: true, rewardPercentage: 30, bookingRequired: false },
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
-  });
+  };
 
-  const resyVenue: Venue = createVenue({
+  const resyVenue: Venue = {
     id: 'le-pavillon',
     name: 'Le Pavillon',
     neighborhood: 'Midtown',
@@ -402,15 +482,13 @@ describe('VenueCard', () => {
     lat: 40.7527,
     lng: -73.9785,
     cuisine: 'French',
-    priceRange: '$$',
+    priceRange: '$$$$',
     description: 'Refined seafood-focused French dining room.',
     hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 22 }],
-    seated: undefined,
-    bilt: undefined,
     resyRewards: { available: true, bonusMultiplier: 4 },
-  });
+  };
 
-  const directVenue: Venue = createVenue({
+  const directVenue: Venue = {
     id: 'plain-spot',
     name: 'Plain Bistro',
     neighborhood: 'SoHo',
@@ -418,14 +496,25 @@ describe('VenueCard', () => {
     lat: 40.722,
     lng: -73.997,
     cuisine: 'American',
+    priceRange: '$$',
     description: 'Neighborhood bistro.',
     hours: [],
-    seated: undefined,
-    bilt: undefined,
-  });
+  };
 
-  function renderVenueCard(props: React.ComponentProps<typeof VenueCard>) {
-    return mountElement(<VenueCard {...props} />);
+  async function renderVenueCard(props: React.ComponentProps<typeof VenueCard>) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<VenueCard {...props} />);
+    });
+    return {
+      container,
+      unmount: async () => {
+        await act(async () => root.unmount());
+        container.remove();
+      },
+    };
   }
 
   it('renders best-play effectiveValue and directive in a top strip above the venue name', async () => {

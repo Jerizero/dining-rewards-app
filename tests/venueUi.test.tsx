@@ -2,29 +2,54 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { EmptyStateRecovery } from '../src/components/EmptyStateRecovery';
 import { extractRewardAlerts } from '../src/utils/rewardAlerts';
 import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
-import { withMounted } from './testDom';
-import { createCards, createVenue } from './testFixtures';
 
-const cards: CardProfile[] = createCards();
+const cards: CardProfile[] = [
+  { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
+  { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+];
 
-const swagatVenue: Venue = createVenue({
+const swagatVenue: Venue = {
   id: 'swagat',
+  name: 'Swagat',
+  neighborhood: 'Upper West Side',
+  address: '411 Amsterdam Ave, New York, NY 10024',
+  lat: 40.7834,
+  lng: -73.9776,
+  cuisine: 'Indian',
+  priceRange: '$$',
+  description: 'Classic Upper West Side Indian dining.',
+  hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
   inKind: { available: true, bonusPercentage: 20 },
   seated: { available: true, rewardPercentage: 30, bookingRequired: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
   bookingUrl: 'https://resy.com/cities/ny/swagat',
-});
+};
+
+async function withMounted(el: React.ReactElement, check: (container: HTMLDivElement) => Promise<void> | void) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(el));
+  try {
+    await check(container);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}
 
 describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts', () => {
   it('withholds all reward percentages in VenueCard when catalog is older than 45 days', async () => {
     await withMounted(
       <VenueCard venue={swagatVenue} userCards={cards} isRentDay onHideVenue={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /%/, 'stale VenueCard must not display any reward percentage');
         assert.match(text, /too stale to show\. Re-verify before relying/i);
@@ -41,7 +66,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueCard venue={expiredVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /%/, 'expired VenueCard must not display any reward percentage');
         assert.match(text, /Re-verify before relying/i);
@@ -52,7 +77,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   it('renders inline Rent Day cap and conflict pills and expanded crossover details in VenueCard', async () => {
     await withMounted(
       <VenueCard venue={swagatVenue} userCards={cards} isRentDay onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      async ({ container }) => {
+      async (container) => {
         const collapsedText = container.textContent ?? '';
         assert.match(collapsedText, /1,000 pt cap \(\$333 max\)/);
         assert.match(collapsedText, /Conflict: inKind forfeits Bilt & Seated/);
@@ -73,7 +98,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   it('withholds all reward percentages in VenueDetailModal when stale', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /%/, 'stale VenueDetailModal must not display any reward percentage');
         assert.match(text, /Re-verify before relying/i);
@@ -84,7 +109,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   it('groups stackable vs mutually exclusive actions and shows Rent Day cap in VenueDetailModal', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /1,000 pt cap/);
         assert.match(text, /\$333\.33/);
@@ -105,7 +130,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueDetailModal venue={inKindBlackbird} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /Mutually exclusive/i);
         assert.doesNotMatch(text, /forfeits card-linked/i);
@@ -122,7 +147,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueDetailModal venue={mixedStale} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /20%/);
         assert.doesNotMatch(text, /Sep 1, 2026/);
@@ -141,7 +166,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueDetailModal venue={ratedVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /4\.0\s*\(88\)/, 'formats integer rating 4 as 4.0 (88)');
         const starSvg = container.querySelector('svg.fill-current');
@@ -161,7 +186,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       const unratedVenue: Venue = { ...swagatVenue, rating, reviewCount: undefined };
       await withMounted(
         <VenueDetailModal venue={unratedVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
-        ({ container }) => {
+        (container) => {
           assert.equal(container.querySelectorAll('svg.fill-current').length, 0, 'omits Star icon when rating is zero or missing');
           assert.doesNotMatch(container.textContent ?? '', /0\.0/, 'does not display 0.0 rating');
         }
@@ -176,7 +201,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueDetailModal venue={boilerplateVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /offering signature Indian fare/i, 'template-echo description is hidden in modal');
 
@@ -214,7 +239,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const links = Array.from(container.querySelectorAll('a'));
         assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
         assert.equal(links.some((a) => a.textContent?.trim() === 'Book'), false, 'invalid bookingUrl never renders a Book link');
@@ -225,7 +250,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   it('falls back to calculateRankedStacks when an empty rankedStacks array is passed', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay rankedStacks={[]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Swagat/);
         assert.match(text, /1,000 pt cap/);
@@ -236,7 +261,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   it('links partner actions to official portals and omits ChevronRight on non-link rows in VenueDetailModal', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
         const partnerHrefs = partnerLinks.map((a) => a.getAttribute('href'));
         const allHrefs = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).map((a) => a.getAttribute('href'));
@@ -257,7 +282,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
     await withMounted(
       <VenueDetailModal venue={malformedResyVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const resyRow = Array.from(container.querySelectorAll('li')).find((li) =>
           li.textContent?.includes('Resy Rewards')
         );
@@ -309,19 +334,19 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueDetailModal venue={sottoLaLuna} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => assertCheckInSection(container, ['Bilt'])
+      (container) => assertCheckInSection(container, ['Bilt'])
     );
 
     await withMounted(
       <VenueDetailModal venue={davidBurkeTavern} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => assertCheckInSection(container, ['Seated', 'Bilt'])
+      (container) => assertCheckInSection(container, ['Seated', 'Bilt'])
     );
   });
 
   it('omits the reporting footer in VenueDetailModal when onFlagVenue is not provided', async () => {
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /Spot a stale rate or broken link\?/);
         assert.equal(container.querySelector(`button[aria-label="Flag ${swagatVenue.name}"]`), null);
@@ -339,7 +364,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         onClose={() => {}}
         onFlagVenue={(v) => flagged.push(v)}
       />,
-      async ({ container }) => {
+      async (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Spot a stale rate or broken link\?/);
 
@@ -363,22 +388,22 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     const biltOnlyVenue: Venue = { ...swagatVenue, inKind: undefined, seated: undefined, bilt: { available: true, baseMultiplier: 3, verified: true } };
     const resyVenue: Venue = { ...biltOnlyVenue, resyRewards: { available: true, bonusMultiplier: 4 } };
     const cash1c: PointValuations = { 'Amex MR': 1, 'Bilt Points': 1, 'Chase UR': 1, 'CapOne Miles': 1, 'Cash Back': 1 };
-    const cashWallet: CardProfile[] = createCards([
+    const cashWallet: CardProfile[] = [
       { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
       { id: 'custom-cash', name: 'Custom 5% Cash', diningMultiplier: 5, pointType: 'Cash Back', enabled: true },
-    ]);
+    ];
     await withMounted(
       <VenueDetailModal venue={biltOnlyVenue} userCards={cashWallet} isRentDay={false} valuations={cash1c} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom 5% Cash/);
         assert.match(text, /Pay with Custom 5% Cash linked in Bilt/);
       }
     );
-    const customAmex: CardProfile[] = createCards([{ id: 'custom-amex', name: 'Custom Amex Dining', diningMultiplier: 5, pointType: 'Amex MR', enabled: true }]);
+    const customAmex: CardProfile[] = [{ id: 'custom-amex', name: 'Custom Amex Dining', diningMultiplier: 5, pointType: 'Amex MR', enabled: true }];
     await withMounted(
       <VenueDetailModal venue={resyVenue} userCards={customAmex} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Recommended card:\s*Custom Amex Dining/);
         assert.match(text, /up to 9x total on Custom Amex Dining/);
@@ -397,7 +422,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         asOf="2026-12-06"
         now={new Date('2026-12-11T12:00:00Z')}
       />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Effective return on total bill \(8\.875% NYC tax \+ 18% tip\)/);
         assert.match(text, /Seated earns on pre-tax F&B only; card & Bilt earn on total bill/i);
@@ -482,7 +507,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueCard venue={singleTargetVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      async ({ container }) => {
+      async (container) => {
         assert.match(container.textContent ?? '', /Conflict: inKind forfeits Bilt/);
         await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
         assert.match(container.textContent ?? '', /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt rewards\. Pay in-app with inKind OR swipe a linked card\./);
@@ -491,7 +516,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      async ({ container }) => {
+      async (container) => {
         await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
         const text = container.textContent ?? '';
         assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt & Seated rewards\. Pay in-app with inKind OR swipe a linked card\./);
@@ -502,7 +527,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueCard venue={biltOnlyVenue} userCards={cards} isRentDay={false} stack={unknownStack} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      async ({ container }) => {
+      async (container) => {
         await act(async () => (container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement).click());
         const text = container.textContent ?? '';
         assert.doesNotMatch(text, /Conflict Warning:|Booking Warning:|Unknown conflict/);
@@ -511,7 +536,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[mkStack([], [inKindConflict('Bilt'), bookingConflict])]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Conflict: inKind forfeits Bilt/);
         assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt rewards\. Pay in-app with inKind OR swipe a linked card\./);
@@ -522,7 +547,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[mkStack([], [inKindConflict('Bilt'), inKindConflict('Seated')])]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         const text = container.textContent ?? '';
         assert.match(text, /Conflict: inKind forfeits Bilt & Seated/);
         assert.match(text, /Conflict Warning:\s*Paying in-app with inKind forfeits card-linked Bilt & Seated rewards\. Pay in-app with inKind OR swipe a linked card\./);
@@ -531,7 +556,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[unknownStack]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         assert.equal(container.querySelector('.border-t.border-zinc-700\\/60'), null, 'modal must not render an empty alert divider when no renderable alerts exist');
       }
     );
@@ -540,7 +565,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
   it('uses canonical wrap-break-word utilities across VenueCard, VenueDetailModal, and EmptyStateRecovery', async () => {
     await withMounted(
       <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      async ({ container }) => {
+      async (container) => {
         const expandBtn = container.querySelector('button[aria-expanded="false"]') as HTMLButtonElement;
         assert.ok(expandBtn, 'expand button exists');
         await act(async () => expandBtn.click());
@@ -555,7 +580,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
     await withMounted(
       <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
-      ({ container }) => {
+      (container) => {
         assert.equal(container.querySelectorAll('.break-words').length, 0, 'VenueDetailModal does not use legacy break-words');
         assert.ok(
           container.querySelectorAll('.wrap-break-word').length >= 2,
@@ -582,7 +607,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         onOpenHiddenModal={() => {}}
         onResetAllFilters={() => {}}
       />,
-      ({ container }) => {
+      (container) => {
         assert.equal(container.querySelectorAll('.break-words').length, 0, 'EmptyStateRecovery does not use legacy break-words');
         assert.equal(
           container.querySelectorAll('.wrap-break-word').length,

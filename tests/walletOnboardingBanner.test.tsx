@@ -1,14 +1,30 @@
 import './domSetup';
-import { describe, it, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { WalletOnboardingBanner } from '../src/components/WalletOnboardingBanner';
 import { USER_CARDS } from '../src/data/venues';
 import { CardProfile } from '../src/types';
 import { CARDS_STORAGE_KEY, CARDS_V2_KEY, WALLET_CONFIRMED_KEY } from '../src/utils/storage';
-import { mountElement, withMockLocalStorage } from './testDom';
-import { createCards } from './testFixtures';
+
+function mount(element: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  return {
+    container,
+    root,
+    render: async (el: React.ReactElement = element) => {
+      await act(async () => root.render(el));
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
 
 function getBanner(container: HTMLElement): HTMLElement | null {
   return container.querySelector<HTMLElement>('section[aria-labelledby="wallet-onboarding-heading"]');
@@ -30,15 +46,52 @@ function activateButtonWithKey(button: HTMLButtonElement, key: 'Enter' | ' ') {
   }
 }
 
+function createMemoryStorage(options?: { throwOnSet?: boolean }) {
+  const store = new Map<string, string>();
+  return {
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      if (options?.throwOnSet) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      store.set(key, value);
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
+
 describe('WalletOnboardingBanner', () => {
   const originalConsoleError = console.error;
+  let originalLocalStorageDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
+  });
 
   afterEach(() => {
     console.error = originalConsoleError;
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    }
   });
 
-  it('displays the first-visit banner inside <main> above the spot count with expected copy and wrapping native buttons', () => withMockLocalStorage(async () => {
-    const view = await mountElement(<App />);
+  it('displays the first-visit banner inside <main> above the spot count with expected copy and wrapping native buttons', async () => {
+    const view = mount(<App />);
+    await view.render();
 
     try {
       const main = view.container.querySelector('main#main-content');
@@ -103,12 +156,13 @@ describe('WalletOnboardingBanner', () => {
     } finally {
       await view.unmount();
     }
-  }));
+  });
 
-  it('suppresses the banner for returning users with saved cards or prior confirmation', () => withMockLocalStorage(async () => {
+  it('suppresses the banner for returning users with saved cards or prior confirmation', async () => {
     // 1. Returning user with dining_arbitrage_cards_v1
     localStorage.setItem(CARDS_STORAGE_KEY, JSON.stringify(USER_CARDS));
-    const viewWithCards = await mountElement(<App />);
+    const viewWithCards = mount(<App />);
+    await viewWithCards.render();
     try {
       assert.equal(getBanner(viewWithCards.container), null, 'banner is hidden when saved cards exist');
     } finally {
@@ -118,16 +172,18 @@ describe('WalletOnboardingBanner', () => {
     // 2. Returning user with dining_arbitrage_wallet_confirmed_v1
     localStorage.clear();
     localStorage.setItem(WALLET_CONFIRMED_KEY, 'true');
-    const viewConfirmed = await mountElement(<App />);
+    const viewConfirmed = mount(<App />);
+    await viewConfirmed.render();
     try {
       assert.equal(getBanner(viewConfirmed.container), null, 'banner is hidden when wallet is already confirmed');
     } finally {
       await viewConfirmed.unmount();
     }
-  }));
+  });
 
-  it('persists confirmation, dismisses the banner, and moves focus to main on "Looks right"', () => withMockLocalStorage(async () => {
-    const view = await mountElement(<App />);
+  it('persists confirmation, dismisses the banner, and moves focus to main on "Looks right"', async () => {
+    const view = mount(<App />);
+    await view.render();
 
     try {
       const banner = getBanner(view.container)!;
@@ -147,17 +203,19 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // Verify suppression across reload/remount
-    const reloaded = await mountElement(<App />);
+    const reloaded = mount(<App />);
+    await reloaded.render();
     try {
       assert.equal(getBanner(reloaded.container), null, 'banner stays hidden after reload');
     } finally {
       await reloaded.unmount();
     }
-  }));
+  });
 
-  it('opens WalletModal on "Customize wallet" and auto-dismisses on card toggle or modal close', () => withMockLocalStorage(async () => {
+  it('opens WalletModal on "Customize wallet" and auto-dismisses on card toggle or modal close', async () => {
     // Case A: Toggle a card inside WalletModal
-    const viewToggle = await mountElement(<App />);
+    const viewToggle = mount(<App />);
+    await viewToggle.render();
     try {
       const customizeBtn = findButtonByText(getBanner(viewToggle.container)!, 'Customize wallet')!;
       customizeBtn.focus();
@@ -183,7 +241,8 @@ describe('WalletOnboardingBanner', () => {
 
     // Case B: Close WalletModal without toggling any card
     localStorage.clear();
-    const viewClose = await mountElement(<App />);
+    const viewClose = mount(<App />);
+    await viewClose.render();
     try {
       const customizeBtn = findButtonByText(getBanner(viewClose.container)!, 'Customize wallet')!;
       customizeBtn.focus();
@@ -211,11 +270,12 @@ describe('WalletOnboardingBanner', () => {
     } finally {
       await viewClose.unmount();
     }
-  }));
+  });
 
-  it('syncs wallet confirmation and saved cards across tabs via window storage events', () => withMockLocalStorage(async () => {
+  it('syncs wallet confirmation and saved cards across tabs via window storage events', async () => {
     // 1. Cross-tab confirmation dismisses the banner
-    const viewConfirmSync = await mountElement(<App />);
+    const viewConfirmSync = mount(<App />);
+    await viewConfirmSync.render();
     try {
       assert.ok(getBanner(viewConfirmSync.container), 'banner renders initially');
       localStorage.setItem(WALLET_CONFIRMED_KEY, 'true');
@@ -240,7 +300,8 @@ describe('WalletOnboardingBanner', () => {
 
     // 2. Cross-tab card update reloads cards and dismisses the banner
     localStorage.clear();
-    const viewCardsSync = await mountElement(<App />);
+    const viewCardsSync = mount(<App />);
+    await viewCardsSync.render();
     try {
       assert.ok(getBanner(viewCardsSync.container), 'banner renders initially');
 
@@ -283,38 +344,57 @@ describe('WalletOnboardingBanner', () => {
     } finally {
       await viewCardsSync.unmount();
     }
-  }));
+  });
 
   it('dismisses the banner in React state without throwing when localStorage throws QuotaExceededError', async () => {
     console.error = () => {};
-    await withMockLocalStorage({ throwOnSet: true }, async () => {
-      const view = await mountElement(<App />);
-      try {
-        const banner = getBanner(view.container)!;
-        assert.ok(banner, 'banner renders when storage reads null');
-
-        const looksRightBtn = findButtonByText(banner, 'Looks right')!;
-        await act(async () => {
-          looksRightBtn.click();
-        });
-
-        assert.equal(
-          getBanner(view.container),
-          null,
-          'banner still dismisses in React state despite QuotaExceededError'
-        );
-        assert.equal(document.activeElement?.id, 'main-content', 'focus still moves cleanly to main');
-      } finally {
-        await view.unmount();
-      }
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const throwingStorage = {
+      getItem: () => null,
+      setItem: () => {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      },
+      removeItem: () => {},
+      clear: () => {},
+    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: throwingStorage,
+      configurable: true,
+      writable: true,
     });
+
+    const view = mount(<App />);
+    try {
+      await view.render();
+      const banner = getBanner(view.container)!;
+      assert.ok(banner, 'banner renders when storage reads null');
+
+      const looksRightBtn = findButtonByText(banner, 'Looks right')!;
+      await act(async () => {
+        looksRightBtn.click();
+      });
+
+      assert.equal(
+        getBanner(view.container),
+        null,
+        'banner still dismisses in React state despite QuotaExceededError'
+      );
+      assert.equal(document.activeElement?.id, 'main-content', 'focus still moves cleanly to main');
+    } finally {
+      await view.unmount();
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      }
+    }
   });
 
-  it('supports keyboard Enter, Space, and Escape interactions cleanly', () => withMockLocalStorage(async () => {
+  it('supports keyboard Enter, Space, and Escape interactions cleanly', async () => {
     // 1. Unit check: Enter and Space on banner buttons invoke callbacks
     let customizeCalls = 0;
     let confirmCalls = 0;
-    const unitView = await mountElement(
+    const unitView = mount(
       <WalletOnboardingBanner
         onCustomize={() => {
           customizeCalls += 1;
@@ -324,6 +404,7 @@ describe('WalletOnboardingBanner', () => {
         }}
       />
     );
+    await unitView.render();
     try {
       const customizeBtn = findButtonByText(unitView.container, 'Customize wallet')!;
       const looksRightBtn = findButtonByText(unitView.container, 'Looks right')!;
@@ -342,7 +423,8 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // 2. Integration check: Enter opens WalletModal and Escape closes it, dismisses banner, and restores focus to main
-    const appView = await mountElement(<App />);
+    const appView = mount(<App />);
+    await appView.render();
     try {
       const customizeBtn = findButtonByText(getBanner(appView.container)!, 'Customize wallet')!;
       await act(async () => {
@@ -374,15 +456,16 @@ describe('WalletOnboardingBanner', () => {
     } finally {
       await appView.unmount();
     }
-  }));
+  });
 
-  it('formats heading and summary dynamically for 0, 1, 2, 3-4, 7, default fallback, and custom cards', () => withMockLocalStorage(async () => {
+  it('formats heading and summary dynamically for 0, 1, 2, 3-4, 7, default fallback, and custom cards', async () => {
     const noop = () => {};
 
     // 0 active cards (empty array)
-    const emptyView = await mountElement(
+    const emptyView = mount(
       <WalletOnboardingBanner cards={[]} onCustomize={noop} onConfirmDefaults={noop} />
     );
+    await emptyView.render();
     try {
       const heading = emptyView.container.querySelector('h2#wallet-onboarding-heading');
       const summary = emptyView.container.querySelector('p');
@@ -398,9 +481,10 @@ describe('WalletOnboardingBanner', () => {
       ...card,
       enabled: false,
     }));
-    const disabledView = await mountElement(
+    const disabledView = mount(
       <WalletOnboardingBanner cards={allDisabledCards} onCustomize={noop} onConfirmDefaults={noop} />
     );
+    await disabledView.render();
     try {
       const heading = disabledView.container.querySelector('h2#wallet-onboarding-heading');
       assert.equal(heading?.textContent?.trim(), 'No active cards selected');
@@ -409,9 +493,10 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // 1 active card (singular phrasing)
-    const oneCardView = await mountElement(
+    const oneCardView = mount(
       <WalletOnboardingBanner cards={[USER_CARDS[0]]} onCustomize={noop} onConfirmDefaults={noop} />
     );
+    await oneCardView.render();
     try {
       const heading = oneCardView.container.querySelector('h2#wallet-onboarding-heading');
       const summary = oneCardView.container.querySelector('p');
@@ -425,13 +510,14 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // 2 active cards (joined with "and")
-    const twoCardsView = await mountElement(
+    const twoCardsView = mount(
       <WalletOnboardingBanner
         cards={USER_CARDS.slice(0, 2)}
         onCustomize={noop}
         onConfirmDefaults={noop}
       />
     );
+    await twoCardsView.render();
     try {
       const heading = twoCardsView.container.querySelector('h2#wallet-onboarding-heading');
       const summary = twoCardsView.container.querySelector('p');
@@ -445,13 +531,14 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // 4 active cards (all listed with commas and "and")
-    const fourCardsView = await mountElement(
+    const fourCardsView = mount(
       <WalletOnboardingBanner
         cards={USER_CARDS.slice(0, 4)}
         onCustomize={noop}
         onConfirmDefaults={noop}
       />
     );
+    await fourCardsView.render();
     try {
       const heading = fourCardsView.container.querySelector('h2#wallet-onboarding-heading');
       const summary = fourCardsView.container.querySelector('p');
@@ -465,9 +552,10 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // Omitted cards prop safely falls back to USER_CARDS (7 default cards)
-    const fallbackView = await mountElement(
+    const fallbackView = mount(
       <WalletOnboardingBanner onCustomize={noop} onConfirmDefaults={noop} />
     );
+    await fallbackView.render();
     try {
       const heading = fallbackView.container.querySelector('h2#wallet-onboarding-heading');
       const summary = fallbackView.container.querySelector('p');
@@ -481,7 +569,7 @@ describe('WalletOnboardingBanner', () => {
     }
 
     // Custom cards with isCustom: true and a disabled card filtered out
-    const customCards: CardProfile[] = createCards([
+    const customCards: CardProfile[] = [
       {
         id: 'custom-citi',
         name: 'Citi Custom Cash',
@@ -494,7 +582,6 @@ describe('WalletOnboardingBanner', () => {
         id: 'custom-disabled',
         name: 'Disabled Custom Card',
         diningMultiplier: 2,
-        rentDayMultiplier: undefined,
         pointType: 'Cash Back',
         enabled: false,
         isCustom: true,
@@ -515,10 +602,11 @@ describe('WalletOnboardingBanner', () => {
         enabled: true,
         isCustom: true,
       },
-    ]);
-    const customView = await mountElement(
+    ];
+    const customView = mount(
       <WalletOnboardingBanner cards={customCards} onCustomize={noop} onConfirmDefaults={noop} />
     );
+    await customView.render();
     try {
       const heading = customView.container.querySelector('h2#wallet-onboarding-heading');
       const summary = customView.container.querySelector('p');
@@ -531,5 +619,5 @@ describe('WalletOnboardingBanner', () => {
     } finally {
       await customView.unmount();
     }
-  }));
+  });
 });

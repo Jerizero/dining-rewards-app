@@ -2,33 +2,58 @@ import './domSetup';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { VENUES } from '../src/data/venues';
-import { mountElement, typeIntoInput, withMockLocalStorage } from './testDom';
+
+function createMemoryStorage(options?: { throwOnSet?: boolean }) {
+  const store = new Map<string, string>();
+  return {
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      if (options?.throwOnSet) {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      store.set(key, value);
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
 
 describe('App LIFO undo stack and storage fallback', () => {
   const originalConsoleError = console.error;
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   let container: HTMLDivElement;
-  let activeUnmounts: Array<() => Promise<void>> = [];
 
   beforeEach(() => {
     console.error = () => {};
-    activeUnmounts = [];
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     console.error = originalConsoleError;
-    while (activeUnmounts.length > 0) {
-      await activeUnmounts.pop()!();
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
     }
+    container.remove();
   });
-
-  async function mountInSuite(element: React.ReactElement) {
-    const view = await mountElement(element);
-    container = view.container;
-    activeUnmounts.push(view.unmount);
-    return view;
-  }
 
   function getHideButtons(): HTMLButtonElement[] {
     return Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Hide "]'));
@@ -48,8 +73,9 @@ describe('App LIFO undo stack and storage fallback', () => {
     return container.querySelector<HTMLElement>('div.sr-only[role="status"]')?.textContent ?? '';
   }
 
-  it('restores multiple hidden venues in LIFO order', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('restores multiple hidden venues in LIFO order', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const firstBtn = getHideButtons()[0];
     const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
@@ -74,11 +100,12 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.equal(getUndoButton(), null, 'toast dismissed after stack empties');
     assert.equal(getHiddenTrigger(), null, 'hidden trigger unmounts when count reaches 0');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('removes a venue from the undo stack when unhidden via HiddenPlacesModal and offers undoable restore on Unhide All', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('removes a venue from the undo stack when unhidden via HiddenPlacesModal and offers undoable restore on Unhide All', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const firstBtn = getHideButtons()[0];
     const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
@@ -134,13 +161,18 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
     assert.equal(getUndoButton(), null, 'toast dismisses after undoing all restore entries');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('keeps both hidden venues in React state when localStorage.setItem throws QuotaExceededError', () =>
-    withMockLocalStorage({ throwOnSet: true }, async () => {
+  it('keeps both hidden venues in React state when localStorage.setItem throws QuotaExceededError', async () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
 
-    const view = await mountInSuite(<App />);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     await act(async () => getHideButtons()[0].click());
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
@@ -152,27 +184,32 @@ describe('App LIFO undo stack and storage fallback', () => {
     await act(async () => getUndoButton()!.click());
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('mounts in a single React commit when hidden storage is empty', () => withMockLocalStorage(async () => {
+  it('mounts in a single React commit when hidden storage is empty', async () => {
     const phases: string[] = [];
-    const view = await mountInSuite(
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
         <React.Profiler id="App" onRender={(_id, phase) => { phases.push(phase); }}>
           <App />
         </React.Profiler>
+      )
     );
 
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit with empty storage');
     assert.equal(getHiddenTrigger(), null, 'no hidden trigger when storage is empty');
     assert.ok(getHideButtons().length > 0, 'venue cards render on mount');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('mounts in a single commit with pre-populated hidden IDs and never renders them in Commit #1', () => withMockLocalStorage(async () => {
+  it('mounts in a single commit with pre-populated hidden IDs and never renders them in Commit #1', async () => {
     // Identify two venues that appear in the initial visible list when nothing is hidden.
-    const probeView = await mountInSuite(<App />);
+    const probeRoot = createRoot(container);
+    await act(async () => probeRoot.render(<App />));
     const initialNames = getHideButtons()
       .slice(0, 2)
       .map((btn) => btn.getAttribute('aria-label')!.replace(/^Hide /, ''));
@@ -181,13 +218,16 @@ describe('App LIFO undo stack and storage fallback', () => {
       assert.ok(venue, `expected venue "${name}" in catalog`);
       return venue.id;
     });
-    await probeView.unmount();
+    await act(async () => probeRoot.unmount());
 
     globalThis.localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify(hiddenIds));
 
     const phases: string[] = [];
     const hiddenPresentInCommit1: string[] = [];
-    const view = await mountInSuite(
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
         <React.Profiler
           id="App"
           onRender={(_id, phase) => {
@@ -206,75 +246,88 @@ describe('App LIFO undo stack and storage fallback', () => {
         >
           <App />
         </React.Profiler>
+      )
     );
 
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit with pre-populated hidden IDs');
     assert.deepEqual(hiddenPresentInCommit1, [], 'pre-populated hidden venues must not appear in Commit #1 DOM');
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('mounts safely in a single commit when localStorage.getItem throws', () => {
-    const blockedStorage: Storage = {
-      length: 0,
-      key: () => null,
-      getItem() {
-        throw new Error('SecurityError: storage access denied');
+  it('mounts safely in a single commit when localStorage.getItem throws', async () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem() {
+          throw new Error('SecurityError: storage access denied');
+        },
+        setItem() {
+          throw new Error('SecurityError: storage access denied');
+        },
+        removeItem() {
+          throw new Error('SecurityError: storage access denied');
+        },
+        clear() {},
       },
-      setItem() {
-        throw new Error('SecurityError: storage access denied');
-      },
-      removeItem() {
-        throw new Error('SecurityError: storage access denied');
-      },
-      clear() {},
-    };
-    return withMockLocalStorage(blockedStorage, async () => {
+      configurable: true,
+      writable: true,
+    });
 
     const phases: string[] = [];
-    const view = await mountInSuite(
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
         <React.Profiler id="App" onRender={(_id, phase) => { phases.push(phase); }}>
           <App />
         </React.Profiler>
+      )
     );
 
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit when localStorage.getItem throws');
     assert.equal(getHiddenTrigger(), null, 'blocked storage falls back to 0 hidden venues');
     assert.ok(getHideButtons().length > 0, 'venue cards still render when localStorage is blocked');
 
-    await view.unmount();
-  });
+    await act(async () => root.unmount());
   });
 
-  it('mounts safely in a single commit when hidden storage contains malformed JSON', () => withMockLocalStorage(async () => {
+  it('mounts safely in a single commit when hidden storage contains malformed JSON', async () => {
     globalThis.localStorage.setItem('dining_arbitrage_hidden_venues_v1', '{malformed-json');
 
     const phases: string[] = [];
-    const view = await mountInSuite(
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
         <React.Profiler id="App" onRender={(_id, phase) => { phases.push(phase); }}>
           <App />
         </React.Profiler>
+      )
     );
 
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit with malformed JSON');
     assert.equal(getHiddenTrigger(), null, 'malformed JSON falls back to 0 hidden venues');
     assert.ok(getHideButtons().length > 0, 'venue cards render normally with malformed JSON');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('hides the header badge and prunes localStorage when stored hidden IDs are all orphaned', () => withMockLocalStorage(async () => {
+  it('hides the header badge and prunes localStorage when stored hidden IDs are all orphaned', async () => {
     globalThis.localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
       JSON.stringify(['removed-venue-1', 'removed-venue-2'])
     );
 
     const phases: string[] = [];
-    const view = await mountInSuite(
+    const root = createRoot(container);
+
+    await act(async () =>
+      root.render(
         <React.Profiler id="App" onRender={(_id, phase) => { phases.push(phase); }}>
           <App />
         </React.Profiler>
+      )
     );
 
     assert.deepEqual(phases, ['mount'], 'App should mount in a single commit when pruning orphaned IDs');
@@ -285,17 +338,18 @@ describe('App LIFO undo stack and storage fallback', () => {
       'orphaned IDs should be pruned from localStorage'
     );
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('reconciles duplicate and orphaned stored hidden IDs and clears cleanly after unhiding', () => withMockLocalStorage(async () => {
+  it('reconciles duplicate and orphaned stored hidden IDs and clears cleanly after unhiding', async () => {
     const validVenue = VENUES[0];
     globalThis.localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
       JSON.stringify([validVenue.id, 'removed-venue-1', validVenue.id])
     );
 
-    const view = await mountInSuite(<App />);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     // Header badge reflects only the single unique valid hidden venue.
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
@@ -319,12 +373,13 @@ describe('App LIFO undo stack and storage fallback', () => {
       JSON.stringify([])
     );
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('keeps header badge aligned with modal list on cross-tab storage event with orphaned and duplicate IDs', () => withMockLocalStorage(async () => {
+  it('keeps header badge aligned with modal list on cross-tab storage event with orphaned and duplicate IDs', async () => {
     const validVenue = VENUES[0];
-    const view = await mountInSuite(<App />);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     assert.equal(getHiddenTrigger(), null);
 
@@ -344,10 +399,10 @@ describe('App LIFO undo stack and storage fallback', () => {
       JSON.stringify([validVenue.id])
     );
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('directly unhides only matching hidden venues from EmptyStateRecovery with undoable toast and pins matches in HiddenPlacesModal', () => withMockLocalStorage(async () => {
+  it('directly unhides only matching hidden venues from EmptyStateRecovery with undoable toast and pins matches in HiddenPlacesModal', async () => {
     const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
     const otherHiddenVenue = VENUES.find((v) => v.id !== uniqueVenue.id && v.name !== uniqueVenue.name)!;
     globalThis.localStorage.setItem(
@@ -355,13 +410,16 @@ describe('App LIFO undo stack and storage fallback', () => {
       JSON.stringify([otherHiddenVenue.id, uniqueVenue.id])
     );
 
-    const view = await mountInSuite(<App />);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const searchInput = container.querySelector<HTMLInputElement>(
       'input[aria-label="Search spot, dish, or neighborhood"]'
     )!;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => {
-      typeIntoInput(searchInput, uniqueVenue.name);
+      setter.call(searchInput, uniqueVenue.name);
+      searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
 
     // EmptyStateRecovery shows singular grammar + direct unhide + review in hidden places.
@@ -423,17 +481,18 @@ describe('App LIFO undo stack and storage fallback', () => {
     );
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 2 hidden places');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('restores full prior hidden list on Undo after Unhide All Places and reconciles undoStack on cross-tab storage events', () => withMockLocalStorage(async () => {
+  it('restores full prior hidden list on Undo after Unhide All Places and reconciles undoStack on cross-tab storage events', async () => {
     const initialHidden = [VENUES[0].id, VENUES[1].id, VENUES[2].id];
     globalThis.localStorage.setItem(
       'dining_arbitrage_hidden_venues_v1',
       JSON.stringify(initialHidden)
     );
 
-    const view = await mountInSuite(<App />);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     await act(async () => getHiddenTrigger()!.click());
     const restoreAllBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
@@ -472,11 +531,12 @@ describe('App LIFO undo stack and storage fallback', () => {
       'Undo restores prior hidden list to localStorage'
     );
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('prunes undoStack on cross-tab single unhide, falls back to still-hidden venue, and clears stale feedStatus', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('prunes undoStack on cross-tab single unhide, falls back to still-hidden venue, and clears stale feedStatus', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const firstBtn = getHideButtons()[0];
     const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
@@ -518,11 +578,12 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.equal(getHiddenTrigger(), null, 'header badge clears after restoring remaining hidden venue');
     assert.equal(getFeedStatusText(), `Restored "${firstName}"`);
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('dismisses UndoToast and clears feedStatus on cross-tab Unhide All and e.key === null storage clear', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('dismisses UndoToast and clears feedStatus on cross-tab Unhide All and e.key === null storage clear', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     // 1. Cross-tab Unhide All (removes HIDDEN_KEY, matching resetHiddenVenues)
     await act(async () => getHideButtons()[0].click());
@@ -555,11 +616,12 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.equal(getHiddenTrigger(), null, 'header badge unmounts on storage clear');
     assert.equal(getFeedStatusText(), '', 'feedStatus is empty after e.key === null storage clear');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('ignores non-localStorage storageArea events and preserves undoStack', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('ignores non-localStorage storageArea events and preserves undoStack', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const firstBtn = getHideButtons()[0];
     const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
@@ -580,11 +642,12 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.ok(container.textContent?.includes(`Hidden "${firstName}"`), 'toast remains visible');
     assert.equal(getHiddenTrigger()?.getAttribute('aria-label'), 'Manage 1 hidden place');
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('guards rapid repeat Undo clicks against duplicate restoration announcements', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('guards rapid repeat Undo clicks against duplicate restoration announcements', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const firstBtn = getHideButtons()[0];
     const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
@@ -629,11 +692,12 @@ describe('App LIFO undo stack and storage fallback', () => {
     assert.equal(getHiddenTrigger(), null, 'no hidden venues remain');
     assert.equal(getFeedStatusText(), `Restored "${firstName}"`);
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 
-  it('restores focus when UndoToast unmounts via cross-tab sync while focused, and preserves outside focus when unfocused', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('restores focus when UndoToast unmounts via cross-tab sync while focused, and preserves outside focus when unfocused', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
     try {
       const searchInput = container.querySelector<HTMLInputElement>('input')!;
       assert.ok(searchInput, 'search input exists as outside focus target');
@@ -703,12 +767,13 @@ describe('App LIFO undo stack and storage fallback', () => {
         'outside focus is preserved when UndoToast unmounts while unfocused'
       );
     } finally {
-      await view.unmount();
+      await act(async () => root.unmount());
     }
-  }));
+  });
 
-  it('pushes unhide-single restore entry, re-hides on Undo, and auto-closes HiddenPlacesModal when unhiding the final hidden spot', () => withMockLocalStorage(async () => {
-    const view = await mountInSuite(<App />);
+  it('pushes unhide-single restore entry, re-hides on Undo, and auto-closes HiddenPlacesModal when unhiding the final hidden spot', async () => {
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const firstBtn = getHideButtons()[0];
     const firstName = firstBtn.getAttribute('aria-label')!.replace(/^Hide /, '');
@@ -749,6 +814,6 @@ describe('App LIFO undo stack and storage fallback', () => {
     );
     assert.equal(statusRegion?.textContent, `Re-hid "${firstName}"`);
 
-    await view.unmount();
-  }));
+    await act(async () => root.unmount());
+  });
 });

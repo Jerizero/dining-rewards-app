@@ -23,6 +23,7 @@ import './walletModalFocus.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { ImproveModal, getImproveValidationError } from '../src/components/ImproveModal';
 import { WalletModal } from '../src/components/WalletModal';
 import { DEFAULT_POINT_VALUATIONS, calculateRankedStacks } from '../src/utils/calculator';
@@ -33,10 +34,15 @@ import { VenueCard } from '../src/components/VenueCard';
 import { Header } from '../src/components/Header';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { HIDDEN_KEY, VALUATIONS_KEY, VIEW_STATE_KEY, getHiddenVenueIds, getLocalDateKey, saveViewState } from '../src/utils/storage';
-import { createMemoryStorage, mountElement, typeIntoInput, withMockLocalStorage } from './testDom';
+
+function typeInto(el: HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
 
 describe('ImproveModal', () => {
-  it('keeps typed feedback when the parent re-renders with a new inline onClose', async (t) => {
+  it('keeps typed feedback when the parent re-renders with a new inline onClose', async () => {
     let rerenderParent = () => {};
     let closeCalls = 0;
     function Parent() {
@@ -46,13 +52,14 @@ describe('ImproveModal', () => {
       return <ImproveModal isOpen onClose={() => { closeCalls += tick + 1; }} surface="header" itemId="global" />;
     }
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(<Parent />);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Parent />));
 
     const textarea = document.querySelector('textarea')!;
     assert.ok(textarea, 'modal textarea renders');
-    await act(async () => typeIntoInput(textarea, 'wrong price listed'));
+    await act(async () => typeInto(textarea, 'wrong price listed'));
     assert.equal(document.querySelector('textarea')!.value, 'wrong price listed');
 
     await act(async () => rerenderParent());
@@ -62,15 +69,19 @@ describe('ImproveModal', () => {
     await act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })));
     assert.equal(closeCalls, 3, 'Escape calls the latest onClose exactly once');
 
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('groups quick-option toggle buttons inside a fieldset with a Quick options legend', async (t) => {
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(
+  it('groups quick-option toggle buttons inside a fieldset with a Quick options legend', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
         <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-      );
+      )
+    );
 
     const dialog = document.querySelector('[role="dialog"]');
     assert.ok(dialog, 'feedback dialog renders');
@@ -90,21 +101,24 @@ describe('ImproveModal', () => {
       'all quick-option toggle buttons live inside the fieldset'
     );
 
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('renders the fallback feedback report <pre> as a keyboard-focusable labeled region', async (t) => {
+  it('renders the fallback feedback report <pre> as a keyboard-focusable labeled region', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () => {
       throw new Error('Network unavailable');
     }) as typeof fetch;
 
     let closeCalls = 0;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal
             isOpen
             onClose={() => {
@@ -113,11 +127,12 @@ describe('ImproveModal', () => {
             surface="header"
             itemId="global"
           />
+        )
       );
 
       const textarea = document.querySelector('textarea')!;
       assert.ok(textarea, 'modal textarea renders');
-      await act(async () => typeIntoInput(textarea, 'fallback report test note'));
+      await act(async () => typeInto(textarea, 'fallback report test note'));
 
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
       assert.ok(submitBtn, 'submit button renders');
@@ -166,7 +181,8 @@ describe('ImproveModal', () => {
       assert.equal(closeCalls, 1, 'Escape still closes the modal while fallback <pre> is focused');
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
@@ -191,10 +207,11 @@ describe('ImproveModal', () => {
     } as unknown as Response;
   }
 
-  it('submits feedback normally and shows confirmation or non-abort network errors', async (t) => {
+  it('submits feedback normally and shows confirmation or non-abort network errors', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const firstCall = createDeferred<Response>();
@@ -208,12 +225,14 @@ describe('ImproveModal', () => {
         return Promise.reject(new TypeError('Failed to fetch'));
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
       );
 
       const textarea = document.querySelector('textarea')!;
-      await act(async () => typeIntoInput(textarea, 'Bilt rate changed to 3x'));
+      await act(async () => typeInto(textarea, 'Bilt rate changed to 3x'));
 
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
       assert.equal(submitBtn.disabled, false);
@@ -241,11 +260,13 @@ describe('ImproveModal', () => {
       assert.ok(document.body.textContent?.includes('JER-401'), 'displays returned issue identifier');
 
       // Switch to another venue and verify a real network error shows the fallback alert.
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
+        )
       );
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Hours are wrong'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Hours are wrong'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -258,14 +279,16 @@ describe('ImproveModal', () => {
       );
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('aborts pending request on close and ignores late response after reopening for another venue', async (t) => {
+  it('aborts pending request on close and ignores late response after reopening for another venue', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const deferred = createDeferred<Response>();
@@ -276,11 +299,13 @@ describe('ImproveModal', () => {
         return deferred.promise;
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
       );
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue A is closed'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue A is closed'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -289,20 +314,24 @@ describe('ImproveModal', () => {
       assert.equal(capturedSignal.aborted, false);
 
       // Close modal while Venue A request is still pending.
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen={false} onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
       );
       assert.equal(capturedSignal.aborted, true, 'closing the modal aborts the in-flight request');
 
       // Reopen for Venue B and start typing a draft.
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
+        )
       );
 
       const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement;
       assert.ok(!submitBtn.textContent?.includes('Sending...'), 'submitting state was reset');
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue B draft note'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue B draft note'));
 
       // Simulate a non-standard/late-resolving fetch that resolves despite abort().
       await act(async () => {
@@ -324,14 +353,16 @@ describe('ImproveModal', () => {
       assert.equal(document.querySelector('[role="alert"]'), null, 'no error banner appears');
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('aborts pending request and ignores late response when switching targets while open', async (t) => {
+  it('aborts pending request and ignores late response when switching targets while open', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const deferred = createDeferred<Response>();
@@ -342,11 +373,13 @@ describe('ImproveModal', () => {
         return deferred.promise;
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
       );
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue A issue'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue A issue'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -354,14 +387,16 @@ describe('ImproveModal', () => {
       assert.ok(capturedSignal && !capturedSignal.aborted);
 
       // Switch directly to a different venue while keeping isOpen=true.
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-b" itemLabel="Venue B" />
+        )
       );
 
       assert.equal(capturedSignal.aborted, true, 'target switch aborts the previous request');
       assert.equal(document.querySelector('textarea')?.value, '', 'note resets for new target');
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Venue B draft'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Venue B draft'));
 
       // Late error response from Venue A must be ignored.
       await act(async () => {
@@ -373,14 +408,16 @@ describe('ImproveModal', () => {
       assert.equal(document.querySelector('[role="alert"]'), null, 'stale failure does not show alert');
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('aborts pending request on unmount and ignores late settlement', async (t) => {
+  it('aborts pending request on unmount and ignores late settlement', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const deferred = createDeferred<Response>();
@@ -391,18 +428,20 @@ describe('ImproveModal', () => {
         return deferred.promise;
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
       );
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Feedback before unmount'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Feedback before unmount'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
 
       assert.ok(capturedSignal && !capturedSignal.aborted);
 
-      await unmount();
+      await act(async () => root.unmount());
       assert.equal(capturedSignal.aborted, true, 'unmounting aborts the in-flight request');
 
       // Settling after unmount should not throw or leave DOM artifacts.
@@ -414,14 +453,15 @@ describe('ImproveModal', () => {
       assert.equal(document.querySelector('[role="dialog"]'), null);
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      container.remove();
     }
   });
 
-  it('ignores AbortError rejections without flashing an error alert', async (t) => {
+  it('ignores AbortError rejections without flashing an error alert', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       globalThis.fetch = (() => {
@@ -429,11 +469,13 @@ describe('ImproveModal', () => {
         return Promise.reject(abortErr);
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
       );
 
-      await act(async () => typeIntoInput(document.querySelector('textarea')!, 'Check abort error handling'));
+      await act(async () => typeInto(document.querySelector('textarea')!, 'Check abort error handling'));
       await act(async () => {
         (document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
       });
@@ -444,11 +486,12 @@ describe('ImproveModal', () => {
       assert.equal(submitBtn.textContent?.trim(), 'Submit');
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', async (t) => {
+  it('shows persistent instructions, validates insufficient submits inline without calling fetch, and clears on valid input', async () => {
     const originalFetch = globalThis.fetch;
     let fetchCalls = 0;
     globalThis.fetch = (async () => {
@@ -459,12 +502,15 @@ describe('ImproveModal', () => {
       });
     }) as typeof fetch;
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
       );
 
       const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
@@ -496,22 +542,22 @@ describe('ImproveModal', () => {
       assert.equal(document.activeElement, textarea, 'invalid submit focuses the note textarea');
 
       // Whitespace-only and padded 1-character notes keep the validation error
-      await act(async () => typeIntoInput(textarea, '   '));
+      await act(async () => typeInto(textarea, '   '));
       assert.equal(textarea.getAttribute('aria-invalid'), 'true');
       assert.ok(document.querySelector('#improve-note-error'));
 
-      await act(async () => typeIntoInput(textarea, ' a '));
+      await act(async () => typeInto(textarea, ' a '));
       assert.equal(textarea.getAttribute('aria-invalid'), 'true');
       assert.ok(document.querySelector('#improve-note-error'));
 
       // Typing a second character clears the error immediately
-      await act(async () => typeIntoInput(textarea, 'ab'));
+      await act(async () => typeInto(textarea, 'ab'));
       assert.equal(textarea.getAttribute('aria-invalid'), null);
       assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
       assert.equal(document.querySelector('#improve-note-error'), null);
 
       // Clearing back to 1 character and triggering Cmd/Ctrl+Enter shows validation error without fetch
-      await act(async () => typeIntoInput(textarea, 'x'));
+      await act(async () => typeInto(textarea, 'x'));
       await act(async () => {
         textarea.dispatchEvent(
           new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })
@@ -532,17 +578,21 @@ describe('ImproveModal', () => {
       assert.equal(document.querySelector('#improve-note-error'), null);
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('clears validation error when reopened for a different target', async (t) => {
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+  it('clears validation error when reopened for a different target', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-1" itemLabel="Spot One" />
+        )
       );
 
       const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -552,8 +602,10 @@ describe('ImproveModal', () => {
       assert.ok(document.querySelector('#improve-note-error'), 'validation error shows on invalid submit');
 
       // Switch to a different venue
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-2" itemLabel="Spot Two" />
+        )
       );
 
       const textarea = document.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
@@ -561,7 +613,8 @@ describe('ImproveModal', () => {
       assert.equal(textarea.getAttribute('aria-invalid'), null);
       assert.equal(textarea.getAttribute('aria-describedby'), 'improve-note-hint');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
@@ -578,10 +631,11 @@ describe('ImproveModal', () => {
     );
   });
 
-  it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', async (t) => {
+  it('keeps focus on the submit button across failed Submit and Retry submit and blocks rapid duplicate requests', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const firstRequest = createDeferred<Response>();
@@ -593,13 +647,15 @@ describe('ImproveModal', () => {
         return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="venue-card" itemId="venue-a" itemLabel="Venue A" />
+        )
       );
 
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
-      await act(async () => typeIntoInput(textarea, 'Hours are outdated'));
+      await act(async () => typeInto(textarea, 'Hours are outdated'));
 
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       submitBtn.focus();
@@ -655,14 +711,16 @@ describe('ImproveModal', () => {
       assert.equal(document.activeElement, submitBtn, 'focus remains on submit button after failed Retry submit');
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('restores focus to Copy report if focus left the dialog when failedState appears, without stealing in-dialog focus', async (t) => {
+  it('restores focus to Copy report if focus left the dialog when failedState appears, without stealing in-dialog focus', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const firstRequest = createDeferred<Response>();
@@ -674,14 +732,16 @@ describe('ImproveModal', () => {
         return fetchCalls === 1 ? firstRequest.promise : secondRequest.promise;
       }) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
       );
 
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-      await act(async () => typeIntoInput(textarea, 'Feedback with external focus drop'));
+      await act(async () => typeInto(textarea, 'Feedback with external focus drop'));
 
       // 1. Focus leaves the dialog (blurred to body) while request is pending
       submitBtn.focus();
@@ -728,28 +788,32 @@ describe('ImproveModal', () => {
       );
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('keeps focus on textarea when submitting via Cmd/Ctrl+Enter fails and applies muted styling while sending', async (t) => {
+  it('keeps focus on textarea when submitting via Cmd/Ctrl+Enter fails and applies muted styling while sending', async () => {
     const originalFetch = globalThis.fetch;
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       const deferred = createDeferred<Response>();
       globalThis.fetch = (() => deferred.promise) as typeof fetch;
 
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+        )
       );
 
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
-      await act(async () => typeIntoInput(textarea, 'Submitting via keyboard shortcut'));
+      await act(async () => typeInto(textarea, 'Submitting via keyboard shortcut'));
       textarea.focus();
       assert.equal(document.activeElement, textarea);
       assert.ok(submitBtn.className.includes('bg-emerald-500'), 'enabled submit uses emerald background');
@@ -779,11 +843,12 @@ describe('ImproveModal', () => {
       );
     } finally {
       globalThis.fetch = originalFetch;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('preserves typed note and selected chips on inside-to-backdrop drag while direct backdrop click closes and resets on reopen', async (t) => {
+  it('preserves typed note and selected chips on inside-to-backdrop drag while direct backdrop click closes and resets on reopen', async () => {
     function Harness() {
       const [isOpen, setIsOpen] = useState(true);
       return (
@@ -796,11 +861,12 @@ describe('ImproveModal', () => {
       );
     }
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<Harness />);
+      await act(async () => root.render(<Harness />));
 
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       assert.ok(dialog, 'ImproveModal renders open');
@@ -809,7 +875,7 @@ describe('ImproveModal', () => {
       const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
       await act(async () => {
         chipBtn.click();
-        typeIntoInput(textarea, 'Keep this unsaved draft note');
+        typeInto(textarea, 'Keep this unsaved draft note');
       });
       assert.equal(chipBtn.getAttribute('aria-pressed'), 'true', 'quick chip is selected');
       assert.equal(textarea.value, 'Keep this unsaved draft note', 'note text is entered');
@@ -857,16 +923,19 @@ describe('ImproveModal', () => {
         'reopening after intentional close clears selected chips'
       );
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('renders venue-scoped title, metadata, placeholder, and detail chips for surface="venue-detail"', async (t) => {
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+  it('renders venue-scoped title, metadata, placeholder, and detail chips for surface="venue-detail"', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <ImproveModal
             isOpen
             onClose={() => {}}
@@ -875,6 +944,7 @@ describe('ImproveModal', () => {
             itemLabel="Swagat"
             itemMeta="Upper West Side · Indian"
           />
+        )
       );
 
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
@@ -891,19 +961,21 @@ describe('ImproveModal', () => {
       const textarea = dialog.querySelector<HTMLTextAreaElement>('#improve-note-input')!;
       assert.match(textarea.placeholder, /Bilt dropped to 3x/i, 'uses venue-scoped placeholder');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('hands off cleanly from VenueDetailModal footer to ImproveModal with single-dialog a11y, overflow lock, and focus restoration', async (t) => {
+  it('hands off cleanly from VenueDetailModal footer to ImproveModal with single-dialog a11y, overflow lock, and focus restoration', async () => {
     localStorage.clear();
     document.body.style.overflow = '';
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       // Expand the first venue card and open VenueDetailModal via its "All programs" button
       const firstCard = container.querySelector<HTMLElement>('main article')!;
@@ -976,16 +1048,18 @@ describe('ImproveModal', () => {
       );
     } finally {
       document.body.style.overflow = '';
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
 
 describe('Landmarks, headings, and skip link', () => {
-  it('renders a skip link targeting #main-content and semantic landmarks in App', async (t) => {
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(<App />);
+  it('renders a skip link targeting #main-content and semantic landmarks in App', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<App />));
 
     const appRoot = container.firstElementChild;
     assert.ok(appRoot, 'App renders a root container');
@@ -1026,13 +1100,16 @@ describe('Landmarks, headings, and skip link', () => {
     const articleHeadings = container.querySelectorAll('main article h2');
     assert.equal(articleHeadings.length, 40, 'renders 40 h2 headings for the 40 default venue cards');
 
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('renders FilterBar inside a labeled native search landmark', async (t) => {
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(
+  it('renders FilterBar inside a labeled native search landmark', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
         <FilterBar
           searchQuery=""
           onSearchChange={() => {}}
@@ -1048,28 +1125,33 @@ describe('Landmarks, headings, and skip link', () => {
           sortMode="top-reward"
           onSortModeChange={() => {}}
         />
-      );
+      )
+    );
 
     const search = container.firstElementChild;
     assert.ok(search, 'FilterBar renders root element');
     assert.equal(search.tagName, 'SEARCH');
     assert.equal(search.getAttribute('aria-label'), 'Search and filter spots');
 
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('renders VenueCard with an h2 heading linked to the enclosing article via aria-labelledby', async (t) => {
+  it('renders VenueCard with an h2 heading linked to the enclosing article via aria-labelledby', async () => {
     const sampleVenue = VENUES[0];
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
         <VenueCard
           venue={sampleVenue}
           userCards={USER_CARDS}
           isRentDay={false}
           onHideVenue={() => {}}
         />
-      );
+      )
+    );
 
     const article = container.querySelector('article');
     assert.ok(article, 'VenueCard renders an article');
@@ -1085,10 +1167,11 @@ describe('Landmarks, headings, and skip link', () => {
     assert.ok(link, 'h2 wraps the venue name anchor');
     assert.equal(link.textContent?.trim(), sampleVenue.name);
 
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('refreshes card open/closed status when returning to the tab after closing time', async (t) => {
+  it('refreshes card open/closed status when returning to the tab after closing time', async () => {
     const RealDate = globalThis.Date;
     let fakeTime = new RealDate('2026-06-01T19:00:00-04:00').getTime(); // Mon Jun 1, 2026 7:00 PM EDT
     class MockDate extends RealDate {
@@ -1104,12 +1187,13 @@ describe('Landmarks, headings, and skip link', () => {
       }
     }
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     globalThis.Date = MockDate as DateConstructor;
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       // Toggle Open filter so rendered venues have verified hours
       const openToggle = Array.from(container.querySelectorAll('button')).find(
@@ -1141,7 +1225,8 @@ describe('Landmarks, headings, and skip link', () => {
       );
     } finally {
       globalThis.Date = RealDate;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
@@ -1163,7 +1248,7 @@ describe('Location notice dismiss control and retry guard', () => {
     };
   }
 
-  it('dismisses locationNotice with a 24x24px accessible button without altering sort order and allows subsequent Near Me lookups', async (t) => {
+  it('dismisses locationNotice with a 24x24px accessible button without altering sort order and allows subsequent Near Me lookups', async () => {
     let mode: 'deny' | 'grant' = 'deny';
     const restoreGeo = setMockGeolocation({
       getCurrentPosition(
@@ -1178,11 +1263,12 @@ describe('Location notice dismiss control and retry guard', () => {
       },
     });
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement | null;
       assert.ok(nearMeBtn, 'Near Me button renders');
@@ -1229,11 +1315,12 @@ describe('Location notice dismiss control and retry guard', () => {
       restoreGeo();
       localStorage.clear();
       window.sessionStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('disables Try again while loading, gates concurrent retries to a single in-flight call, and ignores stale/post-unmount completions', async (t) => {
+  it('disables Try again while loading, gates concurrent retries to a single in-flight call, and ignores stale/post-unmount completions', async () => {
     let callCount = 0;
     const pending: Array<{
       ok: (pos: { coords: { latitude: number; longitude: number } }) => void;
@@ -1254,11 +1341,12 @@ describe('Location notice dismiss control and retry guard', () => {
       },
     });
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       // 1. Trigger initial denied lookup so the banner renders
       const nearMeBtn = container.querySelector('button[aria-label="Near Me"]') as HTMLButtonElement;
@@ -1320,7 +1408,7 @@ describe('Location notice dismiss control and retry guard', () => {
       assert.equal(callCount, 3);
       assert.equal(pending.length, 2);
 
-      await unmount();
+      await act(async () => root.unmount());
 
       // Settling after unmount must not throw or attempt state updates
       await act(async () => {
@@ -1328,13 +1416,14 @@ describe('Location notice dismiss control and retry guard', () => {
       });
     } finally {
       restoreGeo();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
 
 describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
-  it('allows typing intermediate decimal strings like 1.5 and commits/clamps on blur or Enter', async (t) => {
+  it('allows typing intermediate decimal strings like 1.5 and commits/clamps on blur or Enter', async () => {
     const updates: Array<Record<string, number>> = [];
     const noop = () => {};
     function Harness() {
@@ -1345,15 +1434,17 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
           onUpdateValuations={(next) => { updates.push({ ...next }); setValuations(next); }} />
       );
     }
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(<Harness />);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness />));
     assert.ok(container.textContent?.includes('6x Rent Day'), 'shows Rent Day badge at default 3x dining');
     await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
     const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
     assert.equal(amexInput.value, '2');
     const setVal = (val: string) => {
-      typeIntoInput(amexInput, val);
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(amexInput, val);
+      amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
     };
     for (const draft of ['1', '1.', '1.5']) {
       await act(async () => setVal(draft));
@@ -1369,10 +1460,11 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     assert.equal(updates.length, 2);
     assert.equal(updates[1]['Amex MR'], 5);
     assert.equal(amexInput.value, '5');
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('commits, reverts on Escape without closing, and resets inKind Credit Discount (%) in WalletModal', async (t) => {
+  it('commits, reverts on Escape without closing, and resets inKind Credit Discount (%) in WalletModal', async () => {
     const discountUpdates: number[] = [];
     let closeCalls = 0;
     const noop = () => {};
@@ -1386,15 +1478,17 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
           onUpdateInKindCreditDiscount={(next) => { discountUpdates.push(next); setDiscount(next); }} />
       );
     }
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(<Harness />);
+      await act(async () => root.render(<Harness />));
       await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
       const input = document.getElementById('inkind-credit-discount') as HTMLInputElement;
       assert.equal(input.value, '0');
       const setVal = (val: string) => {
-        typeIntoInput(input, val);
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
       };
       await act(async () => setVal('10'));
       await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
@@ -1411,27 +1505,30 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(discountUpdates[discountUpdates.length - 1], 0);
       assert.equal(input.value, '0');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async (t) => {
+  it('omits Rent Day badge in VenueCard and WalletModal when diningMultiplier >= rentDayMultiplier', async () => {
     const biltVenue = VENUES.find((v) => v.bilt?.available && v.bilt.verified !== false)!;
     const editedCards = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 8 } : c));
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
-    await rerender(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={USER_CARDS} isRentDay={true} onHideVenue={() => {}} />));
     assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 6}x Rent Day`), 'shows Rent Day badge at default 3x dining');
-    await rerender(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />);
+    await act(async () => root.render(<VenueCard venue={biltVenue} userCards={editedCards} isRentDay={true} onHideVenue={() => {}} />));
     assert.ok(container.textContent?.includes(`Bilt ${biltVenue.bilt!.baseMultiplier + 8}x`), 'shows edited dining total');
     assert.ok(!container.textContent?.includes('Rent Day'), 'omits Rent Day suffix when diningMultiplier > rentDayMultiplier');
     const noop = () => {};
-    await rerender(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />);
+    await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={editedCards} valuations={DEFAULT_POINT_VALUATIONS} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
     assert.ok(!container.textContent?.includes('6x Rent Day'), 'hides stale 6x Rent Day badge when diningMultiplier is 8x');
-    await unmount();
+    await act(async () => root.unmount());
+    container.remove();
   });
 
-  it('shows accurate 0% card earn and None card copy in WalletModal when all cards are disabled, matching calculateRankedStacks', async (t) => {
+  it('shows accurate 0% card earn and None card copy in WalletModal when all cards are disabled, matching calculateRankedStacks', async () => {
     const allDisabled = USER_CARDS.map((c) => ({ ...c, enabled: false }));
     const seatedVenue = VENUES.find((v) => v.seated?.available && !v.inKind?.available)!;
     const [topStack] = calculateRankedStacks(seatedVenue, allDisabled, false);
@@ -1439,10 +1536,12 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     assert.ok(topStack.rawPercentValue > 0, 'program-only bonus still appears when all cards are disabled');
 
     const noop = () => {};
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <WalletModal
             isOpen
             onClose={noop}
@@ -1454,6 +1553,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
             onDeleteCustomCard={noop}
             onUpdateValuations={noop}
           />
+        )
       );
       const statusBanner = container.querySelector('[role="status"]');
       assert.ok(statusBanner, 'renders role="status" banner when activeCount === 0');
@@ -1464,20 +1564,23 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.match(bannerText, /program-only bonuses/i);
       assert.doesNotMatch(bannerText, /fall back to all configured cards/i);
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async (t) => {
+  it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
     const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
     assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
 
     const noop = () => {};
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <WalletModal
             isOpen
             onClose={noop}
@@ -1489,6 +1592,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
             onDeleteCustomCard={noop}
             onUpdateValuations={noop}
           />
+        )
       );
 
       const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -1524,11 +1628,12 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       );
       assert.deepEqual(valuationLabels, ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles']);
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('renders Cash Back as read-only 1.0 cpp in Point Values while keeping transferable inputs and custom Cash Back card creation', async (t) => {
+  it('renders Cash Back as read-only 1.0 cpp in Point Values while keeping transferable inputs and custom Cash Back card creation', async () => {
     const addedCards: Array<{ name: string; pointType: string; diningMultiplier: number }> = [];
     const valuationUpdates: Array<Record<string, number>> = [];
     let closeCount = 0;
@@ -1565,11 +1670,12 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       );
     }
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<Harness />);
+      await act(async () => root.render(<Harness />));
 
       // Verify Cash Back remains selectable and submittable in Add Custom Card form
       const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -1580,7 +1686,11 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       const typeSelect = container.querySelector<HTMLSelectElement>('#custom-card-type')!;
       assert.equal(typeSelect.value, 'Cash Back');
       await act(async () => {
-        typeIntoInput(nameInput, 'Custom 4% Cash');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(
+          nameInput,
+          'Custom 4% Cash'
+        );
+        nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
       const form = container.querySelector('form')!;
       await act(async () => {
@@ -1616,7 +1726,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       // Escape reverts active draft without closing the dialog or committing; a second Escape with no draft closes the dialog
       const chaseInput = panel.querySelector<HTMLInputElement>('#cpp-chase-ur')!;
       const setInputVal = (input: HTMLInputElement, val: string) => {
-        typeIntoInput(input, val);
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
       };
       await act(async () => setInputVal(chaseInput, '4.5'));
       assert.equal(chaseInput.value, '4.5');
@@ -1640,17 +1751,19 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(valuationUpdates[0]['Chase UR'], 2.5);
       assert.equal(valuationUpdates[0]['Cash Back'], 1.0);
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('sanitizes non-1.0 Cash Back valuation on cross-tab VALUATIONS_KEY storage event', async (t) => {
+  it('sanitizes non-1.0 Cash Back valuation on cross-tab VALUATIONS_KEY storage event', async () => {
     localStorage.clear();
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       // Simulate another tab writing a legacy/tampered non-1.0 Cash Back valuation alongside a custom Amex MR value
       localStorage.setItem(
@@ -1685,7 +1798,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       // Committing a transferable point edit after cross-tab sync persists sanitized Cash Back: 1.0 to localStorage
       const chaseInput = document.getElementById('cpp-chase-ur') as HTMLInputElement;
       await act(async () => {
-        typeIntoInput(chaseInput, '2.2');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(chaseInput, '2.2');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
       await act(async () => {
         chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -1696,11 +1810,12 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(persisted['Cash Back'], 1.0, 'rewrites persisted Cash Back to 1.0 after cross-tab sync');
     } finally {
       localStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('applies control-field and emerald focus-visible rings to all editable WalletModal form controls while preserving Enter and Escape behavior', async (t) => {
+  it('applies control-field and emerald focus-visible rings to all editable WalletModal form controls while preserving Enter and Escape behavior', async () => {
     const updates: Array<Record<string, number>> = [];
     const addedCards: Array<{ name: string; diningMultiplier: number; pointType: string }> = [];
     let closeCalls = 0;
@@ -1734,8 +1849,9 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       );
     }
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     const assertControlFieldClasses = (el: Element | null, label: string) => {
       assert.ok(el, `${label} renders`);
@@ -1759,7 +1875,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     };
 
     try {
-      await rerender(<Harness />);
+      await act(async () => root.render(<Harness />));
 
       const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Add Custom Card')
@@ -1776,8 +1892,10 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assertControlFieldClasses(typeSelect, '#custom-card-type');
 
       // Verify Add Custom Card form submission still works
+      const inputSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
       await act(async () => {
-        typeIntoInput(nameInput!, 'Citi Custom Cash');
+        inputSetter.call(nameInput!, 'Citi Custom Cash');
+        nameInput!.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
       await act(async () => {
         nameInput!.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
@@ -1804,7 +1922,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       // Verify Enter commits, first Escape reverts active draft without closing, and second Escape closes modal
       const chaseInput = container.querySelector('#cpp-chase-ur') as HTMLInputElement;
       await act(async () => {
-        typeIntoInput(chaseInput, '1.8');
+        inputSetter.call(chaseInput, '1.8');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
       await act(async () => {
         chaseInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -1814,7 +1933,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(chaseInput.value, '1.8');
 
       await act(async () => {
-        typeIntoInput(chaseInput, '4.2');
+        inputSetter.call(chaseInput, '4.2');
+        chaseInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
       assert.equal(chaseInput.value, '4.2');
       await act(async () => {
@@ -1828,16 +1948,19 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       });
       assert.equal(closeCalls, 1, 'Escape with no active cpp draft closes WalletModal via dialog handler');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async (t) => {
+  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
     const noop = () => {};
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(
+      await act(async () =>
+        root.render(
           <Header
             isNearMeActive={false}
             locationLoading={false}
@@ -1851,6 +1974,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
             activeCardCount={1}
             hasBiltCard={false}
           />
+        )
       );
       const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
       assert.ok(rentDayBtn, 'Rent Day button renders');
@@ -1862,7 +1986,8 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
       assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false', 'Near Me button is inactive');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
@@ -1871,17 +1996,18 @@ import './appErrorBoundary.test';
 import './closestSortReset.test';
 
 describe('Cross-tab hidden venues sync', () => {
-  it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async (t) => {
+  it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
     localStorage.clear();
     const venueA = VENUES[0];
     const venueB = VENUES[1];
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
 
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       // Verify initial hidden count reflects A and B
       const hiddenBtnBefore = Array.from(container.querySelectorAll('header button')).find((b) =>
@@ -1916,19 +2042,21 @@ describe('Cross-tab hidden venues sync', () => {
       assert.deepEqual(getHiddenVenueIds(), []);
     } finally {
       localStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
 
 describe('Cross-tab view state sync', () => {
-  it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async (t) => {
+  it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
     localStorage.clear();
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       // Tab 1 selects West Village and enables same-day Rent Day override
       const today = getLocalDateKey();
@@ -1977,16 +2105,18 @@ describe('Cross-tab view state sync', () => {
       assert.equal(localStorage.getItem(VIEW_STATE_KEY), null);
     } finally {
       localStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('preserves another tab filters when a stale tab toggles Open Now before storage event fires', async (t) => {
+  it('preserves another tab filters when a stale tab toggles Open Now before storage event fires', async () => {
     localStorage.clear();
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
       saveViewState({ selectedNeighborhood: 'West Village' });
       const openNowBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open');
       assert.ok(openNowBtn, 'FilterBar renders Open button');
@@ -1996,18 +2126,20 @@ describe('Cross-tab view state sync', () => {
       assert.equal(saved.selectedNeighborhood, 'West Village');
     } finally {
       localStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('does not resurrect cleared hidden venues when a stale tab hides a venue before storage event fires', async (t) => {
+  it('does not resurrect cleared hidden venues when a stale tab hides a venue before storage event fires', async () => {
     localStorage.clear();
     const [venueA, venueB] = VENUES;
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([venueA.id, venueB.id]));
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
       localStorage.removeItem(HIDDEN_KEY);
       const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label*="Hide"], main article button[title*="Hide"]');
       assert.ok(hideBtn, 'rendered venue card has a Hide button');
@@ -2018,16 +2150,18 @@ describe('Cross-tab view state sync', () => {
       assert.equal(storedAfterHide.includes(venueB.id), false);
     } finally {
       localStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('hydrates stale React filters from storage before persisting a local toggle so UI matches storage', async (t) => {
+  it('hydrates stale React filters from storage before persisting a local toggle so UI matches storage', async () => {
     localStorage.clear();
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
       saveViewState({ selectedNeighborhood: 'West Village' });
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
       assert.equal(neighborhoodSelect?.value, 'All');
@@ -2040,93 +2174,90 @@ describe('Cross-tab view state sync', () => {
       assert.equal(saved.openNowOnly, true);
     } finally {
       localStorage.clear();
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('syncs edited fields from another tab after successful persist, and preserves unsaved fields on write failure', async (t) => {
+  it('syncs edited fields from another tab after successful persist, and preserves unsaved fields on write failure', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const origStorage = globalThis.localStorage;
     const origErr = console.error;
+    const setLS = (value: unknown) =>
+      Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
     try {
-      await withMockLocalStorage(async (baseStorage) => {
-        const { container, unmount } = await mountElement(<App />);
-        try {
-          const searchInput = container.querySelector<HTMLInputElement>('search input')!;
-          const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
-          const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+      await act(async () => root.render(<App />));
+      const searchInput = container.querySelector<HTMLInputElement>('search input')!;
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
 
-          await act(async () => {
-            setSelect?.call(neighborhoodSelect, 'SoHo');
-            neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
-            typeIntoInput(searchInput, 'ramen');
-          });
-          assert.equal(neighborhoodSelect.value, 'SoHo');
-          assert.equal(searchInput.value, 'ramen');
-
-          saveViewState({ selectedNeighborhood: 'West Village', searchQuery: '' });
-          await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
-          assert.equal(neighborhoodSelect.value, 'West Village');
-          assert.equal(searchInput.value, '');
-
-          console.error = () => {};
-          const failingStorage: Storage = {
-            get length() { return baseStorage.length; },
-            key: (i: number) => baseStorage.key(i),
-            getItem: (k: string) => baseStorage.getItem(k),
-            setItem: () => { throw new Error('QuotaExceededError'); },
-            removeItem: (k: string) => baseStorage.removeItem(k),
-            clear: () => baseStorage.clear(),
-          };
-          await withMockLocalStorage(failingStorage, async () => {
-            await act(async () => {
-              typeIntoInput(searchInput, 'sushi');
-            });
-          });
-          saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
-          await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
-          assert.equal(searchInput.value, 'sushi');
-          assert.equal(neighborhoodSelect.value, 'SoHo');
-        } finally {
-          await unmount();
-        }
+      await act(async () => {
+        setSelect?.call(neighborhoodSelect, 'SoHo');
+        neighborhoodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+        setInput?.call(searchInput, 'ramen');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       });
+      assert.equal(neighborhoodSelect.value, 'SoHo');
+      assert.equal(searchInput.value, 'ramen');
+
+      saveViewState({ selectedNeighborhood: 'West Village', searchQuery: '' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(neighborhoodSelect.value, 'West Village');
+      assert.equal(searchInput.value, '');
+
+      console.error = () => {};
+      setLS({
+        getItem: (k: string) => origStorage.getItem(k),
+        setItem: () => { throw new Error('QuotaExceededError'); },
+        removeItem: (k: string) => origStorage.removeItem(k),
+        clear: () => origStorage.clear(),
+      });
+      await act(async () => {
+        setInput?.call(searchInput, 'sushi');
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      setLS(origStorage);
+      saveViewState({ searchQuery: 'pizza', selectedNeighborhood: 'SoHo' });
+      await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key: VIEW_STATE_KEY })));
+      assert.equal(searchInput.value, 'sushi');
+      assert.equal(neighborhoodSelect.value, 'SoHo');
     } finally {
+      setLS(origStorage);
       console.error = origErr;
+      localStorage.clear();
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 
-  it('persists Open Now and Rent Day toggles once per click under React.StrictMode', async (t) => {
-    const backing = createMemoryStorage();
+  it('persists Open Now and Rent Day toggles once per click under React.StrictMode', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const orig = globalThis.localStorage;
     let writes = 0;
-    const countingStorage: Storage = {
-      get length() { return backing.length; },
-      key: (i: number) => backing.key(i),
-      getItem: (k: string) => backing.getItem(k),
-      setItem: (k: string, v: string) => {
-        if (k === VIEW_STATE_KEY) writes += 1;
-        backing.setItem(k, v);
-      },
-      removeItem: (k: string) => backing.removeItem(k),
-      clear: () => backing.clear(),
-    };
-    await withMockLocalStorage(countingStorage, async () => {
-      const { container, unmount } = await mountElement(<React.StrictMode><App /></React.StrictMode>);
-      try {
-        const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
-        const walletBtn = container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!;
-        await act(async () => { openBtn.click(); });
-        assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(backing.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
-        await act(async () => { walletBtn.click(); });
-        const rentBtn = container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label*="Rent Day"]')!;
-        const initialRent = rentBtn.getAttribute('aria-checked') === 'true';
-        await act(async () => { rentBtn.click(); });
-        assert.deepEqual([writes, rentBtn.getAttribute('aria-checked'), JSON.parse(backing.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
-      } finally {
-        await unmount();
-      }
-    });
+    const setLS = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
+    setLS({ getItem: (k: string) => orig.getItem(k), setItem: (k: string, v: string) => { if (k === VIEW_STATE_KEY) writes += 1; orig.setItem(k, v); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
+    try {
+      await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+      const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Open')!;
+      const walletBtn = container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!;
+      await act(async () => { openBtn.click(); });
+      assert.deepEqual([writes, openBtn.getAttribute('aria-pressed'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').openNowOnly], [1, 'true', true]);
+      await act(async () => { walletBtn.click(); });
+      const rentBtn = container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label*="Rent Day"]')!;
+      const initialRent = rentBtn.getAttribute('aria-checked') === 'true';
+      await act(async () => { rentBtn.click(); });
+      assert.deepEqual([writes, rentBtn.getAttribute('aria-checked'), JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay], [2, String(!initialRent), !initialRent]);
+    } finally { setLS(orig); localStorage.clear(); await act(async () => root.unmount()); container.remove(); }
   });
 
-  it('WalletModal tip presets and numeric input commit on Enter/blur, revert on Escape, and trigger live recalculation and cross-tab sync in App', async (t) => {
+  it('WalletModal tip presets and numeric input commit on Enter/blur, revert on Escape, and trigger live recalculation and cross-tab sync in App', async () => {
     localStorage.clear();
     const updates: number[] = [];
     let closedCount = 0;
@@ -2149,10 +2280,11 @@ describe('Cross-tab view state sync', () => {
         />
       );
     }
-    const { container, rerender, unmount } = await mountElement(<></>);
-    t.after(unmount);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
     try {
-      await rerender(<TipHarness />);
+      await act(async () => root.render(<TipHarness />));
       await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
 
       const tipInput = document.getElementById('tip-percent-input') as HTMLInputElement;
@@ -2169,7 +2301,8 @@ describe('Cross-tab view state sync', () => {
       assert.equal(preset15.getAttribute('aria-pressed'), 'true');
 
       const setTipVal = (val: string) => {
-        typeIntoInput(tipInput, val);
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(tipInput, val);
+        tipInput.dispatchEvent(new window.Event('input', { bubbles: true }));
       };
 
       // Typing a draft and pressing Escape reverts draft without closing the modal
@@ -2197,13 +2330,16 @@ describe('Cross-tab view state sync', () => {
       assert.equal(updates[2], 50);
       assert.equal(tipInput.value, '50');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
 
     // Integration check in App: changing tip preset in WalletModal recalculates live and persists/syncs via TIP_PERCENT_KEY
-    const appView = await mountElement(<App />);
-    const appContainer = appView.container;
+    const appContainer = document.createElement('div');
+    document.body.appendChild(appContainer);
+    const appRoot = createRoot(appContainer);
     try {
+      await act(async () => appRoot.render(<App />));
       const walletBtn = Array.from(appContainer.querySelectorAll('header button')).find((b) =>
         /Wallet/i.test(b.textContent || b.getAttribute('aria-label') || '')
       ) as HTMLButtonElement;
@@ -2225,7 +2361,8 @@ describe('Cross-tab view state sync', () => {
       assert.equal(syncedInput.value, '15');
     } finally {
       localStorage.clear();
-      await appView.unmount();
+      await act(async () => appRoot.unmount());
+      appContainer.remove();
     }
   });
 });

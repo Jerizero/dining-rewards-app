@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { BackToTopButton, BACK_TO_TOP_SCROLL_THRESHOLD } from '../src/components/BackToTopButton';
 import {
@@ -12,7 +13,16 @@ import {
   LOCATION_TIMEOUT_NOTICE,
   LOCATION_UNAVAILABLE_NOTICE,
 } from '../src/utils/location';
-import { mountElement, withMockLocalStorage } from './testDom';
+
+function createMemoryStorage() {
+  const store = new Map<string, string>();
+  return {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+}
 
 function setScrollY(value: number) {
   Object.defineProperty(window, 'scrollY', {
@@ -23,6 +33,7 @@ function setScrollY(value: number) {
 }
 
 describe('Sticky locationNotice and floating Back to top', () => {
+  const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
   const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
   const originalScrollTo = window.scrollTo;
@@ -30,10 +41,20 @@ describe('Sticky locationNotice and floating Back to top', () => {
   const originalResizeObserver = globalThis.ResizeObserver;
 
   beforeEach(() => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: createMemoryStorage(),
+    });
     setScrollY(0);
   });
 
   afterEach(() => {
+    if (originalLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
     if (originalGeolocation) {
       Object.defineProperty(navigator, 'geolocation', originalGeolocation);
     } else {
@@ -51,7 +72,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
     document.documentElement.style.removeProperty('--bottom-overlay-offset');
   });
 
-  it('docks locationNotice inside sticky chrome below FilterBar without scrolling or stealing focus, and restores focus on dismiss', () => withMockLocalStorage(async () => {
+  it('docks locationNotice inside sticky chrome below FilterBar without scrolling or stealing focus, and restores focus on dismiss', async () => {
     let geoMode: 'denied' | 'timeout' | 'error' | 'unavailable' = 'denied';
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
@@ -74,10 +95,12 @@ describe('Sticky locationNotice and floating Back to top', () => {
 
     setScrollY(1200);
 
-    const { container, rerender, unmount } = await mountElement(<></>);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       const stickyChrome = container.querySelector<HTMLElement>('[data-sticky-chrome]');
       assert.ok(stickyChrome, 'sticky chrome container renders');
@@ -159,11 +182,12 @@ describe('Sticky locationNotice and floating Back to top', () => {
         'Try again is hidden when geolocation is unavailable'
       );
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
-  }));
+  });
 
-  it('updates --sticky-chrome-offset when locationNotice mounts and restores baseline height when dismissed', () => withMockLocalStorage(async () => {
+  it('updates --sticky-chrome-offset when locationNotice mounts and restores baseline height when dismissed', async () => {
     let triggerResize: ((height: number) => void) | null = null;
     let currentHeight = 148;
 
@@ -202,10 +226,12 @@ describe('Sticky locationNotice and floating Back to top', () => {
       },
     });
 
-    const { container, rerender, unmount } = await mountElement(<></>);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
       await act(async () => triggerResize?.(148));
       assert.equal(
         document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
@@ -237,11 +263,12 @@ describe('Sticky locationNotice and floating Back to top', () => {
         '--sticky-chrome-offset returns to baseline when locationNotice is dismissed'
       );
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
-  }));
+  });
 
-  it('reveals BackToTopButton past 600px with passive scroll listener, respects prefers-reduced-motion, and shifts above UndoToast', () => withMockLocalStorage(async () => {
+  it('reveals BackToTopButton past 600px with passive scroll listener, respects prefers-reduced-motion, and shifts above UndoToast', async () => {
     let passiveRegistered = false;
     const origAdd = window.addEventListener.bind(window);
     window.addEventListener = ((
@@ -272,11 +299,13 @@ describe('Sticky locationNotice and floating Back to top', () => {
       dispatchEvent: () => false,
     })) as typeof window.matchMedia;
 
-    const { container, rerender, unmount } = await mountElement(<></>);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       setScrollY(0);
-      await rerender(<BackToTopButton />);
+      await act(async () => root.render(<BackToTopButton />));
       assert.equal(passiveRegistered, true, 'registers a passive scroll listener');
       assert.equal(container.querySelector('[data-back-to-top]'), null, 'hidden at scrollY = 0');
 
@@ -305,16 +334,16 @@ describe('Sticky locationNotice and floating Back to top', () => {
       assert.deepEqual(scrollToCalls[1], { top: 0, behavior: 'auto' });
 
       // Shifts above UndoToast when activeUndo is present
-      await rerender(<BackToTopButton hasUndoToast />);
+      await act(async () => root.render(<BackToTopButton hasUndoToast />));
       const shiftedBtn = container.querySelector<HTMLButtonElement>('[data-back-to-top]');
       assert.ok(shiftedBtn?.className.includes('bottom-24'), 'shifts to bottom-24 when UndoToast is active');
 
       // Hides when modal is open
-      await rerender(<BackToTopButton hasUndoToast hidden />);
+      await act(async () => root.render(<BackToTopButton hasUndoToast hidden />));
       assert.equal(container.querySelector('[data-back-to-top]'), null, 'hides when hidden prop is true');
 
       // Hides again when scrolled back above 600px
-      await rerender(<BackToTopButton />);
+      await act(async () => root.render(<BackToTopButton />));
       assert.ok(container.querySelector('[data-back-to-top]'));
       setScrollY(200);
       await act(async () => {
@@ -323,16 +352,19 @@ describe('Sticky locationNotice and floating Back to top', () => {
       assert.equal(container.querySelector('[data-back-to-top]'), null, 'hides again when scrollY <= 600');
     } finally {
       window.addEventListener = origAdd;
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
-  }));
+  });
 
-  it('integrates Back to top with App UndoToast offset and hides when a modal dialog opens', () => withMockLocalStorage(async () => {
+  it('integrates Back to top with App UndoToast offset and hides when a modal dialog opens', async () => {
     setScrollY(1200);
-    const { container, rerender, unmount } = await mountElement(<></>);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
-      await rerender(<App />);
+      await act(async () => root.render(<App />));
 
       const backBtn = container.querySelector<HTMLButtonElement>('[data-back-to-top]');
       assert.ok(backBtn, 'Back to top renders in App when scrolled past 600px');
@@ -353,11 +385,12 @@ describe('Sticky locationNotice and floating Back to top', () => {
       await act(async () => walletBtn.click());
       assert.equal(container.querySelector('[data-back-to-top]'), null, 'Back to top hides while modal is open');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
-  }));
+  });
 
-  it('syncs --bottom-overlay-offset for default, hasUndoToast, and measured height states and cleans up on unmount', () => withMockLocalStorage(async () => {
+  it('syncs --bottom-overlay-offset for default, hasUndoToast, and measured height states and cleans up on unmount', async () => {
     let triggerResize: ((height: number) => void) | null = null;
     let disconnectCount = 0;
     let currentHeight = 36;
@@ -391,19 +424,21 @@ describe('Sticky locationNotice and floating Back to top', () => {
 
     (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
 
-    const { container, rerender, unmount } = await mountElement(<></>);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     try {
       // Below threshold: uses fallback offset so first Tab past 600px clears appearing overlay
       setScrollY(0);
-      await rerender(<BackToTopButton />);
+      await act(async () => root.render(<BackToTopButton />));
       assert.equal(
         document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
         '4.5rem',
         'sets default fallback --bottom-overlay-offset when hidden below threshold'
       );
 
-      await rerender(<BackToTopButton hasUndoToast />);
+      await act(async () => root.render(<BackToTopButton hasUndoToast />));
       assert.equal(
         document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
         '9rem',
@@ -412,7 +447,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
 
       // Past threshold: measures rendered button height + bottom inset (24px default, 96px with UndoToast)
       setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 50);
-      await rerender(<BackToTopButton />);
+      await act(async () => root.render(<BackToTopButton />));
       await act(async () => {
         window.dispatchEvent(new window.Event('scroll'));
       });
@@ -423,7 +458,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
         'sets measured --bottom-overlay-offset for default bottom-6 + 36px button'
       );
 
-      await rerender(<BackToTopButton hasUndoToast />);
+      await act(async () => root.render(<BackToTopButton hasUndoToast />));
       await act(async () => triggerResize?.(36));
       assert.equal(
         document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
@@ -431,7 +466,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
         'updates measured --bottom-overlay-offset for bottom-24 + 36px button when UndoToast is active'
       );
 
-      await unmount();
+      await act(async () => root.unmount());
       assert.ok(disconnectCount >= 1, 'disconnects ResizeObserver on unmount');
       assert.equal(
         document.documentElement.style.getPropertyValue('--bottom-overlay-offset'),
@@ -439,14 +474,17 @@ describe('Sticky locationNotice and floating Back to top', () => {
         'removes --bottom-overlay-offset on unmount'
       );
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
     }
-  }));
+  });
 
-  it('hands off focus to focusTargetRef or main#main-content when scroll hides focused BackToTopButton, without moving focus from other elements', () => withMockLocalStorage(async () => {
+  it('hands off focus to focusTargetRef or main#main-content when scroll hides focused BackToTopButton, without moving focus from other elements', async () => {
     setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 100);
 
-    const { container, rerender, unmount } = await mountElement(<></>);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
 
     const targetMain = document.createElement('main');
     targetMain.id = 'main-content';
@@ -469,7 +507,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
 
     try {
       // 1. Focused BackToTopButton hands off to focusTargetRef with preventScroll: true
-      await rerender(<BackToTopButton focusTargetRef={focusTargetRef} />);
+      await act(async () => root.render(<BackToTopButton focusTargetRef={focusTargetRef} />));
       const btn = container.querySelector<HTMLButtonElement>('[data-back-to-top]');
       assert.ok(btn, 'BackToTopButton renders above threshold');
       btn.focus();
@@ -485,7 +523,7 @@ describe('Sticky locationNotice and floating Back to top', () => {
 
       // 2. Falls back to main#main-content when focusTargetRef is omitted
       setScrollY(BACK_TO_TOP_SCROLL_THRESHOLD + 100);
-      await rerender(<BackToTopButton />);
+      await act(async () => root.render(<BackToTopButton />));
       await act(async () => {
         window.dispatchEvent(new window.Event('scroll'));
       });
@@ -516,11 +554,12 @@ describe('Sticky locationNotice and floating Back to top', () => {
       assert.equal(document.activeElement, otherButton, 'does not steal focus from another focused control');
       assert.equal(focusCalls.length, focusCountBefore, 'does not invoke focus handoff when another control is focused');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
       targetMain.remove();
       otherButton.remove();
     }
-  }));
+  });
 
   it('declares scroll-margin-bottom using --bottom-overlay-offset in src/index.css without scroll-padding-bottom', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');

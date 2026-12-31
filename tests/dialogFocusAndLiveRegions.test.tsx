@@ -2,6 +2,7 @@ import './domSetup';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import { ImproveModal } from '../src/components/ImproveModal';
@@ -12,7 +13,33 @@ import { useDialogA11y } from '../src/hooks/useDialogA11y';
 import { LiveAnnouncement, useLiveAnnouncer } from '../src/hooks/useLiveAnnouncer';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { DEFAULT_POINT_VALUATIONS } from '../src/utils/calculator';
-import { mountElement, typeIntoInput } from './testDom';
+
+function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto =
+    el instanceof window.HTMLTextAreaElement
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+function mount(element: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  return {
+    container,
+    root,
+    render: async (el: React.ReactElement = element) => {
+      await act(async () => root.render(el));
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
 
 describe('Fallback focus restoration and persistent live regions', () => {
   beforeEach(() => {
@@ -24,7 +51,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
   });
 
   it('moves focus to next card, previous card, Reset All Filters on VenueCard Hide and restores focus on Undo', async () => {
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
 
     try {
       // Narrow the feed via search to a unique venue name so we can test empty state cleanly,
@@ -81,7 +109,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       const uniqueVenue = VENUES.find((v) => VENUES.filter((o) => o.name === v.name).length === 1)!;
       const searchInput = view.container.querySelector<HTMLInputElement>('search input[type="text"], search input[type="search"], search input')!;
       await act(async () => {
-        typeIntoInput(searchInput, uniqueVenue.name);
+        setInputValue(searchInput, uniqueVenue.name);
       });
 
       // Hide all matching cards one by one (usually 1); if >1, hiding last moves to previous first
@@ -122,7 +150,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
   });
 
   it('recovers focus and announces status on HiddenPlacesModal Unhide and restores Header fallback on Unhide All / empty close', async () => {
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
 
     try {
       // Hide 3 venues so HiddenPlacesModal has 3 rows
@@ -281,7 +310,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
     }
 
     // With <main id="main-content" tabIndex={-1}>
-    const viewWithMain = await mountElement(<Harness withMain />);
+    const viewWithMain = mount(<Harness withMain />);
+    await viewWithMain.render();
     try {
       const trigger = viewWithMain.container.querySelector<HTMLButtonElement>('button[aria-label="Open test dialog"]')!;
       trigger.focus();
@@ -295,7 +325,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
     }
 
     // Without <main> -> falls back to first focusable header control
-    const viewHeaderOnly = await mountElement(<Harness withMain={false} />);
+    const viewHeaderOnly = mount(<Harness withMain={false} />);
+    await viewHeaderOnly.render();
     try {
       const trigger = viewHeaderOnly.container.querySelector<HTMLButtonElement>('button[aria-label="Open test dialog"]')!;
       trigger.focus();
@@ -318,7 +349,9 @@ describe('Fallback focus restoration and persistent live regions', () => {
     const originalClipboard = navigator.clipboard;
     const originalExecCommand = document.execCommand;
 
-    let view: Awaited<ReturnType<typeof mountElement>> | undefined;
+    const view = mount(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+    );
 
     try {
       // 1. Successful submission -> focus moves to Done, live region announces identifier
@@ -328,15 +361,13 @@ describe('Fallback focus restoration and persistent live regions', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )) as typeof fetch;
 
-      view = await mountElement(
-        <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-      );
+      await view.render();
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const liveRegion = dialog.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]')!;
       assert.ok(liveRegion, 'ImproveModal mounts a persistent role=status region');
 
       const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
-      await act(async () => typeIntoInput(textarea, 'Bilt multiplier updated'));
+      await act(async () => setInputValue(textarea, 'Bilt multiplier updated'));
 
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       submitBtn.focus();
@@ -357,13 +388,13 @@ describe('Fallback focus restoration and persistent live regions', () => {
           headers: { 'Content-Type': 'application/json' },
         })) as typeof fetch;
 
-      await view.rerender(<ImproveModal isOpen={false} onClose={() => {}} surface="header" itemId="global" />);
-      await view.rerender(<ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />);
+      await view.render(<ImproveModal isOpen={false} onClose={() => {}} surface="header" itemId="global" />);
+      await view.render(<ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />);
 
       const dialog2 = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const liveRegion2 = dialog2.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]')!;
       const textarea2 = dialog2.querySelector<HTMLTextAreaElement>('textarea')!;
-      await act(async () => typeIntoInput(textarea2, 'Test fallback copy'));
+      await act(async () => setInputValue(textarea2, 'Test fallback copy'));
 
       const submitBtn2 = dialog2.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       await act(async () => submitBtn2.click());
@@ -414,7 +445,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
   it('replaces the live-region DOM node on consecutive identical hide and unhide announcements', async () => {
     // 1. App persistent live region: hide venue A -> unhide via HiddenPlacesModal -> hide venue A again
     //    (feedStatus still holds `Hidden "<name>"`, so the second hide sets the identical string).
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
 
     try {
       const appStatusRegion = view.container.querySelector(
@@ -489,7 +521,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
       );
     }
 
-    const modalView = await mountElement(<DuplicateModalHarness />);
+    const modalView = mount(<DuplicateModalHarness />);
+    await modalView.render();
 
     try {
       const dialog = modalView.container.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -538,24 +571,24 @@ describe('Fallback focus restoration and persistent live regions', () => {
     trigger.textContent = 'Open Improve';
     document.body.appendChild(trigger);
 
-    let view: Awaited<ReturnType<typeof mountElement>> | undefined;
+    const view = mount(
+      <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
+    );
 
     try {
       trigger.focus();
-      view = await mountElement(
-        <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
-      );
+      await view.render();
 
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
       const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
-      await act(async () => typeIntoInput(textarea, 'Test reopen after submit'));
+      await act(async () => setInputValue(textarea, 'Test reopen after submit'));
 
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       await act(async () => submitBtn.click());
       assert.equal(document.activeElement?.textContent?.trim(), 'Done');
 
       // Close the modal
-      await view.rerender(
+      await view.render(
         <ImproveModal isOpen={false} onClose={() => {}} surface="header" itemId="global" />
       );
       assert.equal(document.querySelector('[role="dialog"]'), null, 'dialog unmounts on close');
@@ -570,7 +603,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       }) as typeof window.requestAnimationFrame;
 
       try {
-        await view.rerender(
+        await view.render(
           <ImproveModal isOpen onClose={() => {}} surface="header" itemId="global" />
         );
 
@@ -597,13 +630,14 @@ describe('Fallback focus restoration and persistent live regions', () => {
       }
     } finally {
       globalThis.fetch = originalFetch;
-      await view?.unmount();
+      await view.unmount();
       trigger.remove();
     }
   });
 
   it('restores focus to prior venue link or main#main-content when dismissing UndoToast from inside, and keeps focus on venue card on outside Escape', async () => {
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
 
     try {
       const getCards = () => Array.from(view.container.querySelectorAll<HTMLElement>('main article'));
@@ -697,7 +731,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
   });
 
   it('exposes role="status" and aria-atomic="true" on feed results summary and updates full text across filtering, pagination, and zero-result states', async () => {
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
 
     const setSelectValue = (el: HTMLSelectElement, value: string) => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
@@ -760,7 +795,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       )!;
       assert.ok(searchInput, 'search input renders');
       await act(async () => {
-        typeIntoInput(searchInput, uniqueVenue.name);
+        setInputValue(searchInput, uniqueVenue.name);
       });
       const matchedCount = view.container.querySelectorAll('main article').length;
       assert.ok(matchedCount >= 1 && matchedCount < totalCount, 'search narrows visible venue cards');
@@ -772,7 +807,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
       // Zero-result state: announces 0 of 0 spots cleanly
       await act(async () => {
-        typeIntoInput(searchInput, 'zzzz-no-venue-matches-this-query');
+        setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
       });
       assert.equal(
         summary.textContent?.trim(),
@@ -874,7 +909,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
         );
       }
 
-      const view = await mountElement(<Harness />);
+      const view = mount(<Harness />);
+      await view.render();
 
       try {
         const trigger = view.container.querySelector<HTMLButtonElement>('button[data-open-trigger]')!;
@@ -991,7 +1027,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
     let sortedFirstId = '';
     let defaultTop40Ids: string[] = [];
 
-    const probe = await mountElement(<App />);
+    const probe = mount(<App />);
+    await probe.render();
     try {
       defaultTop40Ids = Array.from(
         probe.container.querySelectorAll<HTMLElement>('main article [data-venue-primary-link]')
@@ -1027,7 +1064,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
     // Hide all venues in targetCuisine so EmptyStateRecovery triggers bulk unhide
     localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify(catalogIds));
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
     try {
       const cuisineSelect = view.container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
       await act(async () => {
@@ -1065,7 +1103,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
     if (pastSliceVenue) {
       localStorage.clear();
       localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([pastSliceVenue.id]));
-      const sliceView = await mountElement(<App />);
+      const sliceView = mount(<App />);
+      await sliceView.render();
       try {
         const hiddenTrigger = sliceView.container.querySelector<HTMLButtonElement>(
           'header button[aria-label*="hidden"]'
@@ -1095,7 +1134,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
 
   it('renders Back to feed fallback button in HiddenPlacesModal when another tab empties hidden storage', async () => {
     localStorage.setItem('dining_arbitrage_hidden_venues_v1', JSON.stringify([VENUES[0].id]));
-    const view = await mountElement(<App />);
+    const view = mount(<App />);
+    await view.render();
 
     try {
       const hiddenTrigger = view.container.querySelector<HTMLButtonElement>(
@@ -1163,7 +1203,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
       return 1;
     }) as typeof window.requestAnimationFrame;
 
-    const view = await mountElement(<Harness />);
+    const view = mount(<Harness />);
+    await view.render();
 
     try {
       const trigger = view.container.querySelector<HTMLButtonElement>('button[data-open-venue]')!;
@@ -1298,7 +1339,8 @@ describe('useLiveAnnouncer and LiveRegionAnnouncer', () => {
       );
     }
 
-    const view = await mountElement(<Harness tick={0} />);
+    const view = mount(<Harness tick={0} />);
+    await view.render();
 
     try {
       const region = view.container.querySelector<HTMLDivElement>(
@@ -1373,7 +1415,7 @@ describe('useLiveAnnouncer and LiveRegionAnnouncer', () => {
       assert.deepEqual(latestAnnouncement, { text: 'Restored Joe\'s Pizza to feed', seq: 3 });
 
       // Parent re-render does not change callback identities
-      await view.rerender(<Harness tick={1} />);
+      await view.render(<Harness tick={1} />);
       assert.ok(seenAnnounceRefs.length >= 4, 'recorded callback references across multiple renders');
       for (const fn of seenAnnounceRefs) {
         assert.strictEqual(fn, seenAnnounceRefs[0], 'announce callback keeps a stable reference');
@@ -1414,7 +1456,8 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
   }
 
   it('cancels inline multiplier edit and custom card form on Escape without closing WalletModal and restores focus', async () => {
-    const view = await mountElement(<WalletHarness />);
+    const view = mount(<WalletHarness />);
+    await view.render();
     try {
       const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="Open wallet"]')!;
       trigger.focus();
@@ -1426,7 +1469,7 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
       const multInput = view.container.querySelector<HTMLInputElement>(`input[aria-label="Dining multiplier for ${firstCard.name}"]`)!;
       assert.ok(view.container.textContent?.includes('0.5x-20x'), 'inline multiplier range hint renders');
 
-      await act(async () => typeIntoInput(multInput, '9'));
+      await act(async () => setInputValue(multInput, '9'));
       await act(async () => { pressKey(multInput, 'Escape'); });
       assert.ok(view.container.querySelector('[role="dialog"]'), 'Escape in inline edit keeps WalletModal open');
       assert.equal(editBtn()!.textContent?.trim(), `${firstCard.diningMultiplier}x`, 'Escape preserves saved multiplier');
@@ -1435,7 +1478,7 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
       // Enter commits and clamps out-of-range value, announces status, and restores focus to trigger button
       await act(async () => editBtn()!.click());
       const multInput2 = view.container.querySelector<HTMLInputElement>(`input[aria-label="Dining multiplier for ${firstCard.name}"]`)!;
-      await act(async () => typeIntoInput(multInput2, '99'));
+      await act(async () => setInputValue(multInput2, '99'));
       await act(async () => { pressKey(multInput2, 'Enter'); });
       assert.equal(editBtn()!.textContent?.trim(), '20x', 'out-of-range multiplier clamps to 20x');
       assert.equal(document.activeElement, editBtn(), 'Enter restores focus to card multiplier button');
@@ -1447,7 +1490,7 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
         Array.from(view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === '+ Add Custom Card');
       await act(async () => addCardBtn()!.click());
       const nameInput = view.container.querySelector<HTMLInputElement>('#custom-card-name')!;
-      await act(async () => typeIntoInput(nameInput, 'Citi Custom Cash'));
+      await act(async () => setInputValue(nameInput, 'Citi Custom Cash'));
       await act(async () => { pressKey(nameInput, 'Escape'); });
       assert.ok(view.container.querySelector('[role="dialog"]'), 'Escape in custom card form keeps WalletModal open');
       assert.equal(view.container.querySelector('#custom-card-name'), null, 'Escape closes custom card form');
@@ -1457,7 +1500,7 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
       await act(async () => addCardBtn()!.click());
       const nameInput2 = view.container.querySelector<HTMLInputElement>('#custom-card-name')!;
       assert.equal(nameInput2.value, '', 'custom card name was cleared on Escape');
-      await act(async () => typeIntoInput(nameInput2, 'Citi Custom Cash'));
+      await act(async () => setInputValue(nameInput2, 'Citi Custom Cash'));
       await act(async () => { nameInput2.closest('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); });
       assert.ok(view.container.textContent?.includes('Citi Custom Cash'), 'submitted custom card is added');
       assert.equal(
@@ -1471,7 +1514,8 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
   });
 
   it('reverts Point Values draft on first Escape, closes modal on second Escape, shows preset aria-pressed, and announces clamping', async () => {
-    const view = await mountElement(<WalletHarness />);
+    const view = mount(<WalletHarness />);
+    await view.render();
     try {
       const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="Open wallet"]')!;
       trigger.focus();
@@ -1490,21 +1534,21 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
       assert.equal(presetBtn('Balanced 1.5¢').getAttribute('aria-pressed'), 'true', 'matching preset sets aria-pressed=true');
 
       const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
-      await act(async () => typeIntoInput(amexInput, '9.5'));
+      await act(async () => setInputValue(amexInput, '9.5'));
       await act(async () => { pressKey(amexInput, 'Enter'); });
       const statusRegion = view.container.querySelector('[role="dialog"] [role="status"][aria-live="polite"]')!;
       assert.ok(statusRegion.textContent?.includes('5.0¢'), 'clamped cpp value announced in status region');
       assert.equal(presetBtn('Balanced 1.5¢').getAttribute('aria-pressed'), 'false', 'custom edit clears active preset');
       assert.ok(view.container.textContent?.includes('Custom'), 'shows Custom indicator when no preset matches');
 
-      await act(async () => typeIntoInput(amexInput, 'abc'));
+      await act(async () => setInputValue(amexInput, 'abc'));
       await act(async () => { pressKey(amexInput, 'Enter'); });
       assert.equal(amexInput.value, '5', 'non-numeric cpp reverts to saved value');
       assert.ok(statusRegion.textContent?.includes('reverted'), 'reverted cpp announced in status region');
 
       // Dirty draft: first Escape reverts draft and keeps modal open; second Escape closes modal and restores trigger focus
       amexInput.focus();
-      await act(async () => typeIntoInput(amexInput, '3.2'));
+      await act(async () => setInputValue(amexInput, '3.2'));
       await act(async () => { pressKey(amexInput, 'Escape'); });
       assert.ok(view.container.querySelector('[role="dialog"]'), 'first Escape on dirty draft keeps WalletModal open');
       assert.equal(amexInput.value, '5', 'first Escape reverts dirty cpp draft');
@@ -1517,7 +1561,8 @@ describe('WalletModal Escape guards, focus restoration, close reset, presets, an
   });
 
   it('resets local draft state on close so reopening WalletModal lands on My Cards with focus on closeButtonRef', async () => {
-    const view = await mountElement(<WalletHarness />);
+    const view = mount(<WalletHarness />);
+    await view.render();
     const originalRaf = window.requestAnimationFrame;
     try {
       const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="Open wallet"]')!;

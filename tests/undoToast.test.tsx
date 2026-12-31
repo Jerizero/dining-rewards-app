@@ -2,15 +2,30 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { UndoToast } from '../src/components/UndoToast';
-import { mountElement } from './testDom';
+
+async function renderIntoBody(element: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(element));
+  return {
+    container,
+    root,
+    async unmount() {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
 
 describe('UndoToast', () => {
   it('stays mounted past 4000ms by default and preserves status live region attributes', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let dismissCalls = 0;
 
-    const view = await mountElement(
+    const view = await renderIntoBody(
       <UndoToast
         message='Hidden "Swagat"'
         onUndo={() => {}}
@@ -19,7 +34,6 @@ describe('UndoToast', () => {
         }}
       />
     );
-    t.after(() => view.unmount());
 
     const status = view.container.querySelector('[role="status"]');
     assert.ok(status, 'renders a status region');
@@ -35,11 +49,11 @@ describe('UndoToast', () => {
     await view.unmount();
   });
 
-  it('dismisses on Dismiss button click and triggers onUndo on Undo click', async (t) => {
+  it('dismisses on Dismiss button click and triggers onUndo on Undo click', async () => {
     let undoCalls = 0;
     let dismissCalls = 0;
 
-    const view = await mountElement(
+    const view = await renderIntoBody(
       <UndoToast
         message='Hidden "Swagat"'
         onUndo={() => {
@@ -50,7 +64,6 @@ describe('UndoToast', () => {
         }}
       />
     );
-    t.after(() => view.unmount());
 
     const undoButton = Array.from(view.container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Undo')
@@ -77,10 +90,10 @@ describe('UndoToast', () => {
     await view.unmount();
   });
 
-  it('dismisses on Escape only when no modal dialog is open', async (t) => {
+  it('dismisses on Escape only when no modal dialog is open', async () => {
     let dismissCalls = 0;
 
-    const view = await mountElement(
+    const view = await renderIntoBody(
       <UndoToast
         message='Hidden "Swagat"'
         onUndo={() => {}}
@@ -89,7 +102,6 @@ describe('UndoToast', () => {
         }}
       />
     );
-    t.after(() => view.unmount());
 
     const fakeDialog = document.createElement('div');
     fakeDialog.setAttribute('role', 'dialog');
@@ -114,7 +126,7 @@ describe('UndoToast', () => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let dismissCalls = 0;
 
-    const view = await mountElement(
+    const view = await renderIntoBody(
       <UndoToast
         message='Hidden "Swagat"'
         onUndo={() => {}}
@@ -124,7 +136,6 @@ describe('UndoToast', () => {
         autoDismissMs={1000}
       />
     );
-    t.after(() => view.unmount());
 
     const status = view.container.querySelector<HTMLElement>('[role="status"]')!;
     assert.ok(status);
@@ -166,7 +177,7 @@ describe('UndoToast', () => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let dismissCalls = 0;
 
-    const view = await mountElement(
+    const view = await renderIntoBody(
       <UndoToast
         message='Hidden "Swagat"'
         onUndo={() => {}}
@@ -176,7 +187,6 @@ describe('UndoToast', () => {
         autoDismissMs={1000}
       />
     );
-    t.after(() => view.unmount());
 
     const undoButton = Array.from(view.container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Undo')
@@ -255,8 +265,7 @@ describe('UndoToast', () => {
       );
     }
 
-    const view = await mountElement(<Parent />);
-    t.after(() => view.unmount());
+    const view = await renderIntoBody(<Parent />);
 
     await act(async () => {
       t.mock.timers.tick(600);
@@ -293,8 +302,7 @@ describe('UndoToast', () => {
       );
     }
 
-    const timedView = await mountElement(<TimedParent />);
-    t.after(() => timedView.unmount());
+    const timedView = await renderIntoBody(<TimedParent />);
 
     await act(async () => {
       t.mock.timers.tick(700);
@@ -331,8 +339,7 @@ describe('UndoToast', () => {
       );
     }
 
-    const persistentView = await mountElement(<PersistentParent />);
-    t.after(() => persistentView.unmount());
+    const persistentView = await renderIntoBody(<PersistentParent />);
     await act(async () => setPersistentKey(2));
     await act(async () => {
       t.mock.timers.tick(10000);
@@ -342,10 +349,10 @@ describe('UndoToast', () => {
     await persistentView.unmount();
   });
 
-  it('omits role="status" and aria-live when announce={false} so an external persistent live region can own announcements', async (t) => {
+  it('omits role="status" and aria-live when announce={false} so an external persistent live region can own announcements', async () => {
     let dismissCalls = 0;
 
-    const view = await mountElement(
+    const view = await renderIntoBody(
       <UndoToast
         message='Hidden "Swagat"'
         onUndo={() => {}}
@@ -355,7 +362,6 @@ describe('UndoToast', () => {
         announce={false}
       />
     );
-    t.after(() => view.unmount());
 
     assert.equal(view.container.querySelector('[role="status"]'), null, 'omits role="status" when announce={false}');
     assert.equal(view.container.querySelector('[aria-live]'), null, 'omits aria-live when announce={false}');
@@ -372,7 +378,7 @@ describe('UndoToast', () => {
     await view.unmount();
   });
 
-  it('restores focus to the previous outside element on Dismiss click, Escape on Undo, and Escape on Dismiss', async (t) => {
+  it('restores focus to the previous outside element on Dismiss click, Escape on Undo, and Escape on Dismiss', async () => {
     function Harness() {
       const [open, setOpen] = useState(true);
       const fallbackRef = useRef<HTMLButtonElement>(null);
@@ -399,8 +405,7 @@ describe('UndoToast', () => {
       );
     }
 
-    const view = await mountElement(<Harness />);
-    t.after(() => view.unmount());
+    const view = await renderIntoBody(<Harness />);
     try {
       const outside = view.container.querySelector<HTMLButtonElement>('#outside-trigger')!;
       const reopen = view.container.querySelector<HTMLButtonElement>('#reopen-toast')!;
@@ -442,7 +447,7 @@ describe('UndoToast', () => {
     }
   });
 
-  it('falls back to fallbackFocusRef or main#main-content when prior element is missing or unfocusable, and leaves outside focus unchanged on Escape', async (t) => {
+  it('falls back to fallbackFocusRef or main#main-content when prior element is missing or unfocusable, and leaves outside focus unchanged on Escape', async () => {
     function Harness({
       withFallback = true,
       withMain = true,
@@ -489,8 +494,7 @@ describe('UndoToast', () => {
     }
 
     // 1. Missing relatedTarget, disabled, hidden, aria-hidden, and disconnected prior -> fallbackFocusRef
-    const view1 = await mountElement(<Harness withFallback withMain />);
-    t.after(() => view1.unmount());
+    const view1 = await renderIntoBody(<Harness withFallback withMain />);
     try {
       const fallback = view1.container.querySelector<HTMLButtonElement>('#fallback-btn')!;
       const reopen = view1.container.querySelector<HTMLButtonElement>('#reopen-btn')!;
@@ -562,8 +566,7 @@ describe('UndoToast', () => {
     }
 
     // 2. Without fallbackFocusRef -> falls back to main#main-content
-    const view2 = await mountElement(<Harness withFallback={false} withMain />);
-    t.after(() => view2.unmount());
+    const view2 = await renderIntoBody(<Harness withFallback={false} withMain />);
     try {
       const dismissBtn = view2.container.querySelector<HTMLButtonElement>(
         'button[aria-label="Dismiss notification"]'

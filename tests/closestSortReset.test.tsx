@@ -2,6 +2,7 @@ import './domSetup';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
 import { App } from '../src/App';
 import { USER_CARDS, VENUES } from '../src/data/venues';
 import { calculateBestStack } from '../src/utils/calculator';
@@ -21,10 +22,23 @@ import {
   VIEW_STATE_KEY,
   saveSessionLocation,
 } from '../src/utils/storage';
-import { createMemoryStorage, mountElement, typeIntoInput, withMockLocalStorage } from './testDom';
 
 type GeoSuccess = (pos: { coords: { latitude: number; longitude: number } }) => void;
 type GeoError = (e: { code: number; PERMISSION_DENIED: number; TIMEOUT?: number }) => void;
+
+function installLocalStorage() {
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear(),
+    },
+  });
+}
 
 function installGeolocation(
   impl: (ok: GeoSuccess, err: GeoError) => void
@@ -40,6 +54,12 @@ function installGeolocation(
     },
   });
   return () => calls;
+}
+
+function setInputValue(el: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
 }
 
 function setSelectValue(el: HTMLSelectElement, value: string) {
@@ -95,8 +115,21 @@ function hasAnyDistanceBadge(container: HTMLElement): boolean {
   );
 }
 
-function mountApp() {
-  return mountElement(<App />);
+async function mountApp(): Promise<{ container: HTMLDivElement; root: Root; unmount: () => Promise<void> }> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<App />);
+  });
+  return {
+    container,
+    root,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
 }
 
 describe('resolveEffectiveSortMode', () => {
@@ -109,9 +142,19 @@ describe('resolveEffectiveSortMode', () => {
 });
 
 describe('Closest toggle geolocation & unified reset', () => {
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const originalGeolocationDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
 
+  beforeEach(() => {
+    installLocalStorage();
+  });
+
   afterEach(() => {
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
     if (originalGeolocationDescriptor) {
       Object.defineProperty(navigator, 'geolocation', originalGeolocationDescriptor);
     } else {
@@ -119,7 +162,7 @@ describe('Closest toggle geolocation & unified reset', () => {
     }
   });
 
-  it('requests geolocation on Closest toggle, locks duplicate clicks while pending, and keeps top-reward order until resolved', () => withMockLocalStorage(async () => {
+  it('requests geolocation on Closest toggle, locks duplicate clicks while pending, and keeps top-reward order until resolved', async () => {
     let pendingResolve: GeoSuccess | null = null;
     const getCalls = installGeolocation((ok) => {
       pendingResolve = ok;
@@ -188,9 +231,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('keeps top-reward order and shows amber notice with working Try again when geolocation is denied', () => withMockLocalStorage(async () => {
+  it('keeps top-reward order and shows amber notice with working Try again when geolocation is denied', async () => {
     let shouldGrant = false;
     const getCalls = installGeolocation((ok, err) => {
       if (shouldGrant) {
@@ -233,9 +276,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('unifies FilterBar Reset and empty-state Reset All Filters while preserving granted userLocation', () => withMockLocalStorage(async () => {
+  it('unifies FilterBar Reset and empty-state Reset All Filters while preserving granted userLocation', async () => {
     const getCalls = installGeolocation((ok) => {
       ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
     });
@@ -280,7 +323,7 @@ describe('Closest toggle geolocation & unified reset', () => {
         setSelectValue(cuisineSelect, 'Italian');
         setSelectValue(neighborhoodSelect, 'SoHo');
         setSelectValue(programSelect, 'inKind');
-        typeIntoInput(searchInput, 'zzzz-no-venue-matches-this-query');
+        setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
       });
 
       const emptyResetBtn = Array.from(container.querySelectorAll('main button')).find((b) =>
@@ -302,9 +345,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('clears stale locationNotice when clicking FilterBar Reset', () => withMockLocalStorage(async () => {
+  it('clears stale locationNotice when clicking FilterBar Reset', async () => {
     installGeolocation((_ok, err) => {
       err({ code: 1, PERMISSION_DENIED: 1 });
     });
@@ -313,7 +356,7 @@ describe('Closest toggle geolocation & unified reset', () => {
     try {
       const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
       await act(async () => {
-        typeIntoInput(searchInput, 'sushi');
+        setInputValue(searchInput, 'sushi');
       });
       await act(async () => {
         getSortButton(container).click();
@@ -332,9 +375,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('does not switch to Closest if Reset is clicked while geolocation is pending, but still caches granted coordinates', () => withMockLocalStorage(async () => {
+  it('does not switch to Closest if Reset is clicked while geolocation is pending, but still caches granted coordinates', async () => {
     let pendingResolve: GeoSuccess | null = null;
     const getCalls = installGeolocation((ok) => {
       pendingResolve = ok;
@@ -344,7 +387,7 @@ describe('Closest toggle geolocation & unified reset', () => {
     try {
       const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
       await act(async () => {
-        typeIntoInput(searchInput, 'sushi');
+        setInputValue(searchInput, 'sushi');
       });
 
       await act(async () => {
@@ -380,9 +423,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('does not show stale locationNotice if Reset is clicked while geolocation is pending and then denied', () => withMockLocalStorage(async () => {
+  it('does not show stale locationNotice if Reset is clicked while geolocation is pending and then denied', async () => {
     let pendingReject: GeoError | null = null;
     const getCalls = installGeolocation((_ok, err) => {
       pendingReject = err;
@@ -392,7 +435,7 @@ describe('Closest toggle geolocation & unified reset', () => {
     try {
       const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
       await act(async () => {
-        typeIntoInput(searchInput, 'sushi');
+        setInputValue(searchInput, 'sushi');
       });
 
       await act(async () => {
@@ -418,9 +461,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('maps all four geolocation failure branches in requestLocation and locationOutcome', () => withMockLocalStorage(async () => {
+  it('maps all four geolocation failure branches in requestLocation and locationOutcome', async () => {
     assert.deepEqual(
       await requestLocation({
         getCurrentPosition: (_ok, err) => err({ code: 1, PERMISSION_DENIED: 1 }),
@@ -477,9 +520,9 @@ describe('Closest toggle geolocation & unified reset', () => {
       4,
       'all four geolocation error notices are distinct'
     );
-  }));
+  });
 
-  it('syncs Near Me highlight with Closest, reuses cached coordinates, and clears location via active Near Me or Clear location', () => withMockLocalStorage(async () => {
+  it('syncs Near Me highlight with Closest, reuses cached coordinates, and clears location via active Near Me or Clear location', async () => {
     const getCalls = installGeolocation((ok) => {
       ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
     });
@@ -566,9 +609,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('shows distinct timeout and error notices with Try again, and hides Try again when geolocation is unavailable', () => withMockLocalStorage(async () => {
+  it('shows distinct timeout and error notices with Try again, and hides Try again when geolocation is unavailable', async () => {
     let mode: 'timeout' | 'error' = 'timeout';
     installGeolocation((_ok, err) => {
       if (mode === 'timeout') {
@@ -618,9 +661,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('never renders distances or Clear location beside Location is off after clearing and retrying into denied', () => withMockLocalStorage(async () => {
+  it('never renders distances or Clear location beside Location is off after clearing and retrying into denied', async () => {
     let mode: 'grant' | 'timeout' | 'denied' = 'grant';
     installGeolocation((ok, err) => {
       if (mode === 'grant') {
@@ -666,9 +709,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('excludes placeholder Times Square coordinates from Midtown Near Me top results and Steps away badges', () => withMockLocalStorage(async () => {
+  it('excludes placeholder Times Square coordinates from Midtown Near Me top results and Steps away badges', async () => {
     installGeolocation((ok) => {
       ok({ coords: { latitude: 40.758, longitude: -73.9855 } });
     });
@@ -726,9 +769,9 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('orders geocoded Long Island City venues ahead of ungeocoded Blackbird venues without fake 2.1 mi badges', () => withMockLocalStorage(async () => {
+  it('orders geocoded Long Island City venues ahead of ungeocoded Blackbird venues without fake 2.1 mi badges', async () => {
     installGeolocation((ok) => {
       ok({ coords: { latitude: 40.7447, longitude: -73.9485 } });
     });
@@ -809,10 +852,11 @@ describe('Closest toggle geolocation & unified reset', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 });
 
 describe('Geolocation auto-resume, session cache, and reconciliation', () => {
+  const origLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const origSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
   const origGeo = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
   const origPerms = Object.getOwnPropertyDescriptor(navigator, 'permissions');
@@ -822,10 +866,13 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
   };
 
   function installSessionStorage() {
+    const store = new Map<string, string>();
     Object.defineProperty(globalThis, 'sessionStorage', {
-      configurable: true,
-      writable: true,
-      value: createMemoryStorage(),
+      configurable: true, writable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k), clear: () => store.clear(),
+      },
     });
   }
 
@@ -836,23 +883,24 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
     });
   }
 
-  beforeEach(() => { installSessionStorage(); });
+  beforeEach(() => { installLocalStorage(); installSessionStorage(); });
   afterEach(() => {
+    restore(globalThis, 'localStorage', origLocal);
     restore(globalThis, 'sessionStorage', origSession);
     restore(navigator, 'geolocation', origGeo);
     restore(navigator, 'permissions', origPerms);
   });
 
-  it('queryGeolocationPermission returns granted, prompt, denied, or unsupported safely', () => withMockLocalStorage(async () => {
+  it('queryGeolocationPermission returns granted, prompt, denied, or unsupported safely', async () => {
     assert.equal(await queryGeolocationPermission({ query: async () => ({ state: 'granted' }) }), 'granted');
     assert.equal(await queryGeolocationPermission({ query: async () => ({ state: 'prompt' }) }), 'prompt');
     assert.equal(await queryGeolocationPermission({ query: async () => ({ state: 'denied' }) }), 'denied');
     assert.equal(await queryGeolocationPermission({ query: async () => { throw new Error('fail'); } }), 'unsupported');
     installPermissions('missing');
     assert.equal(await queryGeolocationPermission(), 'unsupported');
-  }));
+  });
 
-  it('hydrates Closest immediately from sessionStorage on reload and refreshes granted coordinates in background', () => withMockLocalStorage(async () => {
+  it('hydrates Closest immediately from sessionStorage on reload and refreshes granted coordinates in background', async () => {
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
     saveSessionLocation({ lat: 40.7336, lng: -74.0027 });
     installPermissions('granted');
@@ -870,9 +918,9 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
       const cached = JSON.parse(sessionStorage.getItem(SESSION_LOCATION_KEY) || 'null');
       assert.deepEqual({ lat: cached.lat, lng: cached.lng }, { lat: 40.758, lng: -73.9855 });
     } finally { await unmount(); }
-  }));
+  });
 
-  it('auto-resumes Closest in a fresh tab without sessionStorage when permission is granted', () => withMockLocalStorage(async () => {
+  it('auto-resumes Closest in a fresh tab without sessionStorage when permission is granted', async () => {
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
     installPermissions('granted');
     const getCalls = installGeolocation((ok) => ok({ coords: { latitude: 40.7336, longitude: -74.0027 } }));
@@ -884,9 +932,9 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
       assert.equal(getNearMeButton(container).getAttribute('aria-pressed'), 'true');
       assert.ok(hasAnyDistanceBadge(container) && sessionStorage.getItem(SESSION_LOCATION_KEY));
     } finally { await unmount(); }
-  }));
+  });
 
-  it('reconciles persisted closest to top-reward without prompting when permission is denied or prompt', () => withMockLocalStorage(async () => {
+  it('reconciles persisted closest to top-reward without prompting when permission is denied or prompt', async () => {
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest', openNowOnly: true }));
     saveSessionLocation({ lat: 40.7336, lng: -74.0027 });
     installPermissions('denied');
@@ -908,9 +956,9 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
       assert.equal(getSortButton(promptMount.container).textContent?.trim(), 'Top %');
       assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}').sortMode, 'top-reward');
     } finally { await promptMount.unmount(); }
-  }));
+  });
 
-  it('discards pending mount GPS callback after Top %, Clear location, Reset, or unmount', () => withMockLocalStorage(async () => {
+  it('discards pending mount GPS callback after Top %, Clear location, Reset, or unmount', async () => {
     for (const action of ['top', 'clear', 'reset', 'unmount'] as const) {
       localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ sortMode: 'closest' }));
       saveSessionLocation({ lat: 40.7336, lng: -74.0027 });
@@ -931,9 +979,9 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
         if (action !== 'unmount') assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       } finally { if (action !== 'unmount') await unmount(); }
     }
-  }));
+  });
 
-  it('auto-resumes or reconciles when another tab writes sortMode closest via storage event', () => withMockLocalStorage(async () => {
+  it('auto-resumes or reconciles when another tab writes sortMode closest via storage event', async () => {
     installPermissions('granted');
     const getCalls = installGeolocation((ok) => ok({ coords: { latitude: 40.7336, longitude: -74.0027 } }));
     const { container, unmount } = await mountApp();
@@ -951,5 +999,5 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
       assert.equal(getSortButton(container).textContent?.trim(), 'Top %');
       assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}').sortMode, 'top-reward');
     } finally { await unmount(); }
-  }));
+  });
 });

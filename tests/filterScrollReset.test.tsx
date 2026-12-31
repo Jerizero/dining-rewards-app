@@ -2,12 +2,22 @@ import './domSetup';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
 import { App } from '../src/App';
 import { VIEW_STATE_KEY, getLocalDateKey } from '../src/utils/storage';
-import { mountElement, typeIntoInput, withMockLocalStorage } from './testDom';
 
 type GeoSuccess = (pos: { coords: { latitude: number; longitude: number } }) => void;
 type GeoError = (e: { code: number; PERMISSION_DENIED: number; TIMEOUT?: number }) => void;
+
+function createMemoryStorage() {
+  const store = new Map<string, string>();
+  return {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+}
 
 function setScrollY(value: number) {
   Object.defineProperty(window, 'scrollY', {
@@ -15,6 +25,12 @@ function setScrollY(value: number) {
     writable: true,
     value,
   });
+}
+
+function setInputValue(el: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
 }
 
 function setSelectValue(el: HTMLSelectElement, value: string) {
@@ -34,7 +50,14 @@ function installGeolocation(impl: (ok: GeoSuccess, err: GeoError) => void) {
   });
 }
 
-function mountApp(options?: { strictMode?: boolean }) {
+async function mountApp(options?: { strictMode?: boolean }): Promise<{
+  container: HTMLDivElement;
+  root: Root;
+  unmount: () => Promise<void>;
+}> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
   const tree = options?.strictMode ? (
     <React.StrictMode>
       <App />
@@ -42,7 +65,17 @@ function mountApp(options?: { strictMode?: boolean }) {
   ) : (
     <App />
   );
-  return mountElement(tree);
+  await act(async () => {
+    root.render(tree);
+  });
+  return {
+    container,
+    root,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
 }
 
 function getSearchInput(container: HTMLElement): HTMLInputElement {
@@ -90,6 +123,7 @@ function getUnverifiedBiltButton(container: HTMLElement): HTMLButtonElement {
 }
 
 describe('Reset feed scroll to top on user-driven filter changes', () => {
+  const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
   const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
   const originalScrollTo = window.scrollTo;
@@ -97,6 +131,11 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
   let scrollCalls: unknown[];
 
   beforeEach(() => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: createMemoryStorage(),
+    });
     setScrollY(0);
     scrollCalls = [];
     window.scrollTo = ((arg: unknown) => {
@@ -110,6 +149,11 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
   });
 
   afterEach(() => {
+    if (originalLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
     if (originalGeolocation) {
       Object.defineProperty(navigator, 'geolocation', originalGeolocation);
     } else {
@@ -123,7 +167,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     window.scrollTo = originalScrollTo;
   });
 
-  it('calls window.scrollTo({ top: 0, behavior: "auto" }) for every user-driven filter, sort, Rent Day, and Reset change when scrolled down', () => withMockLocalStorage(async () => {
+  it('calls window.scrollTo({ top: 0, behavior: "auto" }) for every user-driven filter, sort, Rent Day, and Reset change when scrolled down', async () => {
     installGeolocation((ok) => {
       ok({ coords: { latitude: 40.7336, longitude: -74.0027 } });
     });
@@ -146,7 +190,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
         assert.equal(window.scrollY, 0, `${label} should leave scrollY at 0`);
       };
 
-      await expectScrollReset('search input', () => typeIntoInput(searchInput, 'ramen'));
+      await expectScrollReset('search input', () => setInputValue(searchInput, 'ramen'));
       await expectScrollReset('cuisine dropdown', () => setSelectValue(cuisineSelect, 'Japanese'));
       await expectScrollReset('neighborhood dropdown', () => setSelectValue(neighborhoodSelect, 'SoHo'));
       await expectScrollReset('Open Now toggle', () => getOpenNowButton(container).click());
@@ -177,9 +221,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('scrolls once on rapid repeat typing when scrolled down and skips scrollTo while already at 0, keeping focus on search input', () => withMockLocalStorage(async () => {
+  it('scrolls once on rapid repeat typing when scrolled down and skips scrollTo while already at 0, keeping focus on search input', async () => {
     const { container, unmount } = await mountApp();
     try {
       const searchInput = getSearchInput(container);
@@ -187,7 +231,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       setScrollY(900);
 
       await act(async () => {
-        typeIntoInput(searchInput, 'p');
+        setInputValue(searchInput, 'p');
       });
       assert.equal(scrollCalls.length, 1, 'first keystroke while scrolled down triggers scrollTo');
       assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
@@ -195,13 +239,13 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       assert.equal(document.activeElement, searchInput, 'focus remains on search input after first keystroke');
 
       await act(async () => {
-        typeIntoInput(searchInput, 'pi');
+        setInputValue(searchInput, 'pi');
       });
       await act(async () => {
-        typeIntoInput(searchInput, 'piz');
+        setInputValue(searchInput, 'piz');
       });
       await act(async () => {
-        typeIntoInput(searchInput, 'pizza');
+        setInputValue(searchInput, 'pizza');
       });
 
       assert.equal(scrollCalls.length, 1, 'subsequent keystrokes at scrollY === 0 do not call scrollTo again');
@@ -209,9 +253,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('does not call window.scrollTo on initial mount with persisted filters in localStorage (including under React.StrictMode)', () => withMockLocalStorage(async () => {
+  it('does not call window.scrollTo on initial mount with persisted filters in localStorage (including under React.StrictMode)', async () => {
     localStorage.setItem(
       VIEW_STATE_KEY,
       JSON.stringify({
@@ -235,9 +279,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('does not call window.scrollTo when cross-tab storage events update or clear VIEW_STATE_KEY', () => withMockLocalStorage(async () => {
+  it('does not call window.scrollTo when cross-tab storage events update or clear VIEW_STATE_KEY', async () => {
     const { container, unmount } = await mountApp();
     try {
       setScrollY(820);
@@ -285,9 +329,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('does not call window.scrollTo when disabling the Bilt card in WalletModal turns off isRentDay', () => withMockLocalStorage(async () => {
+  it('does not call window.scrollTo when disabling the Bilt card in WalletModal turns off isRentDay', async () => {
     localStorage.setItem(
       VIEW_STATE_KEY,
       JSON.stringify({
@@ -332,9 +376,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('preserves scroll position and pendingFeedFocus during Load 40 More Spots, hide, and undo hide', () => withMockLocalStorage(async () => {
+  it('preserves scroll position and pendingFeedFocus during Load 40 More Spots, hide, and undo hide', async () => {
     const { container, unmount } = await mountApp();
     try {
       setScrollY(1100);
@@ -391,9 +435,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('scrolls to top and focuses main#main-content on empty-state Reset All Filters and filter relaxation', () => withMockLocalStorage(async () => {
+  it('scrolls to top and focuses main#main-content on empty-state Reset All Filters and filter relaxation', async () => {
     const { container, unmount } = await mountApp();
     try {
       const searchInput = getSearchInput(container);
@@ -401,7 +445,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
 
       // Enter empty state via search query
       await act(async () => {
-        typeIntoInput(searchInput, 'zzzz-no-venue-matches-this-query');
+        setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
       });
 
       // Empty-state one-tap search relaxation
@@ -424,7 +468,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
 
       // Enter empty state again and click Reset All Filters
       await act(async () => {
-        typeIntoInput(searchInput, 'zzzz-no-venue-matches-this-query');
+        setInputValue(searchInput, 'zzzz-no-venue-matches-this-query');
       });
       const resetAllBtn = Array.from(main.querySelectorAll<HTMLButtonElement>('button')).find(
         (b) => b.textContent?.trim() === 'Reset All Filters'
@@ -445,9 +489,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     } finally {
       await unmount();
     }
-  }));
+  });
 
-  it('does not throw or trigger late scroll calls when unmounting during pending geolocation or when window.scrollTo is unavailable', () => withMockLocalStorage(async () => {
+  it('does not throw or trigger late scroll calls when unmounting during pending geolocation or when window.scrollTo is unavailable', async () => {
     let pendingResolve: GeoSuccess | null = null;
     installGeolocation((ok) => {
       pendingResolve = ok;
@@ -475,11 +519,11 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     try {
       setScrollY(500);
       await act(async () => {
-        typeIntoInput(getSearchInput(second.container), 'tacos');
+        setInputValue(getSearchInput(second.container), 'tacos');
       });
       assert.equal(getSearchInput(second.container).value, 'tacos');
     } finally {
       await second.unmount();
     }
-  }));
+  });
 });

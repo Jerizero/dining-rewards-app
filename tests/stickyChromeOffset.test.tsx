@@ -2,8 +2,8 @@ import './domSetup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
 import { useStickyChromeOffset } from '../src/hooks/useStickyChromeOffset';
-import { mountElement } from './testDom';
 
 describe('useStickyChromeOffset', () => {
   it('syncs --sticky-chrome-offset on mount, updates on ResizeObserver resize, and cleans up on unmount', async () => {
@@ -60,32 +60,35 @@ describe('useStickyChromeOffset', () => {
         );
       }
 
-      const view = await mountElement(<TestHost />);
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
 
-      try {
-        assert.ok(observedTarget, 'ResizeObserver observes the sticky chrome element');
-        assert.equal(
-          document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
-          '150px',
-          'initial desktop height is synced to --sticky-chrome-offset'
-        );
+      await act(async () => root.render(<TestHost />));
 
-        await act(async () => triggerResize?.(154));
-        assert.equal(
-          document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
-          '154px',
-          'mobile resize updates --sticky-chrome-offset'
-        );
+      assert.ok(observedTarget, 'ResizeObserver observes the sticky chrome element');
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '150px',
+        'initial desktop height is synced to --sticky-chrome-offset'
+      );
 
-        await act(async () => triggerResize?.(298.4));
-        assert.equal(
-          document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
-          '299px',
-          'fractional zoom height rounds up with Math.ceil'
-        );
-      } finally {
-        await view.unmount();
-      }
+      await act(async () => triggerResize?.(154));
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '154px',
+        'mobile resize updates --sticky-chrome-offset'
+      );
+
+      await act(async () => triggerResize?.(298.4));
+      assert.equal(
+        document.documentElement.style.getPropertyValue('--sticky-chrome-offset'),
+        '299px',
+        'fractional zoom height rounds up with Math.ceil'
+      );
+
+      await act(async () => root.unmount());
+      container.remove();
 
       assert.equal(disconnectCount, 1, 'ResizeObserver disconnects on unmount');
       assert.equal(

@@ -217,6 +217,37 @@ describe('testDom helpers', () => {
       Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
       originalDescriptor
     );
+
+    const defaultResult = await withMockLocalStorage((storage) => {
+      assert.equal(globalThis.localStorage, storage);
+      assert.equal(storage.length, 0);
+      storage.setItem('oneArg', 'works');
+      return globalThis.localStorage.getItem('oneArg');
+    });
+    assert.equal(defaultResult, 'works');
+    assert.deepEqual(
+      Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+      originalDescriptor
+    );
+  });
+
+  it('withMockLocalStorage deletes temporary localStorage property when none existed beforehand', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    try {
+      delete (globalThis as Record<string, unknown>).localStorage;
+      assert.equal(Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), undefined);
+
+      await withMockLocalStorage((storage) => {
+        storage.setItem('temp', '1');
+        assert.equal(globalThis.localStorage.getItem('temp'), '1');
+      });
+
+      assert.equal(Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), undefined);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      }
+    }
   });
 });
 
