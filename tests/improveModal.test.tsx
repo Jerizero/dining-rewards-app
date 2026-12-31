@@ -10,6 +10,7 @@ import './contrastTokens.test';
 import './storage.test';
 import './targetSizes.test';
 import './dialogFocusAndLiveRegions.test';
+import './modalDialog.test';
 import './filterBar.test';
 import './priceRatingSort.test';
 import './undoStack.test';
@@ -979,7 +980,7 @@ describe('ImproveModal', () => {
 
       // Expand the first venue card and open VenueDetailModal via its "All programs" button
       const firstCard = container.querySelector<HTMLElement>('main article')!;
-      const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const venueName = firstCard.querySelector('h2 [data-venue-primary-link]')!.textContent!.trim();
       const expandBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
       assert.ok(expandBtn, 'first card expand button renders');
       await act(async () => {
