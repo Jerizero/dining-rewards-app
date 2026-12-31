@@ -41,6 +41,7 @@ import {
   HIDDEN_KEY,
   VIEW_STATE_KEY,
   VIEW_MODE_KEY,
+  KEYBOARD_SHORTCUTS_KEY,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -52,6 +53,8 @@ import {
   saveViewState,
   loadViewMode,
   saveViewMode,
+  loadKeyboardShortcutsEnabled,
+  saveKeyboardShortcutsEnabled,
   getLocalDateKey,
   loadWalletCards,
   saveWalletCards,
@@ -68,7 +71,7 @@ import {
   clearSessionLocation,
 } from './utils/storage';
 import { buildShareUrl, copyUrlToClipboard, parseUrlState, serializeUrlState, shareOrCopyUrl } from './utils/urlState';
-import { X, CheckCircle2, AlertCircle, MessageSquarePlus } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, MessageSquarePlus, Keyboard } from 'lucide-react';
 
 const SHARE_TOAST_DURATION_MS = 3500;
 
@@ -173,6 +176,9 @@ export const App: React.FC = () => {
     initialViewState.includeUnverifiedBilt
   );
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
+  const [characterShortcutsEnabled, setCharacterShortcutsEnabled] = useState<boolean>(() =>
+    loadKeyboardShortcutsEnabled()
+  );
   const [isDesktop, setIsDesktop] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     if (typeof window.matchMedia === 'function') {
@@ -530,6 +536,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VIEW_MODE_KEY) {
         setViewMode(loadViewMode());
       }
+      if (e.key === null || e.key === KEYBOARD_SHORTCUTS_KEY) {
+        setCharacterShortcutsEnabled(loadKeyboardShortcutsEnabled());
+      }
       if (
         e.key === null ||
         e.key === CARDS_STORAGE_KEY ||
@@ -644,6 +653,22 @@ export const App: React.FC = () => {
     updateWalletCards((prev) => prev.filter((c) => c.id !== cardId));
   };
 
+  const handleClearAllCards = () => {
+    updateWalletCards((prev) => prev.map((c) => ({ ...c, enabled: false })));
+  };
+
+  const handleResetDefaultCards = () => {
+    updateWalletCards((prev) => {
+      const defaultCardIds = new Set(USER_CARDS.map((card) => card.id));
+      const restoredDefaults = USER_CARDS.map((card) => ({
+        ...card,
+        enabled: card.enabled !== false,
+      }));
+      const customCards = prev.filter((card) => card.isCustom || !defaultCardIds.has(card.id));
+      return [...restoredDefaults, ...customCards];
+    });
+  };
+
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
@@ -667,7 +692,11 @@ export const App: React.FC = () => {
     mainRef.current?.focus();
   }, []);
 
-  const handleCloseWallet = useCallback(() => {
+  const handleDismissWallet = useCallback(() => {
+    setIsWalletOpen(false);
+  }, []);
+
+  const handleConfirmWallet = useCallback(() => {
     markWalletConfirmed();
     setWalletConfirmed(true);
     setIsWalletOpen(false);
@@ -1269,6 +1298,12 @@ export const App: React.FC = () => {
     platformFilter !== 'all' ||
     openNowOnly;
 
+  const handleToggleCharacterShortcuts = () => {
+    const next = !characterShortcutsEnabled;
+    setCharacterShortcutsEnabled(next);
+    saveKeyboardShortcutsEnabled(next);
+  };
+
   const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
   useFeedKeyboardNav({
     mainRef,
@@ -1276,6 +1311,7 @@ export const App: React.FC = () => {
     visibleVenues,
     isModalOpen: isAnyModalOpen,
     onOpenDetails: handleShowDetails,
+    enableCharacterShortcuts: characterShortcutsEnabled,
   });
 
   const handleLocationNoticeFocus = (e: React.FocusEvent<HTMLDivElement>) => {
@@ -1355,6 +1391,7 @@ export const App: React.FC = () => {
           displayMode={displayMode}
           onDisplayModeChange={setDisplayMode}
           searchInputRef={searchInputRef}
+          characterShortcutsEnabled={characterShortcutsEnabled}
         />
 
         {locationNotice && (
@@ -1434,8 +1471,8 @@ export const App: React.FC = () => {
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
           </span>
-          {userLocation && (
-            <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {userLocation && (
               <button
                 type="button"
                 onClick={handleClearLocation}
@@ -1444,8 +1481,26 @@ export const App: React.FC = () => {
                 <X className="w-3 h-3" aria-hidden="true" />
                 <span>Clear location</span>
               </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              aria-pressed={characterShortcutsEnabled}
+              onClick={handleToggleCharacterShortcuts}
+              title={
+                characterShortcutsEnabled
+                  ? 'Single-key shortcuts (/, j, k) are on. Click to turn off (Ctrl/Cmd+K search stays on).'
+                  : 'Single-key shortcuts (/, j, k) are off. Click to turn on (Ctrl/Cmd+K search stays on).'
+              }
+              className={`inline-flex items-center gap-1.5 min-h-6 px-2 py-0.5 rounded-md border text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                characterShortcutsEnabled
+                  ? 'bg-[#141923] border-slate-700/80 text-slate-300 hover:text-white'
+                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Keyboard className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Shortcuts: {characterShortcutsEnabled ? 'On' : 'Off'}</span>
+            </button>
+          </div>
         </div>
 
         {filteredVenues.length === 0 && emptyStateRecovery ? (
@@ -1644,7 +1699,9 @@ export const App: React.FC = () => {
       {/* Wallet Settings Modal */}
       <WalletModal
         isOpen={isWalletOpen}
-        onClose={handleCloseWallet}
+        onDismiss={handleDismissWallet}
+        onConfirm={handleConfirmWallet}
+        walletConfirmed={walletConfirmed}
         cards={cards}
         valuations={valuations}
         inKindCreditDiscountPct={inKindCreditDiscountPct}
@@ -1653,6 +1710,8 @@ export const App: React.FC = () => {
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
+        onClearAllCards={handleClearAllCards}
+        onResetDefaultCards={handleResetDefaultCards}
         onUpdateValuations={handleUpdateValuations}
         onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
         isRentDay={isRentDay}

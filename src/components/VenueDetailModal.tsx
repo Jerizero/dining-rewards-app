@@ -67,7 +67,15 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
+  const actions = visibleActions(
+    venueNextActions(venue, mapsUrl, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      inKindCreditDiscountPct,
+    }),
+    freshness
+  );
   const programActions = actions.filter((a) => a.kind === 'program');
 
   const baseAlerts = extractRewardAlerts(stack);
