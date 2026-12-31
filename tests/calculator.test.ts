@@ -3043,11 +3043,7 @@ test('calculateRankedStacks creates distinct warnings arrays per candidate and s
   const byPlatform = Object.fromEntries(ranked.map((r) => [r.primaryPlatform, r]));
   assert.deepEqual(
     byPlatform.inKind.warnings.map((w) => `${w.code}:${w.label}`),
-    [
-      'rent-day-cap:1,000 pt cap ($333 card spend)',
-      'offer-cap:inKind $100 cap',
-      'offer-cap:Blackbird daily cap',
-    ]
+    ['rent-day-cap:1,000 pt cap ($333 max)', 'offer-cap:inKind $100 cap']
   );
   assert.deepEqual(
     byPlatform.Seated.warnings.map((w) => `${w.code}:${w.label}`),
@@ -5488,7 +5484,7 @@ test('inKind stack gates Rent Day cap warning on showCardLayer and clarifies car
   assert.equal(defaultNyc.primaryPlatform, 'inKind');
   const cap = defaultNyc.warnings.find((w) => w.code === 'rent-day-cap');
   assert.ok(cap, 'expected rent-day-cap warning when card covers tax + tip');
-  assert.equal(cap.label, '1,000 pt cap ($333 card spend)');
+  assert.equal(cap.label, '1,000 pt cap ($333 max)');
   assert.match(cap.detail, /\$333\.33 card spend on tax \+ 20% tip, not total bill/);
   assert.match(cap.detail, /Bonus earn drops after \$333\.33 in card spend/);
   assert.match(cap.detail, /Amex Gold wins above \$692\.31/);
@@ -5512,38 +5508,6 @@ test('inKind stack gates Rent Day cap warning on showCardLayer and clarifies car
   const tipOnlyCap = tipOnly.warnings.find((w) => w.code === 'rent-day-cap');
   assert.ok(tipOnlyCap);
   assert.match(tipOnlyCap.detail, /\$333\.33 card spend on 20% tip, not total bill/);
-});
-
-test('inKind + Blackbird overlap venue surfaces synthetic Blackbird capNote only when Blackbird stacks', () => {
-  const now = new Date('2026-12-11T12:00:00Z');
-  const overlapVenue: Venue = {
-    ...baseVenue,
-    inKind: { available: true, bonusPercentage: 20, capNote: 'inKind $100 max' },
-    blackbird: { available: true, flyEarn: 250, capNote: 'Max 2 check-ins per week' },
-  };
-  const ranked = calculateRankedStacks(overlapVenue, cards, false, { asOf: '2026-12-06', now });
-  const inKindRec = ranked.find((r) => r.primaryPlatform === 'inKind');
-  assert.ok(inKindRec);
-  assert.deepEqual(
-    inKindRec.warnings.map((w) => `${w.code}:${w.label}:${w.detail}`),
-    [
-      'offer-cap:inKind $100 max:inKind: inKind $100 max',
-      'offer-cap:Max 2 check-ins per week:Blackbird: Max 2 check-ins per week',
-    ]
-  );
-
-  // When flyEarn is 0, Blackbird does not stack onto inKind so its capNote is omitted
-  const zeroFlyVenue: Venue = {
-    ...overlapVenue,
-    blackbird: { available: true, flyEarn: 0, capNote: 'Max 2 check-ins per week' },
-  };
-  const zeroFlyInKind = calculateRankedStacks(zeroFlyVenue, cards, false, { asOf: '2026-12-06', now })
-    .find((r) => r.primaryPlatform === 'inKind');
-  assert.ok(zeroFlyInKind);
-  assert.deepEqual(
-    zeroFlyInKind.warnings.map((w) => w.label),
-    ['inKind $100 max']
-  );
 });
 
 test('prepareWalletContext forwards explicit evaluation date into buildRentDayCapWarning when wall clock is post-sunset', (t) => {

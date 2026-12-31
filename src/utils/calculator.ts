@@ -880,7 +880,6 @@ export function calculateRankedStacks(
     if (taxAndTipShare <= 0) return { ...warning };
     return {
       ...warning,
-      label: warning.label.replace(/\s+max\)$/, ' card spend)'),
       detail: warning.detail
         .replace(/ spend\)\./, ` card spend on ${legLabel}, not total bill).`)
         .replace(/Bonus earn drops after (\$[\d,]+\.\d{2})/, 'Bonus earn drops after $1 in card spend'),
@@ -1021,12 +1020,7 @@ export function calculateRankedStacks(
       recommendedCardId: bestCard?.id,
       details,
       breakdown,
-      warnings: buildStackWarnings(
-        showCardLayer,
-        false,
-        inKindCap,
-        stackBlackbird ? blackbirdCap : null
-      ).map((w) =>
+      warnings: buildStackWarnings(showCardLayer, false, inKindCap).map((w) =>
         w.code === 'rent-day-cap' && taxAndTipShare > 0
           ? formatCardOnlyRentDayCapWarning(w, cardLegLabel)
           : w
