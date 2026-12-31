@@ -208,8 +208,14 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const exclusivityMatches = text.match(/forfeits card-linked/gi) ?? [];
         assert.equal(exclusivityMatches.length, 1, 'exclusivity warning renders exactly once');
 
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li > a'));
+        assert.equal(partnerLinks.length, 3, 'Seated, Bilt, and inKind render as official partner portal links');
+        for (const link of partnerLinks) {
+          assert.equal(link.getAttribute('target'), '_blank');
+          assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+          assert.ok(link.querySelector('svg'), 'linked partner action rows display external icon');
+        }
         const staticRows = Array.from(container.querySelectorAll('li > div'));
-        assert.equal(staticRows.length, 3, 'Seated, Bilt, and inKind render as static div rows');
         for (const row of staticRows) {
           assert.equal(row.querySelector('svg'), null, 'static action rows render without ChevronRight or any SVG');
         }
@@ -248,6 +254,41 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Swagat/);
         assert.match(text, /1,000 pt cap/);
+      }
+    );
+  });
+
+  it('links partner actions to official portals and omits ChevronRight on non-link rows in VenueDetailModal', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
+        const partnerHrefs = partnerLinks.map((a) => a.getAttribute('href'));
+        const allHrefs = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).map((a) => a.getAttribute('href'));
+        assert.ok(partnerHrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
+        assert.ok(partnerHrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
+        assert.ok(partnerHrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
+        assert.ok(allHrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
+      }
+    );
+
+    const malformedResyVenue: Venue = {
+      ...swagatVenue,
+      inKind: undefined,
+      seated: undefined,
+      bilt: undefined,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={malformedResyVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const resyRow = Array.from(container.querySelectorAll('li')).find((li) =>
+          li.textContent?.includes('Resy Rewards')
+        );
+        assert.ok(resyRow, 'Resy Rewards action row renders');
+        assert.equal(resyRow.querySelector('a'), null, 'disallowed bookingUrl renders Resy Rewards row as non-link');
+        assert.equal(resyRow.querySelector('svg'), null, 'non-link action row omits misleading ChevronRight or ExternalLink icon');
       }
     );
   });
@@ -423,7 +464,9 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.doesNotMatch(text, /Mutually exclusive/i);
         assert.doesNotMatch(text, /forfeits card-linked/i);
         assert.doesNotMatch(text, /Confirm enrollment in the Bilt app/i);
-        const actionPrograms = Array.from(container.querySelectorAll('li > div span.font-semibold')).map((el) =>
+        const actionPrograms = Array.from(
+          container.querySelectorAll('li > a span.font-semibold, li > div span.font-semibold')
+        ).map((el) =>
           el.textContent?.trim()
         );
         assert.deepEqual(actionPrograms, ['inKind']);
@@ -463,7 +506,9 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.match(text, /Mutually exclusive/i);
         assert.match(text, /forfeits card-linked Bilt rewards/i);
         assert.match(text, /Confirm enrollment in the Bilt app \(proxy listing\)/i);
-        const actionPrograms = Array.from(container.querySelectorAll('li > div span.font-semibold')).map((el) =>
+        const actionPrograms = Array.from(
+          container.querySelectorAll('li > a span.font-semibold, li > div span.font-semibold')
+        ).map((el) =>
           el.textContent?.trim()
         );
         assert.deepEqual(actionPrograms, ['Bilt', 'inKind']);
@@ -671,6 +716,48 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
           3,
           'EmptyStateRecovery uses canonical wrap-break-word on hidden-match and recovery action labels'
         );
+      }
+    );
+  });
+
+  it('forwards inKindCreditDiscountPct into Next actions copy in VenueDetailModal', async () => {
+    const inKindOnly: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindOnly}
+        userCards={cards}
+        isRentDay={false}
+        inKindCreditDiscountPct={25}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /20% back in bonus credit \+ 25% user credit discount on food and beverage only/);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindOnly}
+        userCards={cards}
+        isRentDay={false}
+        inKindCreditDiscountPct={0}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /20% back in bonus credit on food and beverage only/);
+        assert.doesNotMatch(text, /user credit discount/);
       }
     );
   });
