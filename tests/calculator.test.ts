@@ -937,8 +937,10 @@ test('next actions cover each available program with its own number, directions 
   assert.match(byProgram.Seated.action, /activate this restaurant for the month in Seated/i);
   assert.match(byProgram.Seated.action, /15%/);
   // The venue's booking page is not Seated; linking it would skip the program (JER-1035)
-  assert.equal(byProgram.Seated.url, undefined);
-  assert.equal(byProgram.Bilt.url, undefined);
+  assert.equal(byProgram.Seated.url, 'https://seatedapp.io/');
+  assert.equal(byProgram.Bilt.url, 'https://www.bilt.com/neighborhood');
+  assert.notEqual(byProgram.Seated.url, venue.bookingUrl);
+  assert.notEqual(byProgram.Bilt.url, venue.bookingUrl);
   assert.match(byProgram.Bilt.action, /neighborhood partner/);
   assert.match(byProgram.Bilt.action, /5x/);
   assert.match(byProgram.Blackbird.action, /50 \$FLY/);
@@ -5647,5 +5649,96 @@ test('inKind credit discount storage helpers persist, clamp, clear, and recover 
     assert.doesNotThrow(() => saveInKindCreditDiscount(15));
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('inKind stack gates Rent Day cap warning on showCardLayer and clarifies card-spend-only wording', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  // Zero tax and zero tip -> $0 card spend, so Rent Day cap warning is omitted
+  const zeroCardSpend = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+    taxRate: 0,
+    tipPercent: 0,
+  });
+  assert.equal(zeroCardSpend.primaryPlatform, 'inKind');
+  assert.equal(zeroCardSpend.rawPercentValue, 20);
+  assert.equal(zeroCardSpend.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // Empty wallet -> no card layer, so Rent Day cap warning is omitted
+  const emptyWalletRec = calculateBestStack(inKindVenue, [], true, {
+    asOf: '2026-12-06',
+    now,
+  });
+  assert.equal(emptyWalletRec.primaryPlatform, 'inKind');
+  assert.equal(emptyWalletRec.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // Default NYC tax + 20% tip -> Rent Day cap warning clarifies card spend on tax + 20% tip
+  const defaultNyc = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+  });
+  assert.equal(defaultNyc.primaryPlatform, 'inKind');
+  const cap = defaultNyc.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(cap, 'expected rent-day-cap warning when card covers tax + tip');
+  assert.equal(cap.label, '1,000 pt cap ($333 max)');
+  assert.match(cap.detail, /\$333\.33 card spend on tax \+ 20% tip, not total bill/);
+  assert.match(cap.detail, /Bonus earn drops after \$333\.33 in card spend/);
+  assert.match(cap.detail, /Amex Gold wins above \$692\.31/);
+
+  // Tax-only and tip-only card legs reflect exact leg wording
+  const taxOnly = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+    tipPercent: 0,
+  });
+  const taxOnlyCap = taxOnly.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(taxOnlyCap);
+  assert.match(taxOnlyCap.detail, /\$333\.33 card spend on tax, not total bill/);
+
+  const tipOnly = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+    taxRate: 0,
+    tipPercent: 20,
+  });
+  const tipOnlyCap = tipOnly.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(tipOnlyCap);
+  assert.match(tipOnlyCap.detail, /\$333\.33 card spend on 20% tip, not total bill/);
+});
+
+test('prepareWalletContext forwards explicit evaluation date into buildRentDayCapWarning when wall clock is post-sunset', (t) => {
+  const prevTestContext = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T17:00:00Z') });
+  try {
+    const preSunset = new Date('2026-12-01T17:00:00Z');
+    const wallet = prepareWalletContext(cards, true, undefined, preSunset);
+    assert.equal(wallet.isRentDayWinner, true);
+    assert.ok(wallet.rentDayCapWarning, 'expected Rent Day cap warning for pre-sunset evaluation date');
+    assert.equal(wallet.rentDayCapWarning.label, '1,000 pt cap ($333 max)');
+    assert.match(wallet.rentDayCapWarning.detail, /\$333\.33 spend/);
+    assert.match(wallet.rentDayCapWarning.detail, /\$692\.31/);
+
+    const ranked = calculateRankedStacks(baseVenue, cards, true, { asOf: '2026-12-01', now: preSunset });
+    const cap = ranked[0].warnings.find((w) => w.code === 'rent-day-cap');
+    assert.ok(cap);
+    assert.equal(cap.label, '1,000 pt cap ($333 max)');
+
+    // Post-sunset explicit date still fails closed with no Rent Day boost or cap warning
+    const postSunset = new Date('2027-02-01T17:00:00Z');
+    const postSunsetWallet = prepareWalletContext(cards, true, undefined, postSunset);
+    assert.equal(postSunsetWallet.isRentDayWinner, false);
+    assert.equal(postSunsetWallet.rentDayCapWarning, null);
+  } finally {
+    t.mock.timers.reset();
+    if (prevTestContext !== undefined) {
+      process.env.NODE_TEST_CONTEXT = prevTestContext;
+    }
   }
 });
