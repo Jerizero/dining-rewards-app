@@ -729,6 +729,40 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         }),
         isOpen: true,
       },
+      // 8. Fresh primary stack with hidden higherOverallStack (must skip Higher offer and withhold its return)
+      {
+        venue: { ...swagatVenue, id: 'tbl-arb-hidden-higher', name: 'Hidden Higher Offer Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~15.5% back',
+          rawPercentValue: 15.5,
+          freshness: 'fresh',
+          marginVsNextPct: 1.0,
+          runnerUpPlatform: 'Seated',
+        }),
+        higherOverallStack: mkTableStack({
+          primaryPlatform: 'Bilt',
+          effectiveValue: '~19.2% back',
+          rawPercentValue: 19.2,
+          freshness: 'hidden',
+        }),
+        isOpen: true,
+      },
+      // 9. Fresh primary stack with muted higherOverallStack (must use amber muted styling on Higher offer)
+      {
+        venue: { ...swagatVenue, id: 'tbl-arb-muted-higher', name: 'Muted Higher Offer Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~15.5% back',
+          rawPercentValue: 15.5,
+          freshness: 'fresh',
+        }),
+        higherOverallStack: mkTableStack({
+          primaryPlatform: 'Bilt',
+          effectiveValue: '~19.2% back',
+          rawPercentValue: 19.2,
+          freshness: 'muted',
+        }),
+        isOpen: true,
+      },
     ];
 
     const shown: string[] = [];
@@ -790,6 +824,19 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const row7Return = rows[6].querySelectorAll('td')[3];
         assert.match(row7Return.textContent ?? '', /~12\.0% back/);
         assert.doesNotMatch(row7Return.textContent ?? '', /Close call|Tied|Higher offer/);
+
+        // Row 8: Fresh primary stack with hidden higherOverallStack skips Higher offer and withholds its return
+        const row8Return = rows[7].querySelectorAll('td')[3];
+        assert.match(row8Return.textContent ?? '', /~15\.5% back/);
+        assert.doesNotMatch(row8Return.textContent ?? '', /Higher offer|~19\.2%|Bilt Dining|Close call|Tied/);
+
+        // Row 9: Fresh primary stack with muted higherOverallStack renders amber muted styling
+        const row9Return = rows[8].querySelectorAll('td')[3];
+        assert.match(row9Return.textContent ?? '', /~15\.5% back/);
+        assert.match(row9Return.textContent ?? '', /Higher offer:\s*Bilt Dining \(~19\.2% back\)/);
+        const row9Strong = row9Return.querySelector('strong');
+        assert.ok(row9Strong?.className.includes('text-amber-200'), 'muted higherOverallStack highlight uses amber styling');
+        assert.ok(row9Strong?.parentElement?.className.includes('text-amber-300/80'), 'muted higherOverallStack wrapper uses amber styling');
 
         // Row navigation attributes & All programs action preserved
         assert.equal(rows[0].getAttribute('data-venue-item'), 'tbl-arb-fresh');

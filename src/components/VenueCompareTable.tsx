@@ -63,6 +63,14 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
               `${venue.name} ${venue.address}`
             )}`;
             const isHiddenTerms = stack.freshness === 'hidden';
+            const visibleHigherOverallStack =
+              higherOverallStack && higherOverallStack.freshness !== 'hidden'
+                ? higherOverallStack
+                : undefined;
+            const isMutedHigherOffer = Boolean(
+              visibleHigherOverallStack &&
+                (stack.freshness === 'muted' || visibleHigherOverallStack.freshness === 'muted')
+            );
             const expandedMarginSummary =
               stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
                 ? formatMarginLabel(stack, true)
@@ -163,21 +171,21 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       >
                         {stack.effectiveValue}
                       </span>
-                      {higherOverallStack ? (
+                      {visibleHigherOverallStack ? (
                         <span
                           className={`text-[10px] leading-snug tabular-nums ${
-                            stack.freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'
+                            isMutedHigherOffer ? 'text-amber-300/80' : 'text-zinc-400'
                           }`}
                         >
                           Higher offer:{' '}
                           <strong
                             className={
-                              stack.freshness === 'muted'
+                              isMutedHigherOffer
                                 ? 'text-amber-200 font-semibold'
                                 : 'text-emerald-300 font-semibold'
                             }
                           >
-                            {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+                            {getPlatformDisplayName(visibleHigherOverallStack.primaryPlatform)} ({visibleHigherOverallStack.effectiveValue})
                           </strong>
                         </span>
                       ) : (
