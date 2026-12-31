@@ -826,6 +826,10 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
           'row header preserves font-normal so price range text is not bolded'
         );
         assert.ok(
+          rowHeader.className.includes('text-left'),
+          'row header explicitly sets text-left to override UA th centering'
+        );
+        assert.ok(
           rowHeader.querySelector('a[data-venue-primary-link]'),
           'row header contains the primary venue link'
         );

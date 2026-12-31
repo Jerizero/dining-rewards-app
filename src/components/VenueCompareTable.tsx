@@ -91,7 +91,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                 data-venue-item={venue.id}
                 className="hover:bg-white/[0.025] transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-400"
               >
-                <th scope="row" className="px-3.5 py-2.5 align-top font-normal">
+                <th scope="row" className="px-3.5 py-2.5 align-top font-normal text-left">
                   <div className="flex items-baseline gap-2">
                     <a
                       href={mapsUrl}
