@@ -222,29 +222,55 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
 
         const headerLinks = Array.from(container.querySelectorAll('a'));
         const directionsLink = headerLinks.find((a) => a.textContent?.trim() === 'Directions');
-        const bookLink = headerLinks.find((a) => a.textContent?.trim() === 'Book');
+        const bookLink = headerLinks.find((a) => a.textContent?.trim() === 'Book on Resy');
         assert.ok(directionsLink, 'Directions link renders in modal header');
         assert.equal(directionsLink.getAttribute('target'), '_blank');
         assert.equal(directionsLink.getAttribute('rel'), 'noopener noreferrer');
         assert.ok(directionsLink.querySelector('svg'), 'Directions link displays external icon');
-        assert.ok(bookLink, 'valid Book link renders in modal header');
+        assert.ok(bookLink, 'valid Book on Resy link renders in modal header');
         assert.equal(bookLink.getAttribute('href'), swagatVenue.bookingUrl);
         assert.equal(bookLink.getAttribute('rel'), 'noopener noreferrer');
+        const bookAriaLabel = bookLink.getAttribute('aria-label') ?? '';
+        assert.equal(bookAriaLabel, `Book on Resy for ${swagatVenue.name}`);
+        assert.ok(
+          bookAriaLabel.toLowerCase().includes((bookLink.textContent ?? '').trim().toLowerCase()),
+          'modal Book link satisfies WCAG 2.5.3 Label in Name'
+        );
       }
     );
 
-    const invalidBookStaleVenue: Venue = {
+    const directBookVenue: Venue = {
       ...swagatVenue,
-      bookingUrl: 'javascript:alert(1)',
+      bookingUrl: 'https://www.gigino-trattoria.com/reservations/',
     };
     await withMounted(
-      <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      <VenueDetailModal venue={directBookVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => {
-        const links = Array.from(container.querySelectorAll('a'));
-        assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
-        assert.equal(links.some((a) => a.textContent?.trim() === 'Book'), false, 'invalid bookingUrl never renders a Book link');
+        const bookLink = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Book');
+        assert.ok(bookLink, 'direct restaurant booking URL renders plain Book fallback label');
+        assert.equal(bookLink.getAttribute('href'), 'https://www.gigino-trattoria.com/reservations/');
+        assert.equal(bookLink.getAttribute('aria-label'), `Book for ${swagatVenue.name}`);
       }
     );
+
+    for (const badBookingUrl of ['javascript:alert(1)', 'https://www.yelp.com/biz/tavola-new-york', 'https://resy.com/']) {
+      const invalidBookStaleVenue: Venue = {
+        ...swagatVenue,
+        bookingUrl: badBookingUrl,
+      };
+      await withMounted(
+        <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+        (container) => {
+          const links = Array.from(container.querySelectorAll('a'));
+          assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
+          assert.equal(
+            links.some((a) => /^Book\b/.test(a.textContent?.trim() ?? '')),
+            false,
+            `invalid or non-booking bookingUrl (${badBookingUrl}) never renders a Book link`
+          );
+        }
+      );
+    }
   });
 
   it('falls back to calculateRankedStacks when an empty rankedStacks array is passed', async () => {
