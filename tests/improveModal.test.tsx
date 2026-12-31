@@ -1501,8 +1501,13 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(input.value, '10');
       assert.equal(closeCalls, 0);
       assert.equal(document.activeElement, input);
-      const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset defaults')) as HTMLButtonElement;
-      await act(async () => resetBtn.click());
+      const resetPointValuesBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset point values')) as HTMLButtonElement;
+      assert.ok(resetPointValuesBtn, 'Reset point values button renders');
+      await act(async () => resetPointValuesBtn.click());
+      assert.equal(input.value, '10', 'Reset point values leaves inKind credit discount unchanged');
+      const resetInKindBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset to 0%')) as HTMLButtonElement;
+      assert.ok(resetInKindBtn, 'dedicated Reset to 0% button renders for inKind credit discount');
+      await act(async () => resetInKindBtn.click());
       assert.equal(discountUpdates[discountUpdates.length - 1], 0);
       assert.equal(input.value, '0');
     } finally {
@@ -2364,6 +2369,82 @@ describe('Cross-tab view state sync', () => {
       localStorage.clear();
       await act(async () => appRoot.unmount());
       appContainer.remove();
+    }
+  });
+
+  it('isolates Reset point values from Assumed Tip Rate Reset to 20% and renders neutral disabled Rent Day styling after 2027-01-01', async () => {
+    const noop = () => {};
+    function IsolatedResetHarness() {
+      const [valuations, setValuations] = useState<PointValuations>({ ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 1.2 });
+      const [tip, setTip] = useState(18);
+      return (
+        <WalletModal
+          isOpen
+          onDismiss={noop}
+          onConfirm={noop}
+          cards={USER_CARDS}
+          valuations={valuations}
+          tipPercent={tip}
+          isRentDay={true}
+          onToggleRentDay={noop}
+          now={new Date('2027-01-02T12:00:00Z')}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={setValuations}
+          onUpdateTipPercent={setTip}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<IsolatedResetHarness />));
+
+      // 1. Post-sunset Rent Day switch must be disabled with neutral classes, muted icon, and "Rent Day" label
+      const rentDaySwitch = container.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+      assert.ok(rentDaySwitch, 'Rent Day switch renders');
+      assert.equal(rentDaySwitch.disabled, true, 'Rent Day switch is disabled on/after 2027-01-01');
+      assert.equal(rentDaySwitch.getAttribute('aria-checked'), 'false', 'aria-checked is false after sunset');
+      assert.equal(rentDaySwitch.textContent?.trim(), 'Rent Day', 'post-sunset switch text is Rent Day, not Rent Day 2x');
+      assert.equal(rentDaySwitch.className.includes('amber'), false, 'post-sunset switch omits amber classes');
+      assert.ok(rentDaySwitch.className.includes('bg-slate-800/80'), 'post-sunset switch uses neutral background class');
+      const sparklesIcon = rentDaySwitch.querySelector('svg');
+      assert.ok(sparklesIcon, 'Sparkles icon renders');
+      assert.equal(sparklesIcon.getAttribute('class')?.includes('amber') ?? false, false, 'post-sunset Sparkles icon omits amber color');
+      assert.ok(sparklesIcon.getAttribute('class')?.includes('text-slate-400'), 'post-sunset Sparkles icon uses muted text-slate-400');
+
+      // 2. Reset point values resets valuations while keeping custom 18% tip rate unchanged
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+      const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+      const tipInput = document.getElementById('tip-percent-input') as HTMLInputElement;
+      assert.equal(amexInput.value, '1.2');
+      assert.equal(tipInput.value, '18');
+
+      const resetPointValuesBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Reset point values')
+      ) as HTMLButtonElement;
+      assert.ok(resetPointValuesBtn, 'Reset point values button renders');
+      await act(async () => resetPointValuesBtn.click());
+      assert.equal(amexInput.value, String(DEFAULT_POINT_VALUATIONS['Amex MR']), 'point values restored to defaults');
+      assert.equal(tipInput.value, '18', 'custom tipPercent preserved when resetting point values');
+      const liveRegion = container.querySelector('[role="status"][aria-live="polite"]')!;
+      assert.match(liveRegion.textContent ?? '', /Point values reset to defaults/i, 'live region announces point values reset');
+
+      // 3. Dedicated Reset to 20% button resets only tipPercent and announces in live region
+      const resetTipBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Reset to 20%')
+      ) as HTMLButtonElement;
+      assert.ok(resetTipBtn, 'Reset to 20% button renders inside Assumed Tip Rate');
+      await act(async () => resetTipBtn.click());
+      assert.equal(tipInput.value, '20', 'Reset to 20% resets tipPercent to DEFAULT_TIP_PERCENT');
+      assert.match(liveRegion.textContent ?? '', /Assumed tip rate reset to 20%/i, 'live region announces tip reset');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
