@@ -1084,26 +1084,69 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
     }
   });
 
-  it('hides the bare / shortcut hint in FilterBar when characterShortcutsEnabled is false', async (t) => {
+  it('shows platform-appropriate modifier hint (Ctrl+K on Windows/Linux, ⌘K on Mac) in FilterBar when characterShortcutsEnabled is false', async (t) => {
     const { container: enabledContainer, unmount: unmountEnabled } = await mountElement(
       <FilterBar {...createFilterBarProps({ searchQuery: '' })} />
     );
     t.after(unmountEnabled);
-    const enabledKbd = enabledContainer.querySelector('kbd');
-    assert.ok(enabledKbd, 'renders decorative kbd hint by default');
+    const enabledKbd = enabledContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+    assert.ok(enabledKbd, 'renders decorative kbd hint next to search input by default');
     assert.equal(enabledKbd.textContent?.trim(), '/', 'shows / hint when character shortcuts are enabled');
 
-    const { container: disabledContainer, unmount: unmountDisabled } = await mountElement(
-      <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
-    );
-    t.after(unmountDisabled);
-    const disabledKbd = disabledContainer.querySelector('kbd');
-    assert.notEqual(
-      disabledKbd?.textContent?.trim(),
-      '/',
-      'does not display bare / hint when character shortcuts are disabled'
-    );
-    assert.equal(disabledKbd?.textContent?.trim(), '⌘K', 'shows modifier shortcut hint when character shortcuts are disabled');
+    const origPlatformDesc = Object.getOwnPropertyDescriptor(window.navigator, 'platform');
+    const origUaDataDesc = Object.getOwnPropertyDescriptor(window.navigator, 'userAgentData');
+    const setNavigatorPlatform = (platform: string, uaPlatform?: string) => {
+      Object.defineProperty(window.navigator, 'platform', {
+        value: platform,
+        configurable: true,
+      });
+      Object.defineProperty(window.navigator, 'userAgentData', {
+        value: uaPlatform !== undefined ? { platform: uaPlatform } : undefined,
+        configurable: true,
+      });
+    };
+
+    try {
+      // Windows / Linux shows Ctrl+K
+      setNavigatorPlatform('Win32');
+      const { container: winContainer, unmount: unmountWin } = await mountElement(
+        <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
+      );
+      t.after(unmountWin);
+      const winKbd = winContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      assert.ok(winKbd, 'renders modifier kbd hint on Windows');
+      assert.equal(winKbd.textContent?.trim(), 'Ctrl+K', 'shows Ctrl+K hint on Windows when character shortcuts are disabled');
+
+      setNavigatorPlatform('Linux x86_64');
+      const { container: linuxContainer, unmount: unmountLinux } = await mountElement(
+        <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
+      );
+      t.after(unmountLinux);
+      const linuxKbd = linuxContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      assert.ok(linuxKbd, 'renders modifier kbd hint on Linux');
+      assert.equal(linuxKbd.textContent?.trim(), 'Ctrl+K', 'shows Ctrl+K hint on Linux when character shortcuts are disabled');
+
+      // macOS shows ⌘K
+      setNavigatorPlatform('MacIntel');
+      const { container: macContainer, unmount: unmountMac } = await mountElement(
+        <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
+      );
+      t.after(unmountMac);
+      const macKbd = macContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      assert.ok(macKbd, 'renders modifier kbd hint on macOS');
+      assert.equal(macKbd.textContent?.trim(), '⌘K', 'shows ⌘K hint on macOS when character shortcuts are disabled');
+    } finally {
+      if (origPlatformDesc) {
+        Object.defineProperty(window.navigator, 'platform', origPlatformDesc);
+      } else {
+        delete (window.navigator as unknown as Record<string, unknown>).platform;
+      }
+      if (origUaDataDesc) {
+        Object.defineProperty(window.navigator, 'userAgentData', origUaDataDesc);
+      } else {
+        delete (window.navigator as unknown as Record<string, unknown>).userAgentData;
+      }
+    }
   });
 
   it('toggles single-character shortcuts in App status bar with persistence, cross-tab sync, and blocked-storage resilience', async () => {
@@ -1116,6 +1159,8 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
         b.textContent?.includes('Shortcuts:')
       );
+    const findSearchHintKbd = () =>
+      container.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
 
     try {
       await act(async () => root.render(<App />));
@@ -1124,6 +1169,10 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       assert.ok(toggleBtn, 'feed status bar renders keyboard shortcuts toggle button');
       assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'shortcuts toggle starts pressed/on');
       assert.match(toggleBtn.textContent || '', /Shortcuts:\s*On/);
+
+      const initialKbd = findSearchHintKbd();
+      assert.ok(initialKbd, 'FilterBar renders shortcut hint next to search input');
+      assert.equal(initialKbd.textContent?.trim(), '/', 'FilterBar displays / before turning shortcuts off');
 
       // Focus toggle button and click to turn off; focus stays on toggle button
       toggleBtn.focus();
@@ -1135,9 +1184,11 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       assert.ok(document.activeElement === toggleBtn, 'toggling shortcuts does not jump focus away from toggle button');
       assert.equal(window.localStorage.getItem(KEYBOARD_SHORTCUTS_KEY), 'false', 'persists disabled state to localStorage');
 
-      // FilterBar no longer displays bare /
-      const kbd = container.querySelector('search kbd');
-      assert.notEqual(kbd?.textContent?.trim(), '/', 'FilterBar hides bare / after turning shortcuts off');
+      // FilterBar no longer displays bare / and shows platform modifier hint next to search input
+      const kbd = findSearchHintKbd();
+      assert.ok(kbd, 'FilterBar keeps shortcut hint element next to search input after turning shortcuts off');
+      assert.notEqual(kbd.textContent?.trim(), '/', 'FilterBar hides bare / after turning shortcuts off');
+      assert.equal(kbd.textContent?.trim(), 'Ctrl+K', 'FilterBar shows Ctrl+K on non-Mac platforms when shortcuts are off');
 
       // Bare / and j do not hijack focus while shortcuts are off, but Ctrl+K still focuses search
       const slashEv = new window.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
