@@ -3,7 +3,7 @@ import {
   AlertTriangle, ChevronLeft, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, X,
 } from 'lucide-react';
 import type { CardProfile, FilteredVenueItem, Venue } from '../types';
-import { formatDistance } from '../utils/calculator';
+import { formatDistance, hasEstimatedHours } from '../utils/calculator';
 import { offerFreshnessState, venueFreshnessState } from '../utils/freshness';
 import { CATALOG_AS_OF } from '../data/venues';
 import {
@@ -608,7 +608,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-100 truncate">{entry.venue.name}</div>
                     <div className="text-[11px] text-slate-400 truncate">
-                      {entry.venue.cuisine} · {entry.venue.priceRange} · {entry.isOpen ? 'Open Now' : 'Closed'}
+                      {entry.venue.cuisine} · {entry.venue.priceRange} · {hasEstimatedHours(entry.venue) ? 'Hours unverified' : entry.isOpen ? 'Open Now' : 'Closed'}
                     </div>
                   </div>
                   <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-mono font-semibold text-emerald-300 tabular-nums">
@@ -694,10 +694,17 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
                 </>
               )}
               <span aria-hidden="true">·</span>
-              <span className={`inline-flex items-center gap-1 font-medium ${isOpen ? 'text-emerald-400' : 'text-slate-400'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
-                {isOpen ? 'Open Now' : 'Closed'}
-              </span>
+              {hasEstimatedHours(venue) ? (
+                <span className="inline-flex items-center gap-1 font-medium text-slate-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" aria-hidden="true" />
+                  Hours unverified
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1 font-medium ${isOpen ? 'text-emerald-400' : 'text-slate-400'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-zinc-600'}`} aria-hidden="true" />
+                  {isOpen ? 'Open Now' : 'Closed'}
+                </span>
+              )}
             </div>
 
             {badges.length > 0 && (

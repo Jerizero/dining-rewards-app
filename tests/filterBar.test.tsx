@@ -1084,4 +1084,67 @@ describe('FilterBar unverified-hours status row and fallback toggle', () => {
       await unmount();
     }
   });
+
+  it('VenueMapView labels estimated-hours venues as Hours unverified in cluster list and preview card', async () => {
+    const unverifiedItem = makeMapVenueItem('unverified-map-spot', 'Unverified Map Spot', 40.728, -73.994, 22);
+    unverifiedItem.venue = { ...unverifiedItem.venue, hoursEstimated: true };
+    unverifiedItem.isOpen = false;
+
+    const verifiedClosedItem = makeMapVenueItem('closed-map-spot', 'Verified Closed Spot', 40.728, -73.994, 18);
+    verifiedClosedItem.venue = {
+      ...verifiedClosedItem.venue,
+      hoursEstimated: false,
+      hours: { mon: [['11:00', '22:00']] },
+    };
+    verifiedClosedItem.isOpen = false;
+
+    const { container, unmount } = await mountElement(
+      <VenueMapView
+        venues={[unverifiedItem, verifiedClosedItem]}
+        totalCatalogCount={2}
+        hasActiveFilters={false}
+        userLocation={null}
+        userCards={[]}
+        isRentDay={false}
+        filterKey="unverified-hours-map"
+        onHideVenue={() => {}}
+        onFlagVenue={() => {}}
+        onShowDetails={() => {}}
+        onSwitchToList={() => {}}
+      />
+    );
+
+    try {
+      // Open co-located cluster list
+      const clusterBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Cluster of 2 spots"]');
+      assert.ok(clusterBtn, 'renders co-located cluster button');
+      await act(async () => {
+        clusterBtn.click();
+      });
+
+      const clusterOverlay = container.querySelector('[data-map-overlay="cluster-list"]');
+      assert.ok(clusterOverlay, 'renders co-located cluster list');
+      const listButtons = Array.from(clusterOverlay.querySelectorAll('li button')) as HTMLButtonElement[];
+      const unverifiedRow = listButtons.find((b) => b.textContent?.includes('Unverified Map Spot'));
+      const closedRow = listButtons.find((b) => b.textContent?.includes('Verified Closed Spot'));
+      assert.ok(unverifiedRow, 'renders unverified venue in cluster list');
+      assert.ok(closedRow, 'renders verified closed venue in cluster list');
+      assert.ok(unverifiedRow.textContent?.includes('Hours unverified'), 'cluster row shows Hours unverified');
+      assert.equal(unverifiedRow.textContent?.includes('Closed'), false, 'cluster row does not mislabel as Closed');
+      assert.ok(closedRow.textContent?.includes('Closed'), 'verified closed venue still shows Closed');
+
+      // Click unverified venue to open selected preview card
+      await act(async () => {
+        unverifiedRow.click();
+      });
+
+      const previewCard = container.querySelector('[data-map-overlay="venue-preview"]');
+      assert.ok(previewCard, 'renders selected venue preview card');
+      assert.ok(previewCard.textContent?.includes('Hours unverified'), 'preview card shows Hours unverified');
+      assert.equal(previewCard.textContent?.includes('Closed'), false, 'preview card does not mislabel as Closed');
+      assert.equal(previewCard.textContent?.includes('Open Now'), false, 'preview card does not mislabel as Open Now');
+    } finally {
+      await unmount();
+    }
+  });
 });
