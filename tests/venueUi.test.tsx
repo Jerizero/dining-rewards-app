@@ -617,4 +617,46 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       }
     );
   });
+
+  it('forwards inKindCreditDiscountPct into Next actions copy in VenueDetailModal', async () => {
+    const inKindOnly: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindOnly}
+        userCards={cards}
+        isRentDay={false}
+        inKindCreditDiscountPct={25}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /20% back in bonus credit \+ 25% user credit discount on food and beverage only/);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindOnly}
+        userCards={cards}
+        isRentDay={false}
+        inKindCreditDiscountPct={0}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /20% back in bonus credit on food and beverage only/);
+        assert.doesNotMatch(text, /user credit discount/);
+      }
+    );
+  });
 });
