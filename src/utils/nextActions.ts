@@ -1,10 +1,9 @@
 // JER-788 piece 4: one concrete next action per available program on the detail view.
 // Every action copy states the mechanic (book, pay, check in) and the number the
 // catalog claims; the freshness line beside it carries the terms' age (piece 1), so
-// a muted catalog reads as possibly stale here too. Actions only point at flows the
-// venue record itself supports - bookingUrl / mapsUrl, never an invented deep link.
-// Seated and Bilt actions carry no link: the venue's bookingUrl is a third-party
-// booking page (Resy, OpenTable...), and sending the user there skips the program.
+// a muted catalog reads as possibly stale here too. Program actions point at official
+// partner portals (or Resy's bookingUrl when valid), never sending inKind, Seated,
+// Bilt, or Blackbird users to a third-party venue bookingUrl.
 
 import { CardProfile, PointValuations, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
@@ -21,6 +20,14 @@ import {
 import { validateHttpUrl } from './sharedHelpers.cjs';
 
 export { validateHttpUrl };
+
+export const PARTNER_ACTION_URLS = {
+  inKind: 'https://inkind.com/',
+  Seated: 'https://seatedapp.io/',
+  Bilt: 'https://www.bilt.com/neighborhood',
+  Blackbird: 'https://www.blackbird.xyz/',
+  'Resy Rewards': 'https://resy.com/',
+} as const;
 
 export interface ProgramAction {
   program: string;
@@ -108,6 +115,7 @@ export function venueNextActions(
       program: 'inKind',
       kind: 'program',
       action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit on food and beverage only (excludes tax and tip).`,
+      url: validateHttpUrl(PARTNER_ACTION_URLS.inKind),
       exclusivityGroup: 'in-app-exclusive',
       ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
     });
@@ -129,6 +137,7 @@ export function venueNextActions(
       program: 'Seated',
       kind: 'program',
       action: `Link a card, activate this restaurant for the month in Seated, and pay normally to earn ${rateText} back on the check (no receipt upload).`,
+      url: validateHttpUrl(PARTNER_ACTION_URLS.Seated),
       exclusivityGroup: 'card-linked',
       ...(conflicts.length > 0 ? { conflictsWith: conflicts } : {}),
       ...(notes.length > 0 ? { conflictNote: notes.join(' ') } : {}),
@@ -159,6 +168,7 @@ export function venueNextActions(
       program: 'Bilt',
       kind: 'program',
       action: biltAction,
+      url: validateHttpUrl(PARTNER_ACTION_URLS.Bilt),
       exclusivityGroup: 'card-linked',
       ...(hasInKindBiltConflict
         ? {
@@ -173,11 +183,15 @@ export function venueNextActions(
     const resyAction = !hasWallet || bestAmexEntry
       ? `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for ${resyBonus} extra MR points per dollar (up to ${(bestAmexEntry?.multiplier ?? 4) + resyBonus}x total on ${amexLabel}).`
       : `Book through the Rewards tab in the Resy iOS app and pay with an enrolled Amex card for +${resyBonus}x bonus Membership Rewards on food & beverage.`;
+    const resyUrl =
+      venue.bookingUrl == null
+        ? validateHttpUrl(PARTNER_ACTION_URLS['Resy Rewards'])
+        : safeBookingUrl;
     out.push({
       program: 'Resy Rewards',
       kind: 'program',
       action: resyAction,
-      url: safeBookingUrl,
+      url: resyUrl,
       exclusivityGroup: 'card-linked',
       ...(hasInKindResyConflict
         ? {
@@ -192,6 +206,7 @@ export function venueNextActions(
       program: 'Blackbird',
       kind: 'program',
       action: `Check in on Blackbird when you arrive to earn ${venue.blackbird.flyEarn} $FLY.`,
+      url: validateHttpUrl(PARTNER_ACTION_URLS.Blackbird),
       exclusivityGroup: 'check-in',
     });
   }
