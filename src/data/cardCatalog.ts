@@ -39,9 +39,9 @@ export const CARD_CATALOG: readonly CatalogCard[] = [
   // Citi (3)
   { id: 'citi-custom-cash', name: 'Citi Custom Cash', issuer: 'Citi', diningMultiplier: 5, pointType: 'Citi TYP' },
   { id: 'citi-strata-premier', name: 'Citi Strata Premier', issuer: 'Citi', diningMultiplier: 3, pointType: 'Citi TYP' },
-  { id: 'citi-double-cash', name: 'Citi Double Cash', issuer: 'Citi', diningMultiplier: 2, pointType: 'Citi TYP' },
+  { id: 'citi-double-cash', name: 'Citi Double Cash', issuer: 'Citi', diningMultiplier: 2, pointType: 'Cash Back' },
   // Capital One (4)
-  { id: 'capone-savor', name: 'Capital One Savor', issuer: 'Capital One', diningMultiplier: 3, pointType: 'CapOne Miles' },
+  { id: 'capone-savor', name: 'Capital One Savor', issuer: 'Capital One', diningMultiplier: 4, pointType: 'CapOne Miles' },
   { id: 'capone-savor-one', name: 'Capital One SavorOne', issuer: 'Capital One', diningMultiplier: 3, pointType: 'CapOne Miles' },
   { id: 'capone-vx', name: 'Capital One Venture X', issuer: 'Capital One', diningMultiplier: 2, pointType: 'CapOne Miles' },
   { id: 'capone-venture', name: 'Capital One Venture', issuer: 'Capital One', diningMultiplier: 2, pointType: 'CapOne Miles' },

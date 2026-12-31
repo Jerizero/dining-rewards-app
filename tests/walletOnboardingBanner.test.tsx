@@ -668,6 +668,15 @@ describe('WalletModal inline searchable card catalog', () => {
     const wfJourney = CARD_CATALOG.find((c) => c.id === 'wf-autograph-journey');
     assert.equal(wfAutograph?.diningMultiplier, 3, 'Wells Fargo Autograph earns 3x on dining');
     assert.equal(wfJourney?.diningMultiplier, 4, 'Wells Fargo Autograph Journey earns 4x on dining');
+
+    const citiDoubleCash = CARD_CATALOG.find((c) => c.id === 'citi-double-cash');
+    assert.equal(citiDoubleCash?.diningMultiplier, 2, 'Citi Double Cash earns 2x on dining');
+    assert.equal(citiDoubleCash?.pointType, 'Cash Back', 'Citi Double Cash earns Cash Back (2%), not Citi TYP');
+
+    const caponeSavor = CARD_CATALOG.find((c) => c.id === 'capone-savor');
+    const caponeSavorOne = CARD_CATALOG.find((c) => c.id === 'capone-savor-one');
+    assert.equal(caponeSavor?.diningMultiplier, 4, 'Capital One Savor earns 4x on dining');
+    assert.equal(caponeSavorOne?.diningMultiplier, 3, 'Capital One SavorOne earns 3x on dining');
   });
 
   it('searches, filters by issuer, adds a catalog card once without duplicates, persists to CARDS_V2_KEY, and allows deletion', async () => {
@@ -690,6 +699,8 @@ describe('WalletModal inline searchable card catalog', () => {
       assert.equal(citiChip.getAttribute('aria-checked'), 'true');
       assert.ok(dialog.textContent?.includes('Citi Custom Cash'), 'Citi Custom Cash surfaces under Citi chip');
       assert.ok(dialog.textContent?.includes('5x Citi TYP'), 'shows prefilled 5x Citi TYP rate');
+      assert.ok(dialog.textContent?.includes('Citi Double Cash'), 'Citi Double Cash surfaces under Citi chip');
+      assert.ok(dialog.textContent?.includes('2x Cash Back · ~2.0% at 1.0¢'), 'Citi Double Cash displays 2x Cash Back (~2.0% at 1.0¢)');
       assert.ok(!dialog.textContent?.includes('Chase Freedom Unlimited'), 'non-Citi cards hidden under Citi chip');
 
       // Add Citi Custom Cash in one click

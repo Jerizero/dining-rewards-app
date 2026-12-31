@@ -48,6 +48,7 @@ import {
   compareSearchRankedVenues,
   SEARCH_RELEVANCE_TIER,
 } from '../src/utils/search';
+import { CARD_CATALOG } from '../src/data/cardCatalog';
 import type { CardProfile, PointType, Recommendation, Venue } from '../src/types';
 
 const baseVenue: Venue = {
@@ -3774,6 +3775,36 @@ test('Citi TYP defaults to 1.8 cpp and computes dining returns across enabled, c
   );
   assert.equal(winnerDisabled.recommendedCard, 'American Express Gold');
   assert.equal(winnerDisabled.rawPercentValue, 8);
+
+  // Catalog Citi Double Cash (2x Cash Back = 2.0%) loses to 3x Cash Back (Wells Fargo Autograph = 3.0%)
+  const citiDoubleCashCatalog = CARD_CATALOG.find((c) => c.id === 'citi-double-cash')!;
+  const wfAutographCatalog = CARD_CATALOG.find((c) => c.id === 'wf-autograph')!;
+  const cashBackWinner = calculateBestStack(
+    directVenue,
+    [
+      { ...citiDoubleCashCatalog, enabled: true, isCustom: true },
+      { ...wfAutographCatalog, enabled: true, isCustom: true },
+    ],
+    false,
+    DEFAULT_POINT_VALUATIONS
+  );
+  assert.equal(cashBackWinner.recommendedCard, 'Wells Fargo Autograph');
+  assert.equal(cashBackWinner.rawPercentValue, 3);
+
+  // Catalog Capital One Savor (4x CapOne Miles = 7.2% at 1.8cpp) beats SavorOne (3x CapOne Miles = 5.4%)
+  const savorCatalog = CARD_CATALOG.find((c) => c.id === 'capone-savor')!;
+  const savorOneCatalog = CARD_CATALOG.find((c) => c.id === 'capone-savor-one')!;
+  const savorWinner = calculateBestStack(
+    directVenue,
+    [
+      { ...savorCatalog, enabled: true, isCustom: true },
+      { ...savorOneCatalog, enabled: true, isCustom: true },
+    ],
+    false,
+    DEFAULT_POINT_VALUATIONS
+  );
+  assert.equal(savorWinner.recommendedCard, 'Capital One Savor');
+  assert.equal(savorWinner.rawPercentValue, 7.2);
 });
 
 test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {
