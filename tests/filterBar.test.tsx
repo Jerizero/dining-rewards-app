@@ -145,6 +145,7 @@ describe('FilterBar multi-program popover and Stackable (2+) toggle', () => {
       assert.equal(dialog.querySelector('[role="note"]'), null);
 
       await act(async () => { checkboxes[0].click(); });
+      assert.equal(trigger.textContent?.trim(), 'Seated + 2 more');
       assert.match(dialog.querySelector('[role="note"]')?.textContent ?? '', /inKind forfeits/);
       const anyBtn = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Any')!;
       await act(async () => anyBtn.click());

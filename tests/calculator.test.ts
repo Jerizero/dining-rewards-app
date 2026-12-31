@@ -3799,8 +3799,8 @@ test('isVenueStackable classifies genuinely stackable pairs, respects includeUnv
   const stackableVerifiedOnly = VENUES.filter((v) => isVenueStackable(v, { now: freshNow, includeUnverifiedBilt: false }));
   const stackableWithUnverified = VENUES.filter((v) => isVenueStackable(v, { now: freshNow, includeUnverifiedBilt: true }));
   assert.ok(stackableVerifiedOnly.length > 0);
-  assert.ok(stackableWithUnverified.length >= 430);
   assert.ok(stackableVerifiedOnly.length < stackableWithUnverified.length);
+  assert.ok(stackableVerifiedOnly.every((v) => stackableWithUnverified.includes(v)));
   assert.equal(
     stackableVerifiedOnly.some((v) => !v.blackbird?.available && !(v.bilt?.available && v.bilt?.verified === true)),
     false

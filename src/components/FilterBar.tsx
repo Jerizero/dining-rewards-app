@@ -44,7 +44,9 @@ function formatProgramTriggerLabel(programs: readonly string[]): string {
   if (programs.length === 0) return 'All Programs';
   if (programs.length === 1) return getPlatformDisplayName(programs[0]);
   const shortName = (p: string) => (p === 'Bilt' ? 'Bilt' : p);
-  return programs.length === 2 ? `${shortName(programs[0])} + ${shortName(programs[1])}` : `${programs.length} Programs`;
+  return programs.length === 2
+    ? `${shortName(programs[0])} + ${shortName(programs[1])}`
+    : `${shortName(programs[0])} + ${programs.length - 1} more`;
 }
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
