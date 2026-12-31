@@ -5,6 +5,7 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   HIDDEN_KEY,
+  KEYBOARD_SHORTCUTS_KEY,
   PROGRAMS_STORAGE_KEY,
   SESSION_LOCATION_KEY,
   SESSION_LOCATION_TTL_MS,
@@ -21,6 +22,7 @@ import {
   getSavedPrograms,
   hideVenue,
   isWalletConfirmed,
+  loadKeyboardShortcutsEnabled,
   loadPointValuations,
   loadSessionLocation,
   loadTipPercent,
@@ -29,6 +31,7 @@ import {
   markWalletConfirmed,
   resetHiddenVenues,
   restoreHiddenVenues,
+  saveKeyboardShortcutsEnabled,
   savePointValuations,
   savePrograms,
   saveSessionLocation,
@@ -697,5 +700,65 @@ describe('storage viewMode helpers', () => {
 
     assert.equal(loadViewMode(), 'cards');
     assert.equal(saveViewMode('table'), false);
+  });
+});
+
+describe('storage keyboard shortcuts preference helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('defaults to true, persists false/true, falls back on invalid values, and clears in clearAppStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    assert.equal(saveKeyboardShortcutsEnabled(false), true);
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), 'false');
+    assert.equal(loadKeyboardShortcutsEnabled(), false);
+
+    assert.equal(saveKeyboardShortcutsEnabled(true), true);
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), 'true');
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    storage.setItem(KEYBOARD_SHORTCUTS_KEY, 'corrupt-value');
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    saveKeyboardShortcutsEnabled(false);
+    clearAppStorage();
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), null);
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+  });
+
+  it('handles blocked storage and QuotaExceededError gracefully in load/saveKeyboardShortcutsEnabled', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+    assert.equal(saveKeyboardShortcutsEnabled(false), false);
   });
 });
