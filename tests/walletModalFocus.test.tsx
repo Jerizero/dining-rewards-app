@@ -146,6 +146,22 @@ describe('WalletModal focus restoration and Escape containment', () => {
     }
   });
 
+  it('renders visible keyboard focus ring classes on the inline dining multiplier input', async () => {
+    const view = mount(<WalletModalHarness />);
+    await view.render();
+    try {
+      await act(async () => view.container.querySelector<HTMLButtonElement>('button[aria-label="4x, edit Amex Gold dining multiplier"]')!.click());
+      const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Amex Gold"]')!;
+      assert.ok(input, 'inline dining multiplier input renders');
+      assert.equal(input.classList.contains('focus:outline-hidden'), false, 'does not hide focus outline unconditionally');
+      assert.equal(input.classList.contains('focus-visible:outline-hidden'), true, 'uses focus-visible:outline-hidden');
+      assert.equal(input.classList.contains('focus-visible:ring-2'), true, 'sets focus-visible:ring-2');
+      assert.equal(input.classList.contains('focus-visible:ring-emerald-400'), true, 'sets focus-visible:ring-emerald-400');
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it('contains first Escape in Point Values input when draft exists and closes dialog on second Escape', async () => {
     let closeCalls = 0;
     const view = mount(<WalletModalHarness onCloseSpy={() => { closeCalls += 1; }} />);
