@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, CreditCard, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
+import { CreditCard, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
 import { CardProfile, PointType, PointValuations } from '../types';
-import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
+import { ModalDialog } from './ModalDialog';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
@@ -94,7 +94,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 }) => {
   const rentDayLive = rentDayOfferLive ?? isBiltRentDayDoubleActive(now);
   const rentDayEndLabel = formatRuleEndLabel('bilt-rent-day-double');
-  const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const cardEditButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const cardToggleButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -115,8 +114,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newMultiplier, setNewMultiplier] = useState('3');
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
   const [feedbackNotice, setFeedbackNotice] = useState<{ text: string; seq: number }>({ text: '', seq: 0 });
-
-  const { backdropProps } = useDialogA11y({ isOpen, onClose, containerRef: dialogRef, initialFocusRef: closeButtonRef });
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -307,39 +304,17 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="wallet-modal-title"
-      {...backdropProps}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06080C]/85 backdrop-blur-sm"
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="wallet-modal-title"
+      title={<><CreditCard className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />My Card Wallet</>}
+      titleClassName="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 text-balance"
+      subtitle="Select the cards you carry to optimize dining multipliers"
+      closeLabel="Close card wallet dialog"
+      closeButtonRef={closeButtonRef}
+      headerAlign="start"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full sm:max-w-md bg-[#141923] border border-slate-700/80 rounded-t-2xl sm:rounded-2xl max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
-      >
-        <div className="p-4 bg-[#10141D] border-b border-slate-800/90 flex items-start justify-between gap-3">
-          <div>
-            <h2 id="wallet-modal-title" className="font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 text-balance">
-              <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-              My Card Wallet
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5 text-pretty">
-              Select the cards you carry to optimize dining multipliers
-            </p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close card wallet dialog"
-            className="p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
         <div className="px-4 pt-3 pb-2 bg-[#141923]">
           <div
             role="tablist"
@@ -945,7 +920,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             Done
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };
