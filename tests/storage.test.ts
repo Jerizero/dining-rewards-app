@@ -4,6 +4,8 @@ import {
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   HIDDEN_KEY,
+  KEYBOARD_SHORTCUTS_KEY,
+  SAVED_VENUES_STORAGE_KEY,
   SESSION_LOCATION_KEY,
   SESSION_LOCATION_TTL_MS,
   TIP_PERCENT_KEY,
@@ -14,10 +16,13 @@ import {
   VIEW_STATE_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
+  clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getSavedVenueIds,
   hideVenue,
   isWalletConfirmed,
+  loadKeyboardShortcutsEnabled,
   loadPointValuations,
   loadSessionLocation,
   loadTipPercent,
@@ -26,11 +31,13 @@ import {
   markWalletConfirmed,
   resetHiddenVenues,
   restoreHiddenVenues,
+  saveKeyboardShortcutsEnabled,
   savePointValuations,
   saveSessionLocation,
   saveTipPercent,
   saveViewMode,
   saveWalletCards,
+  toggleSavedVenue,
   unhideVenue,
   unhideVenues,
 } from '../src/utils/storage';
@@ -138,6 +145,58 @@ describe('storage hidden venue helpers', () => {
 
     const remaining = unhideVenue('v1', ['v1', 'v2', 'v3']);
     assert.deepEqual(remaining, ['v2', 'v3']);
+  });
+
+  it('returns an empty list from resetHiddenVenues when localStorage.removeItem throws SecurityError', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(resetHiddenVenues(), []);
+  });
+
+  it('persists, toggles, deduplicates, and clears saved venue IDs and handles corrupted or blocked storage', () => {
+    const mem = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
+
+    assert.deepEqual(getSavedVenueIds(), []);
+    assert.deepEqual(toggleSavedVenue('v1'), ['v1']);
+    assert.deepEqual(toggleSavedVenue('v2'), ['v1', 'v2']);
+    assert.deepEqual(toggleSavedVenue('v1'), ['v2']);
+    assert.deepEqual(getSavedVenueIds(), ['v2']);
+
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, '{bad json');
+    assert.deepEqual(getSavedVenueIds(), []);
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, '{"a":1}');
+    assert.deepEqual(getSavedVenueIds(), []);
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, JSON.stringify(['v1', '', '  ', 42, 'v1', 'v2']));
+    assert.deepEqual(getSavedVenueIds(), ['v1', 'v2']);
+
+    clearAppStorage();
+    assert.equal(mem.getItem(SAVED_VENUES_STORAGE_KEY), null);
+    toggleSavedVenue('v3');
+    assert.deepEqual(clearSavedVenues(), []);
+    assert.equal(mem.getItem(SAVED_VENUES_STORAGE_KEY), null);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem() { throw new Error('SecurityError'); },
+        setItem() { throw new Error('QuotaExceededError'); },
+        removeItem() { throw new Error('SecurityError'); },
+      },
+      configurable: true,
+      writable: true,
+    });
+    assert.deepEqual(getSavedVenueIds(), []);
+    const unchangedAdd = toggleSavedVenue('v1', []);
+    assert.deepEqual(unchangedAdd, []);
+    const existing = ['v1'];
+    const unchangedRemove = toggleSavedVenue('v1', existing);
+    assert.strictEqual(unchangedRemove, existing);
+    assert.deepEqual(unchangedRemove, ['v1']);
+    assert.deepEqual(clearSavedVenues(), []);
   });
 
   it('deduplicates hidden venue IDs in first-seen order and persists the cleaned list', () => {
@@ -669,5 +728,65 @@ describe('storage viewMode helpers', () => {
 
     assert.equal(loadViewMode(), 'cards');
     assert.equal(saveViewMode('table'), false);
+  });
+});
+
+describe('storage keyboard shortcuts preference helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('defaults to true, persists false/true, falls back on invalid values, and clears in clearAppStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    assert.equal(saveKeyboardShortcutsEnabled(false), true);
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), 'false');
+    assert.equal(loadKeyboardShortcutsEnabled(), false);
+
+    assert.equal(saveKeyboardShortcutsEnabled(true), true);
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), 'true');
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    storage.setItem(KEYBOARD_SHORTCUTS_KEY, 'corrupt-value');
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    saveKeyboardShortcutsEnabled(false);
+    clearAppStorage();
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), null);
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+  });
+
+  it('handles blocked storage and QuotaExceededError gracefully in load/saveKeyboardShortcutsEnabled', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+    assert.equal(saveKeyboardShortcutsEnabled(false), false);
   });
 });

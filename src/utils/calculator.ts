@@ -3,7 +3,7 @@ import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 
-export interface WalletContext {
+interface WalletContext {
   activeCards: CardProfile[];
   effectiveRentDay: boolean;
   bestCard: CardProfile | undefined;
@@ -23,7 +23,7 @@ export interface WalletContext {
   rentDayCapWarning: RecommendationWarning | null;
 }
 
-export interface CalculateOptions {
+interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
   valuations?: PointValuations;
@@ -220,7 +220,7 @@ function resolveCalculateArgs(
   };
 }
 
-export function isAmexMrCard(card: CardProfile): boolean {
+function isAmexMrCard(card: CardProfile): boolean {
   return card.pointType === 'Amex MR';
 }
 
@@ -466,7 +466,6 @@ const DAY_NAMES: Record<number, string> = {
   5: 'Fri',
   6: 'Sat',
 };
-const TEMPLATE_ECHO_RE = /\boffering signature .+ fare\.\s*Rated\s+\d/i;
 
 export function hasEstimatedHours(venue: Pick<Venue, 'hours' | 'hoursEstimated'>): boolean {
   if (typeof venue.hoursEstimated === 'boolean') return venue.hoursEstimated;
@@ -531,49 +530,7 @@ export function formatSchedule(hours: OperatingHours[]): string {
     .join(' · ');
 }
 
-export function isTemplateEcho(description?: string): boolean {
-  return TEMPLATE_ECHO_RE.test(description || '');
-}
-
-export function sanitizeVenueDescription(description?: string): string {
-  let text = (description || '').trim();
-  if (!text || isTemplateEcho(text)) return '';
-
-  // Strip unmatched leading double or curly opening quotes
-  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
-    text = text.slice(1).trimStart();
-  }
-  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
-    text = text.slice(1).trimStart();
-  }
-
-  // Collapse four or more trailing dots (e.g. "Kitchen....") to a single period
-  if (/\.{4,}$/.test(text)) {
-    text = text.replace(/\.{4,}$/, '.');
-  } else if (text.endsWith('...')) {
-    const body = text.slice(0, -3);
-    const trimmedBody = body.trimEnd();
-    if (/[.!?]["”']?$/.test(trimmedBody)) {
-      text = trimmedBody;
-    } else if (body.length >= 145) {
-      // Hard 150-char slice: drop trailing partial word if slice did not end on whitespace
-      let clean = /\S$/.test(body) && /\s/.test(body) ? body.replace(/\s+\S+$/, '') : body;
-      clean = clean.replace(/[\s,;:–—\-("“']+$/, '');
-      text = /[.!?]["”']?$/.test(clean) ? clean : `${clean}...`;
-    } else {
-      text = `${trimmedBody}...`;
-    }
-  }
-
-  // Strip any remaining unmatched leading quote exposed after truncation cleanup
-  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
-    text = text.slice(1).trimStart();
-  }
-  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
-    text = text.slice(1).trimStart();
-  }
-  return text;
-}
+export { isTemplateEchoDescription as isTemplateEcho, sanitizeVenueDescription } from './description';
 
 export function calculateDistance(
   lat1: number,
@@ -620,11 +577,12 @@ function formatDollarAmount(amount: number): string {
 function buildRentDayCapWarning(
   biltCard: CardProfile,
   pool: CardProfile[],
-  valuations: PointValuations = DEFAULT_POINT_VALUATIONS
+  valuations: PointValuations = DEFAULT_POINT_VALUATIONS,
+  at?: Date
 ): RecommendationWarning {
   const biltCpp = getPointCpp(biltCard.pointType, valuations);
-  const biltBaseMult = getEffectiveCardMultiplier(biltCard, false);
-  const biltRentDayMult = getEffectiveCardMultiplier(biltCard, true);
+  const biltBaseMult = getEffectiveCardMultiplier(biltCard, false, at);
+  const biltRentDayMult = getEffectiveCardMultiplier(biltCard, true, at);
   const biltBaseRate = biltBaseMult * biltCpp;
   const bonusMultiplierDiff = biltRentDayMult - biltBaseMult;
   const capSpend = bonusMultiplierDiff > 0 ? RENT_DAY_BONUS_POINT_CAP / bonusMultiplierDiff : 0;
@@ -635,7 +593,7 @@ function buildRentDayCapWarning(
   let runnerUpRate = biltBaseRate;
   for (const card of pool) {
     if (card.id === biltCard.id) continue;
-    const rate = getEffectiveCardMultiplier(card, false) * getPointCpp(card.pointType, valuations);
+    const rate = getEffectiveCardMultiplier(card, false, at) * getPointCpp(card.pointType, valuations);
     if (rate > runnerUpRate + 1e-9) {
       runnerUp = card;
       runnerUpRate = rate;
@@ -664,7 +622,7 @@ function makeOfferCapWarning(program: string, capNote?: string): RecommendationW
 }
 
 
-export interface EvaluatedCard {
+interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
   pct: number;
@@ -759,7 +717,7 @@ export function prepareWalletContext(
 
   const rentDayCapWarning =
     isRentDayWinner && bestCard
-      ? buildRentDayCapWarning(bestCard, activeCards, valuations)
+      ? buildRentDayCapWarning(bestCard, activeCards, valuations, at)
       : null;
 
   return {
@@ -922,6 +880,19 @@ export function calculateRankedStacks(
   const resyCap = resyActive ? makeOfferCapWarning('Resy Rewards', venue.resyRewards?.capNote) : null;
   const blackbirdCap = blackbirdActive ? makeOfferCapWarning('Blackbird', venue.blackbird?.capNote) : null;
 
+  const formatCardOnlyRentDayCapWarning = (
+    warning: RecommendationWarning,
+    legLabel: string
+  ): RecommendationWarning => {
+    if (taxAndTipShare <= 0) return { ...warning };
+    return {
+      ...warning,
+      detail: warning.detail
+        .replace(/ spend\)\./, ` card spend on ${legLabel}, not total bill).`)
+        .replace(/Bonus earn drops after (\$[\d,]+\.\d{2})/, 'Bonus earn drops after $1 in card spend'),
+    };
+  };
+
   const buildStackWarnings = (
     usesBestCard: boolean,
     usesBiltPoints: boolean,
@@ -1056,7 +1027,11 @@ export function calculateRankedStacks(
       recommendedCardId: bestCard?.id,
       details,
       breakdown,
-      warnings: buildStackWarnings(true, false, inKindCap),
+      warnings: buildStackWarnings(showCardLayer, false, inKindCap).map((w) =>
+        w.code === 'rent-day-cap' && taxAndTipShare > 0
+          ? formatCardOnlyRentDayCapWarning(w, cardLegLabel)
+          : w
+      ),
       conflicts,
       freshness,
       stackComponents,

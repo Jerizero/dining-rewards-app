@@ -39,6 +39,11 @@ import {
   clampInKindDiscount,
 } from '../src/utils/calculator';
 import {
+  isTemplateEchoDescription,
+  getEditorialDescription,
+  sanitizeVenueDescription as sanitizeVenueDescriptionFromDescription,
+} from '../src/utils/description';
+import {
   INKIND_DISCOUNT_KEY,
   getHiddenVenueIds,
   hideVenue,
@@ -1367,14 +1372,14 @@ test('hideVenue and unhideVenue preserve in-memory updates when localStorage.set
   };
   withMockStorage(throwingStorage, () => {
     // Hiding a second venue when setItem throws must keep both venues in memory
-    const afterFirst = hideVenue(['v-1'], 'v-2');
+    const afterFirst = hideVenue('v-2', ['v-1']);
     assert.deepEqual(afterFirst, ['v-1', 'v-2']);
 
     // Duplicate hide is idempotent
-    assert.deepEqual(hideVenue(afterFirst, 'v-2'), ['v-1', 'v-2']);
+    assert.deepEqual(hideVenue('v-2', afterFirst), ['v-1', 'v-2']);
 
     // Unhiding when setItem throws must remove only the target venue, not wipe to []
-    const afterUnhide = unhideVenue(['v-1', 'v-2', 'v-3'], 'v-2');
+    const afterUnhide = unhideVenue('v-2', ['v-1', 'v-2', 'v-3']);
     assert.deepEqual(afterUnhide, ['v-1', 'v-3']);
   });
 });
@@ -1397,8 +1402,8 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
     },
     () => {
       assert.deepEqual(getHiddenVenueIds(), []);
-      assert.deepEqual(hideVenue(['v-1'], 'v-2'), ['v-1', 'v-2']);
-      assert.deepEqual(unhideVenue(['v-1', 'v-2'], 'v-1'), ['v-2']);
+      assert.deepEqual(hideVenue('v-2', ['v-1']), ['v-1', 'v-2']);
+      assert.deepEqual(unhideVenue('v-1', ['v-1', 'v-2']), ['v-2']);
       assert.deepEqual(resetHiddenVenues(), []);
       assert.doesNotThrow(() =>
         saveViewState({
@@ -1443,15 +1448,15 @@ test('hideVenue and unhideVenue preserve venues hidden in another tab when calle
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Tab 1 hides venue A
-    assert.deepEqual(hideVenue([], 'A'), ['A']);
+    assert.deepEqual(hideVenue('A', []), ['A']);
     assert.deepEqual(getHiddenVenueIds(), ['A']);
 
     // Tab 2 still has stale state [] and hides venue B -> must keep A and add B
-    assert.deepEqual(hideVenue([], 'B'), ['A', 'B']);
+    assert.deepEqual(hideVenue('B', []), ['A', 'B']);
     assert.deepEqual(getHiddenVenueIds(), ['A', 'B']);
 
     // Tab 1 has stale state ['A'] and unhides A -> must keep B
-    assert.deepEqual(unhideVenue(['A'], 'A'), ['B']);
+    assert.deepEqual(unhideVenue('A', ['A']), ['B']);
     assert.deepEqual(getHiddenVenueIds(), ['B']);
   });
 });
@@ -1585,11 +1590,11 @@ test('hideVenue and unhideVenue do not resurrect venues cleared by another tab w
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Tab 2 cleared hidden list (storage is empty), while Tab 1 still has stale ['A', 'B']
-    assert.deepEqual(unhideVenue(['A', 'B'], 'A'), []);
+    assert.deepEqual(unhideVenue('A', ['A', 'B']), []);
     assert.deepEqual(getHiddenVenueIds(), []);
 
     // Tab 1 hides 'C' with stale ['A', 'B'] -> must persist only ['C'], not resurrect A or B
-    assert.deepEqual(hideVenue(['A', 'B'], 'C'), ['C']);
+    assert.deepEqual(hideVenue('C', ['A', 'B']), ['C']);
     assert.deepEqual(getHiddenVenueIds(), ['C']);
   });
 });
@@ -3307,6 +3312,66 @@ test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, an
     assert.equal(isTemplateEcho(clean), false, `template echo leaked for ${v.name}`);
     if (clean.startsWith('"')) {
       assert.equal((clean.match(/"/g)?.length ?? 0) % 2, 0, `unclosed quote for ${v.name}`);
+    }
+  }
+});
+
+test('description utilities maintain single-source parity across description.ts and calculator.ts re-exports', () => {
+  assert.strictEqual(isTemplateEcho, isTemplateEchoDescription);
+  assert.strictEqual(sanitizeVenueDescription, sanitizeVenueDescriptionFromDescription);
+
+  const emptyInputs: Array<string | undefined> = [undefined, '', '   ', '\t\n  '];
+  for (const input of emptyInputs) {
+    assert.equal(isTemplateEchoDescription(input), false);
+    assert.equal(isTemplateEcho(input), false);
+    assert.equal(getEditorialDescription(input), '');
+    assert.equal(sanitizeVenueDescription(input), '');
+  }
+
+  const boilerplateInputs = [
+    'Foo in SoHo offering signature Italian fare. Rated 4.5★.',
+    '  Pasta Place in West Village offering signature pasta fare. Rated 4.8 stars on Google.  ',
+    'OFFERING SIGNATURE French FARE. RATED 5 out of 5.',
+  ];
+  for (const input of boilerplateInputs) {
+    assert.equal(isTemplateEchoDescription(input), true);
+    assert.equal(isTemplateEcho(input), true);
+    assert.equal(getEditorialDescription(input), '');
+    assert.equal(sanitizeVenueDescription(input), '');
+  }
+
+  // Quoted inputs (matched and unmatched straight and curly quotes)
+  assert.equal(getEditorialDescription('  "Best pasta in town."  '), '"Best pasta in town."');
+  assert.equal(sanitizeVenueDescription('  "Best pasta in town."  '), '"Best pasta in town."');
+  assert.equal(sanitizeVenueDescription('"Unmatched leading quote copy.'), 'Unmatched leading quote copy.');
+  assert.equal(sanitizeVenueDescription('“Unmatched curly quote copy.'), 'Unmatched curly quote copy.');
+  assert.equal(sanitizeVenueDescription('“Matched curly quote copy.”'), '“Matched curly quote copy.”');
+
+  // Truncated and trailing-dot inputs
+  assert.equal(sanitizeVenueDescription('Modern ramen spot with warm vibe....'), 'Modern ramen spot with warm vibe.');
+  assert.equal(sanitizeVenueDescription('Cozy wine bar with natural bottles!...'), 'Cozy wine bar with natural bottles!');
+  assert.equal(sanitizeVenueDescription('Short teaser copy   ...'), 'Short teaser copy...');
+  const longTruncated = `"${'Neighborhood bistro serving handmade pasta, seasonal market vegetables, wood-fired seafood, and natural wines in a candlelit dining room every evening with warm hospit'}...`;
+  const longClean = sanitizeVenueDescription(longTruncated);
+  assert.equal(isTemplateEchoDescription(longTruncated), false);
+  assert.equal(getEditorialDescription(longTruncated), longTruncated);
+  assert.ok(!longClean.startsWith('"'), 'Expected unmatched leading quote to be stripped after truncation cleanup');
+  assert.ok(!longClean.endsWith('hospit...'), 'Expected partial trailing word to be dropped');
+  assert.ok(longClean.endsWith('warm...'));
+
+  // Full catalog parity between predicate, editorial search helper, and UI sanitizer
+  for (const venue of VENUES) {
+    const echo = isTemplateEchoDescription(venue.description);
+    assert.equal(isTemplateEcho(venue.description), echo, `predicate mismatch for ${venue.name}`);
+    const editorial = getEditorialDescription(venue.description);
+    const sanitized = sanitizeVenueDescription(venue.description);
+    if (echo || !(venue.description || '').trim()) {
+      assert.equal(editorial, '', `expected empty editorial description for ${venue.name}`);
+      assert.equal(sanitized, '', `expected empty sanitized description for ${venue.name}`);
+    } else {
+      assert.equal(editorial, venue.description!.trim(), `unexpected editorial trim for ${venue.name}`);
+      assert.ok(sanitized.length > 0, `expected non-empty sanitized description for ${venue.name}`);
+      assert.equal(isTemplateEchoDescription(sanitized), false, `template echo leaked for ${venue.name}`);
     }
   }
 });
@@ -5541,5 +5606,96 @@ test('inKind credit discount storage helpers persist, clamp, clear, and recover 
     assert.doesNotThrow(() => saveInKindCreditDiscount(15));
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+test('inKind stack gates Rent Day cap warning on showCardLayer and clarifies card-spend-only wording', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+
+  // Zero tax and zero tip -> $0 card spend, so Rent Day cap warning is omitted
+  const zeroCardSpend = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+    taxRate: 0,
+    tipPercent: 0,
+  });
+  assert.equal(zeroCardSpend.primaryPlatform, 'inKind');
+  assert.equal(zeroCardSpend.rawPercentValue, 20);
+  assert.equal(zeroCardSpend.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // Empty wallet -> no card layer, so Rent Day cap warning is omitted
+  const emptyWalletRec = calculateBestStack(inKindVenue, [], true, {
+    asOf: '2026-12-06',
+    now,
+  });
+  assert.equal(emptyWalletRec.primaryPlatform, 'inKind');
+  assert.equal(emptyWalletRec.warnings.some((w) => w.code === 'rent-day-cap'), false);
+
+  // Default NYC tax + 20% tip -> Rent Day cap warning clarifies card spend on tax + 20% tip
+  const defaultNyc = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+  });
+  assert.equal(defaultNyc.primaryPlatform, 'inKind');
+  const cap = defaultNyc.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(cap, 'expected rent-day-cap warning when card covers tax + tip');
+  assert.equal(cap.label, '1,000 pt cap ($333 max)');
+  assert.match(cap.detail, /\$333\.33 card spend on tax \+ 20% tip, not total bill/);
+  assert.match(cap.detail, /Bonus earn drops after \$333\.33 in card spend/);
+  assert.match(cap.detail, /Amex Gold wins above \$692\.31/);
+
+  // Tax-only and tip-only card legs reflect exact leg wording
+  const taxOnly = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+    tipPercent: 0,
+  });
+  const taxOnlyCap = taxOnly.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(taxOnlyCap);
+  assert.match(taxOnlyCap.detail, /\$333\.33 card spend on tax, not total bill/);
+
+  const tipOnly = calculateBestStack(inKindVenue, cards, true, {
+    asOf: '2026-12-06',
+    now,
+    taxRate: 0,
+    tipPercent: 20,
+  });
+  const tipOnlyCap = tipOnly.warnings.find((w) => w.code === 'rent-day-cap');
+  assert.ok(tipOnlyCap);
+  assert.match(tipOnlyCap.detail, /\$333\.33 card spend on 20% tip, not total bill/);
+});
+
+test('prepareWalletContext forwards explicit evaluation date into buildRentDayCapWarning when wall clock is post-sunset', (t) => {
+  const prevTestContext = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T17:00:00Z') });
+  try {
+    const preSunset = new Date('2026-12-01T17:00:00Z');
+    const wallet = prepareWalletContext(cards, true, undefined, preSunset);
+    assert.equal(wallet.isRentDayWinner, true);
+    assert.ok(wallet.rentDayCapWarning, 'expected Rent Day cap warning for pre-sunset evaluation date');
+    assert.equal(wallet.rentDayCapWarning.label, '1,000 pt cap ($333 max)');
+    assert.match(wallet.rentDayCapWarning.detail, /\$333\.33 spend/);
+    assert.match(wallet.rentDayCapWarning.detail, /\$692\.31/);
+
+    const ranked = calculateRankedStacks(baseVenue, cards, true, { asOf: '2026-12-01', now: preSunset });
+    const cap = ranked[0].warnings.find((w) => w.code === 'rent-day-cap');
+    assert.ok(cap);
+    assert.equal(cap.label, '1,000 pt cap ($333 max)');
+
+    // Post-sunset explicit date still fails closed with no Rent Day boost or cap warning
+    const postSunset = new Date('2027-02-01T17:00:00Z');
+    const postSunsetWallet = prepareWalletContext(cards, true, undefined, postSunset);
+    assert.equal(postSunsetWallet.isRentDayWinner, false);
+    assert.equal(postSunsetWallet.rentDayCapWarning, null);
+  } finally {
+    t.mock.timers.reset();
+    if (prevTestContext !== undefined) {
+      process.env.NODE_TEST_CONTEXT = prevTestContext;
+    }
   }
 });

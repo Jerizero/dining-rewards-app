@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
-const { normalizeVenueName: normalizeName, validateHttpUrl } = require('../src/utils/sharedHelpers.cjs');
+const { normalizeVenueName: normalizeName, sanitizeBookingUrl } = require('../src/utils/sharedHelpers.cjs');
 const { getRawDir, createUniqueSlug, normalizePreservedBilt, copyMissingPrograms, preserveFallbackVenues, buildGoogleMapsSearchUrl } = require('./catalogUtils.cjs');
 
 const { getNeighborhood, getBorough, getCuisine, zipOf, UNKNOWN, OUTSIDE } = require('./classifier.cjs');
@@ -160,15 +160,26 @@ function generateCatalog() {
     }
   }
 
+  function normalizeBookingUrl(venue) {
+    if ('bookingUrl' in venue) {
+      const cleanBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
+      if (cleanBookingUrl) {
+        venue.bookingUrl = cleanBookingUrl;
+      } else {
+        delete venue.bookingUrl;
+      }
+    }
+  }
+
   if (!hasInkindRaw && !hasSeatedRaw && !hasBiltRaw && !hasBlackbirdRaw && previousVenues.length > 0) {
     const backfilled = previousVenues.map((prev) => {
-      if (!prev.bilt?.available) return prev;
-      const clone = { ...prev, bilt: { ...prev.bilt } };
+      const clone = prev.bilt?.available ? { ...prev, bilt: { ...prev.bilt } } : { ...prev };
       normalizeBiltProvenance(clone);
+      normalizeBookingUrl(clone);
       return clone;
     });
     fs.writeFileSync(jsonOutputPath, JSON.stringify(backfilled, null, 2), 'utf8');
-    console.log(`Backfilled Bilt provenance in place across ${backfilled.length} venues to ${jsonOutputPath}`);
+    console.log(`Backfilled Bilt provenance and sanitized booking URLs in place across ${backfilled.length} venues to ${jsonOutputPath}`);
     return;
   }
 
@@ -317,8 +328,6 @@ if (!hasSeatedRaw && previousVenues.length > 0) {
   console.log(`Preserved ${preservedSeated} Seated venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${seatedRaw.length} Seated NYC locations...`);
-let seatedMerged = 0;
-let seatedAdded = 0;
 
 for (const s of seatedRaw) {
   const cleanName = (s.name || '').trim();
@@ -338,14 +347,13 @@ for (const s of seatedRaw) {
     notes: `${rateLabel} back via Seated (activate monthly with linked card)`,
   };
 
-  const validBookingUrl = validateHttpUrl(s.primaryBookingProvider?.url);
+  const validBookingUrl = sanitizeBookingUrl(s.primaryBookingProvider?.url);
 
   if (match) {
     match.seated = seatedReward;
     if (s.placesRating && !match.rating) match.rating = s.placesRating;
     if (s.placesReviewCount && !match.reviewCount) match.reviewCount = s.placesReviewCount;
     if (validBookingUrl && !match.bookingUrl) match.bookingUrl = validBookingUrl;
-    seatedMerged++;
     continue;
   }
 
@@ -383,7 +391,6 @@ for (const s of seatedRaw) {
 
   finalVenues.push(newV);
   venuesByNormName.set(norm, newV);
-  seatedAdded++;
 }
 
 // 4. Bilt Rewards (2,000 venues) — fall back to existing catalog Bilt entries if raw dump is absent
@@ -395,8 +402,6 @@ if (!hasBiltRaw && previousVenues.length > 0) {
   console.log(`Preserved ${preservedBilt} Bilt venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${biltRaw.length} Bilt Rewards NYC locations...`);
-let biltMerged = 0;
-let biltAdded = 0;
 
 for (const b of biltRaw) {
   const cleanName = (b.name || '').trim();
@@ -422,7 +427,6 @@ for (const b of biltRaw) {
     }
     if (b.details?.rating?.overallRating && !match.rating) match.rating = b.details.rating.overallRating;
     if (b.details?.rating?.numberOfRatings && !match.reviewCount) match.reviewCount = b.details.rating.numberOfRatings;
-    biltMerged++;
     continue;
   }
 
@@ -464,7 +468,6 @@ for (const b of biltRaw) {
 
   finalVenues.push(newV);
   venuesByNormName.set(norm, newV);
-  biltAdded++;
 }
 
 // 5. Blackbird (152 harvested venues) — fall back to existing catalog Blackbird entries if raw dump is absent
@@ -480,8 +483,6 @@ if (!hasBlackbirdRaw && previousVenues.length > 0) {
   console.log(`Preserved ${preservedBlackbird} Blackbird venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${blackbirdRaw.length} Blackbird NYC locations...`);
-let blackbirdMerged = 0;
-let blackbirdAdded = 0;
 
 for (const bb of blackbirdRaw) {
   const cleanName = (bb.name || '').trim();
@@ -497,7 +498,6 @@ for (const bb of blackbirdRaw) {
 
   if (match) {
     match.blackbird = bbReward;
-    blackbirdMerged++;
     continue;
   }
 
@@ -528,7 +528,6 @@ for (const bb of blackbirdRaw) {
 
   finalVenues.push(newV);
   venuesByNormName.set(norm, newV);
-  blackbirdAdded++;
 }
 
 // 6. Resy Rewards (Amex): no public venue list, so the launch venues are kept here and survive
@@ -638,10 +637,11 @@ console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
 for (const v of finalVenues) {
   normalizeBiltProvenance(v);
+  normalizeBookingUrl(v);
 }
 
 // Write final combined venues.json
-fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
+fs.writeFileSync(jsonOutputPath, `${JSON.stringify(finalVenues, null, 2)}\n`, 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
 }
 
