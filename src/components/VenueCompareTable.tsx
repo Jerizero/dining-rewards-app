@@ -1,12 +1,13 @@
 import React from 'react';
 import { EyeOff } from 'lucide-react';
 import type { Recommendation, Venue } from '../types';
-import { formatDistance, hasEstimatedHours } from '../utils/calculator';
+import { formatDistance, formatMarginLabel, getPlatformDisplayName, hasEstimatedHours } from '../utils/calculator';
 
 export interface CompareTableItem {
   venue: Venue;
   distance?: number;
   stack: Recommendation;
+  higherOverallStack?: Recommendation;
   isOpen: boolean;
 }
 
@@ -45,11 +46,34 @@ interface VenueCompareRowProps {
 
 export const VenueCompareRow: React.FC<VenueCompareRowProps> = React.memo(
   ({ item, onShowDetails, onHideVenue }) => {
-    const { venue, distance, stack, isOpen } = item;
+    const { venue, distance, stack, higherOverallStack, isOpen } = item;
     const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
       `${venue.name} ${venue.address}`
     )}`;
     const isHiddenTerms = stack.freshness === 'hidden';
+    const visibleHigherOverallStack =
+      higherOverallStack && higherOverallStack.freshness !== 'hidden'
+        ? higherOverallStack
+        : undefined;
+    const isMutedHigherOffer = Boolean(
+      visibleHigherOverallStack &&
+        (stack.freshness === 'muted' || visibleHigherOverallStack.freshness === 'muted')
+    );
+    const expandedMarginSummary =
+      stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
+        ? formatMarginLabel(stack, true)
+        : null;
+    const marginCueLabel =
+      !higherOverallStack &&
+      stack.marginVsNextPct !== undefined &&
+      stack.marginVsNextPct >= 0 &&
+      stack.marginVsNextPct <= 2
+        ? stack.isExactTie
+          ? (expandedMarginSummary ?? 'Tied for best (0pp)')
+          : expandedMarginSummary
+            ? `Close call · ${expandedMarginSummary}`
+            : null
+        : null;
     const stackComponents = stack.stackComponents ?? [];
     const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
     const conflictTargets = stack.conflicts
@@ -120,19 +144,51 @@ export const VenueCompareRow: React.FC<VenueCompareRowProps> = React.memo(
           )}
         </td>
 
-        <td className="px-3 py-2.5 align-top whitespace-nowrap">
+        <td className="px-3 py-2.5 align-top">
           {isHiddenTerms ? (
-            <span className="text-[11px] italic text-slate-400">Re-verify</span>
+            <span className="text-[11px] italic text-slate-400 whitespace-nowrap">Re-verify</span>
           ) : (
-            <span
-              className={`inline-block font-mono font-bold px-2 py-0.5 rounded border tabular-nums ${
-                stack.freshness === 'muted'
-                  ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
-                  : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
-              }`}
-            >
-              {stack.effectiveValue}
-            </span>
+            <div className="flex flex-col items-start gap-1">
+              <span
+                className={`inline-block font-mono font-bold px-2 py-0.5 rounded border tabular-nums whitespace-nowrap ${
+                  stack.freshness === 'muted'
+                    ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                    : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                }`}
+              >
+                {stack.effectiveValue}
+              </span>
+              {visibleHigherOverallStack ? (
+                <span
+                  className={`text-[10px] leading-snug tabular-nums ${
+                    isMutedHigherOffer ? 'text-amber-300/80' : 'text-zinc-400'
+                  }`}
+                >
+                  Higher offer:{' '}
+                  <strong
+                    className={
+                      isMutedHigherOffer
+                        ? 'text-amber-200 font-semibold'
+                        : 'text-emerald-300 font-semibold'
+                    }
+                  >
+                    {getPlatformDisplayName(visibleHigherOverallStack.primaryPlatform)} ({visibleHigherOverallStack.effectiveValue})
+                  </strong>
+                </span>
+              ) : (
+                marginCueLabel && (
+                  <span
+                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-snug tabular-nums ${
+                      stack.isExactTie
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    }`}
+                  >
+                    {marginCueLabel}
+                  </span>
+                )
+              )}
+            </div>
           )}
         </td>
 
