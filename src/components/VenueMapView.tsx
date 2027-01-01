@@ -20,7 +20,7 @@ import {
 import { ProgramBadge } from './ProgramBadge';
 import { RewardAlertPills } from './RewardAlerts';
 
-export interface VenueMapViewProps {
+interface VenueMapViewProps {
   venues: readonly FilteredVenueItem[];
   totalCatalogCount: number;
   hasActiveFilters?: boolean;

@@ -3,7 +3,7 @@ import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 
-export interface WalletContext {
+interface WalletContext {
   activeCards: CardProfile[];
   effectiveRentDay: boolean;
   bestCard: CardProfile | undefined;
@@ -23,7 +23,7 @@ export interface WalletContext {
   rentDayCapWarning: RecommendationWarning | null;
 }
 
-export interface CalculateOptions {
+interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
   valuations?: PointValuations;
@@ -220,7 +220,7 @@ function resolveCalculateArgs(
   };
 }
 
-export function isAmexMrCard(card: CardProfile): boolean {
+function isAmexMrCard(card: CardProfile): boolean {
   return card.pointType === 'Amex MR';
 }
 
@@ -615,7 +615,7 @@ function makeOfferCapWarning(program: string, capNote?: string): RecommendationW
 }
 
 
-export interface EvaluatedCard {
+interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
   pct: number;

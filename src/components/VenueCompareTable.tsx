@@ -3,7 +3,7 @@ import { EyeOff } from 'lucide-react';
 import type { Recommendation, Venue } from '../types';
 import { formatDistance, hasEstimatedHours } from '../utils/calculator';
 
-export interface CompareTableItem {
+interface CompareTableItem {
   venue: Venue;
   distance?: number;
   stack: Recommendation;
