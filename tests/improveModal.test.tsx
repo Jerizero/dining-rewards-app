@@ -1958,8 +1958,9 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     }
   });
 
-  it('Header omits Rent Day pill and keeps Near Me inactive when Bilt is disabled (isBiltEnabled=false)', async () => {
+  it('Header omits Rent Day pill when Bilt is disabled and shows active Rent Day 2x pill when enabled', async () => {
     const noop = () => {};
+    let walletModalOpens = 0;
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -1974,15 +1975,43 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
             isBiltEnabled={false}
             hiddenCount={0}
             onOpenHiddenModal={noop}
-            onOpenWalletModal={noop}
+            onOpenWalletModal={() => {
+              walletModalOpens += 1;
+            }}
             activeCardCount={1}
           />
         )
       );
       const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]');
       assert.equal(rentDayBtn, null, 'Rent Day button is omitted when isBiltEnabled=false');
+      assert.ok(!container.textContent?.includes('Rent Day 2x'), 'Header does not show active "Rent Day 2x" when Bilt is disabled');
+      assert.equal(container.querySelector('svg.text-amber-300'), null, 'sparkle icon is not highlighted when Bilt is disabled');
       assert.ok(container.querySelector('button[aria-label="Wallet 1 active card"]'), 'Wallet button renders with active card count');
       assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false', 'Near Me button is inactive');
+
+      await act(async () =>
+        root.render(
+          <Header
+            isNearMeActive={false}
+            locationLoading={false}
+            onLocateMe={noop}
+            isRentDay={true}
+            isBiltEnabled={true}
+            hiddenCount={0}
+            onOpenHiddenModal={noop}
+            onOpenWalletModal={() => {
+              walletModalOpens += 1;
+            }}
+            activeCardCount={1}
+          />
+        )
+      );
+      const activeRentDayPill = container.querySelector('button[aria-label="Rent Day 2x, Bilt bonus active"]') as HTMLButtonElement | null;
+      assert.ok(activeRentDayPill, 'Rent Day 2x pill renders when isRentDay=true and isBiltEnabled=true');
+      assert.equal(activeRentDayPill.textContent?.trim(), 'Rent Day 2x', 'Rent Day pill shows "Rent Day 2x" when active');
+      assert.ok(activeRentDayPill.querySelector('svg')?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is highlighted when Rent Day is active');
+      await act(async () => activeRentDayPill.click());
+      assert.equal(walletModalOpens, 1, 'clicking active Rent Day 2x pill opens WalletModal');
     } finally {
       await act(async () => root.unmount());
       container.remove();

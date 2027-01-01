@@ -24,9 +24,11 @@ describe('Header mobile reflow', () => {
           locationLoading={false}
           onLocateMe={() => {}}
           isRentDay={false}
+          isBiltEnabled={true}
           hiddenCount={0}
           onOpenHiddenModal={() => {}}
           onOpenWalletModal={() => {}}
+          activeCardCount={0}
         />
       )
     );
@@ -45,6 +47,9 @@ describe('Header mobile reflow', () => {
     assert.ok(heading, 'h1 renders');
     assert.equal(heading.textContent?.trim(), 'Dining Arbitrage');
     assert.ok(!getClassTokens(heading).includes('truncate'), 'h1 is not truncated on mobile');
+    assert.equal(container.querySelector('button[aria-label*="Rent Day"]'), null, 'omits Rent Day 2x pill when isRentDay is false');
+    assert.ok(container.querySelector('button[aria-label="Wallet 0 active cards"]'), 'renders Wallet button with active card count');
+    assert.ok(!Array.from(container.querySelectorAll('header button')).some((b) => /Improve/i.test(b.textContent ?? '')), 'omits Improve button from header');
     assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false');
 
     await act(async () => root.unmount());
