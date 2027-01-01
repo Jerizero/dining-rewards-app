@@ -627,7 +627,7 @@ export function resetHiddenVenues(): string[] {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     return [];
-  } catch (e) {
+  } catch {
     return [];
   }
 }
