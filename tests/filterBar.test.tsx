@@ -109,6 +109,43 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
   });
 });
 
+describe('FilterBar Saved filter pill', () => {
+  it('renders Saved toggle with live count, toggles aria-pressed, and shows Reset when active', async (t) => {
+    let toggleCalls = 0;
+    function Wrapper() {
+      const [savedOnly, setSavedOnly] = useState(false);
+      return (
+        <FilterBar
+          {...createFilterBarProps({
+            savedOnly,
+            savedCount: 2,
+            onToggleSavedOnly: () => {
+              toggleCalls += 1;
+              setSavedOnly((prev) => !prev);
+            },
+          })}
+        />
+      );
+    }
+
+    const { container, unmount } = await mountElement(<Wrapper />);
+    t.after(unmount);
+
+    const savedBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Saved'))!;
+    assert.equal(savedBtn.textContent?.trim(), 'Saved 2');
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => { savedBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert.equal(toggleCalls, 1);
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'true');
+
+    const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset'))!;
+    assert.ok(resetBtn, 'Reset button renders when savedOnly is active');
+    await act(async () => { resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
+  });
+});
+
 describe('FilterBar List / Map view mode toggle', () => {
   it('renders List and Map toggle buttons with aria-pressed and switches modes while preserving filters', async () => {
     const modeHistory: DisplayMode[] = [];

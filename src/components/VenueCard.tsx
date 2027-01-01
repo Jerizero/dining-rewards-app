@@ -4,6 +4,7 @@ import {
   Clock,
   EyeOff,
   Flag,
+  Bookmark,
   CreditCard,
   ChevronDown,
   ChevronUp,
@@ -55,6 +56,8 @@ interface VenueCardProps {
   higherOverallStack?: Recommendation;
   isOpen?: boolean;
   onHideVenue: (id: string) => void;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
   onFlagVenue?: (venue: Venue) => void;
   onShowDetails?: (venue: Venue) => void;
   asOf?: string | Date;
@@ -74,6 +77,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   higherOverallStack,
   isOpen,
   onHideVenue,
+  isSaved = false,
+  onToggleSave,
   onFlagVenue,
   onShowDetails,
   asOf = CATALOG_AS_OF,
@@ -561,6 +566,20 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 <span>Book</span>
                 <ExternalLink className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
               </a>
+            )}
+            {onToggleSave && (
+              <button
+                type="button"
+                aria-pressed={isSaved}
+                onClick={() => onToggleSave(venue.id)}
+                className={`p-1.5 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-text-muted hover:text-emerald-300'
+                }`}
+                title={isSaved ? 'Saved' : 'Save this place'}
+                aria-label={isSaved ? `Remove ${venue.name} from saved` : `Save ${venue.name}`}
+              >
+                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+              </button>
             )}
             {onFlagVenue && (
               <button
