@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTNER_ACTION_URLS, venueNextActions } from '../src/utils/nextActions';
+import { getBookingProviderName, PARTNER_ACTION_URLS, sanitizeBookingUrl, venueNextActions } from '../src/utils/nextActions';
 import {
   clusterVenues,
   computeBounds,
@@ -283,13 +283,15 @@ test('venueNextActions rejects non-HTTP(S) schemes and malformed bookingUrls', (
 test('venueNextActions preserves valid http/https bookingUrls including URLs longer than 500 chars', () => {
   const longQuery = 'x'.repeat(850);
   const longGoogleReserveUrl = `https://www.google.com/maps/reserve/v/dine/c/example?source=pa&token=${longQuery}`;
+  const expectedSanitizedLongUrl = `https://www.google.com/maps/reserve/v/dine/c/example?token=${longQuery}`;
   assert.ok(longGoogleReserveUrl.length > 900);
+  assert.ok(expectedSanitizedLongUrl.length > 850);
 
   const validCases: Array<{ input: string; expected: string }> = [
     { input: 'http://www.leafbarandlounge.com/reservations', expected: 'http://www.leafbarandlounge.com/reservations' },
     { input: 'https://resy.com/cities/ny/le-pavillon', expected: 'https://resy.com/cities/ny/le-pavillon' },
     { input: '  HTTPS://resy.com/cities/ny/le-pavillon  ', expected: 'https://resy.com/cities/ny/le-pavillon' },
-    { input: longGoogleReserveUrl, expected: longGoogleReserveUrl },
+    { input: longGoogleReserveUrl, expected: expectedSanitizedLongUrl },
   ];
 
   for (const { input, expected } of validCases) {
@@ -304,22 +306,66 @@ test('venueNextActions preserves valid http/https bookingUrls including URLs lon
   }
 });
 
-test('all existing catalog bookingUrls remain valid and untruncated in venueNextActions', async () => {
+test('all existing catalog bookingUrls are sanitized, clean, and valid in venueNextActions', async () => {
   const { default: venues } = await import('../src/data/venues.json');
   const withBooking = (venues as Venue[]).filter((v) => Boolean(v.bookingUrl));
   assert.ok(withBooking.length > 0, 'expected catalog venues with bookingUrl');
-  let over500Count = 0;
   for (const venue of withBooking) {
+    const rawUrl = venue.bookingUrl!;
+    assert.equal(sanitizeBookingUrl(rawUrl), rawUrl, `catalog bookingUrl for ${venue.name} should already be sanitized`);
+    const parsed = new URL(rawUrl);
+    assert.notEqual(parsed.hostname.toLowerCase(), 'www.opentable.com.au', `${venue.name} should not use opentable.com.au`);
+    assert.equal(parsed.searchParams.has('sourceurl'), false, `${venue.name} should not contain Chrome sourceurl`);
+    assert.equal(parsed.searchParams.has('date'), false, `${venue.name} should not contain hardcoded date`);
+    assert.equal(parsed.searchParams.has('rwg_token'), false, `${venue.name} should not contain rwg_token`);
+    if (parsed.hostname.toLowerCase().endsWith('opentable.com')) {
+      for (const param of ['sd', 'p', 'avt', 'sp']) {
+        assert.equal(parsed.searchParams.has(param), false, `${venue.name} should not contain OpenTable ${param}`);
+      }
+    }
+    if (parsed.hostname.toLowerCase().endsWith('resy.com') || parsed.hostname.toLowerCase().endsWith('yelp.com')) {
+      for (const param of ['spot_id', 'destination', 'promotion']) {
+        assert.equal(parsed.searchParams.has(param), false, `${venue.name} should not contain ${param}`);
+      }
+    }
     const actions = venueNextActions(venue, 'https://maps.example.com');
     const book = actions.find((a) => a.program === 'Book');
     assert.ok(book?.url, `expected Book action with valid url for ${venue.name}`);
+    assert.equal(book.url, rawUrl);
     assert.match(book.url, /^https?:\/\//);
-    if (venue.bookingUrl!.length > 500) {
-      over500Count++;
-      assert.ok(book.url.length > 500, `long bookingUrl for ${venue.name} should not be truncated`);
+    const provider = getBookingProviderName(rawUrl);
+    if (provider) {
+      assert.equal(book.action, `Grab a table on ${provider}.`);
+    } else {
+      assert.equal(book.action, 'Grab a table on the venue booking page.');
     }
   }
-  assert.ok(over500Count >= 4, 'expected at least 4 catalog bookingUrls longer than 500 chars');
+});
+
+test('venueNextActions names booking provider on Book action and drops non-booking URLs', () => {
+  const resyActions = venueNextActions(
+    { ...base, bookingUrl: 'https://resy.com/cities/ny/le-pavillon?date=2025-03-18&seats=2' } as unknown as Venue,
+    'https://maps.example.com'
+  );
+  const resyBook = resyActions.find((a) => a.program === 'Book');
+  assert.equal(resyBook?.action, 'Grab a table on Resy.');
+  assert.equal(resyBook?.url, 'https://resy.com/cities/ny/le-pavillon');
+
+  const directActions = venueNextActions(
+    { ...base, bookingUrl: 'https://www.gigino-trattoria.com/reservations/' } as unknown as Venue,
+    'https://maps.example.com'
+  );
+  const directBook = directActions.find((a) => a.program === 'Book');
+  assert.equal(directBook?.action, 'Grab a table on the venue booking page.');
+  assert.equal(directBook?.url, 'https://www.gigino-trattoria.com/reservations/');
+
+  for (const nonBookingUrl of ['https://www.yelp.com/biz/tavola-new-york', 'https://resy.com/']) {
+    const actions = venueNextActions(
+      { ...base, bookingUrl: nonBookingUrl } as unknown as Venue,
+      'https://maps.example.com'
+    );
+    assert.equal(actions.find((a) => a.program === 'Book'), undefined);
+  }
 });
 
 test('Seated next action displays base-to-max range and monthly activation copy without receipt upload', () => {
@@ -857,5 +903,46 @@ test('venueNextActions emits Seated booking conflictNote without bookingUrl whil
   const staleBook = staleActions.find((a) => a.program === 'Book')!;
   assert.equal(staleBook.conflictsWith, undefined);
   assert.equal(staleBook.conflictNote, undefined);
+});
+
+test('venueNextActions displays active inKindCreditDiscountPct and preserves base copy when 0, omitted, or NaN', () => {
+  const inKindVenue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+  } as unknown as Venue;
+  const now = new Date('2026-12-11T12:00:00Z');
+  const expectedBase =
+    'Pay with the inKind app to get 20% back in bonus credit on food and beverage only (excludes tax and tip).';
+
+  const discounted3Arg = venueNextActions(inKindVenue, 'https://maps.example.com', {
+    now,
+    inKindCreditDiscountPct: 25,
+  }).find((a) => a.program === 'inKind')!;
+  assert.equal(
+    discounted3Arg.action,
+    'Pay with the inKind app to get 20% back in bonus credit + 25% user credit discount on food and beverage only (excludes tax and tip).'
+  );
+
+  const discounted5Arg = venueNextActions(inKindVenue, 'https://maps.example.com', [], false, {
+    now,
+    inKindCreditDiscountPct: 25,
+  }).find((a) => a.program === 'inKind')!;
+  assert.equal(discounted5Arg.action, discounted3Arg.action);
+
+  // Clamps above max (35%) and rounds to 1 decimal place
+  const clampedHigh = venueNextActions(inKindVenue, 'https://maps.example.com', {
+    now,
+    inKindCreditDiscountPct: 50,
+  }).find((a) => a.program === 'inKind')!;
+  assert.match(clampedHigh.action, /\+ 35% user credit discount/);
+
+  // 0, omitted, NaN, and negative all preserve the exact base copy
+  for (const discount of [0, undefined, Number.NaN, -10]) {
+    const action = venueNextActions(inKindVenue, 'https://maps.example.com', {
+      now,
+      ...(discount !== undefined ? { inKindCreditDiscountPct: discount } : {}),
+    }).find((a) => a.program === 'inKind')!;
+    assert.equal(action.action, expectedBase);
+  }
 });
 
