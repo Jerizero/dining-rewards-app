@@ -7,6 +7,7 @@ interface UseFeedKeyboardNavOptions {
   visibleVenues: ReadonlyArray<{ venue: Venue }>;
   isModalOpen: boolean;
   onOpenDetails: (venue: Venue) => void;
+  enableCharacterShortcuts?: boolean;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -32,6 +33,7 @@ export function useFeedKeyboardNav({
   visibleVenues,
   isModalOpen,
   onOpenDetails,
+  enableCharacterShortcuts = true,
 }: UseFeedKeyboardNavOptions) {
   const venuesRef = useRef(visibleVenues);
   venuesRef.current = visibleVenues;
@@ -39,16 +41,15 @@ export function useFeedKeyboardNav({
   isModalOpenRef.current = isModalOpen;
   const onOpenDetailsRef = useRef(onOpenDetails);
   onOpenDetailsRef.current = onOpenDetails;
+  const enableCharacterShortcutsRef = useRef(enableCharacterShortcuts);
+  enableCharacterShortcutsRef.current = enableCharacterShortcuts;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented) return;
       if (isModalOpenRef.current) return;
 
-      const active = document.activeElement;
-      if (isEditableElement(e.target) || isEditableElement(active)) return;
-
-      if (e.key === '/') {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         const input = searchInputRef.current;
         if (!input || !input.isConnected) return;
         e.preventDefault();
@@ -59,35 +60,53 @@ export function useFeedKeyboardNav({
         return;
       }
 
-      if (e.key === 'j' || e.key === 'k') {
-        const container = mainRef.current;
-        if (!container) return;
-        const items = Array.from(container.querySelectorAll<HTMLElement>('[data-venue-item]'));
-        if (items.length === 0) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-        e.preventDefault();
-        const activeVenueItem =
-          active instanceof HTMLElement ? active.closest<HTMLElement>('[data-venue-item]') : null;
-        const currentIndex = activeVenueItem ? items.indexOf(activeVenueItem) : -1;
+      const active = document.activeElement;
+      if (isEditableElement(e.target) || isEditableElement(active)) return;
 
-        let nextIndex: number;
-        if (currentIndex === -1) {
-          nextIndex = e.key === 'j' ? 0 : items.length - 1;
-        } else {
-          nextIndex =
-            e.key === 'j'
-              ? Math.min(currentIndex + 1, items.length - 1)
-              : Math.max(currentIndex - 1, 0);
-        }
-
-        const nextItem = items[nextIndex];
-        if (nextItem) {
-          nextItem.focus();
-          if (typeof nextItem.scrollIntoView === 'function') {
-            nextItem.scrollIntoView({ block: 'nearest' });
+      if (enableCharacterShortcutsRef.current) {
+        if (e.key === '/') {
+          const input = searchInputRef.current;
+          if (!input || !input.isConnected) return;
+          e.preventDefault();
+          input.focus();
+          if (typeof input.select === 'function') {
+            input.select();
           }
+          return;
         }
-        return;
+
+        if (e.key === 'j' || e.key === 'k') {
+          const container = mainRef.current;
+          if (!container) return;
+          const items = Array.from(container.querySelectorAll<HTMLElement>('[data-venue-item]'));
+          if (items.length === 0) return;
+
+          e.preventDefault();
+          const activeVenueItem =
+            active instanceof HTMLElement ? active.closest<HTMLElement>('[data-venue-item]') : null;
+          const currentIndex = activeVenueItem ? items.indexOf(activeVenueItem) : -1;
+
+          let nextIndex: number;
+          if (currentIndex === -1) {
+            nextIndex = e.key === 'j' ? 0 : items.length - 1;
+          } else {
+            nextIndex =
+              e.key === 'j'
+                ? Math.min(currentIndex + 1, items.length - 1)
+                : Math.max(currentIndex - 1, 0);
+          }
+
+          const nextItem = items[nextIndex];
+          if (nextItem) {
+            nextItem.focus();
+            if (typeof nextItem.scrollIntoView === 'function') {
+              nextItem.scrollIntoView({ block: 'nearest' });
+            }
+          }
+          return;
+        }
       }
 
       if (e.key === 'Enter') {
