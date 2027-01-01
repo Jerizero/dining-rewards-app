@@ -34,7 +34,7 @@ export interface CalculateOptions {
   tipPercent?: number;
 }
 
-export function isVerifiedBilt(bilt?: BiltReward): boolean {
+export function isVerifiedBilt(bilt?: BiltReward | null): boolean {
   return bilt?.available === true && bilt.verified === true;
 }
 
@@ -88,15 +88,6 @@ function buildVenueConflicts(
     (a === 'inKind' && b === 'Resy Rewards' && hasInKind && hasResy) ||
     (a === 'Seated' && b === 'Book' && hasSeatedBookingConflict)
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
-}
-
-/**
- * Returns true only when a venue's Bilt Neighborhood Dining offer is explicitly verified.
- * Fails closed for missing (`undefined`) or `false` flags so unverified/proxy listings
- * always render consistent app-confirmation cues across stack copy, badges, and actions.
- */
-export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null): boolean {
-  return bilt?.verified === true;
 }
 
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {

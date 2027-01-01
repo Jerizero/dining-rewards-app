@@ -24,7 +24,6 @@ import {
   getPlatformDisplayName,
   formatStackEquation,
   getPointCpp,
-  isBiltOfferVerified,
   isVerifiedBilt,
   NYC_SALES_TAX_RATE,
   DEFAULT_TIP_PERCENT,
@@ -1004,12 +1003,13 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   assert.match(biltCardStack.effectiveValue, /^~6x/);
 });
 
-test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Seated, Resy Rewards, and Blackbird', () => {
-  assert.equal(isBiltOfferVerified({ verified: true }), true);
-  assert.equal(isBiltOfferVerified({ verified: false }), false);
-  assert.equal(isBiltOfferVerified({}), false);
-  assert.equal(isBiltOfferVerified(undefined), false);
-  assert.equal(isBiltOfferVerified(null), false);
+test('isVerifiedBilt and calculateRankedStacks fail closed across Bilt, Seated, Resy Rewards, and Blackbird', () => {
+  assert.equal(isVerifiedBilt({ available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true }), true);
+  assert.equal(isVerifiedBilt({ available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false }), false);
+  assert.equal(isVerifiedBilt({ available: true, baseMultiplier: 3, isNeighborhoodPartner: true }), false);
+  assert.equal(isVerifiedBilt({ available: false, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true }), false);
+  assert.equal(isVerifiedBilt(undefined), false);
+  assert.equal(isVerifiedBilt(null), false);
 
   for (const verified of [undefined, false, true] as const) {
     const isVerified = verified === true;
@@ -4924,7 +4924,7 @@ test('catalog integrity: curated Bilt records carry verified=true & source=curat
   let unverifiedCount = 0;
   for (const v of rawVenues) {
     if (!v.bilt?.available) continue;
-    if (isBiltOfferVerified(v.bilt)) {
+    if (isVerifiedBilt(v.bilt)) {
       assert.equal(v.bilt.verified, true, `Verified venue ${v.id} should have verified=true`);
       assert.equal(v.bilt.source, 'curated', `Verified venue ${v.id} should have source=curated`);
       curatedCount++;
@@ -4941,7 +4941,7 @@ test('catalog integrity: curated Bilt records carry verified=true & source=curat
   const walletCtx = prepareWalletContext(USER_CARDS, false);
   for (const v of VENUES) {
     if (!v.bilt?.available) continue;
-    const isVerified = isBiltOfferVerified(v.bilt);
+    const isVerified = isVerifiedBilt(v.bilt);
     const ranked = calculateRankedStacks(v, USER_CARDS, false, {
       now: sharedNow,
       walletContext: walletCtx,
