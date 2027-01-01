@@ -663,4 +663,53 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await unmount();
     }
   });
+
+  it('keeps Rent Day active across FilterBar Reset and only renders Reset when a resettable filter is active', async () => {
+    localStorage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        isRentDay: true,
+        rentDayDate: getLocalDateKey(),
+      })
+    );
+
+    const { container, unmount } = await mountApp();
+    try {
+      assert.ok(
+        container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
+        'Rent Day 2x badge starts active'
+      );
+      assert.equal(
+        container.querySelector('button[title="Reset filters"]'),
+        null,
+        'FilterBar Reset button is not shown when only Rent Day is active and all resettable filters are at defaults'
+      );
+
+      // Activate a resettable filter, scroll down, then click Reset
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      await act(async () => {
+        setSelectValue(cuisineSelect, 'Japanese');
+      });
+
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'FilterBar Reset button appears once a resettable filter is active');
+
+      setScrollY(640);
+      scrollCalls.length = 0;
+      await act(async () => {
+        resetBtn.click();
+      });
+
+      assert.equal(scrollCalls.length, 1, 'Reset scrolls to top when a resettable filter changes');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(window.scrollY, 0);
+      assert.equal(cuisineSelect.value, 'All', 'resettable filter resets to default');
+      assert.ok(
+        container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
+        'Reset preserves Rent Day state (isRentDay is not in RESETTABLE_VIEW_FIELDS)'
+      );
+    } finally {
+      await unmount();
+    }
+  });
 });

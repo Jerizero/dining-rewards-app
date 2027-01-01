@@ -672,6 +672,9 @@ export const App: React.FC = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     const current = currentFilterValuesRef.current;
+    // Mirrors RESETTABLE_VIEW_FIELDS: isRentDay is intentionally excluded because
+    // handleResetFilters does not reset Rent Day, so checking it here would arm
+    // pendingFilterScrollResetRef without re-running the filter effect.
     const hasResettableFilterChange =
       current.searchQuery !== '' ||
       current.selectedCuisine !== 'All' ||
