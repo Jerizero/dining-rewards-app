@@ -9,6 +9,7 @@ export interface ModalDialogProps {
   titleId: string;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  headerActions?: React.ReactNode;
   closeLabel: string;
   portal?: boolean;
   dialogRef?: RefObject<HTMLDivElement | null>;
@@ -23,7 +24,7 @@ export interface ModalDialogProps {
 }
 
 export const ModalDialog: React.FC<ModalDialogProps> = ({
-  isOpen, onClose, titleId, title, subtitle, closeLabel, portal = false,
+  isOpen, onClose, titleId, title, subtitle, headerActions, closeLabel, portal = false,
   dialogRef, initialFocusRef, closeButtonRef, fallbackFocusRef, surface = 'default',
   maxWidthClassName = 'sm:max-w-md', headerAlign = 'center', titleClassName,
   children,
@@ -53,7 +54,14 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       <div ref={resolvedDialogRef} tabIndex={-1} className={panelClass}>
         <div className={headerClass}>
           <div className={isSlate ? 'min-w-0' : undefined}><h2 id={titleId} className={resolvedTitleClass}>{title}</h2>{subtitleNode}</div>
-          <button ref={resolvedCloseRef} type="button" onClick={onClose} aria-label={closeLabel} className={closeButtonClass}><X className="w-4 h-4" aria-hidden="true" /></button>
+          {headerActions ? (
+            <div className="flex items-center gap-1 shrink-0">
+              {headerActions}
+              <button ref={resolvedCloseRef} type="button" onClick={onClose} aria-label={closeLabel} className={closeButtonClass}><X className="w-4 h-4" aria-hidden="true" /></button>
+            </div>
+          ) : (
+            <button ref={resolvedCloseRef} type="button" onClick={onClose} aria-label={closeLabel} className={closeButtonClass}><X className="w-4 h-4" aria-hidden="true" /></button>
+          )}
         </div>
         {children}
       </div>

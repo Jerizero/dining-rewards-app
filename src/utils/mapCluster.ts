@@ -239,6 +239,12 @@ export function clusterVenues<T extends ClusterableVenueItem>(
   return [...result, ...standalone];
 }
 
-export function formatPinPercent(stack: Pick<Recommendation, 'rawPercentValue'>): string {
+export function formatPinPercent(
+  stack: Pick<Recommendation, 'rawPercentValue' | 'freshness'>,
+  variant: 'pin' | 'row' = 'pin'
+): string {
+  if (stack.freshness === 'hidden') {
+    return variant === 'row' ? 'Re-verify' : '?';
+  }
   return `${Math.max(0, Math.round(stack.rawPercentValue))}%`;
 }
