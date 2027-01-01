@@ -763,6 +763,17 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         }),
         isOpen: true,
       },
+      // 10. Exact-tie row without runnerUpPlatform (falls back to 'Tied for best (0pp)' with sky badge)
+      {
+        venue: { ...swagatVenue, id: 'tbl-tie-fallback', name: 'Exact Tie Fallback Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~18.0% back',
+          rawPercentValue: 18.0,
+          isExactTie: true,
+          marginVsNextPct: 0,
+        }),
+        isOpen: true,
+      },
     ];
 
     const shown: string[] = [];
@@ -837,6 +848,15 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const row9Strong = row9Return.querySelector('strong');
         assert.ok(row9Strong?.className.includes('text-amber-200'), 'muted higherOverallStack highlight uses amber styling');
         assert.ok(row9Strong?.parentElement?.className.includes('text-amber-300/80'), 'muted higherOverallStack wrapper uses amber styling');
+
+        // Row 10: Exact tie without runnerUpPlatform falls back to 'Tied for best (0pp)' with sky badge
+        const row10Return = rows[9].querySelectorAll('td')[3];
+        assert.match(row10Return.textContent ?? '', /Tied for best \(0pp\)/);
+        const fallbackTieBadge = Array.from(row10Return.querySelectorAll('span')).find((el) =>
+          /Tied for best \(0pp\)/.test(el.textContent ?? '')
+        );
+        assert.ok(fallbackTieBadge?.className.includes('text-sky-300'), 'fallback exact-tie badge uses sky styling');
+        assert.ok(fallbackTieBadge?.className.includes('border-sky-500/40'), 'fallback exact-tie badge uses sky border');
 
         // Row navigation attributes & All programs action preserved
         assert.equal(rows[0].getAttribute('data-venue-item'), 'tbl-arb-fresh');
