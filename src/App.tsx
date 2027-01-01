@@ -53,6 +53,7 @@ import {
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
+  SAVED_VENUES_STORAGE_KEY,
   VIEW_STATE_KEY,
   VIEW_MODE_KEY,
   KEYBOARD_SHORTCUTS_KEY,
@@ -63,6 +64,8 @@ import {
   unhideVenues,
   restoreHiddenVenues,
   resetHiddenVenues,
+  getSavedVenueIds,
+  toggleSavedVenue,
   loadViewState,
   saveViewState,
   loadViewMode,
@@ -84,7 +87,7 @@ import {
   saveSessionLocation,
   clearSessionLocation,
 } from './utils/storage';
-import { X, MessageSquarePlus, Keyboard } from 'lucide-react';
+import { RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
 
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
@@ -161,6 +164,8 @@ export const App: React.FC = () => {
     initialViewState.selectedNeighborhood
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>(() => getSavedVenueIds());
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
@@ -322,6 +327,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     openNowOnly,
+    savedOnly,
     platformFilter,
     effectiveSortMode,
     isRentDay,
@@ -450,7 +456,7 @@ export const App: React.FC = () => {
     };
   }, [initialViewState.sortMode, resumeClosestLocation]);
 
-  // Sync hidden venues, view state, and wallet state across tabs when another tab updates or clears storage
+  // Sync hidden venues, saved bookmarks, view state, and wallet state across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
@@ -472,6 +478,9 @@ export const App: React.FC = () => {
         if (prunedTopOrEmptied) {
           clearFeedStatus();
         }
+      }
+      if (e.key === SAVED_VENUES_STORAGE_KEY || e.key === null) {
+        setSavedIds(getSavedVenueIds());
       }
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
@@ -751,6 +760,7 @@ export const App: React.FC = () => {
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
+    setSavedOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
     setIncludeUnverifiedBilt(false);
@@ -813,6 +823,10 @@ export const App: React.FC = () => {
 
   const handleFlagVenue = useCallback((venue: Venue) => {
     setFeedbackTarget({ surface: 'venue-card', venue });
+  }, []);
+
+  const handleToggleSave = useCallback((id: string) => {
+    setSavedIds((prev) => toggleSavedVenue(id, prev));
   }, []);
 
   const handleFlagVenueFromDetail = useCallback((venue: Venue) => {
@@ -939,6 +953,15 @@ export const App: React.FC = () => {
   };
 
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+  const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
+  const visibleSavedCount = useMemo(
+    () => VENUES.reduce((count, v) => count + (savedIdSet.has(v.id) && !hiddenIdSet.has(v.id) ? 1 : 0), 0),
+    [savedIdSet, hiddenIdSet]
+  );
+  const hiddenSavedIds = useMemo(
+    () => VENUES.filter((v) => savedIdSet.has(v.id) && hiddenIdSet.has(v.id)).map((v) => v.id),
+    [savedIdSet, hiddenIdSet]
+  );
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
@@ -973,6 +996,8 @@ export const App: React.FC = () => {
     const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
 
     for (const venue of VENUES) {
+      if (savedOnly && !savedIdSet.has(venue.id)) continue;
+
       if (
         !matchesVenueStaticFilters(
           venue,
@@ -1012,6 +1037,8 @@ export const App: React.FC = () => {
     return result;
   }, [
     hiddenIdSet,
+    savedIdSet,
+    savedOnly,
     openNowOnly,
     selectedCuisine,
     selectedNeighborhood,
@@ -1024,7 +1051,7 @@ export const App: React.FC = () => {
   ]);
 
   const emptyStateRecovery = useMemo(() => {
-    if (filteredVenues.length > 0) return null;
+    if (filteredVenues.length > 0 || savedOnly) return null;
     return computeEmptyStateRecovery(
       VENUES,
       {
@@ -1041,6 +1068,7 @@ export const App: React.FC = () => {
     );
   }, [
     filteredVenues.length,
+    savedOnly,
     hiddenIdSet,
     selectedCuisine,
     selectedNeighborhood,
@@ -1134,13 +1162,14 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
-  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}`;
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}|${savedOnly}`;
   const hasActiveMapFilters =
     deferredSearchQuery.trim() !== '' ||
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
     platformFilter !== 'all' ||
-    openNowOnly;
+    openNowOnly ||
+    savedOnly;
 
   const handleToggleCharacterShortcuts = () => {
     const next = !characterShortcutsEnabled;
@@ -1221,6 +1250,9 @@ export const App: React.FC = () => {
           neighborhoods={NEIGHBORHOOD_OPTIONS}
           openNowOnly={openNowOnly}
           onToggleOpenNow={handleToggleOpenNow}
+          savedOnly={savedOnly}
+          savedCount={visibleSavedCount}
+          onToggleSavedOnly={() => setSavedOnly((prev) => !prev)}
           platformFilter={platformFilter}
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
@@ -1298,17 +1330,19 @@ export const App: React.FC = () => {
                 mapAreaCount !== null ? (
                   <>
                     Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
-                    <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots in map area ·
+                    <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
+                    {savedOnly ? 'saved spots' : 'spots'} in map area ·
                   </>
                 ) : (
                   <>
-                    Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong> spots on map ·
+                    Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
+                    {savedOnly ? 'saved spots' : 'spots'} on map ·
                   </>
                 )
               ) : (
                 <>
                   Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-                  <strong className="text-slate-200">{filteredVenues.length}</strong> spots
+                  <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
                 </>
               )}
               {effectiveSortMode === 'closest'
@@ -1362,20 +1396,71 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {filteredVenues.length === 0 && emptyStateRecovery ? (
-          <EmptyStateRecovery
-            recovery={emptyStateRecovery}
-            hiddenCount={hiddenVenuesList.length}
-            onRelaxFilter={handleRelaxFilter}
-            onUnhideMatching={handleUnhideMatchingVenues}
-            onOpenHiddenModal={handleOpenHiddenModal}
-            onResetAllFilters={() => {
-              mainRef.current?.focus();
-              handleResetFilters();
-            }}
-            primaryActionButtonRef={primaryRecoveryActionRef}
-            resetFiltersButtonRef={resetFiltersButtonRef}
-          />
+        {filteredVenues.length === 0 ? (
+          savedOnly ? (
+            <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
+              <Bookmark className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-white text-balance">
+                {savedIds.length === 0
+                  ? 'No saved spots yet'
+                  : visibleSavedCount === 0 && hiddenSavedIds.length > 0
+                    ? hiddenSavedIds.length === 1
+                      ? 'Your saved spot is hidden'
+                      : 'All saved spots are hidden'
+                    : visibleSavedCount === 0
+                      ? 'Saved spots unavailable'
+                      : 'No saved spots match your filters'}
+              </h2>
+              <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">
+                {savedIds.length === 0
+                  ? 'Tap the bookmark icon on any restaurant to save it here for quick access.'
+                  : visibleSavedCount === 0 && hiddenSavedIds.length > 0
+                    ? hiddenSavedIds.length === 1
+                      ? '1 saved restaurant is currently hidden. Open Hidden Places to unhide it.'
+                      : `${hiddenSavedIds.length} saved restaurants are currently hidden. Open Hidden Places to unhide them.`
+                    : visibleSavedCount === 0
+                      ? 'Your saved restaurants are no longer in the current catalog. Browse all spots to save new ones.'
+                      : 'Try toggling off "Open Now", clearing your search, or viewing all spots.'}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {visibleSavedCount === 0 && hiddenSavedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenHiddenModal(hiddenSavedIds)}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    View Hidden Places
+                  </button>
+                )}
+                <button
+                  ref={resetFiltersButtonRef}
+                  type="button"
+                  onClick={() => {
+                    mainRef.current?.focus();
+                    handleResetFilters();
+                  }}
+                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reset All Filters
+                </button>
+              </div>
+            </div>
+          ) : emptyStateRecovery ? (
+            <EmptyStateRecovery
+              recovery={emptyStateRecovery}
+              hiddenCount={hiddenVenuesList.length}
+              onRelaxFilter={handleRelaxFilter}
+              onUnhideMatching={handleUnhideMatchingVenues}
+              onOpenHiddenModal={handleOpenHiddenModal}
+              onResetAllFilters={() => {
+                mainRef.current?.focus();
+                handleResetFilters();
+              }}
+              primaryActionButtonRef={primaryRecoveryActionRef}
+              resetFiltersButtonRef={resetFiltersButtonRef}
+            />
+          ) : null
         ) : displayMode === 'map' ? (
           <MapErrorBoundary onReturnToList={() => setDisplayMode('list')}>
             <Suspense
@@ -1432,6 +1517,8 @@ export const App: React.FC = () => {
                     stack={stack}
                     higherOverallStack={higherOverallStack}
                     isOpen={isOpen}
+                    isSaved={savedIdSet.has(venue.id)}
+                    onToggleSave={handleToggleSave}
                     onHideVenue={handleHideVenue}
                     onFlagVenue={handleFlagVenue}
                     onShowDetails={handleShowDetails}
@@ -1518,6 +1605,8 @@ export const App: React.FC = () => {
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
+        isSaved={detailVenue ? savedIdSet.has(detailVenue.id) : false}
+        onToggleSave={handleToggleSave}
         onClose={() => setDetailVenue(null)}
         asOf={CATALOG_AS_OF}
         now={now}
