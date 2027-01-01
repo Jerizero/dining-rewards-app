@@ -20,9 +20,9 @@ import {
   pickBestAmexMrCard,
   pickBestDiningCard,
 } from './calculator';
-import { validateHttpUrl } from './sharedHelpers.cjs';
+import { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl } from './sharedHelpers.cjs';
 
-export { validateHttpUrl };
+export { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl };
 
 export const PARTNER_ACTION_URLS = {
   inKind: 'https://inkind.com/',
@@ -84,7 +84,7 @@ export function venueNextActions(
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
   const out: ProgramAction[] = [];
-  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
+  const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
   const hasWallet = userCards !== undefined;
   const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
@@ -228,9 +228,12 @@ export function venueNextActions(
     exclusivityGroup: 'venue',
   });
   if (safeBookingUrl) {
+    const bookingProvider = getBookingProviderName(safeBookingUrl);
     out.push({
       program: 'Book',
-      action: 'Grab a table on the venue booking page.',
+      action: bookingProvider
+        ? `Grab a table on ${bookingProvider}.`
+        : 'Grab a table on the venue booking page.',
       url: safeBookingUrl,
       kind: 'venue',
       exclusivityGroup: 'venue',
