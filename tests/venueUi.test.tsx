@@ -810,11 +810,11 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         onHideVenue={() => {}}
       />,
       async (container) => {
-        const rows = Array.from(container.querySelectorAll('tbody tr'));
+        const rows = Array.from(container.querySelectorAll<HTMLTableRowElement>('tbody tr'));
         assert.equal(rows.length, items.length);
 
         // Row 1: Fresh arbitrage callout, formats Bilt -> Bilt Dining, suppresses Close call
-        const row1Return = rows[0].querySelectorAll('td')[3];
+        const row1Return = rows[0].cells[3];
         assert.match(row1Return.textContent ?? '', /~15\.5% back/);
         assert.match(row1Return.textContent ?? '', /Higher offer:\s*Bilt Dining \(~19\.2% back\)/);
         assert.doesNotMatch(row1Return.textContent ?? '', /Close call/);
@@ -822,19 +822,19 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.ok(row1Strong?.className.includes('text-emerald-300'), 'fresh arbitrage highlight uses emerald styling');
 
         // Row 2: Muted arbitrage callout uses amber styling
-        const row2Return = rows[1].querySelectorAll('td')[3];
+        const row2Return = rows[1].cells[3];
         assert.match(row2Return.textContent ?? '', /Higher offer:\s*Seated \(~22\.5% back\)/);
         const row2Strong = row2Return.querySelector('strong');
         assert.ok(row2Strong?.className.includes('text-amber-200'), 'muted arbitrage highlight uses amber styling');
         assert.ok(row2Strong?.parentElement?.className.includes('text-amber-300/80'), 'muted arbitrage wrapper uses amber styling');
 
         // Row 3: Hidden freshness withholds percentages, Higher offer, and tie badge
-        const row3Return = rows[2].querySelectorAll('td')[3];
+        const row3Return = rows[2].cells[3];
         assert.match(row3Return.textContent ?? '', /Re-verify/);
         assert.doesNotMatch(row3Return.textContent ?? '', /%|Higher offer|Tied|Close call/);
 
         // Row 4: Exact tie renders sky badge
-        const row4Return = rows[3].querySelectorAll('td')[3];
+        const row4Return = rows[3].cells[3];
         assert.match(row4Return.textContent ?? '', /Tied with Bilt Dining \(0pp\)/);
         assert.doesNotMatch(row4Return.textContent ?? '', /Higher offer/);
         const tieBadge = Array.from(row4Return.querySelectorAll('span')).find((el) =>
@@ -844,7 +844,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.ok(tieBadge?.className.includes('border-sky-500/40'), 'exact-tie badge uses sky border');
 
         // Row 5: Close call (<= 2pp) renders amber badge
-        const row5Return = rows[4].querySelectorAll('td')[3];
+        const row5Return = rows[4].cells[3];
         assert.match(row5Return.textContent ?? '', /Close call · \+2pp vs Seated/);
         const closeBadge = Array.from(row5Return.querySelectorAll('span')).find((el) =>
           /Close call/.test(el.textContent ?? '')
@@ -853,22 +853,22 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.ok(closeBadge?.className.includes('border-amber-500/40'), 'close-call badge uses amber border');
 
         // Row 6: Margin > 2pp suppresses margin badge
-        const row6Return = rows[5].querySelectorAll('td')[3];
+        const row6Return = rows[5].cells[3];
         assert.match(row6Return.textContent ?? '', /~24\.0% back/);
         assert.doesNotMatch(row6Return.textContent ?? '', /Close call|Tied|Higher offer/);
 
         // Row 7: Undefined margin suppresses margin badge
-        const row7Return = rows[6].querySelectorAll('td')[3];
+        const row7Return = rows[6].cells[3];
         assert.match(row7Return.textContent ?? '', /~12\.0% back/);
         assert.doesNotMatch(row7Return.textContent ?? '', /Close call|Tied|Higher offer/);
 
         // Row 8: Fresh primary stack with hidden higherOverallStack skips Higher offer and withholds its return
-        const row8Return = rows[7].querySelectorAll('td')[3];
+        const row8Return = rows[7].cells[3];
         assert.match(row8Return.textContent ?? '', /~15\.5% back/);
         assert.doesNotMatch(row8Return.textContent ?? '', /Higher offer|~19\.2%|Bilt Dining|Close call|Tied/);
 
         // Row 9: Fresh primary stack with muted higherOverallStack renders amber muted styling
-        const row9Return = rows[8].querySelectorAll('td')[3];
+        const row9Return = rows[8].cells[3];
         assert.match(row9Return.textContent ?? '', /~15\.5% back/);
         assert.match(row9Return.textContent ?? '', /Higher offer:\s*Bilt Dining \(~19\.2% back\)/);
         const row9Strong = row9Return.querySelector('strong');
@@ -876,7 +876,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.ok(row9Strong?.parentElement?.className.includes('text-amber-300/80'), 'muted higherOverallStack wrapper uses amber styling');
 
         // Row 10: Exact tie without runnerUpPlatform falls back to 'Tied for best (0pp)' with sky badge
-        const row10Return = rows[9].querySelectorAll('td')[3];
+        const row10Return = rows[9].cells[3];
         assert.match(row10Return.textContent ?? '', /Tied for best \(0pp\)/);
         const fallbackTieBadge = Array.from(row10Return.querySelectorAll('span')).find((el) =>
           /Tied for best \(0pp\)/.test(el.textContent ?? '')
