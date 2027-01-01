@@ -18,15 +18,10 @@ import { ProgramBadge } from './ProgramBadge';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
-  isOpenNow,
-  hasEstimatedHours,
   formatSchedule,
   formatDistance,
   calculateBestStack,
   getPlatformDisplayName,
-  getEffectiveCardMultiplier,
-  isRentDayBoosted,
-  isBiltPointsCard,
   getCardShortName,
   sanitizeVenueDescription,
   formatPercent,
@@ -38,6 +33,11 @@ import {
 } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
+import {
+  buildVenueProgramBadges,
+  resolveVenueHoursStatus,
+  resolveWinningCard,
+} from '../utils/venueDisplay';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { validateHttpUrl } from '../utils/nextActions';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
@@ -81,8 +81,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
-  const estimatedHours = hasEstimatedHours(venue);
-  const open = estimatedHours ? false : (isOpen ?? isOpenNow(venue.hours, now));
+  const hoursStatus = resolveVenueHoursStatus(venue, isOpen, now);
+  const estimatedHours = hoursStatus === 'unverified';
+  const open = hoursStatus === 'open';
+  const freshnessEval = evaluateVenueFreshness(
+    venue,
+    asOf,
+    now,
+    asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined
+  );
   const {
     freshness,
     effectiveVerifiedAt: verifiedDate,
@@ -94,7 +101,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       blackbird: blackbirdVisible,
       resyRewards: resyVisible,
     },
-  } = evaluateVenueFreshness(venue, asOf, now, asOf === CATALOG_AS_OF ? CATALOG_CHANGED_AT : undefined);
+  } = freshnessEval;
   const stack =
     precomputedStack ??
     calculateBestStack(venue, userCards, isRentDay, {
@@ -107,15 +114,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     });
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
-  const activeCards = userCards.filter((c) => c.enabled !== false);
-  const winningCard = stack.recommendedCardId
-    ? activeCards.find((c) => c.id === stack.recommendedCardId)
-    : activeCards.find((c) => c.name === stack.recommendedCard);
-  const usingWinningBiltCard = Boolean(
-    winningCard &&
-      isBiltPointsCard(winningCard) &&
-      stack.primaryPlatform !== 'inKind'
-  );
+  const winningCard = resolveWinningCard(userCards, stack);
   const neighborhood = (venue.neighborhood || '').trim();
 
   const visibleProgramCount =
@@ -198,9 +197,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
-  const showBiltRentDay = Boolean(
-    usingWinningBiltCard && isRentDayBoosted(winningCard, isRentDay, now)
-  );
+  const programBadges = buildVenueProgramBadges({
+    venue,
+    userCards,
+    stack,
+    isRentDay,
+    freshnessEval,
+    asOf,
+    now,
+  });
   // Hide synthetic boilerplate descriptions and clean truncated Seated copy.
   const editorialDesc = sanitizeVenueDescription(venue.description);
   const compactTerms = freshness === 'hidden'
@@ -592,60 +597,15 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className="text-[11px] text-slate-400 italic">{termsLine}</span>
           ) : (
           <>
-          {inKindVisible && venue.inKind && (
+          {programBadges.map((badge, index) => (
             <ProgramBadge
-              program="inKind"
-              label={`inKind ${venue.inKind.bonusPercentage}%`}
+              key={`${badge.program}-${index}`}
+              program={badge.program}
+              label={badge.label}
+              tone={badge.tone}
+              title={badge.title}
             />
-          )}
-
-          {seatedVisible && venue.seated && (() => {
-            const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-            const max = venue.seated.maxRewardPercentage;
-            const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
-            return (
-              <ProgramBadge
-                program="Seated"
-                label={`Seated ${rateLabel}`}
-              />
-            );
-          })()}
-
-          {biltVisible && venue.bilt && (() => {
-            const isProxy = !isVerifiedBilt(venue.bilt);
-            const biltCardMultiplier =
-              usingWinningBiltCard && winningCard
-                ? getEffectiveCardMultiplier(winningCard, isRentDay, now)
-                : 0;
-            const rawMultText = usingWinningBiltCard && winningCard
-              ? showBiltRentDay
-                ? `${venue.bilt.baseMultiplier + biltCardMultiplier}x Rent Day`
-                : `${venue.bilt.baseMultiplier + biltCardMultiplier}x`
-              : `+${venue.bilt.baseMultiplier}x`;
-            const multText = `${isProxy ? '~' : ''}${rawMultText}`;
-            const tone = showBiltRentDay ? 'rent-day' : isProxy ? 'proxy' : 'default';
-            return (
-              <ProgramBadge
-                program="Bilt"
-                label={`Bilt ${multText}${isProxy ? ' · Unverified' : ''}`}
-                tone={tone}
-                title={isProxy ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app' : undefined}
-              />
-            );
-          })()}
-
-          {blackbirdVisible && venue.blackbird && (
-            <ProgramBadge
-              program="Blackbird"
-              label={`Blackbird ${venue.blackbird.flyEarn} $FLY`}
-            />
-          )}
-          {resyVisible && venue.resyRewards && (
-            <ProgramBadge
-              program="Resy Rewards"
-              label={`Resy Rewards +${venue.resyRewards.bonusMultiplier || 4}x MR`}
-            />
-          )}
+          ))}
           <span
             className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}
             title={termsLine}

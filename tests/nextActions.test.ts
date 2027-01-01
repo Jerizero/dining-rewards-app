@@ -13,6 +13,12 @@ import {
   worldPxToLatLng,
 } from '../src/utils/mapCluster';
 import { calculateRankedStacks } from '../src/utils/calculator';
+import {
+  buildVenueProgramBadges,
+  formatVenueHoursLabel,
+  resolveVenueHoursStatus,
+  resolveWinningCard,
+} from '../src/utils/venueDisplay';
 import { VENUES, CATALOG_AS_OF } from '../src/data/venues';
 import { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
@@ -903,6 +909,191 @@ test('venueNextActions emits Seated booking conflictNote without bookingUrl whil
   const staleBook = staleActions.find((a) => a.program === 'Book')!;
   assert.equal(staleBook.conflictsWith, undefined);
   assert.equal(staleBook.conflictNote, undefined);
+});
+
+test('formatPinPercent withholds 0% when stack freshness is hidden', () => {
+  assert.equal(formatPinPercent({ rawPercentValue: 0, freshness: 'hidden' }), '?');
+  assert.equal(formatPinPercent({ rawPercentValue: 0, freshness: 'hidden' }, 'pin'), '?');
+  assert.equal(formatPinPercent({ rawPercentValue: 0, freshness: 'hidden' }, 'row'), 'Re-verify');
+  assert.equal(formatPinPercent({ rawPercentValue: 24.4, freshness: 'fresh' }, 'pin'), '24%');
+  assert.equal(formatPinPercent({ rawPercentValue: 24.4, freshness: 'muted' }, 'row'), '24%');
+});
+
+test('venueDisplay resolves winning card, Bilt multipliers, Rent Day cutoff, program badges, and hours status', () => {
+  const freshAsOf = '2026-12-01';
+  const decRentDay = new Date('2026-12-01T17:00:00Z');
+  const postCutoffRentDay = new Date('2027-02-01T17:00:00Z');
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'Amex Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const biltDefault: CardProfile = {
+    id: 'bilt',
+    name: 'Bilt Mastercard',
+    diningMultiplier: 3,
+    rentDayMultiplier: 6,
+    pointType: 'Bilt Points',
+    enabled: true,
+  };
+  const customBilt: CardProfile = {
+    id: 'custom-bilt',
+    name: 'Custom Bilt Elite',
+    diningMultiplier: 4,
+    rentDayMultiplier: 8,
+    pointType: 'Bilt Points',
+    enabled: true,
+    isCustom: true,
+  };
+
+  // resolveWinningCard matches recommendedCardId and ignores disabled cards
+  assert.equal(
+    resolveWinningCard([amexGold, { ...biltDefault, enabled: false }, customBilt], {
+      recommendedCardId: 'custom-bilt',
+      recommendedCard: 'Custom Bilt Elite',
+    })?.id,
+    'custom-bilt'
+  );
+  assert.equal(
+    resolveWinningCard([{ ...biltDefault, enabled: false }], {
+      recommendedCardId: 'bilt',
+      recommendedCard: 'Bilt Mastercard',
+    }),
+    undefined
+  );
+
+  // Default wallet (Amex Gold winning) shows Bilt +5x on verified and ~+5x · Unverified on proxy
+  const verifiedBiltVenue = {
+    ...base,
+    id: 'v-bilt-verified',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: freshAsOf },
+  } as unknown as Venue;
+  const proxyBiltVenue = {
+    ...base,
+    id: 'v-bilt-proxy',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: false, verifiedAt: freshAsOf },
+  } as unknown as Venue;
+
+  const amexWinningStack = {
+    primaryPlatform: 'Bilt' as const,
+    recommendedCardId: 'amex-gold',
+    recommendedCard: 'Amex Gold',
+  };
+  const verifiedBadges = buildVenueProgramBadges({
+    venue: verifiedBiltVenue,
+    userCards: [amexGold, biltDefault],
+    stack: amexWinningStack,
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.deepEqual(verifiedBadges, [{ program: 'Bilt', label: 'Bilt +5x', tone: 'default', title: undefined }]);
+
+  const proxyBadges = buildVenueProgramBadges({
+    venue: proxyBiltVenue,
+    userCards: [amexGold, biltDefault],
+    stack: amexWinningStack,
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.equal(proxyBadges[0]?.label, 'Bilt ~+5x · Unverified');
+  assert.equal(proxyBadges[0]?.tone, 'proxy');
+  assert.ok(proxyBadges[0]?.title);
+
+  // Disabled id === 'bilt' + enabled custom Bilt Points card winning: doubles on Rent Day before cutoff, reverts after
+  const customWinningStack = {
+    primaryPlatform: 'Bilt' as const,
+    recommendedCardId: 'custom-bilt',
+    recommendedCard: 'Custom Bilt Elite',
+  };
+  const customCards = [{ ...biltDefault, enabled: false }, customBilt];
+  const customNonRentDay = buildVenueProgramBadges({
+    venue: verifiedBiltVenue,
+    userCards: customCards,
+    stack: customWinningStack,
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.equal(customNonRentDay[0]?.label, 'Bilt 9x');
+  assert.equal(customNonRentDay[0]?.tone, 'default');
+
+  const customRentDayBeforeCutoff = buildVenueProgramBadges({
+    venue: verifiedBiltVenue,
+    userCards: customCards,
+    stack: customWinningStack,
+    isRentDay: true,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.equal(customRentDayBeforeCutoff[0]?.label, 'Bilt 13x Rent Day');
+  assert.equal(customRentDayBeforeCutoff[0]?.tone, 'rent-day');
+
+  const postCutoffVenue = {
+    ...verifiedBiltVenue,
+    bilt: { ...verifiedBiltVenue.bilt!, verifiedAt: '2027-01-25' },
+  } as unknown as Venue;
+  const customRentDayAfterCutoff = buildVenueProgramBadges({
+    venue: postCutoffVenue,
+    userCards: customCards,
+    stack: customWinningStack,
+    isRentDay: true,
+    asOf: '2027-01-25',
+    now: postCutoffRentDay,
+  });
+  assert.equal(customRentDayAfterCutoff[0]?.label, 'Bilt 9x');
+  assert.equal(customRentDayAfterCutoff[0]?.tone, 'default');
+
+  // Seated range and Resy || 4 fallback
+  const multiProgramVenue = {
+    ...base,
+    id: 'v-multi-badges',
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: freshAsOf },
+    seated: { available: true, rewardPercentage: 15, baseRewardPercentage: 15, maxRewardPercentage: 35, bookingRequired: false, verifiedAt: freshAsOf },
+    blackbird: { available: true, flyEarn: 500, verifiedAt: freshAsOf },
+    resyRewards: { available: true, bonusMultiplier: 0, verifiedAt: freshAsOf },
+  } as unknown as Venue;
+  const multiBadges = buildVenueProgramBadges({
+    venue: multiProgramVenue,
+    userCards: [amexGold],
+    stack: { primaryPlatform: 'inKind', recommendedCardId: 'amex-gold', recommendedCard: 'Amex Gold' },
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.deepEqual(
+    multiBadges.map((b) => b.label),
+    ['inKind 20%', 'Seated 15% to 35%', 'Blackbird 500 $FLY', 'Resy Rewards +4x MR']
+  );
+
+  // Stale (>45d) catalog withholds all badges
+  const staleBadges = buildVenueProgramBadges({
+    venue: multiProgramVenue,
+    userCards: [amexGold],
+    stack: { primaryPlatform: 'Direct Card', recommendedCardId: 'amex-gold', recommendedCard: 'Amex Gold' },
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: postCutoffRentDay,
+  });
+  assert.deepEqual(staleBadges, []);
+
+  // Hours status resolution
+  const estimatedVenue = {
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+  };
+  assert.equal(resolveVenueHoursStatus(estimatedVenue, false), 'unverified');
+  assert.equal(formatVenueHoursLabel('unverified'), 'Hours unverified');
+
+  const verifiedHoursVenue = {
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 }],
+  };
+  assert.equal(resolveVenueHoursStatus(verifiedHoursVenue, true), 'open');
+  assert.equal(formatVenueHoursLabel('open'), 'Open Now');
+  assert.equal(resolveVenueHoursStatus(verifiedHoursVenue, false), 'closed');
+  assert.equal(formatVenueHoursLabel('closed'), 'Closed');
 });
 
 test('venueNextActions displays active inKindCreditDiscountPct and preserves base copy when 0, omitted, or NaN', () => {
