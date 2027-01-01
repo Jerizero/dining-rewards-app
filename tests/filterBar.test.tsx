@@ -719,6 +719,323 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       container.remove();
     }
   });
+
+  it('composites multi-frame drags with translate3d without re-rendering markers until pointerup and rebases past overscan', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const venues = [
+      makeMapVenueItem('drag-spot-1', 'Center Spot', 40.728, -73.994, 24),
+      makeMapVenueItem('drag-spot-2', 'East Spot', 40.728, -73.975, 18),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={venues}
+            totalCatalogCount={2}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="drag-test"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const canvas = container.querySelector<HTMLDivElement>('[role="region"]')!;
+      const panLayer = container.querySelector<HTMLDivElement>('[data-map-pan-layer="true"]')!;
+      const pin = container.querySelector<HTMLButtonElement>('button[aria-label="Center Spot, 24% back"]')!;
+      const firstTile = container.querySelector<HTMLImageElement>('.dining-map-tiles img')!;
+      assert.ok(canvas && panLayer && pin && firstTile, 'map canvas, pan layer, pin, and tiles render');
+
+      const initialPinLeft = parseFloat(pin.style.left);
+      const initialPinTop = parseFloat(pin.style.top);
+      const initialTileLeft = firstTile.style.left;
+
+      // Multi-frame drag within overscan threshold (800 * 0.18 = 144px)
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 220, clientY: 210 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 240, clientY: 220 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 260, clientY: 230 }));
+      });
+
+      assert.equal(panLayer.style.transform, 'translate3d(60px, 30px, 0)', 'applies translate3d during drag');
+      assert.equal(parseFloat(pin.style.left), initialPinLeft, 'pin left does not re-render mid-drag');
+      assert.equal(parseFloat(pin.style.top), initialPinTop, 'pin top does not re-render mid-drag');
+      assert.equal(firstTile.style.left, initialTileLeft, 'tile left does not re-render mid-drag');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'Search this area is not shown before pointerup'
+      );
+
+      // Commit on pointerup
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: 260, clientY: 230 }));
+      });
+
+      assert.equal(panLayer.style.transform, '', 'clears translate3d transform on pointerup');
+      const committedPinLeft = parseFloat(pin.style.left);
+      const committedPinTop = parseFloat(pin.style.top);
+      assert.ok(Math.abs(committedPinLeft - (initialPinLeft + 60)) < 1, `pin left commits +60px (${committedPinLeft} vs ${initialPinLeft + 60})`);
+      assert.ok(Math.abs(committedPinTop - (initialPinTop + 30)) < 1, `pin top commits +30px (${committedPinTop} vs ${initialPinTop + 30})`);
+      assert.ok(
+        Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('Search this area')),
+        'Search this area appears after drag commits'
+      );
+
+      // Long drag exceeding overscan threshold (>= 144px) rebases mid-drag and resets transform
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 100, clientY: 100 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 260, clientY: 100 }));
+      });
+
+      assert.equal(panLayer.style.transform, '', 'resets transform on mid-drag overscan rebase');
+      const rebasedPinLeft = parseFloat(pin.style.left);
+      assert.ok(Math.abs(rebasedPinLeft - (committedPinLeft + 160)) < 1, 'commits intermediate pan offset on overscan rebase');
+
+      // Continue dragging 20px after rebase, then release
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 280, clientY: 100 }));
+      });
+      assert.equal(panLayer.style.transform, 'translate3d(20px, 0px, 0)', 'tracks subsequent offset relative to rebased anchor');
+
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: 280, clientY: 100 }));
+      });
+      assert.equal(panLayer.style.transform, '', 'clears transform after post-rebase pointerup');
+      assert.ok(Math.abs(parseFloat(pin.style.left) - (rebasedPinLeft + 20)) < 1, 'commits final post-rebase delta');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('dismisses selection on clicks below DRAG_THRESHOLD without showing Search this area', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const spot = makeMapVenueItem('click-spot', 'Click Spot', 40.728, -73.994, 22);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[spot]}
+            totalCatalogCount={1}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="click-threshold"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const canvas = container.querySelector<HTMLDivElement>('[role="region"]')!;
+      const panLayer = container.querySelector<HTMLDivElement>('[data-map-pan-layer="true"]')!;
+      const pin = container.querySelector<HTMLButtonElement>('button[aria-label="Click Spot, 22% back"]')!;
+
+      await act(async () => {
+        pin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Click Spot"]'), 'pin click opens preview card');
+
+      const beforeLeft = pin.style.left;
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 202, clientY: 202 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: 202, clientY: 202 }));
+      });
+
+      assert.equal(panLayer.style.transform, '', 'click below DRAG_THRESHOLD never leaves transform');
+      assert.equal(pin.style.left, beforeLeft, 'click below DRAG_THRESHOLD does not pan map');
+      assert.equal(container.querySelector('article[aria-label="Selected spot: Click Spot"]'), null, 'click dismisses selected venue');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'click below DRAG_THRESHOLD does not show Search this area'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('clears translate3d transform on pointercancel and buttons === 0 without committing pan', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const spot = makeMapVenueItem('cancel-spot', 'Cancel Spot', 40.728, -73.994, 20);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[spot]}
+            totalCatalogCount={1}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="cancel-test"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const canvas = container.querySelector<HTMLDivElement>('[role="region"]')!;
+      const panLayer = container.querySelector<HTMLDivElement>('[data-map-pan-layer="true"]')!;
+      const pin = container.querySelector<HTMLButtonElement>('button[aria-label="Cancel Spot, 20% back"]')!;
+
+      await act(async () => {
+        pin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const initialLeft = pin.style.left;
+
+      // pointercancel mid-drag
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 240, clientY: 220 }));
+      });
+      assert.equal(panLayer.style.transform, 'translate3d(40px, 20px, 0)');
+
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointercancel', { bubbles: true }));
+      });
+      assert.equal(panLayer.style.transform, '', 'pointercancel clears pan layer transform');
+      assert.equal(pin.style.left, initialLeft, 'pointercancel does not commit pan');
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Cancel Spot"]'), 'pointercancel preserves selection');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'pointercancel does not show Search this area'
+      );
+
+      // buttons === 0 mid-drag (released outside window)
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 245, clientY: 215 }));
+      });
+      assert.equal(panLayer.style.transform, 'translate3d(45px, 15px, 0)');
+
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 0, clientX: 255, clientY: 225 }));
+      });
+      assert.equal(panLayer.style.transform, '', 'buttons === 0 clears pan layer transform');
+      assert.equal(pin.style.left, initialLeft, 'buttons === 0 does not commit pan');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'buttons === 0 does not show Search this area'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not re-cluster or re-render tiles on pin click and renders a standalone selected pin for clustered venues', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const venues = [
+      makeMapVenueItem('solo-1', 'Solo Bistro', 40.728, -73.994, 24),
+      makeMapVenueItem('solo-2', 'East Kitchen', 40.728, -73.965, 19),
+      makeMapVenueItem('coloc-1', 'Tower Lobby Bar', 40.742, -73.988, 22),
+      makeMapVenueItem('coloc-2', 'Tower Rooftop', 40.742, -73.988, 28),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={venues}
+            totalCatalogCount={4}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="memo-pin-test"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const tileLayer = container.querySelector<HTMLDivElement>('.dining-map-tiles')!;
+      const initialTiles = Array.from(tileLayer.querySelectorAll('img'));
+      const clusterBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Cluster of 2 spots"]')!;
+      const soloPin1 = container.querySelector<HTMLButtonElement>('button[aria-label="Solo Bistro, 24% back"]')!;
+      const soloPin2 = container.querySelector<HTMLButtonElement>('button[aria-label="East Kitchen, 19% back"]')!;
+      assert.ok(initialTiles.length > 0 && clusterBtn && soloPin1 && soloPin2);
+
+      let tileMutations = 0;
+      const observer = new window.MutationObserver((records) => {
+        tileMutations += records.length;
+      });
+      observer.observe(tileLayer, { childList: true, subtree: true, attributes: true });
+
+      try {
+        await act(async () => {
+          soloPin1.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        });
+        assert.equal(soloPin1.getAttribute('aria-pressed'), 'true');
+        assert.equal(soloPin2.getAttribute('aria-pressed'), 'false');
+        assert.equal(tileMutations, 0, 'pin click produces zero DOM mutations in MapTileLayer');
+        const tilesAfterClick = Array.from(tileLayer.querySelectorAll('img'));
+        assert.equal(tilesAfterClick.length, initialTiles.length);
+        tilesAfterClick.forEach((img, idx) => {
+          assert.strictEqual(img, initialTiles[idx], 'tile DOM nodes are preserved across pin click');
+        });
+        assert.strictEqual(
+          container.querySelector('button[aria-label="Cluster of 2 spots"]'),
+          clusterBtn,
+          'cluster button DOM node is preserved without re-clustering on pin click'
+        );
+      } finally {
+        observer.disconnect();
+      }
+
+      // Click the co-located cluster and pick Tower Rooftop: standalone selected pin should appear above the cluster
+      await act(async () => {
+        clusterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listRegion = container.querySelector('[aria-label="2 spots at this location"]')!;
+      assert.ok(listRegion, 'co-located cluster list opens');
+      const rooftopBtn = Array.from(listRegion.querySelectorAll('ul button')).find((b) =>
+        b.textContent?.includes('Tower Rooftop')
+      )!;
+      assert.ok(rooftopBtn);
+
+      await act(async () => {
+        rooftopBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Tower Rooftop"]'), 'preview card opens for clustered venue');
+      const standaloneSelectedPin = container.querySelector<HTMLButtonElement>('button[aria-label="Tower Rooftop, 28% back"]');
+      assert.ok(standaloneSelectedPin, 'renders standalone selected pin above the marker layer for clustered venue');
+      assert.equal(standaloneSelectedPin.getAttribute('aria-pressed'), 'true');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardNav', () => {
