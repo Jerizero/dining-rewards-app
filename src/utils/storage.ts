@@ -24,7 +24,7 @@ export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
 export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
 export const SESSION_LOCATION_TTL_MS = 15 * 60 * 1000;
 
-export interface SessionLocation {
+interface SessionLocation {
   lat: number;
   lng: number;
 }
@@ -283,8 +283,8 @@ export const VALID_PLATFORMS = [
   'Resy Rewards',
 ] as const;
 
-export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
-export const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
+const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
+const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
@@ -302,7 +302,7 @@ export interface PersistedViewState {
   includeUnverifiedBilt: boolean;
 }
 
-export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
+interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
   isRentDay?: boolean;
   rentDayDate?: string;
 }
