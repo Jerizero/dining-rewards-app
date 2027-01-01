@@ -175,6 +175,16 @@ describe('storage hidden venue helpers', () => {
     assert.doesNotThrow(() => savePrograms(['inKind']));
   });
 
+  it('returns an empty list from resetHiddenVenues when localStorage.removeItem throws SecurityError', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(resetHiddenVenues(), []);
+  });
+
   it('persists, toggles, deduplicates, and clears saved venue IDs and handles corrupted or blocked storage', () => {
     const mem = createMemoryStorage();
     Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
