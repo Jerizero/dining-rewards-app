@@ -5,7 +5,6 @@ import { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
-import { App } from '../src/App';
 import { USER_CARDS } from '../src/data/venues';
 import { saveWalletCards } from '../src/utils/storage';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
