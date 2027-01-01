@@ -258,6 +258,28 @@ export const App: React.FC = () => {
   const [now, setNow] = useState(() => new Date());
   const hasMountedFilterEffectRef = useRef(false);
   const pendingFilterScrollResetRef = useRef(false);
+  const currentRawSortModeRef = useRef<SortMode>(sortMode);
+  currentRawSortModeRef.current = sortMode;
+  const currentFilterValuesRef = useRef<PersistedViewState>({
+    searchQuery,
+    selectedCuisine,
+    selectedNeighborhood,
+    openNowOnly,
+    platformFilter,
+    sortMode: effectiveSortMode,
+    isRentDay,
+    includeUnverifiedBilt,
+  });
+  currentFilterValuesRef.current = {
+    searchQuery,
+    selectedCuisine,
+    selectedNeighborhood,
+    openNowOnly,
+    platformFilter,
+    sortMode: effectiveSortMode,
+    isRentDay,
+    includeUnverifiedBilt,
+  };
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
@@ -513,8 +535,20 @@ export const App: React.FC = () => {
     options?: { scrollToTop?: boolean }
   ) => {
     syncStaleViewStateBeforeWrite([field]);
-    if (options?.scrollToTop !== false) {
-      pendingFilterScrollResetRef.current = true;
+    if (options?.scrollToTop === false) {
+      pendingFilterScrollResetRef.current = false;
+    } else {
+      const nextEffectiveValue =
+        field === 'sortMode'
+          ? resolveEffectiveSortMode(value as SortMode, userLocationRef.current)
+          : value;
+      const didSortRequestChange =
+        field === 'sortMode' &&
+        value === 'closest' &&
+        currentRawSortModeRef.current !== value;
+      if (currentFilterValuesRef.current[field] !== nextEffectiveValue || didSortRequestChange) {
+        pendingFilterScrollResetRef.current = true;
+      }
     }
     setter(value);
     persistViewDelta([field], {
@@ -731,7 +765,21 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
-    pendingFilterScrollResetRef.current = true;
+    const current = currentFilterValuesRef.current;
+    // Mirrors RESETTABLE_VIEW_FIELDS: isRentDay is intentionally excluded because
+    // handleResetFilters does not reset Rent Day, so checking it here would arm
+    // pendingFilterScrollResetRef without re-running the filter effect.
+    const hasResettableFilterChange =
+      current.searchQuery !== '' ||
+      current.selectedCuisine !== 'All' ||
+      current.selectedNeighborhood !== 'All' ||
+      current.openNowOnly !== false ||
+      current.platformFilter !== 'all' ||
+      current.sortMode !== 'top-reward' ||
+      current.includeUnverifiedBilt !== false;
+    if (hasResettableFilterChange) {
+      pendingFilterScrollResetRef.current = true;
+    }
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
