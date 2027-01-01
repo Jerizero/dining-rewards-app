@@ -24,11 +24,9 @@ describe('Header mobile reflow', () => {
           locationLoading={false}
           onLocateMe={() => {}}
           isRentDay={false}
-          onToggleRentDay={() => {}}
           hiddenCount={0}
           onOpenHiddenModal={() => {}}
           onOpenWalletModal={() => {}}
-          onOpenImprove={() => {}}
         />
       )
     );

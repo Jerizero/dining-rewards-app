@@ -1198,7 +1198,6 @@ export const App: React.FC = () => {
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           isBiltEnabled={canUseRentDay}
-          hasBiltCard={canUseRentDay}
           activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}

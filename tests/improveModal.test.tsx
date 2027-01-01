@@ -1958,7 +1958,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     }
   });
 
-  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
+  it('Header omits Rent Day pill and keeps Near Me inactive when Bilt is disabled (isBiltEnabled=false)', async () => {
     const noop = () => {};
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -1971,24 +1971,17 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
             locationLoading={false}
             onLocateMe={noop}
             isRentDay={true}
-            onToggleRentDay={noop}
+            isBiltEnabled={false}
             hiddenCount={0}
             onOpenHiddenModal={noop}
             onOpenWalletModal={noop}
-            onOpenImprove={noop}
             activeCardCount={1}
-            hasBiltCard={false}
           />
         )
       );
-      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
-      assert.ok(rentDayBtn, 'Rent Day button renders');
-      assert.equal(rentDayBtn.disabled, true, 'Rent Day button is disabled when hasBiltCard=false');
-      assert.equal(rentDayBtn.getAttribute('aria-pressed'), 'false', 'disabled Rent Day button does not report aria-pressed=true');
-      const desktopLabel = rentDayBtn.querySelector('span.hidden');
-      assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
-      const sparkleIcon = rentDayBtn.querySelector('svg');
-      assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]');
+      assert.equal(rentDayBtn, null, 'Rent Day button is omitted when isBiltEnabled=false');
+      assert.ok(container.querySelector('button[aria-label="Wallet 1 active card"]'), 'Wallet button renders with active card count');
       assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false', 'Near Me button is inactive');
     } finally {
       await act(async () => root.unmount());
