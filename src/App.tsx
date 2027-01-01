@@ -16,7 +16,7 @@ import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
-import { USER_CARDS } from './data/catalogMeta';
+import { USER_CARDS, CATALOG_AS_OF } from './data/catalogMeta';
 import { getCachedVenueCatalog, loadVenueCatalog } from './data/catalogLoader';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampInKindDiscount, clampTipPercent } from './utils/calculator';
@@ -965,7 +965,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
+    const options = { asOf: CATALOG_AS_OF, now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of resolvedVenues) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
@@ -1428,6 +1428,8 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
                 onSwitchToList={() => setDisplayMode('list')}
+                asOf={CATALOG_AS_OF}
+                now={now}
               />
             </Suspense>
           </MapErrorBoundary>
@@ -1458,6 +1460,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
                     onHideVenue={handleHideVenue}
                     onFlagVenue={handleFlagVenue}
                     onShowDetails={handleShowDetails}
+                    asOf={CATALOG_AS_OF}
                     now={now}
                   />
                 ))}
@@ -1540,6 +1543,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        asOf={CATALOG_AS_OF}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}
       />
