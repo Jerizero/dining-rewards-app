@@ -16,7 +16,7 @@ import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
-import { VENUES, USER_CARDS } from './data/venues';
+import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, ScoredVenueItem, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, calculateScopedRewardScore, prepareWalletContext, selectScopedStack, getPlatformDisplayName, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
@@ -41,6 +41,7 @@ import {
   HIDDEN_KEY,
   VIEW_STATE_KEY,
   VIEW_MODE_KEY,
+  KEYBOARD_SHORTCUTS_KEY,
   type PersistedViewState,
   getHiddenVenueIds,
   hideVenue,
@@ -52,6 +53,8 @@ import {
   saveViewState,
   loadViewMode,
   saveViewMode,
+  loadKeyboardShortcutsEnabled,
+  saveKeyboardShortcutsEnabled,
   getLocalDateKey,
   loadWalletCards,
   saveWalletCards,
@@ -67,7 +70,7 @@ import {
   saveSessionLocation,
   clearSessionLocation,
 } from './utils/storage';
-import { X, MessageSquarePlus } from 'lucide-react';
+import { X, MessageSquarePlus, Keyboard } from 'lucide-react';
 
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
@@ -152,6 +155,9 @@ export const App: React.FC = () => {
     initialViewState.includeUnverifiedBilt
   );
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
+  const [characterShortcutsEnabled, setCharacterShortcutsEnabled] = useState<boolean>(() =>
+    loadKeyboardShortcutsEnabled()
+  );
   const [isDesktop, setIsDesktop] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     if (typeof window.matchMedia === 'function') {
@@ -463,6 +469,9 @@ export const App: React.FC = () => {
       }
       if (e.key === null || e.key === VIEW_MODE_KEY) {
         setViewMode(loadViewMode());
+      }
+      if (e.key === null || e.key === KEYBOARD_SHORTCUTS_KEY) {
+        setCharacterShortcutsEnabled(loadKeyboardShortcutsEnabled());
       }
       if (
         e.key === null ||
@@ -907,7 +916,7 @@ export const App: React.FC = () => {
 
   const stackOptions = useMemo(() => {
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, now);
-    return { now, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
+    return { asOf: CATALOG_AS_OF, now, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
   }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, now]);
 
   // Filtered & Sorted Venues
@@ -1015,7 +1024,7 @@ export const App: React.FC = () => {
       selectScopedStack(
         calculateRankedStacks(venue, cards, isRentDay, valuations, stackOptions),
         platformFilter
-      ).stack,
+      ),
     [cards, isRentDay, valuations, stackOptions, platformFilter]
   );
 
@@ -1122,6 +1131,12 @@ export const App: React.FC = () => {
     platformFilter !== 'all' ||
     openNowOnly;
 
+  const handleToggleCharacterShortcuts = () => {
+    const next = !characterShortcutsEnabled;
+    setCharacterShortcutsEnabled(next);
+    saveKeyboardShortcutsEnabled(next);
+  };
+
   const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
   useFeedKeyboardNav({
     mainRef,
@@ -1129,6 +1144,7 @@ export const App: React.FC = () => {
     visibleVenues,
     isModalOpen: isAnyModalOpen,
     onOpenDetails: handleShowDetails,
+    enableCharacterShortcuts: characterShortcutsEnabled,
   });
 
   const handleLocationNoticeFocus = (e: React.FocusEvent<HTMLDivElement>) => {
@@ -1207,6 +1223,7 @@ export const App: React.FC = () => {
           displayMode={displayMode}
           onDisplayModeChange={setDisplayMode}
           searchInputRef={searchInputRef}
+          characterShortcutsEnabled={characterShortcutsEnabled}
         />
 
         {locationNotice && (
@@ -1286,8 +1303,8 @@ export const App: React.FC = () => {
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
           </span>
-          {userLocation && (
-            <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {userLocation && (
               <button
                 type="button"
                 onClick={handleClearLocation}
@@ -1296,8 +1313,26 @@ export const App: React.FC = () => {
                 <X className="w-3 h-3" aria-hidden="true" />
                 <span>Clear location</span>
               </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              aria-pressed={characterShortcutsEnabled}
+              onClick={handleToggleCharacterShortcuts}
+              title={
+                characterShortcutsEnabled
+                  ? 'Single-key shortcuts (/, j, k) are on. Click to turn off (Ctrl/Cmd+K search stays on).'
+                  : 'Single-key shortcuts (/, j, k) are off. Click to turn on (Ctrl/Cmd+K search stays on).'
+              }
+              className={`inline-flex items-center gap-1.5 min-h-6 px-2 py-0.5 rounded-md border text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                characterShortcutsEnabled
+                  ? 'bg-[#141923] border-slate-700/80 text-slate-300 hover:text-white'
+                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Keyboard className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Shortcuts: {characterShortcutsEnabled ? 'On' : 'Off'}</span>
+            </button>
+          </div>
         </div>
 
         {filteredVenues.length === 0 && emptyStateRecovery ? (
@@ -1341,6 +1376,8 @@ export const App: React.FC = () => {
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
                 onSwitchToList={() => setDisplayMode('list')}
+                asOf={CATALOG_AS_OF}
+                now={now}
               />
             </Suspense>
           </MapErrorBoundary>
@@ -1371,6 +1408,7 @@ export const App: React.FC = () => {
                     onHideVenue={handleHideVenue}
                     onFlagVenue={handleFlagVenue}
                     onShowDetails={handleShowDetails}
+                    asOf={CATALOG_AS_OF}
                     now={now}
                   />
                 ))}
@@ -1453,6 +1491,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        asOf={CATALOG_AS_OF}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}
       />

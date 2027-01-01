@@ -245,7 +245,15 @@ export function clusterVenues<T extends ClusterableVenueItem>(
   return [...result, ...standalone];
 }
 
-export function formatPinPercent(stackOrScore: Pick<Recommendation, 'rawPercentValue'> | number): string {
-  const value = typeof stackOrScore === 'number' ? stackOrScore : stackOrScore.rawPercentValue;
-  return `${Math.max(0, Math.round(value))}%`;
+export function formatPinPercent(
+  stackOrScore: Pick<Recommendation, 'rawPercentValue' | 'freshness'> | number,
+  variant: 'pin' | 'row' = 'pin'
+): string {
+  if (typeof stackOrScore !== 'number') {
+    if (stackOrScore.freshness === 'hidden') {
+      return variant === 'row' ? 'Re-verify' : '?';
+    }
+    return `${Math.max(0, Math.round(stackOrScore.rawPercentValue))}%`;
+  }
+  return `${Math.max(0, Math.round(stackOrScore))}%`;
 }
