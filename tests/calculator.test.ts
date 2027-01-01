@@ -34,6 +34,11 @@ import {
   clampInKindDiscount,
 } from '../src/utils/calculator';
 import {
+  isTemplateEchoDescription,
+  getEditorialDescription,
+  sanitizeVenueDescription as sanitizeVenueDescriptionFromDescription,
+} from '../src/utils/description';
+import {
   INKIND_DISCOUNT_KEY,
   getHiddenVenueIds,
   hideVenue,
@@ -3302,6 +3307,66 @@ test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, an
     assert.equal(isTemplateEcho(clean), false, `template echo leaked for ${v.name}`);
     if (clean.startsWith('"')) {
       assert.equal((clean.match(/"/g)?.length ?? 0) % 2, 0, `unclosed quote for ${v.name}`);
+    }
+  }
+});
+
+test('description utilities maintain single-source parity across description.ts and calculator.ts re-exports', () => {
+  assert.strictEqual(isTemplateEcho, isTemplateEchoDescription);
+  assert.strictEqual(sanitizeVenueDescription, sanitizeVenueDescriptionFromDescription);
+
+  const emptyInputs: Array<string | undefined> = [undefined, '', '   ', '\t\n  '];
+  for (const input of emptyInputs) {
+    assert.equal(isTemplateEchoDescription(input), false);
+    assert.equal(isTemplateEcho(input), false);
+    assert.equal(getEditorialDescription(input), '');
+    assert.equal(sanitizeVenueDescription(input), '');
+  }
+
+  const boilerplateInputs = [
+    'Foo in SoHo offering signature Italian fare. Rated 4.5★.',
+    '  Pasta Place in West Village offering signature pasta fare. Rated 4.8 stars on Google.  ',
+    'OFFERING SIGNATURE French FARE. RATED 5 out of 5.',
+  ];
+  for (const input of boilerplateInputs) {
+    assert.equal(isTemplateEchoDescription(input), true);
+    assert.equal(isTemplateEcho(input), true);
+    assert.equal(getEditorialDescription(input), '');
+    assert.equal(sanitizeVenueDescription(input), '');
+  }
+
+  // Quoted inputs (matched and unmatched straight and curly quotes)
+  assert.equal(getEditorialDescription('  "Best pasta in town."  '), '"Best pasta in town."');
+  assert.equal(sanitizeVenueDescription('  "Best pasta in town."  '), '"Best pasta in town."');
+  assert.equal(sanitizeVenueDescription('"Unmatched leading quote copy.'), 'Unmatched leading quote copy.');
+  assert.equal(sanitizeVenueDescription('“Unmatched curly quote copy.'), 'Unmatched curly quote copy.');
+  assert.equal(sanitizeVenueDescription('“Matched curly quote copy.”'), '“Matched curly quote copy.”');
+
+  // Truncated and trailing-dot inputs
+  assert.equal(sanitizeVenueDescription('Modern ramen spot with warm vibe....'), 'Modern ramen spot with warm vibe.');
+  assert.equal(sanitizeVenueDescription('Cozy wine bar with natural bottles!...'), 'Cozy wine bar with natural bottles!');
+  assert.equal(sanitizeVenueDescription('Short teaser copy   ...'), 'Short teaser copy...');
+  const longTruncated = `"${'Neighborhood bistro serving handmade pasta, seasonal market vegetables, wood-fired seafood, and natural wines in a candlelit dining room every evening with warm hospit'}...`;
+  const longClean = sanitizeVenueDescription(longTruncated);
+  assert.equal(isTemplateEchoDescription(longTruncated), false);
+  assert.equal(getEditorialDescription(longTruncated), longTruncated);
+  assert.ok(!longClean.startsWith('"'), 'Expected unmatched leading quote to be stripped after truncation cleanup');
+  assert.ok(!longClean.endsWith('hospit...'), 'Expected partial trailing word to be dropped');
+  assert.ok(longClean.endsWith('warm...'));
+
+  // Full catalog parity between predicate, editorial search helper, and UI sanitizer
+  for (const venue of VENUES) {
+    const echo = isTemplateEchoDescription(venue.description);
+    assert.equal(isTemplateEcho(venue.description), echo, `predicate mismatch for ${venue.name}`);
+    const editorial = getEditorialDescription(venue.description);
+    const sanitized = sanitizeVenueDescription(venue.description);
+    if (echo || !(venue.description || '').trim()) {
+      assert.equal(editorial, '', `expected empty editorial description for ${venue.name}`);
+      assert.equal(sanitized, '', `expected empty sanitized description for ${venue.name}`);
+    } else {
+      assert.equal(editorial, venue.description!.trim(), `unexpected editorial trim for ${venue.name}`);
+      assert.ok(sanitized.length > 0, `expected non-empty sanitized description for ${venue.name}`);
+      assert.equal(isTemplateEchoDescription(sanitized), false, `template echo leaked for ${venue.name}`);
     }
   }
 });
