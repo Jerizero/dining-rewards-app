@@ -1,10 +1,10 @@
 import React from 'react';
-import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Link2, Flag } from 'lucide-react';
+import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Link2, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
-import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
@@ -19,6 +19,8 @@ interface VenueDetailModalProps {
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
   onClose: () => void;
   onCopyVenueLink?: (venue: Venue) => void;
   onFlagVenue?: (venue: Venue) => void;
@@ -36,6 +38,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  isSaved = false,
+  onToggleSave,
   onClose,
   onCopyVenueLink,
   onFlagVenue,
@@ -66,7 +70,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
+  const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
+  const bookingProvider = safeBookingUrl ? getBookingProviderName(safeBookingUrl) : undefined;
+  const bookLabel = bookingProvider ? `Book on ${bookingProvider}` : 'Book';
   const actions = visibleActions(
     venueNextActions(venue, mapsUrl, userCards, isRentDay, {
       asOf,
@@ -151,10 +157,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 href={safeBookingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`Book ${venue.name}`}
+                aria-label={`${bookLabel} for ${venue.name}`}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <span>Book</span>
+                <span>{bookLabel}</span>
                 <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
             )}
@@ -162,16 +168,34 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         </>
       }
       headerActions={
-        onCopyVenueLink ? (
-          <button
-            type="button"
-            onClick={() => onCopyVenueLink(venue)}
-            aria-label={`Copy link for ${venue.name}`}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-lg whitespace-nowrap transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Copy link</span>
-          </button>
+        onCopyVenueLink || onToggleSave ? (
+          <>
+            {onToggleSave && (
+              <button
+                type="button"
+                aria-pressed={isSaved}
+                onClick={() => onToggleSave(venue.id)}
+                aria-label={isSaved ? `Remove ${venue.name} from saved` : `Save ${venue.name}`}
+                title={isSaved ? 'Saved' : 'Save this place'}
+                className={`p-1.5 rounded-lg hover:bg-slate-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+              </button>
+            )}
+            {onCopyVenueLink && (
+              <button
+                type="button"
+                onClick={() => onCopyVenueLink(venue)}
+                aria-label={`Copy link for ${venue.name}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-lg whitespace-nowrap transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copy link</span>
+              </button>
+            )}
+          </>
         ) : undefined
       }
       closeLabel="Close details"

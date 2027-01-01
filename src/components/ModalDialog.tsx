@@ -9,6 +9,7 @@ export interface ModalDialogProps {
   titleId: string;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  headerActions?: React.ReactNode;
   closeLabel: string;
   portal?: boolean;
   dialogRef?: RefObject<HTMLDivElement | null>;
@@ -19,15 +20,14 @@ export interface ModalDialogProps {
   maxWidthClassName?: string;
   headerAlign?: 'center' | 'start';
   titleClassName?: string;
-  headerActions?: React.ReactNode;
   children: React.ReactNode;
 }
 
 export const ModalDialog: React.FC<ModalDialogProps> = ({
-  isOpen, onClose, titleId, title, subtitle, closeLabel, portal = false,
+  isOpen, onClose, titleId, title, subtitle, headerActions, closeLabel, portal = false,
   dialogRef, initialFocusRef, closeButtonRef, fallbackFocusRef, surface = 'default',
   maxWidthClassName = 'sm:max-w-md', headerAlign = 'center', titleClassName,
-  headerActions, children,
+  children,
 }) => {
   const internalDialogRef = useRef<HTMLDivElement>(null);
   const resolvedDialogRef = dialogRef ?? internalDialogRef;
