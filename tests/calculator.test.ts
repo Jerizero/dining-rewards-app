@@ -4659,6 +4659,14 @@ test('calculateScopedRewardScore returns concrete numeric scores matching every 
     id: 'unverified-bilt',
     bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false, verifiedAt: freshAsOf },
   };
+  // Weak inKind-only venue (5% F&B bonus < 8% Amex Gold dining rate): calculateRankedStacks only
+  // emits Direct Card when candidates.length === 0, so both ranked[0] and calculateScopedRewardScore
+  // evaluate to inKind at 5.7% (5 * fbShare + 8 * taxAndTipShare) under filter 'all' and 'inKind'.
+  const weakInKindVenue: Venue = {
+    ...baseVenue,
+    id: 'weak-inkind-only',
+    inKind: { available: true, bonusPercentage: 5, verifiedAt: freshAsOf },
+  };
   assert.equal(calculateScopedRewardScore(expiredOnlyVenue, cards, false, 'all', { asOf: freshAsOf, now: fixedNow }), 0);
   assert.equal(calculateScopedRewardScore(staleVenue, cards, false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 0);
   assert.equal(calculateScopedRewardScore(expiredPlusFreshVenue, cards, false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 13.4);
@@ -4667,6 +4675,11 @@ test('calculateScopedRewardScore returns concrete numeric scores matching every 
     calculateScopedRewardScore(unverifiedBiltVenue, cards, false, 'Bilt', { asOf: freshAsOf, now: fixedNow, includeUnverifiedBilt: true }),
     13.4
   );
+  const weakInKindRanked = calculateRankedStacks(weakInKindVenue, cards, false, { asOf: freshAsOf, now: fixedNow });
+  assert.equal(weakInKindRanked[0].primaryPlatform, 'inKind');
+  assert.equal(weakInKindRanked[0].rawPercentValue, 5.7);
+  assert.equal(calculateScopedRewardScore(weakInKindVenue, cards, false, 'all', { asOf: freshAsOf, now: fixedNow }), 5.7);
+  assert.equal(calculateScopedRewardScore(weakInKindVenue, cards, false, 'inKind', { asOf: freshAsOf, now: fixedNow }), 5.7);
 
   // Verify exact parity with selectScopedStack(calculateRankedStacks(...), filter).stack.rawPercentValue
   const edgeVenues = [
@@ -4677,6 +4690,7 @@ test('calculateScopedRewardScore returns concrete numeric scores matching every 
     expiredPlusFreshVenue,
     staleVenue,
     unverifiedBiltVenue,
+    weakInKindVenue,
   ];
   const wallets: CardProfile[][] = [cards, noAmexCards, disabledCards, []];
   for (const venue of edgeVenues) {

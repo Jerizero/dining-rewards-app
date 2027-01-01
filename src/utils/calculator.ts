@@ -998,6 +998,9 @@ function evaluateVenueRewardScores(
     resyScore,
     biltScore,
     blackbirdScore,
+    // Direct Card is only emitted by calculateRankedStacks when candidates.length === 0
+    // (not as a competing candidate when a lower-scoring platform like 5% inKind exists),
+    // so bestScore falls back to bestDiningCardPct only when !hasCandidate.
     bestScore: hasCandidate ? maxScore : bestDiningCardPct,
   };
 }
