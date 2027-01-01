@@ -7,7 +7,7 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
-import { VenueCompareTable } from '../src/components/VenueCompareTable';
+import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { calculateBestStack } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
@@ -931,6 +931,176 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         assert.match(row.textContent || '', tc.expectedMechanic);
         const pills = row.querySelector('[data-stack-pills="true"]')!;
         assert.match(pills.textContent || '', tc.expectedPill);
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('skips re-rendering VenueCompareTable and VenueCompareRow on unrelated parent updates with stable props', async () => {
+    assert.equal(VenueCompareTable.displayName, 'VenueCompareTable');
+    assert.equal(VenueCompareRow.displayName, 'VenueCompareRow');
+
+    let venueReads = 0;
+    let stackReads = 0;
+    const stableItems: CompareTableItem[] = sampleVenues.map((venue) => {
+      const stack = calculateBestStack(venue, cards, false);
+      const item = { isOpen: true } as CompareTableItem;
+      Object.defineProperty(item, 'venue', {
+        enumerable: true,
+        get() {
+          venueReads += 1;
+          return venue;
+        },
+      });
+      Object.defineProperty(item, 'stack', {
+        enumerable: true,
+        get() {
+          stackReads += 1;
+          return stack;
+        },
+      });
+      return item;
+    });
+    const stableOnShowDetails = () => {};
+    const stableOnHideVenue = () => {};
+    let bumpTick = () => {};
+
+    function Parent() {
+      const [tick, setTick] = useState(0);
+      bumpTick = () => setTick((prev) => prev + 1);
+      return (
+        <div data-tick={tick}>
+          <VenueCompareTable
+            items={stableItems}
+            onShowDetails={stableOnShowDetails}
+            onHideVenue={stableOnHideVenue}
+          />
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Parent />));
+      assert.equal(container.querySelectorAll('tbody tr').length, 2);
+      const venueReadsAfterMount = venueReads;
+      const stackReadsAfterMount = stackReads;
+      assert.ok(venueReadsAfterMount >= 2, 'initial mount reads venue for each row');
+      assert.equal(stackReadsAfterMount, 2, 'initial mount renders each VenueCompareRow once');
+
+      await act(async () => bumpTick());
+      await act(async () => bumpTick());
+      assert.equal(container.querySelector('[data-tick]')?.getAttribute('data-tick'), '2');
+      assert.equal(
+        venueReads,
+        venueReadsAfterMount,
+        'unrelated parent re-renders with stable props skip VenueCompareTable execution'
+      );
+      assert.equal(
+        stackReads,
+        stackReadsAfterMount,
+        'unrelated parent re-renders with stable props skip VenueCompareRow execution'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders only the 40 newly appended VenueCompareRow items on pagination and re-renders updated row references', async () => {
+    const initialCount = 20;
+    const appendCount = 40;
+    const totalCount = initialCount + appendCount;
+    const rowRenderCounts = new Map<string, number>();
+
+    const allItems: CompareTableItem[] = Array.from({ length: totalCount }, (_, index) => {
+      const baseVenue = sampleVenues[index % sampleVenues.length];
+      const venue: Venue = {
+        ...baseVenue,
+        id: `v-page-${index}`,
+        name: `${baseVenue.name} #${index + 1}`,
+        hours: [{ days: [1, 2, 3, 4, 5], openHour: 12, closeHour: 22 }],
+      };
+      const stack = calculateBestStack(venue, cards, false);
+      const item = { venue, isOpen: true } as CompareTableItem;
+      Object.defineProperty(item, 'stack', {
+        enumerable: true,
+        get() {
+          rowRenderCounts.set(venue.id, (rowRenderCounts.get(venue.id) ?? 0) + 1);
+          return stack;
+        },
+      });
+      return item;
+    });
+
+    const stableOnShowDetails = () => {};
+    const stableOnHideVenue = () => {};
+    let setItemsExternal: (next: CompareTableItem[]) => void = () => {};
+
+    function PaginationHarness() {
+      const [items, setItems] = useState<CompareTableItem[]>(() => allItems.slice(0, initialCount));
+      setItemsExternal = setItems;
+      return (
+        <VenueCompareTable
+          items={items}
+          onShowDetails={stableOnShowDetails}
+          onHideVenue={stableOnHideVenue}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<PaginationHarness />));
+      assert.equal(container.querySelectorAll('tbody tr').length, initialCount);
+      for (let i = 0; i < initialCount; i++) {
+        assert.equal(rowRenderCounts.get(`v-page-${i}`), 1, `initial row ${i} renders once on mount`);
+      }
+      for (let i = initialCount; i < totalCount; i++) {
+        assert.equal(rowRenderCounts.get(`v-page-${i}`) ?? 0, 0, `unmounted row ${i} has not rendered yet`);
+      }
+
+      // Append 40 rows preserving existing CompareTableItem references (matching visibleVenues.slice)
+      await act(async () => setItemsExternal(allItems.slice(0, totalCount)));
+      assert.equal(container.querySelectorAll('tbody tr').length, totalCount);
+      for (let i = 0; i < initialCount; i++) {
+        assert.equal(
+          rowRenderCounts.get(`v-page-${i}`),
+          1,
+          `existing row ${i} is skipped by VenueCompareRow React.memo when appending 40 rows`
+        );
+      }
+      for (let i = initialCount; i < totalCount; i++) {
+        assert.equal(
+          rowRenderCounts.get(`v-page-${i}`),
+          1,
+          `newly appended row ${i} renders once`
+        );
+      }
+
+      // Replacing a single item reference (e.g. isOpen changes) re-renders only that row
+      const firstItem = allItems[0];
+      const updatedFirst: CompareTableItem = {
+        venue: firstItem.venue,
+        stack: calculateBestStack(firstItem.venue, cards, false),
+        isOpen: false,
+      };
+      await act(async () => setItemsExternal([updatedFirst, ...allItems.slice(1, totalCount)]));
+      const firstRow = container.querySelector('tr[data-venue-item="v-page-0"]');
+      assert.ok(firstRow, 'first row still renders');
+      assert.match(firstRow.textContent || '', /Closed/, 'updated item reference re-renders row status');
+      for (let i = 1; i < totalCount; i++) {
+        assert.equal(
+          rowRenderCounts.get(`v-page-${i}`),
+          1,
+          `unchanged row ${i} is skipped when only row 0 reference updates`
+        );
       }
     } finally {
       await act(async () => root.unmount());
