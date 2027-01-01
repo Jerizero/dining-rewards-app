@@ -938,6 +938,116 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
     }
   });
 
+  it('renders Confirm in Bilt App + Linked Card in VenueCompareTable when Bilt has available: false and verified: true', async () => {
+    const unavailableVerifiedBiltVenue: Venue = {
+      id: 'v-bilt-unavailable',
+      name: 'Bilt Unavailable Spot',
+      neighborhood: 'SoHo',
+      cuisine: 'American',
+      priceRange: '$$',
+      address: '101 Spring St, New York, NY 10012',
+      lat: 40.723,
+      lng: -74.0,
+      description: 'Neighborhood spot',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+      bilt: { available: false, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
+    const biltStack = calculateBestStack(
+      { ...unavailableVerifiedBiltVenue, bilt: { ...unavailableVerifiedBiltVenue.bilt!, available: true } },
+      cards,
+      false
+    );
+    assert.equal(biltStack.primaryPlatform, 'Bilt');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={[{ venue: unavailableVerifiedBiltVenue, stack: biltStack, isOpen: true }]}
+            onShowDetails={() => {}}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const row = container.querySelector('tbody tr')!;
+      assert.match(row.textContent || '', /Confirm in Bilt App \+ Linked Card/);
+      assert.doesNotMatch(row.textContent || '', /Swipe Any Linked Card/);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders compact RewardAlertPills in VenueCompareTable and hides them when freshness is hidden', async () => {
+    const alertVenue: Venue = {
+      id: 'v-alert-table',
+      name: 'Alert Table Spot',
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      priceRange: '$$$',
+      address: '51 Grove St, New York, NY 10014',
+      lat: 40.7331,
+      lng: -74.0037,
+      description: 'Alert test spot',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 25, bookingRequired: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
+    const alertStack = calculateBestStack(alertVenue, cards, true, {
+      asOf: '2026-12-06',
+      now: new Date('2026-12-11T12:00:00Z'),
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={[{ venue: alertVenue, stack: alertStack, isOpen: true }]}
+            onShowDetails={() => {}}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const row = container.querySelector('tbody tr')!;
+      const howToPayCell = row.querySelectorAll('td')[4];
+      const compactContainer = howToPayCell.querySelector('div.mt-1');
+      assert.ok(compactContainer, 'renders compact alert container with mt-1');
+      assert.ok(compactContainer.className.includes('gap-1'), 'uses compact gap-1 spacing');
+      assert.ok(!compactContainer.className.includes('gap-1.5'), 'does not use default gap-1.5 spacing');
+      const alertSpans = Array.from(compactContainer.querySelectorAll('span'));
+      assert.ok(alertSpans.length >= 2, 'renders cap and conflict alert pills');
+      for (const span of alertSpans) {
+        assert.ok(span.className.includes('px-1.5'), 'compact alert pill uses px-1.5');
+        assert.ok(span.className.includes('text-[10px]'), 'compact alert pill uses text-[10px]');
+      }
+      assert.match(compactContainer.textContent || '', /1,000 pt cap/);
+      assert.match(compactContainer.textContent || '', /Conflict: inKind forfeits Bilt & Seated/);
+      assert.match(compactContainer.textContent || '', /Conflict: Seated requires in-app booking/);
+
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={[{ venue: alertVenue, stack: { ...alertStack, freshness: 'hidden' }, isOpen: true }]}
+            onShowDetails={() => {}}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const hiddenRow = container.querySelector('tbody tr')!;
+      assert.equal(hiddenRow.querySelectorAll('td')[4].querySelector('div.mt-1'), null, 'withholds alert pills when freshness is hidden');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('handles /, j, k, and Enter in useFeedKeyboardNav and ignores form fields, open modals, and native links/buttons', async () => {
     const opened: string[] = [];
     let setModalOpenExternal: (open: boolean) => void = () => {};
