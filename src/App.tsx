@@ -16,7 +16,7 @@ import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
-import { VENUES, USER_CARDS } from './data/venues';
+import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
 import {
   isOpenNow,
@@ -944,6 +944,7 @@ export const App: React.FC = () => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, checkDollars, passNow);
     const options = {
+      asOf: CATALOG_AS_OF,
       now: passNow,
       walletContext,
       includeUnverifiedBilt,
@@ -1401,6 +1402,8 @@ export const App: React.FC = () => {
                 onFlagVenue={handleFlagVenue}
                 onShowDetails={handleShowDetails}
                 onSwitchToList={() => setDisplayMode('list')}
+                asOf={CATALOG_AS_OF}
+                now={now}
               />
             </Suspense>
           </MapErrorBoundary>
@@ -1432,6 +1435,7 @@ export const App: React.FC = () => {
                     onHideVenue={handleHideVenue}
                     onFlagVenue={handleFlagVenue}
                     onShowDetails={handleShowDetails}
+                    asOf={CATALOG_AS_OF}
                     now={now}
                   />
                 ))}
@@ -1515,6 +1519,7 @@ export const App: React.FC = () => {
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
         onClose={() => setDetailVenue(null)}
+        asOf={CATALOG_AS_OF}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}
       />

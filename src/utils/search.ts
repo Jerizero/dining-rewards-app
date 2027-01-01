@@ -30,7 +30,7 @@ const APOSTROPHE_VARIANT_RE = /[\u2018\u2019`\u02bc\u2032\uff07]/g;
 const DASH_VARIANT_RE = /[-\u2010-\u2015\u2212]/g;
 
 function stripApostrophes(text: string): string {
-  return text.replace(/'/g, '');
+  return text.includes("'") ? text.replace(/'/g, '') : text;
 }
 
 export type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
@@ -64,12 +64,19 @@ export function normalizeSearchText(text: string): string {
     .toLowerCase();
 }
 
+const COLLAPSIBLE_WHITESPACE_RE = /\s{2,}|[^\S ]/;
+
 /**
  * Folds diacritics, apostrophe variants, and dashes, lowercases the query,
  * trims outer whitespace, and collapses internal whitespace runs to a single space.
  */
 export function normalizeSearchQuery(query: string): string {
-  return normalizeSearchText(query).trim().replace(/\s+/g, ' ');
+  if (!query) return '';
+  const trimmed = normalizeSearchText(query).trim();
+  if (!trimmed) return '';
+  return COLLAPSIBLE_WHITESPACE_RE.test(trimmed)
+    ? trimmed.replace(/\s+/g, ' ')
+    : trimmed;
 }
 
 /**
@@ -85,26 +92,51 @@ export function tokenizeSearchQuery(query: string): string[] {
     .filter((token) => token.length > 0);
 }
 
-function buildStructuredSearchText(venue: SearchableVenue): string {
-  const fields = [
-    venue.name || '',
-    venue.cuisine || '',
-    venue.neighborhood || '',
-    normalizeNeighborhood(venue.neighborhood),
-    venue.address || '',
-    ...(venue.tags ?? []),
-  ]
-    // normalizeSearchQuery folds diacritics, apostrophes, dashes, case, and whitespace per field.
-    .map((field) => normalizeSearchQuery(field));
+const FIELD_NORMALIZATION_CACHE_MAX = 1024;
+const fieldNormalizationCache = new Map<string, string>();
 
+function normalizeCachedField(raw: string): string {
+  if (!raw) return '';
+  const cached = fieldNormalizationCache.get(raw);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const normalized = normalizeSearchQuery(raw);
+  if (fieldNormalizationCache.size < FIELD_NORMALIZATION_CACHE_MAX) {
+    fieldNormalizationCache.set(raw, normalized);
+  }
+  return normalized;
+}
+
+function pushNormalizedField(expanded: string[], normalized: string): void {
+  expanded.push(normalized);
+  if (normalized.includes("'")) {
+    const stripped = stripApostrophes(normalized).trim().replace(/\s+/g, ' ');
+    if (stripped) {
+      expanded.push(stripped);
+    }
+  }
+}
+
+function buildStructuredSearchText(venue: SearchableVenue): string {
   const expanded: string[] = [];
-  for (const field of fields) {
-    expanded.push(field);
-    if (field.includes("'")) {
-      const stripped = stripApostrophes(field).trim().replace(/\s+/g, ' ');
-      if (stripped) {
-        expanded.push(stripped);
-      }
+  // Keep venue.name first so precomputedSearchText.slice(0, firstSep) stays invariant.
+  pushNormalizedField(expanded, normalizeSearchQuery(venue.name || ''));
+  pushNormalizedField(expanded, normalizeCachedField(venue.cuisine || ''));
+
+  const rawNeighborhood = venue.neighborhood || '';
+  pushNormalizedField(expanded, normalizeCachedField(rawNeighborhood));
+  const canonicalNeighborhood = normalizeNeighborhood(venue.neighborhood);
+  if (canonicalNeighborhood !== rawNeighborhood) {
+    pushNormalizedField(expanded, normalizeCachedField(canonicalNeighborhood));
+  }
+
+  pushNormalizedField(expanded, normalizeSearchQuery(venue.address || ''));
+
+  const tags = venue.tags;
+  if (tags) {
+    for (let i = 0; i < tags.length; i++) {
+      pushNormalizedField(expanded, normalizeCachedField(tags[i]));
     }
   }
 
@@ -145,11 +177,29 @@ export function createVenueSearchIndex(): VenueSearchIndex {
 
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
 
+function isWordChar(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  if (code < 128) {
+    return (
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90)
+    );
+  }
+  if (code >= 0xdc00 && code <= 0xdfff && index > 0) {
+    const high = text.charCodeAt(index - 1);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return WORD_CHAR_RE.test(text.slice(index - 1, index + 1));
+    }
+  }
+  return WORD_CHAR_RE.test(text[index]);
+}
+
 function matchesAtWordStart(normalizedHaystack: string, needle: string): boolean {
   if (!needle) return false;
   let idx = normalizedHaystack.indexOf(needle);
   while (idx !== -1) {
-    if (idx === 0 || !WORD_CHAR_RE.test(normalizedHaystack[idx - 1])) {
+    if (idx === 0 || !isWordChar(normalizedHaystack, idx - 1)) {
       return true;
     }
     idx = normalizedHaystack.indexOf(needle, idx + 1);
@@ -189,6 +239,12 @@ export function matchesSearchTokens(
     }
     return false;
   });
+}
+
+function stripQueryApostrophes(normalizedQuery: string): string {
+  return normalizedQuery.includes("'")
+    ? stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ')
+    : normalizedQuery;
 }
 
 /**
@@ -233,13 +289,15 @@ export function getVenueSearchRelevanceTier(
   const normalizedName = hasValidPrecomputed
     ? precomputedSearchText!.slice(0, firstSep)
     : normalizeSearchQuery(venue.name || '');
-  const strippedQuery = stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ');
+  const strippedQuery = stripQueryApostrophes(normalizedQuery);
   const strippedName = normalizedName.includes("'")
     ? stripApostrophes(normalizedName).trim().replace(/\s+/g, ' ')
     : normalizedName;
+  const hasApostropheVariant =
+    strippedQuery !== normalizedQuery || strippedName !== normalizedName;
   if (
     normalizedName === normalizedQuery ||
-    (strippedQuery !== '' && strippedName === strippedQuery)
+    (hasApostropheVariant && strippedQuery !== '' && strippedName === strippedQuery)
   ) {
     return SEARCH_RELEVANCE_TIER.EXACT_NAME;
   }
@@ -248,7 +306,8 @@ export function getVenueSearchRelevanceTier(
     normalizedName.startsWith(normalizedQuery) ||
     matchesAtWordStart(normalizedName, normalizedQuery) ||
     tokens.every((token) => matchesAtWordStart(normalizedName, token)) ||
-    (strippedQuery !== '' &&
+    (hasApostropheVariant &&
+      strippedQuery !== '' &&
       (strippedName.startsWith(strippedQuery) ||
         matchesAtWordStart(strippedName, strippedQuery) ||
         tokens.every((token) => matchesAtWordStart(strippedName, token))))
