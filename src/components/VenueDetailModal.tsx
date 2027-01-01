@@ -4,7 +4,7 @@ import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
-import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { normalizeDinerCopy } from '../utils/copy';
@@ -65,8 +65,18 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
         });
   const stack = rankedStacks[0];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
+  const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
+  const bookingProvider = safeBookingUrl ? getBookingProviderName(safeBookingUrl) : undefined;
+  const bookLabel = bookingProvider ? `Book on ${bookingProvider}` : 'Book';
+  const actions = visibleActions(
+    venueNextActions(venue, mapsUrl, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      inKindCreditDiscountPct,
+    }),
+    freshness
+  );
   const programActions = actions.filter((a) => a.kind === 'program');
 
   const baseAlerts = extractRewardAlerts(stack);
@@ -142,10 +152,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 href={safeBookingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`Book ${venue.name}`}
+                aria-label={`${bookLabel} for ${venue.name}`}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <span>Book</span>
+                <span>{bookLabel}</span>
                 <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
             )}

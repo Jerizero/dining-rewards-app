@@ -7,12 +7,21 @@
 
 import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
-import { isBiltPointsCard, isRentDayBoosted, isVerifiedBilt, pickBestAmexMrCard, pickBestDiningCard } from './calculator';
+import {
+  clampInKindDiscount,
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  formatPercent,
+  isBiltPointsCard,
+  isRentDayBoosted,
+  isVerifiedBilt,
+  pickBestAmexMrCard,
+  pickBestDiningCard,
+} from './calculator';
 import { Freshness, offerFreshnessState } from './freshness';
 import { formatFlyPoints } from './copy';
-import { validateHttpUrl } from './sharedHelpers.cjs';
+import { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl } from './sharedHelpers.cjs';
 
-export { validateHttpUrl };
+export { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl };
 
 export const PARTNER_ACTION_URLS = {
   inKind: 'https://inkind.com/',
@@ -42,6 +51,7 @@ interface NextActionsOptions {
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
+  inKindCreditDiscountPct?: number;
 }
 
 export function venueNextActions(
@@ -73,7 +83,7 @@ export function venueNextActions(
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
   const out: ProgramAction[] = [];
-  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
+  const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
   const hasWallet = userCards !== undefined;
   const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
@@ -102,10 +112,15 @@ export function venueNextActions(
       cardLinkedConflictsForInKind.length > 0
         ? `Mutually exclusive with ${cardLinkedConflictsForInKind.join(' & ')} — paying in-app with inKind forfeits card-linked rewards.`
         : undefined;
+    const inKindDiscountPct = clampInKindDiscount(
+      options?.inKindCreditDiscountPct ?? DEFAULT_INKIND_CREDIT_DISCOUNT_PCT
+    );
+    const discountClause =
+      inKindDiscountPct > 0 ? ` + ${formatPercent(inKindDiscountPct)}% user credit discount` : '';
     out.push({
       program: 'inKind',
       kind: 'program',
-      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit on food and beverage only (excludes tax and tip).`,
+      action: `Pay with the inKind app to get ${venue.inKind.bonusPercentage}% back in bonus credit${discountClause} on food and beverage only (excludes tax and tip).`,
       url: validateHttpUrl(PARTNER_ACTION_URLS.inKind),
       exclusivityGroup: 'in-app-exclusive',
       ...(conflictsWith ? { conflictsWith, conflictNote } : {}),
@@ -212,9 +227,12 @@ export function venueNextActions(
     exclusivityGroup: 'venue',
   });
   if (safeBookingUrl) {
+    const bookingProvider = getBookingProviderName(safeBookingUrl);
     out.push({
       program: 'Book',
-      action: 'Grab a table on the venue booking page.',
+      action: bookingProvider
+        ? `Grab a table on ${bookingProvider}.`
+        : 'Grab a table on the venue booking page.',
       url: safeBookingUrl,
       kind: 'venue',
       exclusivityGroup: 'venue',
