@@ -24,7 +24,6 @@ import {
   calculateBestStack,
   getPlatformDisplayName,
   getCardShortName,
-  sanitizeVenueDescription,
   formatPercent,
   formatStackEquation,
   formatMarginLabel,
@@ -32,6 +31,7 @@ import {
   DEFAULT_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
+import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import {

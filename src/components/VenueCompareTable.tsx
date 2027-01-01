@@ -7,7 +7,7 @@ import { getPaymentMechanicLabel } from '../utils/venueDisplay';
 import { RewardAlertPills } from './RewardAlerts';
 import { StackPills } from './StackPills';
 
-export interface CompareTableItem {
+interface CompareTableItem {
   venue: Venue;
   distance?: number;
   stack: Recommendation;
