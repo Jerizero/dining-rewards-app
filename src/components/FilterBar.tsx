@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, SlidersHorizontal, AlertTriangle, LayoutGrid, Table2 } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, SlidersHorizontal, AlertTriangle, Bookmark, LayoutGrid, Table2 } from 'lucide-react';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -14,6 +14,9 @@ interface FilterBarProps {
   neighborhoods?: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
+  savedOnly?: boolean;
+  savedCount?: number;
+  onToggleSavedOnly?: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
@@ -47,6 +50,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
+  savedOnly = false,
+  savedCount = 0,
+  onToggleSavedOnly,
   platformFilter,
   onPlatformFilterChange,
   sortMode,
@@ -94,6 +100,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onCuisineChange('All');
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
+    if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
     if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
@@ -111,6 +118,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     Boolean(searchQuery.trim()) ||
     activeDrawerFilterCount > 0 ||
     openNowOnly ||
+    savedOnly ||
     sortMode !== 'top-reward';
 
   const selectBase =
@@ -203,6 +211,25 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               )}
               <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
             </button>
+
+            {onToggleSavedOnly && (
+              <button
+                type="button"
+                aria-pressed={savedOnly}
+                onClick={onToggleSavedOnly}
+                className={`grow sm:grow-0 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  savedOnly
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                    : 'bg-[#131822] sm:bg-[#141923] text-slate-200 sm:text-slate-300 hover:text-white'
+                }`}
+              >
+                <Bookmark
+                  className={`w-3.5 h-3.5 shrink-0 ${savedOnly ? 'fill-current text-emerald-400' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="tabular-nums">Saved{savedCount > 0 ? ` ${savedCount}` : ''}</span>
+              </button>
+            )}
 
             <button
               ref={filtersButtonRef}
