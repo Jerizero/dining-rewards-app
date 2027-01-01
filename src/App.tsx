@@ -209,6 +209,8 @@ export const App: React.FC = () => {
   const [now, setNow] = useState(() => new Date());
   const hasMountedFilterEffectRef = useRef(false);
   const pendingFilterScrollResetRef = useRef(false);
+  const currentRawSortModeRef = useRef<SortMode>(sortMode);
+  currentRawSortModeRef.current = sortMode;
   const currentFilterValuesRef = useRef<PersistedViewState>({
     searchQuery,
     selectedCuisine,
@@ -478,7 +480,11 @@ export const App: React.FC = () => {
         field === 'sortMode'
           ? resolveEffectiveSortMode(value as SortMode, userLocationRef.current)
           : value;
-      if (currentFilterValuesRef.current[field] !== nextEffectiveValue) {
+      const didSortRequestChange =
+        field === 'sortMode' &&
+        value === 'closest' &&
+        currentRawSortModeRef.current !== value;
+      if (currentFilterValuesRef.current[field] !== nextEffectiveValue || didSortRequestChange) {
         pendingFilterScrollResetRef.current = true;
       }
     }

@@ -598,4 +598,69 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       }
     }
   });
+
+  it('resets scroll to top when clicking Closest while scrolled down and geolocation resolves asynchronously, and skips scroll when geolocation is denied', async () => {
+    let pendingOk: GeoSuccess | null = null;
+    let pendingErr: GeoError | null = null;
+    installGeolocation((ok, err) => {
+      pendingOk = ok;
+      pendingErr = err;
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      setScrollY(1400);
+      scrollCalls.length = 0;
+
+      // Click Closest while scrolled down; geolocation stays pending
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.ok(pendingOk && pendingErr, 'geolocation request should be pending');
+      assert.equal(scrollCalls.length, 0, 'must not scroll before geolocation resolves');
+      assert.equal(window.scrollY, 1400);
+
+      // Geolocation succeeds asynchronously -> effectiveSortMode flips to closest and scrolls to top
+      const resolveSuccess = pendingOk!;
+      pendingOk = null;
+      pendingErr = null;
+      await act(async () => {
+        resolveSuccess({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+      });
+
+      assert.equal(scrollCalls.length, 1, 'async geolocation success after clicking Closest must scroll to top');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(window.scrollY, 0);
+      assert.match(container.textContent ?? '', /sorted by proximity/);
+
+      // Clear location back to top-reward, then test failed async geolocation while scrolled down
+      const clearLocBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find(
+        (b) => b.textContent?.includes('Clear location')
+      );
+      assert.ok(clearLocBtn, 'Clear location button should be visible');
+      await act(async () => {
+        clearLocBtn.click();
+      });
+
+      setScrollY(1400);
+      scrollCalls.length = 0;
+
+      await act(async () => {
+        getSortButton(container).click();
+      });
+      assert.ok(pendingErr, 'second geolocation request should be pending');
+
+      const resolveDenied = pendingErr!;
+      pendingOk = null;
+      pendingErr = null;
+      await act(async () => {
+        resolveDenied({ code: 1, PERMISSION_DENIED: 1 });
+      });
+
+      assert.equal(scrollCalls.length, 0, 'denied geolocation must not scroll');
+      assert.equal(window.scrollY, 1400);
+    } finally {
+      await unmount();
+    }
+  });
 });
