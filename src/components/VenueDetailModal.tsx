@@ -1,5 +1,5 @@
 import React from 'react';
-import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
+import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
@@ -19,6 +19,8 @@ interface VenueDetailModalProps {
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
   onClose: () => void;
   onFlagVenue?: (venue: Venue) => void;
   asOf?: string | Date;
@@ -35,6 +37,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  isSaved = false,
+  onToggleSave,
   onClose,
   onFlagVenue,
   asOf = CATALOG_AS_OF,
@@ -160,6 +164,22 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
             )}
           </div>
         </>
+      }
+      headerActions={
+        onToggleSave ? (
+          <button
+            type="button"
+            aria-pressed={isSaved}
+            onClick={() => onToggleSave(venue.id)}
+            aria-label={isSaved ? `Remove ${venue.name} from saved` : `Save ${venue.name}`}
+            title={isSaved ? 'Saved' : 'Save this place'}
+            className={`p-1.5 rounded-lg hover:bg-slate-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+          </button>
+        ) : undefined
       }
       closeLabel="Close details"
       maxWidthClassName="sm:max-w-[680px]"
