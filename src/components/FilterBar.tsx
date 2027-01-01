@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, AlertTriangle, LayoutGrid, Table2 } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, AlertTriangle, Bookmark, LayoutGrid, Table2 } from 'lucide-react';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode } from '../types';
 import { MultiSelectPopover } from './MultiSelectPopover';
 import { getPlatformDisplayName } from '../utils/calculator';
@@ -21,6 +21,9 @@ interface FilterBarProps {
   cuisineCounts?: Readonly<Record<string, number>>;
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
+  savedOnly?: boolean;
+  savedCount?: number;
+  onToggleSavedOnly?: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
@@ -61,6 +64,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   cuisineCounts,
   openNowOnly,
   onToggleOpenNow,
+  savedOnly = false,
+  savedCount = 0,
+  onToggleSavedOnly,
   platformFilter,
   onPlatformFilterChange,
   sortMode,
@@ -122,6 +128,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     updateCuisines([]);
     updateNeighborhoods([]);
     if (openNowOnly) onToggleOpenNow();
+    if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
     if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
@@ -133,6 +140,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     activeCuisines.length > 0 ||
     activeNeighborhoods.length > 0 ||
     openNowOnly ||
+    savedOnly ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward' ||
     includeUnverifiedBilt;
@@ -225,6 +233,25 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             )}
             <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
           </button>
+
+          {onToggleSavedOnly && (
+            <button
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={onToggleSavedOnly}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                savedOnly
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+            >
+              <Bookmark
+                className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current text-emerald-400' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="tabular-nums">Saved{savedCount > 0 ? ` ${savedCount}` : ''}</span>
+            </button>
+          )}
 
           {onViewModeChange && (
             <div
