@@ -797,8 +797,44 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
 
       const table = container.querySelector('table');
       assert.ok(table, 'renders semantic HTML table');
+
+      const scrollWrapper = table.parentElement;
+      assert.ok(scrollWrapper, 'renders scroll wrapper around table');
+      assert.equal(scrollWrapper.getAttribute('tabindex'), '0', 'scroll wrapper is keyboard focusable');
+      assert.equal(scrollWrapper.getAttribute('role'), 'region', 'scroll wrapper has region role');
+      assert.equal(
+        scrollWrapper.getAttribute('aria-label'),
+        'Restaurant rewards comparison table',
+        'scroll wrapper has accessible region label'
+      );
+      assert.ok(
+        scrollWrapper.className.includes('focus-visible:ring-2'),
+        'scroll wrapper renders visible focus ring class'
+      );
+
+      const caption = table.querySelector(':scope > caption');
+      assert.ok(caption, 'table renders a caption element');
+      assert.ok(caption.className.includes('sr-only'), 'caption is visually hidden for screen readers');
+      assert.equal(caption.textContent?.trim(), 'Restaurant rewards comparison');
+
       const rows = table.querySelectorAll('tbody tr');
       assert.equal(rows.length, 2, 'renders one row per visible venue');
+      for (const row of Array.from(rows)) {
+        const rowHeader = row.querySelector<HTMLTableCellElement>(':scope > th[scope="row"]');
+        assert.ok(rowHeader, 'each tbody row renders a <th scope="row"> for the Spot column');
+        assert.ok(
+          rowHeader.className.includes('font-normal'),
+          'row header preserves font-normal so price range text is not bolded'
+        );
+        assert.ok(
+          rowHeader.className.includes('text-left'),
+          'row header explicitly sets text-left to override UA th centering'
+        );
+        assert.ok(
+          rowHeader.querySelector('a[data-venue-primary-link]'),
+          'row header contains the primary venue link'
+        );
+      }
       assert.ok(
         table.querySelector('a[data-venue-primary-link="v-table-1"]'),
         'preserves data-venue-primary-link on each row'

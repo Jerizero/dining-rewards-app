@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
-const { normalizeVenueName: normalizeName, validateHttpUrl } = require('../src/utils/sharedHelpers.cjs');
+const { normalizeVenueName: normalizeName, sanitizeBookingUrl } = require('../src/utils/sharedHelpers.cjs');
 const { getRawDir, createUniqueSlug, normalizePreservedBilt, copyMissingPrograms, preserveFallbackVenues } = require('./catalogUtils.cjs');
 
 const { getNeighborhood, getBorough, getCuisine, zipOf, UNKNOWN, OUTSIDE } = require('./classifier.cjs');
@@ -160,15 +160,26 @@ function generateCatalog() {
     }
   }
 
+  function normalizeBookingUrl(venue) {
+    if ('bookingUrl' in venue) {
+      const cleanBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
+      if (cleanBookingUrl) {
+        venue.bookingUrl = cleanBookingUrl;
+      } else {
+        delete venue.bookingUrl;
+      }
+    }
+  }
+
   if (!hasInkindRaw && !hasSeatedRaw && !hasBiltRaw && !hasBlackbirdRaw && previousVenues.length > 0) {
     const backfilled = previousVenues.map((prev) => {
-      if (!prev.bilt?.available) return prev;
-      const clone = { ...prev, bilt: { ...prev.bilt } };
+      const clone = prev.bilt?.available ? { ...prev, bilt: { ...prev.bilt } } : { ...prev };
       normalizeBiltProvenance(clone);
+      normalizeBookingUrl(clone);
       return clone;
     });
     fs.writeFileSync(jsonOutputPath, JSON.stringify(backfilled, null, 2), 'utf8');
-    console.log(`Backfilled Bilt provenance in place across ${backfilled.length} venues to ${jsonOutputPath}`);
+    console.log(`Backfilled Bilt provenance and sanitized booking URLs in place across ${backfilled.length} venues to ${jsonOutputPath}`);
     return;
   }
 
@@ -333,7 +344,7 @@ for (const s of seatedRaw) {
     bookingRequired: false,
   };
 
-  const validBookingUrl = validateHttpUrl(s.primaryBookingProvider?.url);
+  const validBookingUrl = sanitizeBookingUrl(s.primaryBookingProvider?.url);
 
   if (match) {
     match.seated = seatedReward;
@@ -626,9 +637,10 @@ const multiPlatform = finalVenues.filter(v => {
 });
 console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
-// Normalize Bilt provenance and strip dead runtime fields (mapsUrl, inKind.tierNote, seated.notes) across all sources
+// Normalize Bilt provenance, booking URLs, and strip dead runtime fields (mapsUrl, inKind.tierNote, seated.notes) across all sources
 for (const v of finalVenues) {
   normalizeBiltProvenance(v);
+  normalizeBookingUrl(v);
   delete v.mapsUrl;
   if (v.inKind && 'tierNote' in v.inKind) {
     const { tierNote: _tierNote, ...cleanInKind } = v.inKind;
@@ -641,7 +653,7 @@ for (const v of finalVenues) {
 }
 
 // Write final combined venues.json
-fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
+fs.writeFileSync(jsonOutputPath, `${JSON.stringify(finalVenues, null, 2)}\n`, 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
 }
 
