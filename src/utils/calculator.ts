@@ -238,7 +238,7 @@ export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boole
 }
 
 export function pickBestAmexMrCard(
-  cards: CardProfile[]
+  cards: readonly CardProfile[]
 ): { card: CardProfile; multiplier: number } | null {
   let best: { card: CardProfile; multiplier: number } | null = null;
   for (const card of cards) {
@@ -558,7 +558,7 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
-export function getBestEnabledAmexCard(cards: CardProfile[]): CardProfile | undefined {
+export function getBestEnabledAmexCard(cards: readonly CardProfile[]): CardProfile | undefined {
   return pickBestAmexMrCard(cards)?.card;
 }
 

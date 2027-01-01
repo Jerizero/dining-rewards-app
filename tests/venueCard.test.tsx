@@ -3,9 +3,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from '../src/App';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { FilterBar } from '../src/components/FilterBar';
+import { SAVED_VENUES_STORAGE_KEY } from '../src/utils/storage';
 import { calculateBestStack } from '../src/utils/calculator';
 import type { CardProfile, Recommendation, Venue } from '../src/types';
 
@@ -372,6 +374,150 @@ describe('VenueCard neighborhood metadata and Maps link', () => {
       assert.equal(withCustomAmex.container.textContent?.includes('Resy Rewards +4x MR'), true);
     } finally {
       await withCustomAmex.cleanup();
+    }
+  });
+});
+
+describe('Bookmarks, Saved filter, modal sync, and cross-tab storage sync', () => {
+  it('renders VenueCard bookmark toggle with aria-pressed and venue-specific aria-label', async () => {
+    const toggled: string[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCard venue={baseVenue} userCards={sampleCards} isRentDay={false} isOpen={true}
+            isSaved={false} onToggleSave={(id) => toggled.push(id)} onHideVenue={() => {}} />
+        )
+      );
+      const saveBtn = container.querySelector(`button[aria-label="Save ${baseVenue.name}"]`)!;
+      assert.equal(saveBtn.getAttribute('aria-pressed'), 'false');
+      await act(async () => { saveBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+      assert.deepEqual(toggled, [baseVenue.id]);
+
+      await act(async () =>
+        root.render(
+          <VenueCard venue={baseVenue} userCards={sampleCards} isRentDay={false} isOpen={true}
+            isSaved={true} onToggleSave={(id) => toggled.push(id)} onHideVenue={() => {}} />
+        )
+      );
+      const removeBtn = container.querySelector(`button[aria-label="Remove ${baseVenue.name} from saved"]`)!;
+      assert.equal(removeBtn.getAttribute('aria-pressed'), 'true');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('filters by Saved, updates count on hide/modal toggle, shows empty state, resets, and syncs across tabs', async () => {
+    window.localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const findSavedPill = () =>
+        Array.from(container.querySelectorAll('search button')).find((b) => b.textContent?.includes('Saved')) as HTMLButtonElement;
+
+      await act(async () => { findSavedPill().click(); });
+      assert.equal(findSavedPill().getAttribute('aria-pressed'), 'true');
+      assert.ok(container.textContent?.includes('No saved spots yet'));
+
+      const resetAllBtn = Array.from(container.querySelectorAll('main button')).find((b) => b.textContent?.includes('Reset All Filters')) as HTMLButtonElement;
+      await act(async () => { resetAllBtn.click(); });
+      assert.equal(findSavedPill().getAttribute('aria-pressed'), 'false');
+
+      const firstCard = container.querySelector('main article')!;
+      const firstVenueName = firstCard.querySelector('h2 [data-venue-primary-link]')!.textContent!.trim();
+      await act(async () => { (firstCard.querySelector(`button[aria-label="Save ${firstVenueName}"]`) as HTMLButtonElement).click(); });
+      assert.equal(findSavedPill().textContent?.trim(), 'Saved 1');
+
+      await act(async () => { findSavedPill().click(); });
+      assert.equal(container.querySelectorAll('main article').length, 1);
+
+      await act(async () => { (container.querySelector(`main article button[aria-label="Hide ${firstVenueName}"]`) as HTMLButtonElement).click(); });
+      assert.equal(findSavedPill().textContent?.trim(), 'Saved');
+      assert.equal(container.querySelectorAll('main article').length, 0);
+      assert.ok(container.textContent?.includes('Your saved spot is hidden'));
+      assert.ok(!container.textContent?.includes('No saved spots yet'));
+      const viewHiddenBtn = Array.from(container.querySelectorAll('main button')).find((b) =>
+        b.textContent?.includes('View Hidden Places')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(viewHiddenBtn, 'renders View Hidden Places action when all saved spots are hidden');
+      await act(async () => { viewHiddenBtn.click(); });
+      assert.ok(document.body.textContent?.includes(firstVenueName));
+      const closeHiddenBtn = Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) =>
+        b.getAttribute('aria-label')?.toLowerCase().includes('close')
+      ) as HTMLButtonElement | undefined;
+      if (closeHiddenBtn) await act(async () => { closeHiddenBtn.click(); });
+
+      const undoBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Undo')) as HTMLButtonElement | undefined;
+      if (undoBtn) await act(async () => { undoBtn.click(); });
+      assert.equal(findSavedPill().textContent?.trim(), 'Saved 1');
+
+      // Cross-tab storage event with stale IDs not in catalog shows unavailable copy, not "No saved spots yet"
+      window.localStorage.setItem(SAVED_VENUES_STORAGE_KEY, JSON.stringify(['non-existent-venue-id']));
+      await act(async () => { window.dispatchEvent(new window.StorageEvent('storage', { key: SAVED_VENUES_STORAGE_KEY })); });
+      assert.equal(findSavedPill().textContent?.trim(), 'Saved');
+      assert.ok(container.textContent?.includes('Saved spots unavailable'));
+      assert.ok(!container.textContent?.includes('No saved spots yet'));
+
+      // Cross-tab storage event clears bookmarks
+      window.localStorage.setItem(SAVED_VENUES_STORAGE_KEY, JSON.stringify([]));
+      await act(async () => { window.dispatchEvent(new window.StorageEvent('storage', { key: SAVED_VENUES_STORAGE_KEY })); });
+      assert.equal(findSavedPill().textContent?.trim(), 'Saved');
+      assert.equal(container.querySelectorAll('main article').length, 0);
+      assert.ok(container.textContent?.includes('No saved spots yet'));
+    } finally {
+      window.localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not mark a venue as saved in React state when localStorage.setItem throws', async () => {
+    window.localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
+    const originalLocalStorage = globalThis.localStorage;
+    const originalConsoleError = console.error;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      console.error = () => {};
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: {
+          getItem: (key: string) => originalLocalStorage.getItem(key),
+          setItem: () => {
+            throw new Error('QuotaExceededError');
+          },
+          removeItem: (key: string) => originalLocalStorage.removeItem(key),
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      const firstCard = container.querySelector('main article')!;
+      const firstVenueName = firstCard.querySelector('h2 [data-venue-primary-link]')!.textContent!.trim();
+      const saveBtn = firstCard.querySelector(`button[aria-label="Save ${firstVenueName}"]`) as HTMLButtonElement;
+      await act(async () => { saveBtn.click(); });
+
+      assert.equal(saveBtn.getAttribute('aria-pressed'), 'false');
+      const savedPill = Array.from(container.querySelectorAll('search button')).find((b) =>
+        b.textContent?.includes('Saved')
+      ) as HTMLButtonElement;
+      assert.equal(savedPill.textContent?.trim(), 'Saved');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+      console.error = originalConsoleError;
+      window.localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });
