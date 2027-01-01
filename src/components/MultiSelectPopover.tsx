@@ -106,7 +106,7 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
         aria-controls={isOpen ? popoverId : undefined}
         aria-label={`${triggerLabel}, filter ${label.toLowerCase()}`}
         onClick={() => onOpenChange(!isOpen)}
-        className={`w-full sm:w-auto min-w-0 flex items-center justify-between gap-1.5 rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer ${
+        className={`w-full sm:w-auto min-w-0 flex items-center justify-between gap-1.5 rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer ${
           selected.length > 0
             ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
             : 'bg-[#141923] text-slate-200'
@@ -144,7 +144,7 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder ?? `Filter ${options.length} ${label.toLowerCase()}...`}
-                  className="w-full bg-[#090d16]/90 border border-slate-700/80 rounded-lg pl-8 pr-2.5 py-1 text-xs text-slate-100 placeholder-slate-400 focus-visible:outline-none focus-visible:border-emerald-500/60"
+                  className="w-full bg-[#090d16]/90 border border-slate-700/80 rounded-lg pl-8 pr-2.5 py-1 text-xs text-slate-100 placeholder-slate-400 focus-visible:outline-hidden focus-visible:border-emerald-500/60"
                 />
               </div>
             </div>
@@ -215,7 +215,7 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
               type="button"
               onClick={() => onChange([])}
               disabled={selected.length === 0}
-              className="text-xs font-medium text-slate-400 hover:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed px-1.5 py-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="text-xs font-medium text-slate-400 hover:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed px-1.5 py-0.5 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               Clear
             </button>
@@ -225,7 +225,7 @@ export const MultiSelectPopover: React.FC<MultiSelectPopoverProps> = ({
                 onOpenChange(false);
                 triggerRef.current?.focus();
               }}
-              className="px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               Done
             </button>

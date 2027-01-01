@@ -1,12 +1,13 @@
 import React from 'react';
 import { EyeOff } from 'lucide-react';
 import type { Recommendation, Venue } from '../types';
-import { formatDistance, hasEstimatedHours } from '../utils/calculator';
+import { formatDistance, formatMarginLabel, getPlatformDisplayName, hasEstimatedHours } from '../utils/calculator';
 
-export interface CompareTableItem {
+interface CompareTableItem {
   venue: Venue;
   distance?: number;
   stack: Recommendation;
+  higherOverallStack?: Recommendation;
   isOpen: boolean;
 }
 
@@ -47,7 +48,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
       tabIndex={0}
       role="region"
       aria-label="Restaurant rewards comparison table"
-      className="overflow-x-auto rounded-xl border border-slate-700/60 bg-[#141923] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+      className="overflow-x-auto rounded-xl border border-slate-700/60 bg-[#141923] shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
     >
       <table className="w-full border-collapse text-left text-xs">
         <caption className="sr-only">Restaurant rewards comparison</caption>
@@ -63,11 +64,34 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-800/80">
-          {items.map(({ venue, distance, stack, isOpen }) => {
+          {items.map(({ venue, distance, stack, higherOverallStack, isOpen }) => {
             const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
               `${venue.name} ${venue.address}`
             )}`;
             const isHiddenTerms = stack.freshness === 'hidden';
+            const visibleHigherOverallStack =
+              higherOverallStack && higherOverallStack.freshness !== 'hidden'
+                ? higherOverallStack
+                : undefined;
+            const isMutedHigherOffer = Boolean(
+              visibleHigherOverallStack &&
+                (stack.freshness === 'muted' || visibleHigherOverallStack.freshness === 'muted')
+            );
+            const expandedMarginSummary =
+              stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
+                ? formatMarginLabel(stack, true)
+                : null;
+            const marginCueLabel =
+              !higherOverallStack &&
+              stack.marginVsNextPct !== undefined &&
+              stack.marginVsNextPct >= 0 &&
+              stack.marginVsNextPct <= 2
+                ? stack.isExactTie
+                  ? (expandedMarginSummary ?? 'Tied for best (0pp)')
+                  : expandedMarginSummary
+                    ? `Close call · ${expandedMarginSummary}`
+                    : null
+                : null;
             const stackComponents = stack.stackComponents ?? [];
             const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
             const conflictTargets = stack.conflicts
@@ -89,7 +113,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                 key={venue.id}
                 tabIndex={-1}
                 data-venue-item={venue.id}
-                className="hover:bg-white/[0.025] transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-400"
+                className="hover:bg-white/[0.025] transition-colors focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-emerald-400"
               >
                 <th scope="row" className="px-3.5 py-2.5 align-top font-normal text-left">
                   <div className="flex items-baseline gap-2">
@@ -98,7 +122,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       data-venue-primary-link={venue.id}
-                      className="font-semibold text-sm text-slate-50 hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+                      className="font-semibold text-sm text-slate-50 hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
                       title={`Open ${venue.name} in Google Maps`}
                     >
                       {venue.name}
@@ -139,19 +163,51 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                   )}
                 </td>
 
-                <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                <td className="px-3 py-2.5 align-top">
                   {isHiddenTerms ? (
-                    <span className="text-[11px] italic text-slate-400">Re-verify</span>
+                    <span className="text-[11px] italic text-slate-400 whitespace-nowrap">Re-verify</span>
                   ) : (
-                    <span
-                      className={`inline-block font-mono font-bold px-2 py-0.5 rounded border tabular-nums ${
-                        stack.freshness === 'muted'
-                          ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
-                          : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
-                      }`}
-                    >
-                      {stack.effectiveValue}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                      <span
+                        className={`inline-block font-mono font-bold px-2 py-0.5 rounded border tabular-nums whitespace-nowrap ${
+                          stack.freshness === 'muted'
+                            ? 'text-amber-300/90 bg-amber-500/10 border-amber-500/30'
+                            : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                        }`}
+                      >
+                        {stack.effectiveValue}
+                      </span>
+                      {visibleHigherOverallStack ? (
+                        <span
+                          className={`text-[10px] leading-snug tabular-nums ${
+                            isMutedHigherOffer ? 'text-amber-300/80' : 'text-zinc-400'
+                          }`}
+                        >
+                          Higher offer:{' '}
+                          <strong
+                            className={
+                              isMutedHigherOffer
+                                ? 'text-amber-200 font-semibold'
+                                : 'text-emerald-300 font-semibold'
+                            }
+                          >
+                            {getPlatformDisplayName(visibleHigherOverallStack.primaryPlatform)} ({visibleHigherOverallStack.effectiveValue})
+                          </strong>
+                        </span>
+                      ) : (
+                        marginCueLabel && (
+                          <span
+                            className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-snug tabular-nums ${
+                              stack.isExactTie
+                                ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                            }`}
+                          >
+                            {marginCueLabel}
+                          </span>
+                        )
+                      )}
+                    </div>
                   )}
                 </td>
 
@@ -216,7 +272,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       type="button"
                       onClick={() => onShowDetails(venue)}
                       aria-label={`All programs for ${venue.name}`}
-                      className="inline-flex items-center justify-center min-h-6 px-2 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="inline-flex items-center justify-center min-h-6 px-2 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       All programs
                     </button>
@@ -225,7 +281,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       onClick={() => onHideVenue(venue.id)}
                       aria-label={`Hide ${venue.name}`}
                       title="Hide this place"
-                      className="inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded text-slate-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded text-slate-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
