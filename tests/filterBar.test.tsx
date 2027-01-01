@@ -108,6 +108,43 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
   });
 });
 
+describe('FilterBar Saved filter pill', () => {
+  it('renders Saved toggle with live count, toggles aria-pressed, and shows Reset when active', async (t) => {
+    let toggleCalls = 0;
+    function Wrapper() {
+      const [savedOnly, setSavedOnly] = useState(false);
+      return (
+        <FilterBar
+          {...createFilterBarProps({
+            savedOnly,
+            savedCount: 2,
+            onToggleSavedOnly: () => {
+              toggleCalls += 1;
+              setSavedOnly((prev) => !prev);
+            },
+          })}
+        />
+      );
+    }
+
+    const { container, unmount } = await mountElement(<Wrapper />);
+    t.after(unmount);
+
+    const savedBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Saved'))!;
+    assert.equal(savedBtn.textContent?.trim(), 'Saved 2');
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
+
+    await act(async () => { savedBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert.equal(toggleCalls, 1);
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'true');
+
+    const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset'))!;
+    assert.ok(resetBtn, 'Reset button renders when savedOnly is active');
+    await act(async () => { resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert.equal(savedBtn.getAttribute('aria-pressed'), 'false');
+  });
+});
+
 describe('FilterBar List / Map view mode toggle', () => {
   it('renders List and Map toggle buttons with aria-pressed and switches modes while preserving filters', async () => {
     const modeHistory: DisplayMode[] = [];
@@ -1739,6 +1776,410 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       await act(async () => root.unmount());
       container.remove();
       window.localStorage.clear();
+    }
+  });
+});
+
+describe('VenueMapView display parity with VenueCard', () => {
+  const freshAsOf = '2026-12-01';
+  const decRentDay = new Date('2026-12-01T17:00:00Z');
+  const staleNow = new Date('2027-02-15T17:00:00Z');
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'Amex Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const biltDefault: CardProfile = {
+    id: 'bilt',
+    name: 'Bilt Mastercard',
+    diningMultiplier: 3,
+    rentDayMultiplier: 6,
+    pointType: 'Bilt Points',
+    enabled: true,
+  };
+  const customBilt: CardProfile = {
+    id: 'custom-bilt',
+    name: 'Custom Bilt Elite',
+    diningMultiplier: 4,
+    rentDayMultiplier: 8,
+    pointType: 'Bilt Points',
+    enabled: true,
+    isCustom: true,
+  };
+
+  function makeParityVenue(overrides: Partial<Venue> & { id: string; name: string }): Venue {
+    return {
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      priceRange: '$$',
+      address: '100 Bleecker St, New York, NY',
+      description: 'Neighborhood favorite',
+      lat: 40.728,
+      lng: -73.994,
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 22 }],
+      ...overrides,
+    };
+  }
+
+  it('withholds 0% on stale catalog (>45d) and expired offers across pins, cluster rows, and preview cards', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const staleVenue = makeParityVenue({
+      id: 'v-stale-pin',
+      name: 'Stale Catalog Spot',
+      lat: 40.728,
+      lng: -73.994,
+      inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-01' },
+    });
+    const expiredVenue = makeParityVenue({
+      id: 'v-expired-pin',
+      name: 'Expired Offer Spot',
+      lat: 40.728,
+      lng: -73.994,
+      inKind: { available: true, bonusPercentage: 25, verifiedAt: '2027-02-10', expiresAt: '2027-02-14' },
+    });
+    const soloStaleVenue = makeParityVenue({
+      id: 'v-solo-stale',
+      name: 'Solo Stale Spot',
+      lat: 40.735,
+      lng: -73.991,
+      inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-12-01' },
+    });
+
+    const items: FilteredVenueItem[] = [staleVenue, expiredVenue, soloStaleVenue].map((venue) => ({
+      venue,
+      distance: 0.3,
+      isOpen: true,
+      stack: calculateBestStack(venue, [amexGold], false, { asOf: freshAsOf, now: staleNow }),
+    }));
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={items}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={[amexGold]}
+            isRentDay={false}
+            filterKey="stale"
+            asOf={freshAsOf}
+            now={staleNow}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      // Solo stale pin shows "?" and announces Re-verify instead of "0% back"
+      const soloPin = container.querySelector<HTMLButtonElement>('button[aria-label="Solo Stale Spot, Re-verify reward terms"]');
+      assert.ok(soloPin, 'stale pin announces Re-verify reward terms');
+      assert.equal(soloPin.textContent?.trim(), '?');
+      assert.equal(soloPin.getAttribute('title'), 'Solo Stale Spot (Re-verify)');
+      assert.equal(container.querySelector('button[aria-label*="0%"]'), null, 'no pin announces 0%');
+
+      // Clicking stale pin opens preview card that withholds badges and shows JER-788 notice
+      await act(async () => {
+        soloPin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const preview = container.querySelector('article[aria-label="Selected spot: Solo Stale Spot"]');
+      assert.ok(preview, 'stale preview card renders');
+      assert.equal(preview.querySelectorAll('[data-program-badge]').length, 0, 'withholds program badges when stale');
+      assert.match(preview.textContent ?? '', /Reward terms withheld — re-verify before paying/);
+      assert.doesNotMatch(preview.textContent ?? '', /inKind 20%/);
+
+      // Close preview, click co-located cluster of stale + expired venues -> cluster rows show "Re-verify", never "0%"
+      const closeBtn = preview.querySelector('button[aria-label="Close venue preview"]')!;
+      await act(async () => {
+        closeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const clusterBtn = container.querySelector('button[aria-label="Cluster of 2 spots"]');
+      assert.ok(clusterBtn, 'same-point stale+expired cluster renders');
+      await act(async () => {
+        clusterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const clusterList = container.querySelector('[aria-label="2 spots at this location"]');
+      assert.ok(clusterList, 'cluster picker opens');
+      const clusterText = clusterList.textContent ?? '';
+      assert.match(clusterText, /Re-verify/);
+      assert.doesNotMatch(clusterText, /0%/);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('matches VenueCard Bilt multiplier rules across Amex Gold winner, proxy listings, custom Bilt card, and Rent Day cutoff', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const verifiedBiltVenue = makeParityVenue({
+      id: 'v-bilt-map-1',
+      name: 'Verified Bilt Bistro',
+      bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: freshAsOf },
+    });
+    const proxyBiltVenue = makeParityVenue({
+      id: 'v-bilt-map-2',
+      name: 'Proxy Bilt Bistro',
+      lat: 40.735,
+      lng: -73.99,
+      bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: false, verifiedAt: freshAsOf },
+    });
+
+    const defaultCards = [amexGold, biltDefault];
+    const defaultItems: FilteredVenueItem[] = [
+      {
+        venue: verifiedBiltVenue,
+        distance: 0.2,
+        isOpen: true,
+        stack: calculateBestStack(verifiedBiltVenue, defaultCards, false, { asOf: freshAsOf, now: decRentDay }),
+      },
+      {
+        venue: proxyBiltVenue,
+        distance: 0.4,
+        isOpen: true,
+        stack: calculateBestStack(proxyBiltVenue, defaultCards, false, {
+          asOf: freshAsOf,
+          now: decRentDay,
+          includeUnverifiedBilt: true,
+        }),
+      },
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={defaultItems}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={defaultCards}
+            isRentDay={false}
+            filterKey="bilt-default"
+            asOf={freshAsOf}
+            now={decRentDay}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      // Amex Gold wins -> verified Bilt shows "Bilt +5x", NOT "Bilt 8x"
+      const verifiedPin = container.querySelector('button[aria-label^="Verified Bilt Bistro,"]')!;
+      await act(async () => {
+        verifiedPin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      let biltBadge = container.querySelector('[data-program-badge="Bilt"]');
+      assert.equal(biltBadge?.textContent?.trim(), 'Bilt +5x');
+
+      // Proxy Bilt shows "Bilt ~+5x · Unverified"
+      const proxyPin = container.querySelector('button[aria-label^="Proxy Bilt Bistro,"]')!;
+      await act(async () => {
+        proxyPin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      biltBadge = container.querySelector('[data-program-badge="Bilt"]');
+      assert.equal(biltBadge?.textContent?.trim(), 'Bilt ~+5x · Unverified');
+
+      // Custom Bilt Points card with default id === 'bilt' disabled, on Rent Day before cutoff (2026-12-01) -> 5 + 8 = 13x Rent Day
+      const customCards = [{ ...biltDefault, enabled: false }, customBilt];
+      const customRentDayItem: FilteredVenueItem = {
+        venue: verifiedBiltVenue,
+        distance: 0.2,
+        isOpen: true,
+        stack: calculateBestStack(verifiedBiltVenue, customCards, true, { asOf: freshAsOf, now: decRentDay }),
+      };
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[customRentDayItem]}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={customCards}
+            isRentDay={true}
+            filterKey="bilt-custom-rent-day"
+            asOf={freshAsOf}
+            now={decRentDay}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+      const customPin = container.querySelector('button[aria-label^="Verified Bilt Bistro,"]')!;
+      await act(async () => {
+        customPin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      biltBadge = container.querySelector('[data-program-badge="Bilt"]');
+      assert.equal(biltBadge?.textContent?.trim(), 'Bilt 13x Rent Day');
+
+      // After 2027-01-01 cutoff (2027-02-01) -> reverts to standard 5 + 4 = 9x
+      const postCutoffAsOf = '2027-01-25';
+      const postCutoffNow = new Date('2027-02-01T17:00:00Z');
+      const postCutoffVenue = makeParityVenue({
+        id: 'v-bilt-map-1',
+        name: 'Verified Bilt Bistro',
+        bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: postCutoffAsOf },
+      });
+      const postCutoffItem: FilteredVenueItem = {
+        venue: postCutoffVenue,
+        distance: 0.2,
+        isOpen: true,
+        stack: calculateBestStack(postCutoffVenue, customCards, true, { asOf: postCutoffAsOf, now: postCutoffNow }),
+      };
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[postCutoffItem]}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={customCards}
+            isRentDay={true}
+            filterKey="bilt-custom-post-cutoff"
+            asOf={postCutoffAsOf}
+            now={postCutoffNow}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+      biltBadge = container.querySelector('[data-program-badge="Bilt"]');
+      assert.equal(biltBadge?.textContent?.trim(), 'Bilt 9x');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('shows Hours unverified on estimated-hours venues and renders Seated ranges, Resy fallback, RewardAlertPills, and Higher offer', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const estimatedVenue = makeParityVenue({
+      id: 'v-est-hours',
+      name: 'Estimated Hours Grill',
+      lat: 40.758,
+      lng: -73.9855,
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+      inKind: { available: true, bonusPercentage: 20, verifiedAt: freshAsOf },
+      seated: {
+        available: true,
+        rewardPercentage: 15,
+        baseRewardPercentage: 15,
+        maxRewardPercentage: 35,
+        bookingRequired: false,
+        verifiedAt: freshAsOf,
+      },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true, verifiedAt: freshAsOf },
+      resyRewards: { available: true, bonusMultiplier: 0, verifiedAt: freshAsOf },
+    });
+    const verifiedClosedVenue = makeParityVenue({
+      id: 'v-verified-closed',
+      name: 'Verified Closed Bar',
+      lat: 40.758,
+      lng: -73.9855,
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 }],
+      inKind: { available: true, bonusPercentage: 20, verifiedAt: freshAsOf },
+    });
+
+    const estStack = calculateBestStack(estimatedVenue, [amexGold], false, { asOf: freshAsOf, now: decRentDay });
+    const higherOverallStack = {
+      ...estStack,
+      primaryPlatform: 'inKind' as const,
+      effectiveValue: '~31.5%',
+    };
+    const items: FilteredVenueItem[] = [
+      {
+        venue: estimatedVenue,
+        distance: 0.25,
+        isOpen: false,
+        stack: {
+          ...estStack,
+          warnings: [{ code: 'offer-cap', label: 'Cap: $50 max', detail: 'Max $50 reward per visit.' }],
+          conflicts: [
+            {
+              code: 'inkind-vs-card-linked',
+              programs: ['inKind', 'Bilt'],
+              label: 'inKind forfeits Bilt',
+              detail: 'Paying inKind forfeits Bilt.',
+            },
+          ],
+        },
+        higherOverallStack,
+      },
+      {
+        venue: verifiedClosedVenue,
+        distance: 0.25,
+        isOpen: false,
+        stack: calculateBestStack(verifiedClosedVenue, [amexGold], false, { asOf: freshAsOf, now: decRentDay }),
+      },
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={items}
+            totalCatalogCount={100}
+            hasActiveFilters={true}
+            userLocation={null}
+            userCards={[amexGold]}
+            isRentDay={false}
+            filterKey="parity-features"
+            asOf={freshAsOf}
+            now={decRentDay}
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const clusterBtn = container.querySelector('button[aria-label="Cluster of 2 spots"]')!;
+      await act(async () => {
+        clusterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const listButtons = Array.from(container.querySelectorAll('[aria-label="2 spots at this location"] ul button'));
+      assert.equal(listButtons.length, 2);
+      assert.match(listButtons[0].textContent ?? '', /Hours unverified/);
+      assert.doesNotMatch(listButtons[0].textContent ?? '', /Closed/);
+      assert.match(listButtons[1].textContent ?? '', /Closed/);
+
+      // Select estimated-hours venue -> preview card shows Hours unverified, Seated range, Resy +4x MR fallback, RewardAlertPills, and Higher offer
+      await act(async () => {
+        listButtons[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const preview = container.querySelector('article[aria-label="Selected spot: Estimated Hours Grill"]')!;
+      const previewText = preview.textContent ?? '';
+      assert.match(previewText, /Hours unverified/);
+      assert.doesNotMatch(previewText, /Open Now|Closed/);
+      assert.equal(preview.querySelector('[data-program-badge="Seated"]')?.textContent?.trim(), 'Seated 15% to 35%');
+      assert.equal(preview.querySelector('[data-program-badge="Resy Rewards"]')?.textContent?.trim(), 'Resy Rewards +4x MR');
+      assert.match(previewText, /Cap: \$50 max/);
+      assert.match(previewText, /Conflict: inKind forfeits Bilt/);
+      assert.match(previewText, /Higher offer:\s*inKind \(~31\.5%\)/);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });

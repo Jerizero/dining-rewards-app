@@ -7,6 +7,7 @@ import {
   KEYBOARD_SHORTCUTS_KEY,
   MAX_RECENT_SEARCHES,
   RECENT_SEARCHES_KEY,
+  SAVED_VENUES_STORAGE_KEY,
   SESSION_LOCATION_KEY,
   SESSION_LOCATION_TTL_MS,
   TIP_PERCENT_KEY,
@@ -19,8 +20,10 @@ import {
   clearAppStorage,
   clearRecentSearches,
   clearRecentSearchesWithStatus,
+  clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getSavedVenueIds,
   hideVenue,
   isWalletConfirmed,
   loadKeyboardShortcutsEnabled,
@@ -43,6 +46,7 @@ import {
   saveTipPercent,
   saveViewMode,
   saveWalletCards,
+  toggleSavedVenue,
   unhideVenue,
   unhideVenues,
 } from '../src/utils/storage';
@@ -150,6 +154,48 @@ describe('storage hidden venue helpers', () => {
 
     const remaining = unhideVenue('v1', ['v1', 'v2', 'v3']);
     assert.deepEqual(remaining, ['v2', 'v3']);
+  });
+
+  it('persists, toggles, deduplicates, and clears saved venue IDs and handles corrupted or blocked storage', () => {
+    const mem = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
+
+    assert.deepEqual(getSavedVenueIds(), []);
+    assert.deepEqual(toggleSavedVenue('v1'), ['v1']);
+    assert.deepEqual(toggleSavedVenue('v2'), ['v1', 'v2']);
+    assert.deepEqual(toggleSavedVenue('v1'), ['v2']);
+    assert.deepEqual(getSavedVenueIds(), ['v2']);
+
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, '{bad json');
+    assert.deepEqual(getSavedVenueIds(), []);
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, '{"a":1}');
+    assert.deepEqual(getSavedVenueIds(), []);
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, JSON.stringify(['v1', '', '  ', 42, 'v1', 'v2']));
+    assert.deepEqual(getSavedVenueIds(), ['v1', 'v2']);
+
+    clearAppStorage();
+    assert.equal(mem.getItem(SAVED_VENUES_STORAGE_KEY), null);
+    toggleSavedVenue('v3');
+    assert.deepEqual(clearSavedVenues(), []);
+    assert.equal(mem.getItem(SAVED_VENUES_STORAGE_KEY), null);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem() { throw new Error('SecurityError'); },
+        setItem() { throw new Error('QuotaExceededError'); },
+        removeItem() { throw new Error('SecurityError'); },
+      },
+      configurable: true,
+      writable: true,
+    });
+    assert.deepEqual(getSavedVenueIds(), []);
+    const unchangedAdd = toggleSavedVenue('v1', []);
+    assert.deepEqual(unchangedAdd, []);
+    const existing = ['v1'];
+    const unchangedRemove = toggleSavedVenue('v1', existing);
+    assert.strictEqual(unchangedRemove, existing);
+    assert.deepEqual(unchangedRemove, ['v1']);
+    assert.deepEqual(clearSavedVenues(), []);
   });
 
   it('deduplicates hidden venue IDs in first-seen order and persists the cleaned list', () => {
