@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, List, RefreshCw } from 'lucide-react';
 
-export interface MapErrorBoundaryProps {
+interface MapErrorBoundaryProps {
   children: React.ReactNode;
   onReturnToList: () => void;
   onReload?: () => void;

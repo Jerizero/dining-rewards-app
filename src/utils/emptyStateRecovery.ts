@@ -27,7 +27,7 @@ export type RecoveryActionKind =
   | 'search'
   | 'hidden';
 
-export interface RecoveryAction {
+interface RecoveryAction {
   kind: RecoveryActionKind;
   label: string;
   count: number;
@@ -54,7 +54,7 @@ const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
 
-export function matchesPlatformFilter(venue: Venue, platformFilter: string): boolean {
+function matchesPlatformFilter(venue: Venue, platformFilter: string): boolean {
   if (platformFilter === 'inKind') return Boolean(venue.inKind?.available);
   if (platformFilter === 'Seated') return Boolean(venue.seated?.available);
   if (platformFilter === 'Bilt') return Boolean(venue.bilt?.available);
