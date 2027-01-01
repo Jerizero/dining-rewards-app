@@ -208,37 +208,69 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const exclusivityMatches = text.match(/forfeits card-linked/gi) ?? [];
         assert.equal(exclusivityMatches.length, 1, 'exclusivity warning renders exactly once');
 
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li > a'));
+        assert.equal(partnerLinks.length, 3, 'Seated, Bilt, and inKind render as official partner portal links');
+        for (const link of partnerLinks) {
+          assert.equal(link.getAttribute('target'), '_blank');
+          assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+          assert.ok(link.querySelector('svg'), 'linked partner action rows display external icon');
+        }
         const staticRows = Array.from(container.querySelectorAll('li > div'));
-        assert.equal(staticRows.length, 3, 'Seated, Bilt, and inKind render as static div rows');
         for (const row of staticRows) {
           assert.equal(row.querySelector('svg'), null, 'static action rows render without ChevronRight or any SVG');
         }
 
         const headerLinks = Array.from(container.querySelectorAll('a'));
         const directionsLink = headerLinks.find((a) => a.textContent?.trim() === 'Directions');
-        const bookLink = headerLinks.find((a) => a.textContent?.trim() === 'Book');
+        const bookLink = headerLinks.find((a) => a.textContent?.trim() === 'Book on Resy');
         assert.ok(directionsLink, 'Directions link renders in modal header');
         assert.equal(directionsLink.getAttribute('target'), '_blank');
         assert.equal(directionsLink.getAttribute('rel'), 'noopener noreferrer');
         assert.ok(directionsLink.querySelector('svg'), 'Directions link displays external icon');
-        assert.ok(bookLink, 'valid Book link renders in modal header');
+        assert.ok(bookLink, 'valid Book on Resy link renders in modal header');
         assert.equal(bookLink.getAttribute('href'), swagatVenue.bookingUrl);
         assert.equal(bookLink.getAttribute('rel'), 'noopener noreferrer');
+        const bookAriaLabel = bookLink.getAttribute('aria-label') ?? '';
+        assert.equal(bookAriaLabel, `Book on Resy for ${swagatVenue.name}`);
+        assert.ok(
+          bookAriaLabel.toLowerCase().includes((bookLink.textContent ?? '').trim().toLowerCase()),
+          'modal Book link satisfies WCAG 2.5.3 Label in Name'
+        );
       }
     );
 
-    const invalidBookStaleVenue: Venue = {
+    const directBookVenue: Venue = {
       ...swagatVenue,
-      bookingUrl: 'javascript:alert(1)',
+      bookingUrl: 'https://www.gigino-trattoria.com/reservations/',
     };
     await withMounted(
-      <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+      <VenueDetailModal venue={directBookVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => {
-        const links = Array.from(container.querySelectorAll('a'));
-        assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
-        assert.equal(links.some((a) => a.textContent?.trim() === 'Book'), false, 'invalid bookingUrl never renders a Book link');
+        const bookLink = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Book');
+        assert.ok(bookLink, 'direct restaurant booking URL renders plain Book fallback label');
+        assert.equal(bookLink.getAttribute('href'), 'https://www.gigino-trattoria.com/reservations/');
+        assert.equal(bookLink.getAttribute('aria-label'), `Book for ${swagatVenue.name}`);
       }
     );
+
+    for (const badBookingUrl of ['javascript:alert(1)', 'https://www.yelp.com/biz/tavola-new-york', 'https://resy.com/']) {
+      const invalidBookStaleVenue: Venue = {
+        ...swagatVenue,
+        bookingUrl: badBookingUrl,
+      };
+      await withMounted(
+        <VenueDetailModal venue={invalidBookStaleVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-10-15" now={new Date('2026-12-11T12:00:00Z')} />,
+        (container) => {
+          const links = Array.from(container.querySelectorAll('a'));
+          assert.ok(links.some((a) => a.textContent?.trim() === 'Directions'), 'Directions stays visible when stale');
+          assert.equal(
+            links.some((a) => /^Book\b/.test(a.textContent?.trim() ?? '')),
+            false,
+            `invalid or non-booking bookingUrl (${badBookingUrl}) never renders a Book link`
+          );
+        }
+      );
+    }
   });
 
   it('falls back to calculateRankedStacks when an empty rankedStacks array is passed', async () => {
@@ -248,6 +280,41 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Swagat/);
         assert.match(text, /1,000 pt cap/);
+      }
+    );
+  });
+
+  it('links partner actions to official portals and omits ChevronRight on non-link rows in VenueDetailModal', async () => {
+    await withMounted(
+      <VenueDetailModal venue={swagatVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const partnerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('li a'));
+        const partnerHrefs = partnerLinks.map((a) => a.getAttribute('href'));
+        const allHrefs = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).map((a) => a.getAttribute('href'));
+        assert.ok(partnerHrefs.includes('https://inkind.com/'), 'inKind action links to official portal');
+        assert.ok(partnerHrefs.includes('https://seatedapp.io/'), 'Seated action links to official portal');
+        assert.ok(partnerHrefs.includes('https://www.bilt.com/neighborhood'), 'Bilt action links to official portal');
+        assert.ok(allHrefs.includes('https://resy.com/cities/ny/swagat'), 'Book action links to venue bookingUrl');
+      }
+    );
+
+    const malformedResyVenue: Venue = {
+      ...swagatVenue,
+      inKind: undefined,
+      seated: undefined,
+      bilt: undefined,
+      resyRewards: { available: true, bonusMultiplier: 4 },
+      bookingUrl: 'javascript:alert(1)',
+    };
+    await withMounted(
+      <VenueDetailModal venue={malformedResyVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const resyRow = Array.from(container.querySelectorAll('li')).find((li) =>
+          li.textContent?.includes('Resy Rewards')
+        );
+        assert.ok(resyRow, 'Resy Rewards action row renders');
+        assert.equal(resyRow.querySelector('a'), null, 'disallowed bookingUrl renders Resy Rewards row as non-link');
+        assert.equal(resyRow.querySelector('svg'), null, 'non-link action row omits misleading ChevronRight or ExternalLink icon');
       }
     );
   });
@@ -573,6 +640,48 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
           3,
           'EmptyStateRecovery uses canonical wrap-break-word on hidden-match and recovery action labels'
         );
+      }
+    );
+  });
+
+  it('forwards inKindCreditDiscountPct into Next actions copy in VenueDetailModal', async () => {
+    const inKindOnly: Venue = {
+      ...swagatVenue,
+      seated: undefined,
+      bilt: undefined,
+      inKind: { available: true, bonusPercentage: 20 },
+    };
+
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindOnly}
+        userCards={cards}
+        isRentDay={false}
+        inKindCreditDiscountPct={25}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /20% back in bonus credit \+ 25% user credit discount on food and beverage only/);
+      }
+    );
+
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindOnly}
+        userCards={cards}
+        isRentDay={false}
+        inKindCreditDiscountPct={0}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /20% back in bonus credit on food and beverage only/);
+        assert.doesNotMatch(text, /user credit discount/);
       }
     );
   });

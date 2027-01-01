@@ -58,9 +58,9 @@ describe('Fallback focus restoration and persistent live regions', () => {
       // Narrow the feed via search to a unique venue name so we can test empty state cleanly,
       // after first testing next/previous focus in the default feed.
       const cards = () => Array.from(view.container.querySelectorAll<HTMLElement>('main article'));
-      const firstId = cards()[0].querySelector('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
-      const secondId = cards()[1].querySelector('a[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
-      const firstName = cards()[0].querySelector('h2 a')!.textContent!.trim();
+      const firstId = cards()[0].querySelector('[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+      const secondId = cards()[1].querySelector('[data-venue-primary-link]')!.getAttribute('data-venue-primary-link')!;
+      const firstName = cards()[0].querySelector('h2')!.textContent!.trim();
 
       // Persistent status region is mounted before any hide action
       const statusRegion = view.container.querySelector('.sr-only[role="status"][aria-live="polite"][aria-atomic="true"]');
@@ -116,7 +116,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       while (cards().length > 1) {
         const currentCards = cards();
         const prevId = currentCards[currentCards.length - 2]
-          .querySelector('a[data-venue-primary-link]')!
+          .querySelector('[data-venue-primary-link]')!
           .getAttribute('data-venue-primary-link')!;
         const lastHideBtn = currentCards[currentCards.length - 1].querySelector<HTMLButtonElement>(
           'button[aria-label^="Hide "]'
@@ -455,7 +455,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
       assert.ok(appStatusRegion, 'App persistent live region is mounted');
 
       const firstCard = view.container.querySelector<HTMLElement>('main article')!;
-      const venueName = firstCard.querySelector('h2 a')!.textContent!.trim();
+      const venueName = firstCard.querySelector('h2')!.textContent!.trim();
       const firstHideBtn = firstCard.querySelector<HTMLButtonElement>('button[aria-label^="Hide "]')!;
 
       await act(async () => {
@@ -1036,8 +1036,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
     await probe.render();
     try {
       defaultTop40Ids = Array.from(
-        probe.container.querySelectorAll<HTMLElement>('main article a[data-venue-primary-link]')
-      ).map((a) => a.getAttribute('data-venue-primary-link')!);
+        probe.container.querySelectorAll<HTMLElement>('main article [data-venue-primary-link]')
+      ).map((el) => el.getAttribute('data-venue-primary-link')!);
 
       const cuisineSelect = probe.container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
       const candidateCuisines = Array.from(cuisineSelect.options)
@@ -1051,8 +1051,8 @@ describe('Fallback focus restoration and persistent live regions', () => {
           setSelectValue(cuisineSelect, cuisine);
         });
         const renderedIds = Array.from(
-          probe.container.querySelectorAll<HTMLElement>('main article a[data-venue-primary-link]')
-        ).map((a) => a.getAttribute('data-venue-primary-link')!);
+          probe.container.querySelectorAll<HTMLElement>('main article [data-venue-primary-link]')
+        ).map((el) => el.getAttribute('data-venue-primary-link')!);
         if (renderedIds.length > 0 && matchingInCatalog[0] !== renderedIds[0]) {
           targetCuisine = cuisine;
           catalogIds = matchingInCatalog;
@@ -1228,7 +1228,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
         (a) => a.getAttribute('aria-label') === `Directions to ${venueWithBooking.name}`
       )!;
       const bookLink = headerLinks.find(
-        (a) => a.getAttribute('aria-label') === `Book ${venueWithBooking.name}`
+        (a) => new RegExp(`^Book(?: on .+?)? for ${venueWithBooking.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(a.getAttribute('aria-label') ?? '')
       );
       const scrollRegion = dialog.querySelector<HTMLDivElement>('div[role="region"]')!;
 
@@ -1255,40 +1255,50 @@ describe('Fallback focus restoration and persistent live regions', () => {
       });
       assert.equal(document.activeElement, closeBtn, 'initial focus lands on Close details');
 
-      // Verify focusable DOM order includes header links, close button, and scroll region
+      // Verify focusable DOM order includes header links, close button, scroll region, and partner portal links.
+      // Both querySelectorAll (DOM pre-order) and HTML sequential focus navigation (Tab order for tabindex="0"
+      // and native focusables) visit the focusable scrollRegion container before its descendant partnerLinks.
       const focusables = Array.from(
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
       );
+      const partnerLinks = Array.from(scrollRegion.querySelectorAll<HTMLAnchorElement>('a[href]'));
+      assert.ok(partnerLinks.length > 0, 'partner portal links render inside the scrollable reward details region');
       const expectedOrder: HTMLElement[] = bookLink
-        ? [directionsLink, bookLink, closeBtn, scrollRegion]
-        : [directionsLink, closeBtn, scrollRegion];
+        ? [directionsLink, bookLink, closeBtn, scrollRegion, ...partnerLinks]
+        : [directionsLink, closeBtn, scrollRegion, ...partnerLinks];
       assert.deepEqual(
         focusables,
         expectedOrder,
-        'Tab order cycles through header links, Close details, and scrollable reward details region'
+        'Tab order cycles through header links, Close details, scrollable reward details region, and partner links'
       );
 
-      // Shift+Tab from first focusable (Directions) wraps to scroll region
+      // Shift+Tab from first focusable (Directions) wraps to last focusable element (final partner link)
+      const lastFocusable = expectedOrder[expectedOrder.length - 1];
+      assert.equal(
+        lastFocusable,
+        partnerLinks[partnerLinks.length - 1],
+        'last focusable element is the final descendant partner link inside the scroll region'
+      );
       directionsLink.focus();
       await act(async () => {
         window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
       });
       assert.equal(
         document.activeElement,
-        scrollRegion,
-        'Shift+Tab from Directions link wraps focus to the scrollable body region'
+        lastFocusable,
+        'Shift+Tab from Directions link wraps focus to the last focusable element in the dialog'
       );
 
-      // Tab from scroll region (last focusable) wraps back to Directions
+      // Tab from last focusable wraps back to Directions
       await act(async () => {
         window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
       });
       assert.equal(
         document.activeElement,
         directionsLink,
-        'Tab from scrollable body region wraps focus back to Directions link'
+        'Tab from last focusable element wraps focus back to Directions link'
       );
 
       // Escape while focused on the scroll region closes the modal and restores trigger focus

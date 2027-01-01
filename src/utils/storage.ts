@@ -14,6 +14,7 @@ export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
 export const VIEW_STATE_KEY = 'dining_arbitrage_view_state_v1';
 export const VIEW_MODE_KEY = 'dining_arbitrage_view_mode_v1';
+export const KEYBOARD_SHORTCUTS_KEY = 'dining_arbitrage_keyboard_shortcuts_v1';
 export const CARDS_STORAGE_KEY = 'dining_arbitrage_cards_v1';
 export const CARDS_V2_KEY = 'dining_arbitrage_cards_v2';
 export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
@@ -508,6 +509,27 @@ export function saveViewMode(mode: ViewMode): boolean {
   }
 }
 
+export function loadKeyboardShortcutsEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(KEYBOARD_SHORTCUTS_KEY);
+    if (raw === 'false') return false;
+    if (raw === 'true') return true;
+  } catch (e) {
+    console.error('Failed to read keyboard shortcuts preference from localStorage', e);
+  }
+  return true;
+}
+
+export function saveKeyboardShortcutsEnabled(enabled: boolean): boolean {
+  try {
+    localStorage.setItem(KEYBOARD_SHORTCUTS_KEY, enabled ? 'true' : 'false');
+    return true;
+  } catch (e) {
+    console.error('Failed to save keyboard shortcuts preference to localStorage', e);
+    return false;
+  }
+}
+
 export function getHiddenVenueIds(validIds?: ReadonlySet<string>): string[] {
   try {
     const raw = localStorage.getItem(HIDDEN_KEY);
@@ -653,6 +675,53 @@ export function getSavedNeighborhood(): string | null {
   }
 }
 
+export const SAVED_VENUES_STORAGE_KEY = 'dining_arbitrage_saved_venues_v1';
+
+export function getSavedVenueIds(): string[] {
+  try {
+    const raw = localStorage.getItem(SAVED_VENUES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const id of parsed) {
+      if (typeof id === 'string' && id.trim().length > 0 && !seen.has(id)) {
+        seen.add(id);
+        result.push(id);
+      }
+    }
+    return result;
+  } catch (e) {
+    console.error('Failed to read saved venues from localStorage', e);
+    return [];
+  }
+}
+
+export function toggleSavedVenue(venueId: string, currentIds?: string[]): string[] {
+  const current = currentIds ?? getSavedVenueIds();
+  const updated = current.includes(venueId)
+    ? current.filter((id) => id !== venueId)
+    : [...current, venueId];
+  try {
+    localStorage.setItem(SAVED_VENUES_STORAGE_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (e) {
+    console.error('Failed to save bookmarked venues', e);
+    return current;
+  }
+}
+
+export function clearSavedVenues(): string[] {
+  try {
+    localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
+  } catch (e) {
+    console.error('Failed to clear saved venues', e);
+  }
+  return [];
+}
+
+
 export function isWalletConfirmed(): boolean {
   try {
     return (
@@ -679,6 +748,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(HIDDEN_KEY);
     localStorage.removeItem(NEIGHBORHOOD_KEY);
     localStorage.removeItem(CARDS_STORAGE_KEY);
+    localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
     localStorage.removeItem(INKIND_DISCOUNT_KEY);
@@ -686,6 +756,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
     localStorage.removeItem(VIEW_MODE_KEY);
+    localStorage.removeItem(KEYBOARD_SHORTCUTS_KEY);
   } catch (e) {
     console.error('Failed to clear app storage', e);
   }
