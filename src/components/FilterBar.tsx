@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, AlertTriangle, LayoutGrid, Table2 } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, AlertTriangle, Bookmark, LayoutGrid, Table2 } from 'lucide-react';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -14,6 +14,9 @@ interface FilterBarProps {
   neighborhoods?: readonly Neighborhood[];
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
+  savedOnly?: boolean;
+  savedCount?: number;
+  onToggleSavedOnly?: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
@@ -27,6 +30,14 @@ interface FilterBarProps {
   displayMode?: DisplayMode;
   onDisplayModeChange?: (mode: DisplayMode) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  characterShortcutsEnabled?: boolean;
+}
+
+function getSearchModifierHint(): string {
+  if (typeof navigator === 'undefined') return 'Ctrl+K';
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform || nav.platform || nav.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘K' : 'Ctrl+K';
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -39,6 +50,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   neighborhoods = ['All'],
   openNowOnly,
   onToggleOpenNow,
+  savedOnly = false,
+  savedCount = 0,
+  onToggleSavedOnly,
   platformFilter,
   onPlatformFilterChange,
   sortMode,
@@ -52,6 +66,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   displayMode = 'list',
   onDisplayModeChange,
   searchInputRef: externalSearchInputRef,
+  characterShortcutsEnabled = true,
 }) => {
   const internalSearchInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = externalSearchInputRef ?? internalSearchInputRef;
@@ -66,6 +81,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onCuisineChange('All');
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
+    if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
     if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
@@ -77,6 +93,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
+    savedOnly ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward' ||
     includeUnverifiedBilt;
@@ -106,7 +123,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 }
               }}
               placeholder="Search spot, dish, or area..."
-              className="w-full pl-8 pr-9 py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className={`w-full pl-8 ${!searchQuery && !characterShortcutsEnabled ? 'pr-9 lg:pr-16' : 'pr-9'} py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400`}
             />
             {searchQuery ? (
               <button
@@ -125,7 +142,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 aria-hidden="true"
                 className="hidden lg:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700/80 rounded pointer-events-none"
               >
-                /
+                {characterShortcutsEnabled ? '/' : getSearchModifierHint()}
               </kbd>
             )}
           </div>
@@ -169,6 +186,25 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             )}
             <span>{locationLoading ? '...' : sortMode === 'top-reward' ? 'Top %' : 'Closest'}</span>
           </button>
+
+          {onToggleSavedOnly && (
+            <button
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={onToggleSavedOnly}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                savedOnly
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+            >
+              <Bookmark
+                className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current text-emerald-400' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="tabular-nums">Saved{savedCount > 0 ? ` ${savedCount}` : ''}</span>
+            </button>
+          )}
 
           {onViewModeChange && (
             <div
