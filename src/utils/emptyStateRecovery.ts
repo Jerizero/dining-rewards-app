@@ -27,7 +27,7 @@ export type RecoveryActionKind =
   | 'search'
   | 'hidden';
 
-export interface RecoveryAction {
+interface RecoveryAction {
   kind: RecoveryActionKind;
   label: string;
   count: number;
