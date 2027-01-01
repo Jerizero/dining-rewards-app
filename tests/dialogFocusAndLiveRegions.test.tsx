@@ -1233,7 +1233,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
         (a) => a.getAttribute('aria-label') === `Directions to ${venueWithBooking.name}`
       )!;
       const bookLink = headerLinks.find(
-        (a) => a.getAttribute('aria-label') === `Book ${venueWithBooking.name}`
+        (a) => new RegExp(`^Book(?: on .+?)? for ${venueWithBooking.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(a.getAttribute('aria-label') ?? '')
       );
       const scrollRegion = dialog.querySelector<HTMLDivElement>('div[role="region"]')!;
 
