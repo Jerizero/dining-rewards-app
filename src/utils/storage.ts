@@ -534,13 +534,11 @@ export function getHiddenVenueIds(validIds?: ReadonlySet<string>): string[] {
 }
 
 function updateHiddenVenues(
-  first: string | string[],
-  second: string | string[] | undefined,
+  venueId: string,
+  currentIds: string[] | undefined,
   mutate: (ids: string[], venueId: string) => string[],
   errorMessage: string
 ): string[] {
-  const venueId = Array.isArray(first) ? (second as string) : first;
-  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
   const stored = getHiddenVenueIds();
   const updated = mutate(stored, venueId);
   try {
@@ -552,30 +550,20 @@ function updateHiddenVenues(
   }
 }
 
-export function hideVenue(venueId: string, currentIds?: string[]): string[];
-export function hideVenue(currentIds: string[], venueId: string): string[];
-export function hideVenue(
-  first: string | string[],
-  second?: string | string[]
-): string[] {
+export function hideVenue(venueId: string, currentIds?: string[]): string[] {
   return updateHiddenVenues(
-    first,
-    second,
-    (ids, venueId) => (ids.includes(venueId) ? ids : [...ids, venueId]),
+    venueId,
+    currentIds,
+    (ids, id) => (ids.includes(id) ? ids : [...ids, id]),
     'Failed to save hidden venue'
   );
 }
 
-export function unhideVenue(venueId: string, currentIds?: string[]): string[];
-export function unhideVenue(currentIds: string[], venueId: string): string[];
-export function unhideVenue(
-  first: string | string[],
-  second?: string | string[]
-): string[] {
+export function unhideVenue(venueId: string, currentIds?: string[]): string[] {
   return updateHiddenVenues(
-    first,
-    second,
-    (ids, venueId) => ids.filter((id) => id !== venueId),
+    venueId,
+    currentIds,
+    (ids, id) => ids.filter((existingId) => existingId !== id),
     'Failed to unhide venue'
   );
 }

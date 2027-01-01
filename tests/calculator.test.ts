@@ -1362,14 +1362,14 @@ test('hideVenue and unhideVenue preserve in-memory updates when localStorage.set
   };
   withMockStorage(throwingStorage, () => {
     // Hiding a second venue when setItem throws must keep both venues in memory
-    const afterFirst = hideVenue(['v-1'], 'v-2');
+    const afterFirst = hideVenue('v-2', ['v-1']);
     assert.deepEqual(afterFirst, ['v-1', 'v-2']);
 
     // Duplicate hide is idempotent
-    assert.deepEqual(hideVenue(afterFirst, 'v-2'), ['v-1', 'v-2']);
+    assert.deepEqual(hideVenue('v-2', afterFirst), ['v-1', 'v-2']);
 
     // Unhiding when setItem throws must remove only the target venue, not wipe to []
-    const afterUnhide = unhideVenue(['v-1', 'v-2', 'v-3'], 'v-2');
+    const afterUnhide = unhideVenue('v-2', ['v-1', 'v-2', 'v-3']);
     assert.deepEqual(afterUnhide, ['v-1', 'v-3']);
   });
 });
@@ -1392,8 +1392,8 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
     },
     () => {
       assert.deepEqual(getHiddenVenueIds(), []);
-      assert.deepEqual(hideVenue(['v-1'], 'v-2'), ['v-1', 'v-2']);
-      assert.deepEqual(unhideVenue(['v-1', 'v-2'], 'v-1'), ['v-2']);
+      assert.deepEqual(hideVenue('v-2', ['v-1']), ['v-1', 'v-2']);
+      assert.deepEqual(unhideVenue('v-1', ['v-1', 'v-2']), ['v-2']);
       assert.deepEqual(resetHiddenVenues(), []);
       assert.doesNotThrow(() =>
         saveViewState({
@@ -1438,15 +1438,15 @@ test('hideVenue and unhideVenue preserve venues hidden in another tab when calle
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Tab 1 hides venue A
-    assert.deepEqual(hideVenue([], 'A'), ['A']);
+    assert.deepEqual(hideVenue('A', []), ['A']);
     assert.deepEqual(getHiddenVenueIds(), ['A']);
 
     // Tab 2 still has stale state [] and hides venue B -> must keep A and add B
-    assert.deepEqual(hideVenue([], 'B'), ['A', 'B']);
+    assert.deepEqual(hideVenue('B', []), ['A', 'B']);
     assert.deepEqual(getHiddenVenueIds(), ['A', 'B']);
 
     // Tab 1 has stale state ['A'] and unhides A -> must keep B
-    assert.deepEqual(unhideVenue(['A'], 'A'), ['B']);
+    assert.deepEqual(unhideVenue('A', ['A']), ['B']);
     assert.deepEqual(getHiddenVenueIds(), ['B']);
   });
 });
@@ -1580,11 +1580,11 @@ test('hideVenue and unhideVenue do not resurrect venues cleared by another tab w
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Tab 2 cleared hidden list (storage is empty), while Tab 1 still has stale ['A', 'B']
-    assert.deepEqual(unhideVenue(['A', 'B'], 'A'), []);
+    assert.deepEqual(unhideVenue('A', ['A', 'B']), []);
     assert.deepEqual(getHiddenVenueIds(), []);
 
     // Tab 1 hides 'C' with stale ['A', 'B'] -> must persist only ['C'], not resurrect A or B
-    assert.deepEqual(hideVenue(['A', 'B'], 'C'), ['C']);
+    assert.deepEqual(hideVenue('C', ['A', 'B']), ['C']);
     assert.deepEqual(getHiddenVenueIds(), ['C']);
   });
 });
