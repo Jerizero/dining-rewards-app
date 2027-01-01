@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VenueCard } from '../src/components/VenueCard';
+import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { EmptyStateRecovery, type RelaxableFilterKind } from '../src/components/EmptyStateRecovery';
 import { App } from '../src/App';
@@ -645,6 +646,429 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
           3,
           'EmptyStateRecovery uses canonical wrap-break-word on hidden-match and recovery action labels'
         );
+      }
+    );
+  });
+
+  it('renders Higher offer callouts, exact-tie and close-call margin badges, and hidden-terms withholding in VenueCompareTable', async () => {
+    const mkTableStack = (overrides: Partial<Recommendation>): Recommendation => ({
+      primaryPlatform: 'inKind',
+      headline: 'Pay with inKind',
+      directive: 'Pay in-app with inKind',
+      effectiveValue: '~15.5% back',
+      rawPercentValue: 15.5,
+      recommendedCard: 'American Express Gold',
+      details: [],
+      breakdown: [],
+      warnings: [],
+      conflicts: [],
+      freshness: 'fresh',
+      ...overrides,
+    });
+
+    const biltHigher: Recommendation = mkTableStack({
+      primaryPlatform: 'Bilt',
+      headline: 'Pay with Bilt',
+      effectiveValue: '~19.2% back',
+      rawPercentValue: 19.2,
+    });
+
+    const items = [
+      // 1. Fresh row with higherOverallStack (also has <= 2pp margin to verify higherOverallStack suppresses margin badge)
+      {
+        venue: { ...swagatVenue, id: 'tbl-arb-fresh', name: 'Arbitrage Fresh' },
+        stack: mkTableStack({
+          effectiveValue: '~15.5% back',
+          rawPercentValue: 15.5,
+          marginVsNextPct: 1.0,
+          runnerUpPlatform: 'Seated',
+        }),
+        higherOverallStack: biltHigher,
+        isOpen: true,
+      },
+      // 2. Muted-freshness row with higherOverallStack (must use amber muted styling)
+      {
+        venue: { ...swagatVenue, id: 'tbl-arb-muted', name: 'Arbitrage Muted' },
+        stack: mkTableStack({
+          effectiveValue: '~14.0% back',
+          rawPercentValue: 14.0,
+          freshness: 'muted',
+        }),
+        higherOverallStack: mkTableStack({
+          primaryPlatform: 'Seated',
+          effectiveValue: '~22.5% back',
+          rawPercentValue: 22.5,
+        }),
+        isOpen: true,
+      },
+      // 3. Hidden-terms row with higherOverallStack and tie margin (must withhold both)
+      {
+        venue: { ...swagatVenue, id: 'tbl-hidden', name: 'Hidden Terms Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~15.5% back',
+          rawPercentValue: 15.5,
+          freshness: 'hidden',
+          isExactTie: true,
+          marginVsNextPct: 0,
+          runnerUpPlatform: 'Bilt',
+        }),
+        higherOverallStack: biltHigher,
+        isOpen: true,
+      },
+      // 4. Exact-tie row without higherOverallStack (sky badge)
+      {
+        venue: { ...swagatVenue, id: 'tbl-tie', name: 'Exact Tie Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~18.0% back',
+          rawPercentValue: 18.0,
+          isExactTie: true,
+          marginVsNextPct: 0,
+          runnerUpPlatform: 'Bilt',
+        }),
+        isOpen: true,
+      },
+      // 5. Close-call row at upper boundary (marginVsNextPct === 2, amber badge)
+      {
+        venue: { ...swagatVenue, id: 'tbl-close', name: 'Close Call Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~17.5% back',
+          rawPercentValue: 17.5,
+          isExactTie: false,
+          marginVsNextPct: 2,
+          runnerUpPlatform: 'Seated',
+        }),
+        isOpen: true,
+      },
+      // 6. Wide-margin row (marginVsNextPct === 2.1, no badge)
+      {
+        venue: { ...swagatVenue, id: 'tbl-wide', name: 'Wide Margin Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~24.0% back',
+          rawPercentValue: 24.0,
+          isExactTie: false,
+          marginVsNextPct: 2.1,
+          runnerUpPlatform: 'Seated',
+        }),
+        isOpen: true,
+      },
+      // 7. No marginVsNextPct and no higherOverallStack (unchanged baseline behavior)
+      {
+        venue: { ...swagatVenue, id: 'tbl-plain', name: 'Plain Row Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~12.0% back',
+          rawPercentValue: 12.0,
+        }),
+        isOpen: true,
+      },
+      // 8. Fresh primary stack with hidden higherOverallStack (must skip Higher offer and withhold its return)
+      {
+        venue: { ...swagatVenue, id: 'tbl-arb-hidden-higher', name: 'Hidden Higher Offer Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~15.5% back',
+          rawPercentValue: 15.5,
+          freshness: 'fresh',
+          marginVsNextPct: 1.0,
+          runnerUpPlatform: 'Seated',
+        }),
+        higherOverallStack: mkTableStack({
+          primaryPlatform: 'Bilt',
+          effectiveValue: '~19.2% back',
+          rawPercentValue: 19.2,
+          freshness: 'hidden',
+        }),
+        isOpen: true,
+      },
+      // 9. Fresh primary stack with muted higherOverallStack (must use amber muted styling on Higher offer)
+      {
+        venue: { ...swagatVenue, id: 'tbl-arb-muted-higher', name: 'Muted Higher Offer Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~15.5% back',
+          rawPercentValue: 15.5,
+          freshness: 'fresh',
+        }),
+        higherOverallStack: mkTableStack({
+          primaryPlatform: 'Bilt',
+          effectiveValue: '~19.2% back',
+          rawPercentValue: 19.2,
+          freshness: 'muted',
+        }),
+        isOpen: true,
+      },
+      // 10. Exact-tie row without runnerUpPlatform (falls back to 'Tied for best (0pp)' with sky badge)
+      {
+        venue: { ...swagatVenue, id: 'tbl-tie-fallback', name: 'Exact Tie Fallback Spot' },
+        stack: mkTableStack({
+          effectiveValue: '~18.0% back',
+          rawPercentValue: 18.0,
+          isExactTie: true,
+          marginVsNextPct: 0,
+        }),
+        isOpen: true,
+      },
+    ];
+
+    const shown: string[] = [];
+    await withMounted(
+      <VenueCompareTable
+        items={items}
+        onShowDetails={(v) => shown.push(v.id)}
+        onHideVenue={() => {}}
+      />,
+      async (container) => {
+        const rows = Array.from(container.querySelectorAll<HTMLTableRowElement>('tbody tr'));
+        assert.equal(rows.length, items.length);
+
+        // Row 1: Fresh arbitrage callout, formats Bilt -> Bilt Dining, suppresses Close call
+        const row1Return = rows[0].cells[3];
+        assert.match(row1Return.textContent ?? '', /~15\.5% back/);
+        assert.match(row1Return.textContent ?? '', /Higher offer:\s*Bilt Dining \(~19\.2% back\)/);
+        assert.doesNotMatch(row1Return.textContent ?? '', /Close call/);
+        const row1Strong = row1Return.querySelector('strong');
+        assert.ok(row1Strong?.className.includes('text-emerald-300'), 'fresh arbitrage highlight uses emerald styling');
+
+        // Row 2: Muted arbitrage callout uses amber styling
+        const row2Return = rows[1].cells[3];
+        assert.match(row2Return.textContent ?? '', /Higher offer:\s*Seated \(~22\.5% back\)/);
+        const row2Strong = row2Return.querySelector('strong');
+        assert.ok(row2Strong?.className.includes('text-amber-200'), 'muted arbitrage highlight uses amber styling');
+        assert.ok(row2Strong?.parentElement?.className.includes('text-amber-300/80'), 'muted arbitrage wrapper uses amber styling');
+
+        // Row 3: Hidden freshness withholds percentages, Higher offer, and tie badge
+        const row3Return = rows[2].cells[3];
+        assert.match(row3Return.textContent ?? '', /Re-verify/);
+        assert.doesNotMatch(row3Return.textContent ?? '', /%|Higher offer|Tied|Close call/);
+
+        // Row 4: Exact tie renders sky badge
+        const row4Return = rows[3].cells[3];
+        assert.match(row4Return.textContent ?? '', /Tied with Bilt Dining \(0pp\)/);
+        assert.doesNotMatch(row4Return.textContent ?? '', /Higher offer/);
+        const tieBadge = Array.from(row4Return.querySelectorAll('span')).find((el) =>
+          /Tied with Bilt Dining/.test(el.textContent ?? '')
+        );
+        assert.ok(tieBadge?.className.includes('text-sky-300'), 'exact-tie badge uses sky styling');
+        assert.ok(tieBadge?.className.includes('border-sky-500/40'), 'exact-tie badge uses sky border');
+
+        // Row 5: Close call (<= 2pp) renders amber badge
+        const row5Return = rows[4].cells[3];
+        assert.match(row5Return.textContent ?? '', /Close call · \+2pp vs Seated/);
+        const closeBadge = Array.from(row5Return.querySelectorAll('span')).find((el) =>
+          /Close call/.test(el.textContent ?? '')
+        );
+        assert.ok(closeBadge?.className.includes('text-amber-300'), 'close-call badge uses amber styling');
+        assert.ok(closeBadge?.className.includes('border-amber-500/40'), 'close-call badge uses amber border');
+
+        // Row 6: Margin > 2pp suppresses margin badge
+        const row6Return = rows[5].cells[3];
+        assert.match(row6Return.textContent ?? '', /~24\.0% back/);
+        assert.doesNotMatch(row6Return.textContent ?? '', /Close call|Tied|Higher offer/);
+
+        // Row 7: Undefined margin suppresses margin badge
+        const row7Return = rows[6].cells[3];
+        assert.match(row7Return.textContent ?? '', /~12\.0% back/);
+        assert.doesNotMatch(row7Return.textContent ?? '', /Close call|Tied|Higher offer/);
+
+        // Row 8: Fresh primary stack with hidden higherOverallStack skips Higher offer and withholds its return
+        const row8Return = rows[7].cells[3];
+        assert.match(row8Return.textContent ?? '', /~15\.5% back/);
+        assert.doesNotMatch(row8Return.textContent ?? '', /Higher offer|~19\.2%|Bilt Dining|Close call|Tied/);
+
+        // Row 9: Fresh primary stack with muted higherOverallStack renders amber muted styling
+        const row9Return = rows[8].cells[3];
+        assert.match(row9Return.textContent ?? '', /~15\.5% back/);
+        assert.match(row9Return.textContent ?? '', /Higher offer:\s*Bilt Dining \(~19\.2% back\)/);
+        const row9Strong = row9Return.querySelector('strong');
+        assert.ok(row9Strong?.className.includes('text-amber-200'), 'muted higherOverallStack highlight uses amber styling');
+        assert.ok(row9Strong?.parentElement?.className.includes('text-amber-300/80'), 'muted higherOverallStack wrapper uses amber styling');
+
+        // Row 10: Exact tie without runnerUpPlatform falls back to 'Tied for best (0pp)' with sky badge
+        const row10Return = rows[9].cells[3];
+        assert.match(row10Return.textContent ?? '', /Tied for best \(0pp\)/);
+        const fallbackTieBadge = Array.from(row10Return.querySelectorAll('span')).find((el) =>
+          /Tied for best \(0pp\)/.test(el.textContent ?? '')
+        );
+        assert.ok(fallbackTieBadge?.className.includes('text-sky-300'), 'fallback exact-tie badge uses sky styling');
+        assert.ok(fallbackTieBadge?.className.includes('border-sky-500/40'), 'fallback exact-tie badge uses sky border');
+
+        // Row navigation attributes & All programs action preserved
+        assert.equal(rows[0].getAttribute('data-venue-item'), 'tbl-arb-fresh');
+        assert.ok(rows[0].querySelector('a[data-venue-primary-link="tbl-arb-fresh"]'));
+        const detailsBtn = rows[0].querySelector<HTMLButtonElement>('button[aria-label="All programs for Arbitrage Fresh"]');
+        assert.ok(detailsBtn);
+        await act(async () => detailsBtn.click());
+        assert.deepEqual(shown, ['tbl-arb-fresh']);
+      }
+    );
+  });
+
+  it('renders rent-day-cap, offer-cap, and unverified-proxy pills with title tooltips on VenueDetailModal comparison cards while excluding stale-terms', async () => {
+    const rankedStacks: Recommendation[] = [
+      {
+        primaryPlatform: 'Seated',
+        headline: 'Book via Seated + Bilt Card',
+        directive: 'Book in Seated and pay with Bilt Card',
+        effectiveValue: '~33.2% back',
+        rawPercentValue: 33.2,
+        recommendedCard: 'Bilt Mastercard',
+        details: [],
+        breakdown: [],
+        marginVsNextPct: 1.8,
+        runnerUpPlatform: 'inKind',
+        warnings: [
+          {
+            code: 'rent-day-cap',
+            label: '1,000 pt cap ($333 max)',
+            detail: 'Bilt Rent Day 2x bonus caps at 1,000 bonus pts ($333.33 spend).',
+          },
+          {
+            code: 'stale-terms',
+            label: 'Stale terms',
+            detail: 'Should be excluded from comparison card pills.',
+          },
+        ],
+        conflicts: [],
+      },
+      {
+        primaryPlatform: 'inKind',
+        headline: 'Pay with inKind',
+        directive: 'Pay in-app with inKind',
+        effectiveValue: '~20.0% back',
+        rawPercentValue: 20.0,
+        recommendedCard: 'American Express Gold',
+        details: [],
+        breakdown: [],
+        marginVsNextPct: -13.2,
+        warnings: [
+          {
+            code: 'offer-cap',
+            label: 'Max $50 reward',
+            detail: 'Offer capped at $50 back per visit.',
+          },
+          {
+            code: 'stale-terms',
+            label: 'Stale terms',
+            detail: 'Should not render on inKind card.',
+          },
+        ],
+        conflicts: [],
+      },
+      {
+        primaryPlatform: 'Bilt',
+        headline: 'Pay with Bilt',
+        directive: 'Confirm in Bilt app and pay with Bilt Card',
+        effectiveValue: '~16.0% back',
+        rawPercentValue: 16.0,
+        recommendedCard: 'Bilt Mastercard',
+        details: [],
+        breakdown: [],
+        marginVsNextPct: -17.2,
+        warnings: [
+          {
+            code: 'rent-day-cap',
+            label: '1,000 pt cap ($333 max)',
+            detail: 'Bilt Rent Day 2x bonus caps at 1,000 bonus pts ($333.33 spend).',
+          },
+          {
+            code: 'unverified-proxy',
+            label: 'Unverified Bilt proxy',
+            detail: 'Confirm active Bilt Dining enrollment in the Bilt app before paying.',
+          },
+        ],
+        conflicts: [],
+      },
+    ];
+
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay
+        rankedStacks={rankedStacks}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const compareSection = container.querySelector('section[aria-label="Compare all programs"]');
+        assert.ok(compareSection, 'Compare all programs section renders when freshness is not hidden');
+        const cardsInGrid = Array.from(compareSection.querySelectorAll('article'));
+        assert.equal(cardsInGrid.length, 3);
+
+        // Card 1 (Seated): rent-day-cap renders with title, stale-terms excluded
+        const seatedCapPill = Array.from(cardsInGrid[0].querySelectorAll('span')).find(
+          (el) => el.textContent === '1,000 pt cap ($333 max)'
+        );
+        assert.ok(seatedCapPill, 'Seated comparison card renders rent-day-cap pill');
+        assert.equal(
+          seatedCapPill.getAttribute('title'),
+          'Bilt Rent Day 2x bonus caps at 1,000 bonus pts ($333.33 spend).'
+        );
+        assert.doesNotMatch(cardsInGrid[0].textContent ?? '', /Stale terms/);
+
+        // Card 2 (inKind): offer-cap renders with title, stale-terms excluded
+        const inKindCapPill = Array.from(cardsInGrid[1].querySelectorAll('span')).find(
+          (el) => el.textContent === 'Max $50 reward'
+        );
+        assert.ok(inKindCapPill, 'inKind comparison card renders offer-cap pill');
+        assert.equal(inKindCapPill.getAttribute('title'), 'Offer capped at $50 back per visit.');
+        assert.doesNotMatch(cardsInGrid[1].textContent ?? '', /Stale terms/);
+
+        // Card 3 (Bilt): both rent-day-cap and unverified-proxy render with title
+        const biltCapPill = Array.from(cardsInGrid[2].querySelectorAll('span')).find(
+          (el) => el.textContent === '1,000 pt cap ($333 max)'
+        );
+        const biltProxyPill = Array.from(cardsInGrid[2].querySelectorAll('span')).find(
+          (el) => el.textContent === 'Unverified Bilt proxy'
+        );
+        assert.ok(biltCapPill, 'Bilt comparison card renders rent-day-cap pill');
+        assert.ok(biltProxyPill, 'Bilt comparison card renders unverified-proxy pill');
+        assert.equal(
+          biltProxyPill.getAttribute('title'),
+          'Confirm active Bilt Dining enrollment in the Bilt app before paying.'
+        );
+      }
+    );
+
+    // Real calculateRankedStacks on Rent Day also shows rent-day-cap on comparison cards
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const compareSection = container.querySelector('section[aria-label="Compare all programs"]');
+        assert.ok(compareSection, 'Compare all programs section renders for multi-program venue');
+        const capPills = Array.from(compareSection.querySelectorAll('article span')).filter(
+          (el) => el.textContent === '1,000 pt cap ($333 max)'
+        );
+        assert.ok(capPills.length >= 2, 'Rent Day cap pills render on every Bilt-card comparison card');
+        for (const pill of capPills) {
+          assert.ok((pill.getAttribute('title') ?? '').length > 0, 'cap pill exposes detail via title attribute');
+        }
+      }
+    );
+
+    // Hidden freshness continues to withhold all percentages and comparison cards
+    await withMounted(
+      <VenueDetailModal
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay
+        rankedStacks={rankedStacks}
+        onClose={() => {}}
+        asOf="2026-10-15"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        assert.equal(
+          container.querySelector('section[aria-label="Compare all programs"]'),
+          null,
+          'Compare all programs grid is withheld when freshness is hidden'
+        );
+        assert.doesNotMatch(container.textContent ?? '', /%/, 'no percentages leak when freshness is hidden');
       }
     );
   });
