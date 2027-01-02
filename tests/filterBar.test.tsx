@@ -10,7 +10,7 @@ import VenueMapView from '../src/components/VenueMapView';
 import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { VENUES } from '../src/data/venues';
-import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
+import { calculateBestStack, isVenueStackable, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import type { GroupedSearchSuggestions } from '../src/utils/search';
 import { KEYBOARD_SHORTCUTS_KEY, RECENT_SEARCHES_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
@@ -970,6 +970,93 @@ describe('App Bilt Dining scope bar and empty-state recovery', () => {
       assert.equal(container.querySelector('[data-empty-state-actions]'), null);
       assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
       assert.match(container.textContent ?? '', new RegExp(unverifiedSample.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    } finally {
+      window.localStorage.clear();
+      await unmount();
+    }
+  });
+
+  it('aligns Bilt scope bar verified and (+unverified) counts with Stackable (2+) before and after toggling unverified Bilt', async () => {
+    window.localStorage.clear();
+    const verifiedStackableTotal = VENUES.filter(
+      (v) => v.bilt?.available && isVerifiedBilt(v.bilt) && isVenueStackable(v, { includeUnverifiedBilt: false })
+    ).length;
+    const unverifiedStackableTotal = VENUES.filter(
+      (v) => v.bilt?.available && !isVerifiedBilt(v.bilt) && isVenueStackable(v, { includeUnverifiedBilt: true })
+    ).length;
+    const unverifiedWithoutBiltStackable = VENUES.filter(
+      (v) => v.bilt?.available && !isVerifiedBilt(v.bilt) && isVenueStackable(v, { includeUnverifiedBilt: false })
+    ).length;
+    assert.ok(
+      unverifiedStackableTotal > unverifiedWithoutBiltStackable,
+      'Catalog has venues stackable only via unverified Bilt (e.g. Seated + unverified Bilt)'
+    );
+
+    const { container, unmount } = await mountElement(<App />);
+    try {
+      // Select Bilt Dining program filter via multi-program popover
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]');
+      assert.ok(programTrigger, 'Rewards Program popover trigger renders');
+      await act(async () => {
+        programTrigger.click();
+      });
+      const popover = container.querySelector('#program-filter-popover');
+      assert.ok(popover, 'Rewards Program popover opens');
+      const biltCheckbox = Array.from(popover.querySelectorAll('label'))
+        .find((l) => l.textContent?.trim() === 'Bilt Dining')
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(biltCheckbox, 'Bilt Dining checkbox renders in popover');
+      await act(async () => {
+        biltCheckbox.click();
+      });
+      await act(async () => {
+        programTrigger.click();
+      });
+
+      // Turn on Stackable (2+) while Include unverified Bilt is off
+      const stackableBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Stackable (2+)'
+      );
+      assert.ok(stackableBtn, 'Stackable (2+) toggle renders');
+      await act(async () => {
+        stackableBtn.click();
+      });
+
+      // Feed & scope bar show only verified stackable Bilt spots, while (+N) previews exact spots revealed on toggle
+      const scopeBar = container.querySelector('[data-bilt-scope-bar]');
+      assert.ok(scopeBar, 'Bilt scope bar renders');
+      const verifiedSpotWord = verifiedStackableTotal === 1 ? 'spot' : 'spots';
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(`Showing ${verifiedStackableTotal.toLocaleString()} verified Bilt Dining ${verifiedSpotWord}`)
+      );
+      const statusOff = container.querySelector('main [role="status"]')?.textContent ?? '';
+      assert.match(statusOff, new RegExp(`of ${verifiedStackableTotal} stackable spots`));
+
+      const inlineToggle = scopeBar.querySelector<HTMLButtonElement>('button[aria-pressed]');
+      assert.ok(inlineToggle, 'Inline Include unverified Bilt toggle renders');
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'false');
+      assert.match(
+        inlineToggle.textContent ?? '',
+        new RegExp(`Include unverified Bilt \\(\\+${unverifiedStackableTotal.toLocaleString()}\\)`)
+      );
+
+      // Clicking Include unverified Bilt reveals exactly verifiedStackableTotal + unverifiedStackableTotal spots
+      await act(async () => {
+        inlineToggle.click();
+      });
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(
+          `Showing ${verifiedStackableTotal.toLocaleString()} verified \\+ ${unverifiedStackableTotal.toLocaleString()} unverified Bilt Dining spots`
+        )
+      );
+      const statusOn = container.querySelector('main [role="status"]')?.textContent ?? '';
+      assert.match(
+        statusOn,
+        new RegExp(`of ${verifiedStackableTotal + unverifiedStackableTotal} stackable spots`)
+      );
     } finally {
       window.localStorage.clear();
       await unmount();

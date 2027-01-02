@@ -1257,6 +1257,11 @@ export const App: React.FC = () => {
       ) {
         continue;
       }
+      // Intentionally evaluate stackability with includeUnverifiedBilt: true here:
+      // biltScopeCounts only feeds the Bilt scope bar (not list/map/saved results,
+      // which use filteredVenues). Verified Bilt venues are unaffected by this flag,
+      // while unverified Bilt venues must be counted as they will appear once
+      // "Include unverified Bilt (+N)" is toggled on.
       if (stackableOnly && !isVenueStackable(venue, { now, includeUnverifiedBilt: true })) {
         continue;
       }
