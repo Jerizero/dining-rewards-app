@@ -9,7 +9,8 @@ import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
 import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
-import { calculateBestStack } from '../src/utils/calculator';
+import { VENUES } from '../src/data/venues';
+import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import { KEYBOARD_SHORTCUTS_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 import { mountElement } from './testDom';
@@ -343,6 +344,99 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
       assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Reset turns toggle off');
       assert.equal(container.querySelector('button[title="Reset filters"]'), null);
     } finally {
+      await unmount();
+    }
+  });
+});
+
+describe('App Bilt Dining scope bar and empty-state recovery', () => {
+  it('explains verified-only Bilt count beside the list, toggles unverified spots inline, and offers empty-state recovery', async () => {
+    window.localStorage.clear();
+    const verifiedTotal = VENUES.filter((v) => v.bilt?.available && isVerifiedBilt(v.bilt)).length;
+    const unverifiedTotal = VENUES.filter((v) => v.bilt?.available && !isVerifiedBilt(v.bilt)).length;
+    assert.ok(verifiedTotal > 0 && unverifiedTotal > 0, 'Catalog contains verified and unverified Bilt spots');
+
+    const { container, unmount } = await mountElement(<App />);
+    try {
+      // Scope bar is hidden under All Programs
+      assert.equal(container.querySelector('[data-bilt-scope-bar]'), null);
+
+      // Select Bilt Dining program filter
+      const platformSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]');
+      assert.ok(platformSelect, 'Rewards Program select renders');
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+        setter?.call(platformSelect, 'Bilt');
+        platformSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+
+      // Scope bar explains verified-only count and renders the single toggle beside the list
+      const scopeBar = container.querySelector('[data-bilt-scope-bar]');
+      assert.ok(scopeBar, 'Bilt scope bar renders when Bilt Dining filter is active');
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(`Showing ${verifiedTotal.toLocaleString()} verified Bilt Dining spots`)
+      );
+      const inlineToggle = scopeBar.querySelector<HTMLButtonElement>('button[aria-pressed]');
+      assert.ok(inlineToggle, 'Inline Include unverified Bilt toggle renders in scope bar');
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'false');
+      assert.match(
+        inlineToggle.textContent ?? '',
+        new RegExp(`Include unverified Bilt \\(\\+${unverifiedTotal.toLocaleString()}\\)`)
+      );
+
+      // FilterBar does not render a duplicate Include unverified Bilt toggle while Bilt filter is active
+      const allUnverifiedButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+        b.textContent?.includes('Include unverified Bilt')
+      );
+      assert.equal(allUnverifiedButtons.length, 1, 'Only one Include unverified Bilt toggle renders');
+
+      // Clicking the inline toggle expands to verified + unverified spots
+      await act(async () => {
+        inlineToggle.click();
+      });
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(
+          `Showing ${verifiedTotal.toLocaleString()} verified \\+ ${unverifiedTotal.toLocaleString()} unverified Bilt Dining spots`
+        )
+      );
+      const statusText = container.querySelector('main [role="status"]')?.textContent ?? '';
+      assert.match(statusText, new RegExp(`of ${verifiedTotal + unverifiedTotal} spots`));
+
+      // Toggle back off and search for an unverified-only Bilt venue to trigger empty-state recovery
+      await act(async () => {
+        inlineToggle.click();
+      });
+      const unverifiedSample = VENUES.find((v) => v.bilt?.available && !isVerifiedBilt(v.bilt));
+      assert.ok(unverifiedSample, 'Found unverified Bilt venue');
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      );
+      assert.ok(searchInput, 'Search input renders');
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(searchInput, unverifiedSample.name);
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+
+      const recoveryActions = container.querySelector('[data-empty-state-actions]');
+      assert.ok(recoveryActions, 'Empty-state recovery renders for unverified-only Bilt search');
+      assert.match(container.textContent ?? '', /on verified Bilt Dining/);
+      const recoverUnverifiedBtn = Array.from(recoveryActions.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Include unverified Bilt')
+      );
+      assert.ok(recoverUnverifiedBtn, 'Empty-state recovery offers Include unverified Bilt action');
+
+      await act(async () => {
+        recoverUnverifiedBtn.click();
+      });
+      assert.equal(container.querySelector('[data-empty-state-actions]'), null);
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
+      assert.match(container.textContent ?? '', new RegExp(unverifiedSample.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    } finally {
+      window.localStorage.clear();
       await unmount();
     }
   });

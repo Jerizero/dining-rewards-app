@@ -57,6 +57,31 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
     }
   });
 
+  it('Header renders cleanly with only live props, defaults isBiltEnabled to true when omitted, and opens WalletModal when clicking Rent Day 2x pill', async () => {
+    let walletModalOpens = 0;
+    const m = await mount(
+      <Header
+        locationLoading={false}
+        onLocateMe={() => {}}
+        isRentDay={true}
+        hiddenCount={0}
+        onOpenHiddenModal={() => {}}
+        onOpenWalletModal={() => {
+          walletModalOpens += 1;
+        }}
+      />
+    );
+    try {
+      const rentDayPill = m.container.querySelector<HTMLButtonElement>('button[aria-label="Rent Day 2x, Bilt bonus active"]');
+      assert.ok(rentDayPill, 'Rent Day 2x pill renders when isBiltEnabled is omitted (defaults to true)');
+      assert.equal(rentDayPill.textContent?.trim(), 'Rent Day 2x');
+      await act(async () => rentDayPill.click());
+      assert.equal(walletModalOpens, 1, 'clicking Rent Day 2x pill invokes onOpenWalletModal');
+    } finally {
+      await m.unmount();
+    }
+  });
+
   it('WalletModal renders Rent Day toggle beside Bilt row and disables it when Bilt is turned off', async () => {
     let toggled = 0;
     const enabledCards = loadWalletCards(USER_CARDS).map((c) => ({ ...c, enabled: true }));

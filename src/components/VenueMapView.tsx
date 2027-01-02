@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, X,
+  ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, TriangleAlert, X,
 } from 'lucide-react';
 import type { CardProfile, FilteredVenueItem, Venue } from '../types';
 import { formatDistance, getPlatformDisplayName } from '../utils/calculator';
@@ -9,7 +9,7 @@ import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import {
   clusterVenues, computeBounds, computeFitView, computeViewportBounds, computeVisibleTiles,
   filterItemsByBounds, formatPinPercent, isWithinBounds, latLngToWorldPx, worldPxToLatLng,
-  type MapBounds, type MapCenter, type MapClusterItem, type MapTileDescriptor,
+  type MapBounds, type MapCenter,
 } from '../utils/mapCluster';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import {
@@ -20,7 +20,7 @@ import {
 import { ProgramBadge } from './ProgramBadge';
 import { RewardAlertPills } from './RewardAlerts';
 
-export interface VenueMapViewProps {
+interface VenueMapViewProps {
   venues: readonly FilteredVenueItem[];
   totalCatalogCount: number;
   hasActiveFilters?: boolean;
@@ -45,14 +45,16 @@ const DEFAULT_VIEWPORT = { width: 800, height: 540 };
 const DRAG_THRESHOLD = 4;
 const MAX_DRAG_OVERSCAN_PX = 200;
 const DRAG_OVERSCAN_RATIO = 0.18;
-const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400';
+const FOCUS_RING = 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
 const ZOOM_BTN_CLS =
-  'w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400';
+  'w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400';
 
-type ClusterEntry = Extract<MapClusterItem<FilteredVenueItem>, { type: 'cluster' }>;
+type VenueClusterItem = ReturnType<typeof clusterVenues<FilteredVenueItem>>[number];
+type MapTileDescriptor = ReturnType<typeof computeVisibleTiles>[number];
+type ClusterEntry = Extract<VenueClusterItem, { type: 'cluster' }>;
 
 interface PositionedClusterItem {
-  entry: MapClusterItem<FilteredVenueItem>;
+  entry: VenueClusterItem;
   worldX: number;
   worldY: number;
 }
@@ -669,7 +671,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
         onPointerCancel={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
         onKeyDown={handleCanvasKeyDown}
-        className="relative w-full h-full touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+        className="relative w-full h-full touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
       >
         <div ref={panLayerRef} data-map-pan-layer="true" className="absolute inset-0">
           {/* Dark-styled OpenStreetMap Tile Layer */}
@@ -752,7 +754,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
           className="absolute top-3 left-3 right-14 z-30 flex items-center justify-between gap-2 rounded-lg bg-amber-950/95 border border-amber-700/70 px-3 py-2 text-xs text-amber-200 shadow-lg backdrop-blur-md"
         >
           <span className="flex items-center gap-1.5 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
             <span className="truncate">Map tiles failed to load. Pins remain interactive.</span>
           </span>
           <button
