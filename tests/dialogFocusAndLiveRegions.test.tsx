@@ -1016,6 +1016,150 @@ describe('Fallback focus restoration and persistent live regions', () => {
     }
   });
 
+  it('skips disabled, hidden, aria-hidden, and inert triggers when closing a dialog and falls back safely', async () => {
+    function Harness({ withFallback }: { withFallback: boolean }) {
+      const [isOpen, setIsOpen] = useState(false);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+      const dialogRef = useRef<HTMLDivElement>(null);
+      const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+      useDialogA11y({
+        isOpen,
+        onClose: () => setIsOpen(false),
+        containerRef: dialogRef,
+        initialFocusRef: closeBtnRef,
+        fallbackFocusRef: withFallback ? fallbackRef : undefined,
+      });
+
+      return (
+        <div>
+          <header>
+            <button type="button" id="header-fallback-btn">
+              Header Action
+            </button>
+          </header>
+          <main id="main-content" tabIndex={-1}>
+            <div id="trigger-wrapper">
+              <button type="button" id="dialog-trigger" onClick={() => setIsOpen(true)}>
+                Open Dialog
+              </button>
+            </div>
+            {withFallback && (
+              <button type="button" id="dialog-fallback-btn" ref={fallbackRef}>
+                Fallback Button
+              </button>
+            )}
+          </main>
+          {isOpen && (
+            <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1}>
+              <button type="button" ref={closeBtnRef} id="dialog-close-btn" onClick={() => setIsOpen(false)}>
+                Close
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const view = mount(<Harness withFallback />);
+    await view.render();
+
+    try {
+      const triggerWrapper = view.container.querySelector<HTMLDivElement>('#trigger-wrapper')!;
+      const trigger = view.container.querySelector<HTMLButtonElement>('#dialog-trigger')!;
+      const fallback = view.container.querySelector<HTMLButtonElement>('#dialog-fallback-btn')!;
+
+      const openAndCloseWithMutation = async (mutate: () => void, cleanup: () => void, label: string) => {
+        trigger.focus();
+        await act(async () => {
+          trigger.click();
+        });
+        const closeBtn = view.container.querySelector<HTMLButtonElement>('#dialog-close-btn')!;
+        closeBtn.focus();
+        mutate();
+        await act(async () => {
+          window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        });
+        assert.equal(document.activeElement, fallback, `skips ${label} trigger and focuses fallbackRef`);
+        cleanup();
+      };
+
+      await openAndCloseWithMutation(
+        () => {
+          trigger.disabled = true;
+        },
+        () => {
+          trigger.disabled = false;
+        },
+        'disabled'
+      );
+
+      await openAndCloseWithMutation(
+        () => {
+          trigger.hidden = true;
+        },
+        () => {
+          trigger.hidden = false;
+        },
+        'hidden'
+      );
+
+      await openAndCloseWithMutation(
+        () => {
+          trigger.setAttribute('aria-hidden', 'true');
+        },
+        () => {
+          trigger.removeAttribute('aria-hidden');
+        },
+        'aria-hidden'
+      );
+
+      await openAndCloseWithMutation(
+        () => {
+          triggerWrapper.setAttribute('inert', '');
+        },
+        () => {
+          triggerWrapper.removeAttribute('inert');
+        },
+        'inert ancestor'
+      );
+
+      // When both trigger and fallback are inert/unfocusable, falls back to main#main-content
+      const main = view.container.querySelector<HTMLElement>('main#main-content')!;
+      trigger.focus();
+      await act(async () => {
+        trigger.click();
+      });
+      const closeBtn = view.container.querySelector<HTMLButtonElement>('#dialog-close-btn')!;
+      closeBtn.focus();
+      triggerWrapper.setAttribute('inert', '');
+      fallback.hidden = true;
+      await act(async () => {
+        closeBtn.click();
+      });
+      assert.equal(document.activeElement, main, 'falls back to main#main-content when trigger and fallback are unfocusable');
+      triggerWrapper.removeAttribute('inert');
+      fallback.hidden = false;
+
+      // When trigger, fallback, and main are all unfocusable, falls back to first focusable header control
+      const headerBtn = view.container.querySelector<HTMLButtonElement>('#header-fallback-btn')!;
+      trigger.focus();
+      await act(async () => {
+        trigger.click();
+      });
+      const closeBtn2 = view.container.querySelector<HTMLButtonElement>('#dialog-close-btn')!;
+      closeBtn2.focus();
+      main.setAttribute('inert', '');
+      await act(async () => {
+        closeBtn2.click();
+      });
+      assert.equal(document.activeElement, headerBtn, 'falls back to header focusable control when main is inert');
+      main.removeAttribute('inert');
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it('focuses the first restored venue in visibleVenues sorted order on bulk unhide even when idsToUnhide[0] ranks lower or past the 40-item slice', async () => {
     const setSelectValue = (el: HTMLSelectElement, value: string) => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;

@@ -2084,7 +2084,7 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
     {
       ...baseVenue,
       inKind: { available: true, bonusPercentage: 20 },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     },
     opts
   );
@@ -2104,7 +2104,7 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
     {
       ...baseVenue,
       inKind: { available: true, bonusPercentage: 20 },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
       seated: { available: true, rewardPercentage: 30, bookingRequired: true },
       bookingUrl: 'https://resy.com/cities/ny/test',
     },
@@ -3193,7 +3193,7 @@ test('detectVenueConflicts includes inKind vs Resy Rewards individually and alon
     {
       ...baseVenue,
       inKind: { available: true, bonusPercentage: 20 },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
       seated: { available: true, rewardPercentage: 15, bookingRequired: false },
       resyRewards: { available: true, bonusMultiplier: 4 },
     },
@@ -5086,8 +5086,10 @@ test('catalog integrity: curated Bilt records carry verified=true & source=curat
       }
     }
 
-    const biltAction = venueNextActions(v, 'https://maps.example.com', USER_CARDS, false, { now: sharedNow })
-      .find((a) => a.program === 'Bilt');
+    const biltAction = venueNextActions(v, 'https://maps.example.com', USER_CARDS, false, {
+      now: sharedNow,
+      includeUnverifiedBilt: true,
+    }).find((a) => a.program === 'Bilt');
     assert.ok(biltAction, `Expected Bilt next action for ${v.id}`);
     assert.equal(
       /Confirm enrollment in the Bilt app/i.test(biltAction.action),
@@ -5351,6 +5353,111 @@ test('NYC total-bill normalization computes exact percentages on $100 F&B + 8.87
   const noTaxNoTip = calculateRankedStacks(inKindVenue, amexWallet, false, { taxRate: 0, tipPercent: 0 })[0];
   assert.equal(noTaxNoTip.rawPercentValue, 20);
   assert.deepEqual(noTaxNoTip.breakdown.map((l) => [l.label, l.percentValue]), [['inKind', 20]]);
+});
+
+import { matchesPlatformFilter } from '../src/utils/emptyStateRecovery';
+
+test('detectVenueConflicts and calculateRankedStacks omit inKind-vs-Bilt conflict on unverified Bilt unless opted in', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const baseOpts = { asOf: '2026-12-06', now };
+  const unverifiedOverlap: Venue = {
+    ...baseVenue,
+    id: 'unverified-overlap',
+    name: 'Unverified Overlap Spot',
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+  };
+  const missingVerifiedOverlap: Venue = {
+    ...unverifiedOverlap,
+    id: 'missing-verified-overlap',
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+
+  for (const venue of [unverifiedOverlap, missingVerifiedOverlap]) {
+    // Default (includeUnverifiedBilt off): zero inKind-vs-Bilt conflicts
+    assert.deepEqual(detectVenueConflicts(venue, baseOpts), []);
+    const defaultStacks = calculateRankedStacks(venue, cards, false, undefined, baseOpts);
+    assert.equal(defaultStacks[0].primaryPlatform, 'inKind');
+    assert.deepEqual(defaultStacks[0].conflicts, []);
+
+    // Opt-in (includeUnverifiedBilt: true): inKind-vs-Bilt conflict restored
+    const optedInOpts = { ...baseOpts, includeUnverifiedBilt: true };
+    assert.deepEqual(
+      detectVenueConflicts(venue, optedInOpts).map((c) => c.programs),
+      [['inKind', 'Bilt']]
+    );
+    const optedInStacks = calculateRankedStacks(venue, cards, false, undefined, optedInOpts);
+    assert.deepEqual(
+      optedInStacks[0].conflicts?.map((c) => c.programs),
+      [['inKind', 'Bilt']]
+    );
+  }
+});
+
+test('catalog audit: zero false inKind-vs-Bilt conflicts and 100% Bilt stack parity across default and opt-in modes', () => {
+  const overlappingUnverified = VENUES.filter(
+    (v) => v.inKind?.available && v.bilt?.available && !isVerifiedBilt(v.bilt)
+  );
+  assert.ok(overlappingUnverified.length > 0, 'Expected overlapping inKind + unverified Bilt venues');
+
+  for (const venue of overlappingUnverified) {
+    const defaultStacks = calculateRankedStacks(venue, cards, false);
+    const hasDefaultBiltConflict = defaultStacks.some((s) =>
+      (s.conflicts ?? []).some((c) => c.programs[0] === 'inKind' && c.programs[1] === 'Bilt')
+    );
+    assert.equal(
+      hasDefaultBiltConflict,
+      false,
+      `Expected no inKind-vs-Bilt conflict in default mode for ${venue.name}`
+    );
+    assert.equal(
+      detectVenueConflicts(venue).some((c) => c.programs[0] === 'inKind' && c.programs[1] === 'Bilt'),
+      false,
+      `Expected detectVenueConflicts to omit Bilt in default mode for ${venue.name}`
+    );
+
+    const optedInStacks = calculateRankedStacks(venue, cards, false, undefined, {
+      includeUnverifiedBilt: true,
+    });
+    const hasOptInBiltConflict = optedInStacks.some((s) =>
+      (s.conflicts ?? []).some((c) => c.programs[0] === 'inKind' && c.programs[1] === 'Bilt')
+    );
+    assert.equal(
+      hasOptInBiltConflict,
+      true,
+      `Expected inKind-vs-Bilt conflict in opt-in mode for ${venue.name}`
+    );
+  }
+
+  // Bilt platform filter parity: default returns only verified Bilt venues (all with Bilt stack); opt-in returns all Bilt venues
+  const verifiedBiltCount = VENUES.filter((v) => isVerifiedBilt(v.bilt)).length;
+  const totalBiltCount = VENUES.filter((v) => v.bilt?.available).length;
+
+  const defaultBiltFiltered = VENUES.filter((v) => matchesPlatformFilter(v, 'Bilt', false));
+  assert.equal(defaultBiltFiltered.length, verifiedBiltCount);
+  for (const venue of defaultBiltFiltered) {
+    const ranked = calculateRankedStacks(venue, cards, false);
+    const { stack } = selectScopedStack(ranked, 'Bilt');
+    assert.equal(
+      stack.primaryPlatform,
+      'Bilt',
+      `Default Bilt-filtered venue ${venue.name} should have a Bilt stack without fallback`
+    );
+  }
+
+  const optedInBiltFiltered = VENUES.filter((v) => matchesPlatformFilter(v, 'Bilt', true));
+  assert.equal(optedInBiltFiltered.length, totalBiltCount);
+  for (const venue of optedInBiltFiltered) {
+    const ranked = calculateRankedStacks(venue, cards, false, undefined, {
+      includeUnverifiedBilt: true,
+    });
+    const { stack } = selectScopedStack(ranked, 'Bilt');
+    assert.equal(
+      stack.primaryPlatform,
+      'Bilt',
+      `Opt-in Bilt-filtered venue ${venue.name} should have a Bilt stack without fallback`
+    );
+  }
 });
 
 test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict without bookingUrl across catalog, empty wallet, walk-in, and inactive states', () => {
