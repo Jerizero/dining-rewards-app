@@ -1,5 +1,5 @@
 import React from 'react';
-import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Bookmark, Flag } from 'lucide-react';
+import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
@@ -21,6 +21,7 @@ interface VenueDetailModalProps {
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  onTestLiveRates?: (venue: Venue) => void;
   isSaved?: boolean;
   onToggleSave?: (id: string) => void;
   onClose: () => void;
@@ -39,6 +40,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  onTestLiveRates,
   isSaved = false,
   onToggleSave,
   onClose,
@@ -169,6 +171,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 <span>{bookLabel}</span>
                 <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
+            )}
+            {onTestLiveRates && (
+              <button
+                type="button"
+                onClick={() => onTestLiveRates(venue)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 hover:border-emerald-400/60 text-xs font-medium text-emerald-200 hover:text-emerald-100 transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <SlidersHorizontal className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span>Test live rates</span>
+              </button>
             )}
           </div>
         </>

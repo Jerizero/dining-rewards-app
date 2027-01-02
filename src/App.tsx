@@ -8,6 +8,8 @@ import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
+import { QuickStackCheckModal } from './components/QuickStackCheckModal';
+import type { QuickStackTarget } from './utils/quickStackVenue';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
@@ -221,6 +223,7 @@ export const App: React.FC = () => {
   );
   const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [quickStackTarget, setQuickStackTarget] = useState<QuickStackTarget | null>(null);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
   const activeCards = useMemo(
@@ -1225,7 +1228,7 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);
+  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget || quickStackTarget);
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
@@ -1303,6 +1306,7 @@ export const App: React.FC = () => {
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
           onOpenWalletModal={() => setIsWalletOpen(true)}
+          onOpenQuickStack={() => setQuickStackTarget({})}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -1548,6 +1552,8 @@ export const App: React.FC = () => {
                 mainRef.current?.focus();
                 handleResetFilters();
               }}
+              searchQuery={searchQuery}
+              onOpenQuickStack={(query) => setQuickStackTarget({ query })}
               primaryActionButtonRef={primaryRecoveryActionRef}
               resetFiltersButtonRef={resetFiltersButtonRef}
             />
@@ -1694,12 +1700,26 @@ export const App: React.FC = () => {
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
+        onTestLiveRates={(venue) => {
+          setDetailVenue(null);
+          setQuickStackTarget({ venue });
+        }}
         isSaved={detailVenue ? savedIdSet.has(detailVenue.id) : false}
         onToggleSave={handleToggleSave}
         onClose={() => setDetailVenue(null)}
         asOf={CATALOG_AS_OF}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}
+      />
+      <QuickStackCheckModal
+        isOpen={quickStackTarget !== null}
+        onClose={() => setQuickStackTarget(null)}
+        userCards={cards}
+        isRentDay={isRentDay}
+        valuations={valuations}
+        tipPercent={tipPercent}
+        initialVenue={quickStackTarget?.venue ?? null}
+        initialQuery={quickStackTarget?.query ?? ''}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
