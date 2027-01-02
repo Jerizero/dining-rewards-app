@@ -1577,7 +1577,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
   });
 
   it('renders custom card and valuation point ecosystems in DEFAULT_POINT_VALUATIONS order', async () => {
-    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Cash Back'];
+    const expectedPointTypes = ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Citi TYP', 'Cash Back'];
     assert.deepEqual(Object.keys(DEFAULT_POINT_VALUATIONS), expectedPointTypes);
 
     const noop = () => {};
@@ -1633,7 +1633,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       const valuationLabels = Array.from(valuationPanel.querySelectorAll('label')).map((el) =>
         el.textContent?.trim()
       );
-      assert.deepEqual(valuationLabels, ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles']);
+      assert.deepEqual(valuationLabels, ['Amex MR', 'Bilt Points', 'Chase UR', 'CapOne Miles', 'Citi TYP']);
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -1719,7 +1719,7 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       const cppInputs = Array.from(panel.querySelectorAll('[data-point-type] input'));
       assert.deepEqual(
         cppInputs.map((i) => i.id),
-        ['cpp-amex-mr', 'cpp-bilt-points', 'cpp-chase-ur', 'cpp-capone-miles']
+        ['cpp-amex-mr', 'cpp-bilt-points', 'cpp-chase-ur', 'cpp-capone-miles', 'cpp-citi-typ']
       );
 
       const cashBackRow = panel.querySelector('[data-point-type="Cash Back"]')!;

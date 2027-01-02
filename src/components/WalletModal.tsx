@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Wallet, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Wallet, X, Check, Sparkles, Trash, RotateCcw, TriangleAlert, Search } from 'lucide-react';
 import { CardProfile, DiningProgram, PointType, PointValuations } from '../types';
+import { CARD_CATALOG, CatalogCard, ISSUER_FILTERS, IssuerFilter, matchesCardFilter } from '../data/cardCatalog';
 import { ALL_DINING_PROGRAMS } from '../utils/storage';
 import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
 import { ModalDialog } from './ModalDialog';
@@ -60,9 +61,9 @@ const TIP_PRESETS = [15, 18, 20, 25] as const;
 const NYC_TAX_PERCENT_DISPLAY = `${(NYC_SALES_TAX_RATE * 100).toFixed(3)}%`;
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
-  { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
-  { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Cash Back': 1.0 } },
-  { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Cash Back': 1.0 } },
+  { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Citi TYP': 1.0, 'Cash Back': 1.0 } },
+  { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Citi TYP': 1.5, 'Cash Back': 1.0 } },
+  { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Citi TYP': 1.8, 'Cash Back': 1.0 } },
 ];
 
 const PRIMARY_BLUE_BUTTON_CLASSES =
@@ -122,6 +123,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const rentDayLive = rentDayOfferLive ?? isBiltRentDayDoubleActive(now);
   const rentDayEndLabel = formatRuleEndLabel('bilt-rent-day-double');
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Record<'cards' | 'programs' | 'valuations', HTMLButtonElement | null>>({ cards: null, programs: null, valuations: null });
   const cardEditButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const cardToggleButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -131,6 +133,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const skipNextMultiplierBlurRef = useRef(false);
   const wasOpenRef = useRef(isOpen);
   const [activeTab, setActiveTab] = useState<'cards' | 'programs' | 'valuations'>('cards');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedIssuer, setSelectedIssuer] = useState<IssuerFilter>('All');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingMultValue, setEditingMultValue] = useState('');
   const [cppDrafts, setCppDrafts] = useState<Partial<Record<PointType, string>>>({});
@@ -143,6 +147,16 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const [newPointType, setNewPointType] = useState<PointType>('Cash Back');
   const [feedbackNotice, setFeedbackNotice] = useState<{ text: string; seq: number }>({ text: '', seq: 0 });
 
+  const walletCardIds = useMemo(() => new Set(cards.map((c) => c.id)), [cards]);
+  const filteredWalletCards = useMemo(
+    () => cards.filter((c) => matchesCardFilter(c, searchQuery, selectedIssuer)),
+    [cards, searchQuery, selectedIssuer]
+  );
+  const unaddedCatalogCards = useMemo(
+    () => CARD_CATALOG.filter((c) => !walletCardIds.has(c.id) && matchesCardFilter(c, searchQuery, selectedIssuer)),
+    [walletCardIds, searchQuery, selectedIssuer]
+  );
+
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = isOpen;
@@ -150,6 +164,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
       pendingFocusRef.current = null;
       skipNextMultiplierBlurRef.current = false;
       setActiveTab('cards');
+      setSearchQuery('');
+      setSelectedIssuer('All');
       setEditingCardId(null);
       setEditingMultValue('');
       setCppDrafts((prev) => (Object.keys(prev).length === 0 ? prev : {}));
@@ -216,9 +232,30 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const activeCount = cards.filter((c) => c.enabled !== false).length;
   const activePreset = VALUATION_PRESETS.find((preset) => valuationsMatch(valuations, preset.values)) ?? null;
   const isDefaultValuations = valuationsMatch(valuations, DEFAULT_POINT_VALUATIONS);
+  const trimmedSearch = searchQuery.trim();
 
   const announceFeedback = (text: string) => setFeedbackNotice((prev) => ({ text, seq: prev.seq + 1 }));
   const clearFeedback = () => setFeedbackNotice((prev) => (prev.text ? { text: '', seq: prev.seq } : prev));
+
+  const handleAddCatalogCard = (catalogCard: CatalogCard) => {
+    if (walletCardIds.has(catalogCard.id)) return;
+    onAddCustomCard({
+      id: catalogCard.id,
+      name: catalogCard.name,
+      diningMultiplier: catalogCard.diningMultiplier,
+      ...(catalogCard.rentDayMultiplier ? { rentDayMultiplier: catalogCard.rentDayMultiplier } : {}),
+      pointType: catalogCard.pointType,
+      enabled: true,
+      isCustom: true,
+    });
+  };
+
+  const openCustomForm = (prefillName = '') => {
+    if (prefillName) setNewName(prefillName);
+    setNameError(null);
+    pendingFocusRef.current = { type: 'custom-card-name' };
+    setShowAddForm(true);
+  };
 
   const tabs: ReadonlyArray<{ id: 'cards' | 'programs' | 'valuations'; label: string }> = [
     { id: 'cards', label: `Cards (${activeCount})` },
@@ -516,7 +553,66 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               </div>
             )}
 
-            {cards.map((card) => {
+            <div className="space-y-2">
+              <div className="relative flex items-center">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 pointer-events-none" aria-hidden="true" />
+                <input
+                  ref={searchInputRef}
+                  id="wallet-card-search"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && searchQuery) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.nativeEvent.stopPropagation();
+                      setSearchQuery('');
+                    }
+                  }}
+                  placeholder="Search cards by name or issuer..."
+                  aria-label="Search cards by name or issuer"
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-blue-500/70 focus:ring-1 focus:ring-blue-500/40 rounded-xl pl-8 pr-8 py-2 text-xs text-white placeholder:text-zinc-400 focus:outline-hidden transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear card search"
+                    onClick={() => {
+                      setSearchQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    className="absolute right-2 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <div role="radiogroup" aria-label="Filter cards by issuer" className="flex items-center gap-1.5 flex-wrap">
+                {ISSUER_FILTERS.map((issuer) => {
+                  const isSelected = selectedIssuer === issuer;
+                  return (
+                    <button
+                      key={issuer}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => setSelectedIssuer(issuer)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        isSelected
+                          ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                      }`}
+                    >
+                      {issuer}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {filteredWalletCards.map((card) => {
               const isEnabled = card.enabled !== false;
               const cpp = getPointCpp(card.pointType, valuations);
               const effectivePct = (card.diningMultiplier * cpp).toFixed(1);
@@ -703,6 +799,56 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               );
             })}
 
+            {unaddedCatalogCards.length > 0 && (
+              <section aria-label="Add from card catalog" className="space-y-2 pt-1">
+                <h3 className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  Add from card catalog ({unaddedCatalogCards.length})
+                </h3>
+                {unaddedCatalogCards.map((catalogCard) => {
+                  const cpp = getPointCpp(catalogCard.pointType, valuations);
+                  const effectivePct = (catalogCard.diningMultiplier * cpp).toFixed(1);
+                  return (
+                    <div
+                      key={catalogCard.id}
+                      className="flex items-center justify-between gap-2 p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-sm text-white truncate">{catalogCard.name}</div>
+                        <div className="text-xs text-zinc-400 tabular-nums mt-0.5">
+                          {catalogCard.diningMultiplier}x {catalogCard.pointType} · ~{effectivePct}% at {formatCpp(cpp)}¢
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Add ${catalogCard.name} to wallet`}
+                        onClick={() => handleAddCatalogCard(catalogCard)}
+                        className="shrink-0 px-3 py-1.5 rounded-lg border border-blue-500/70 text-blue-400 hover:bg-blue-600/20 hover:text-blue-300 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      >
+                        <span aria-hidden="true">+ </span>Add
+                      </button>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
+            {filteredWalletCards.length === 0 && unaddedCatalogCards.length === 0 && (
+              <div className="p-3.5 rounded-xl bg-zinc-950/70 border border-zinc-800 text-center space-y-2">
+                <p className="text-xs text-zinc-400">
+                  {trimmedSearch ? `No cards matched "${trimmedSearch}".` : 'No cards match this issuer filter.'}
+                </p>
+                {trimmedSearch && !showAddForm && (
+                  <button
+                    type="button"
+                    onClick={() => openCustomForm(trimmedSearch)}
+                    className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/60 text-blue-300 hover:bg-blue-600/30 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  >
+                    + Add &ldquo;{trimmedSearch}&rdquo; as custom card
+                  </button>
+                )}
+              </div>
+            )}
+
             {showAddForm ? (
               <form
                 onSubmit={handleAddSubmit}
@@ -805,10 +951,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               <button
                 ref={addCustomCardButtonRef}
                 type="button"
-                onClick={() => {
-                  pendingFocusRef.current = { type: 'custom-card-name' };
-                  setShowAddForm(true);
-                }}
+                onClick={() => openCustomForm(trimmedSearch && filteredWalletCards.length === 0 && unaddedCatalogCards.length === 0 ? trimmedSearch : '')}
                 className="w-full py-2.5 px-4 rounded-xl border border-dashed border-slate-700/80 hover:border-slate-500 bg-transparent hover:bg-slate-800/40 text-xs font-medium text-slate-300 hover:text-slate-100 transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 + Add Custom Card

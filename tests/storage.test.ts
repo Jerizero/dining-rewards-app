@@ -13,6 +13,7 @@ import {
   SESSION_LOCATION_KEY,
   SESSION_LOCATION_TTL_MS,
   TIP_PERCENT_KEY,
+  VALUATIONS_KEY,
   VALID_CUISINES,
   VALID_PLATFORMS,
   VALUATIONS_KEY,
@@ -36,6 +37,7 @@ import {
   loadTipPercent,
   loadViewMode,
   loadViewState,
+  loadWalletCards,
   markWalletConfirmed,
   recordRecentSearch,
   recordRecentSearchWithStatus,
@@ -404,6 +406,41 @@ describe('storage wallet confirmation helpers', () => {
     assert.equal(isWalletConfirmed(), false);
     assert.doesNotThrow(() => markWalletConfirmed());
     assert.doesNotThrow(() => clearAppStorage());
+  });
+
+  it('preserves legacy valuations while defaulting Citi TYP to 1.8 and persists added catalog cards in v2 without duplicates', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    // Legacy valuations stored before Citi TYP existed
+    storage.setItem(
+      VALUATIONS_KEY,
+      JSON.stringify({ 'Amex MR': 2.2, 'Chase UR': 1.9, 'Bilt Points': 1.8, 'CapOne Miles': 1.7, 'Cash Back': 1.0 })
+    );
+    const loadedVals = loadPointValuations();
+    assert.equal(loadedVals['Amex MR'], 2.2);
+    assert.equal(loadedVals['Citi TYP'], 1.8);
+
+    savePointValuations({ ...loadedVals, 'Citi TYP': 2.1 });
+    assert.equal(loadPointValuations()['Citi TYP'], 2.1);
+
+    // Save added Citi catalog card in v2 and verify reload preserves it without duplicating presets
+    const withCatalog = [
+      ...USER_CARDS,
+      { id: 'citi-custom-cash', name: 'Citi Custom Cash', diningMultiplier: 5, pointType: 'Citi TYP' as const, enabled: true, isCustom: true },
+    ];
+    saveWalletCards(withCatalog);
+    assert.notEqual(storage.getItem(CARDS_V2_KEY), null);
+    const reloaded = loadWalletCards(USER_CARDS);
+    assert.equal(reloaded.length, USER_CARDS.length + 1);
+    const citiCard = reloaded.find((c) => c.id === 'citi-custom-cash');
+    assert.ok(citiCard, 'Citi Custom Cash reloads from CARDS_V2_KEY');
+    assert.equal(citiCard.pointType, 'Citi TYP');
+    assert.equal(citiCard.enabled, true);
   });
 });
 

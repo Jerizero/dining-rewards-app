@@ -56,6 +56,7 @@ import {
   compareSearchRankedVenues,
   SEARCH_RELEVANCE_TIER,
 } from '../src/utils/search';
+import { CARD_CATALOG } from '../src/data/cardCatalog';
 import type { CardProfile, DiningProgram, PointType, Recommendation, Venue } from '../src/types';
 
 const baseVenue: Venue = {
@@ -3919,6 +3920,84 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('Citi TYP defaults to 1.8 cpp and computes dining returns across enabled, custom-valued, and disabled cards', () => {
+  assert.equal(POINT_TYPE_CENTS_PER_POINT['Citi TYP'], 1.8);
+  assert.equal(getPointCpp('Citi TYP'), 1.8);
+  assert.equal(getPointCpp('TYP'), 1.0);
+
+  const citiCustomCash: CardProfile = {
+    id: 'citi-custom-cash',
+    name: 'Citi Custom Cash',
+    diningMultiplier: 5,
+    pointType: 'Citi TYP',
+    enabled: true,
+    isCustom: true,
+  };
+  const directVenue: Venue = {
+    id: 'test-citi-venue',
+    name: 'Test Bistro',
+    neighborhood: 'SoHo',
+    address: '123 Spring St',
+    lat: 40.723,
+    lng: -74.0,
+    cuisine: 'American',
+    priceRange: '$$',
+    description: 'Direct card test venue',
+    hours: [],
+  };
+
+  // 5x * 1.8¢ = 9.0% beats Amex Gold (4x * 2.0¢ = 8.0%)
+  const winnerDefault = calculateBestStack(directVenue, [...USER_CARDS, citiCustomCash], false, DEFAULT_POINT_VALUATIONS);
+  assert.equal(winnerDefault.recommendedCard, 'Citi Custom Cash');
+  assert.equal(winnerDefault.rawPercentValue, 9);
+
+  // Custom valuation: 5x * 2.0¢ = 10.0%
+  const customVals: PointValuations = { ...DEFAULT_POINT_VALUATIONS, 'Citi TYP': 2.0 };
+  const winnerCustom = calculateBestStack(directVenue, [...USER_CARDS, citiCustomCash], false, customVals);
+  assert.equal(winnerCustom.recommendedCard, 'Citi Custom Cash');
+  assert.equal(winnerCustom.rawPercentValue, 10);
+
+  // Disabled Citi Custom Cash is excluded so Amex Gold (8.0%) wins
+  const winnerDisabled = calculateBestStack(
+    directVenue,
+    [...USER_CARDS, { ...citiCustomCash, enabled: false }],
+    false,
+    DEFAULT_POINT_VALUATIONS
+  );
+  assert.equal(winnerDisabled.recommendedCard, 'American Express Gold');
+  assert.equal(winnerDisabled.rawPercentValue, 8);
+
+  // Catalog Citi Double Cash (2x Cash Back = 2.0%) loses to 3x Cash Back (Wells Fargo Autograph = 3.0%)
+  const citiDoubleCashCatalog = CARD_CATALOG.find((c) => c.id === 'citi-double-cash')!;
+  const wfAutographCatalog = CARD_CATALOG.find((c) => c.id === 'wf-autograph')!;
+  const cashBackWinner = calculateBestStack(
+    directVenue,
+    [
+      { ...citiDoubleCashCatalog, enabled: true, isCustom: true },
+      { ...wfAutographCatalog, enabled: true, isCustom: true },
+    ],
+    false,
+    DEFAULT_POINT_VALUATIONS
+  );
+  assert.equal(cashBackWinner.recommendedCard, 'Wells Fargo Autograph');
+  assert.equal(cashBackWinner.rawPercentValue, 3);
+
+  // Catalog Capital One Savor (4x CapOne Miles = 7.2% at 1.8cpp) beats SavorOne (3x CapOne Miles = 5.4%)
+  const savorCatalog = CARD_CATALOG.find((c) => c.id === 'capone-savor')!;
+  const savorOneCatalog = CARD_CATALOG.find((c) => c.id === 'capone-savor-one')!;
+  const savorWinner = calculateBestStack(
+    directVenue,
+    [
+      { ...savorCatalog, enabled: true, isCustom: true },
+      { ...savorOneCatalog, enabled: true, isCustom: true },
+    ],
+    false,
+    DEFAULT_POINT_VALUATIONS
+  );
+  assert.equal(savorWinner.recommendedCard, 'Capital One Savor');
+  assert.equal(savorWinner.rawPercentValue, 7.2);
 });
 
 test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {
