@@ -57,7 +57,7 @@ import {
   compareSearchRankedVenues,
   SEARCH_RELEVANCE_TIER,
 } from '../src/utils/search';
-import type { CardProfile, PointType, Recommendation, Venue } from '../src/types';
+import type { CardProfile, DiningProgram, PointType, Recommendation, Venue } from '../src/types';
 
 const baseVenue: Venue = {
   id: 'v-1',
@@ -3284,6 +3284,87 @@ test('catalog VENUES tokenized search achieves parity across apostrophe and dash
   }
 });
 
+test('calculateRankedStacks gates programs by enabledPrograms, suppresses Bilt & Blackbird auto-stacking, and falls back to Direct Card', () => {
+  const multiVenue: Venue = {
+    ...baseVenue,
+    id: 'v-multi-programs',
+    inKind: { available: true, bonusPercentage: 25 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, verified: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    blackbird: { available: true, flyEarn: 200 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+
+  // Default (omitted enabledPrograms): all 5 programs rank; use taxRate=0, tipPercent=0 for clean F&B-only math
+  const zeroTaxTip = { taxRate: 0, tipPercent: 0 };
+  const allRanked = calculateRankedStacks(multiVenue, cards, false, zeroTaxTip);
+  assert.equal(allRanked.length, 5);
+  assert.equal(allRanked[0].primaryPlatform, 'Seated');
+  assert.equal(allRanked[0].rawPercentValue, 30.4);
+  assert.equal(allRanked.find((s) => s.primaryPlatform === 'inKind')?.rawPercentValue, 27);
+  assert.equal(allRanked.find((s) => s.primaryPlatform === 'Blackbird')?.rawPercentValue, 15.4);
+
+  // Disabling Blackbird suppresses +2% Blackbird check-in stacking on inKind (25%) and omits Resy conflict when Resy disabled
+  const inKindOnly = calculateRankedStacks(multiVenue, cards, false, {
+    ...zeroTaxTip,
+    enabledPrograms: new Set<DiningProgram>(['inKind']),
+  });
+  assert.deepEqual(inKindOnly.map((s) => s.primaryPlatform), ['inKind']);
+  assert.equal(inKindOnly[0].rawPercentValue, 25);
+  assert.equal(inKindOnly[0].directive.includes('Blackbird'), false);
+  assert.equal(inKindOnly[0].conflicts.length, 0);
+
+  // Partial membership: disabling inKind and Seated promotes Resy Rewards (16% + 5.4% Bilt + 2% Blackbird = 23.4%)
+  const withoutInKindSeated = calculateRankedStacks(multiVenue, cards, false, {
+    ...zeroTaxTip,
+    enabledPrograms: new Set<DiningProgram>(['Bilt', 'Blackbird', 'Resy Rewards']),
+  });
+  assert.deepEqual(
+    withoutInKindSeated.map((s) => s.primaryPlatform),
+    ['Resy Rewards', 'Bilt', 'Blackbird']
+  );
+  assert.equal(withoutInKindSeated[0].rawPercentValue, 23.4);
+  assert.equal(withoutInKindSeated[0].conflicts.length, 0);
+
+  // Disabling Bilt removes Bilt stack and suppresses +3x Bilt auto-stacking on Seated (25% with Blackbird) & Blackbird (10%)
+  const withoutBilt = calculateRankedStacks(multiVenue, cards, false, {
+    ...zeroTaxTip,
+    enabledPrograms: new Set<DiningProgram>(['Seated', 'Blackbird']),
+  });
+  assert.deepEqual(withoutBilt.map((s) => s.primaryPlatform), ['Seated', 'Blackbird']);
+  assert.equal(withoutBilt[0].rawPercentValue, 25);
+  assert.equal(withoutBilt[0].directive.includes('Bilt'), false);
+  assert.equal(withoutBilt[1].rawPercentValue, 10);
+  assert.equal(withoutBilt[1].directive.includes('Bilt'), false);
+
+  // Disabling Blackbird also suppresses +2% Blackbird check-in stacking on Seated (23%)
+  const seatedOnlyEnabled = calculateRankedStacks(multiVenue, cards, false, {
+    ...zeroTaxTip,
+    enabledPrograms: new Set<DiningProgram>(['Seated']),
+  });
+  assert.deepEqual(seatedOnlyEnabled.map((s) => s.primaryPlatform), ['Seated']);
+  assert.equal(seatedOnlyEnabled[0].rawPercentValue, 23);
+  assert.equal(seatedOnlyEnabled[0].directive.includes('Blackbird'), false);
+
+  // Disabling all 5 programs falls back cleanly to Direct Card using highest enabled card multiplier
+  const noneEnabled = calculateRankedStacks(multiVenue, cards, false, {
+    ...zeroTaxTip,
+    enabledPrograms: new Set<DiningProgram>(),
+  });
+  assert.equal(noneEnabled.length, 1);
+  assert.equal(noneEnabled[0].primaryPlatform, 'Direct Card');
+  assert.equal(noneEnabled[0].recommendedCard, 'Amex Gold');
+  assert.equal(noneEnabled[0].rawPercentValue, 8);
+
+  const noneEnabledRentDay = calculateRankedStacks(multiVenue, cards, true, {
+    ...zeroTaxTip,
+    enabledPrograms: new Set<DiningProgram>(),
+  });
+  assert.equal(noneEnabledRentDay[0].primaryPlatform, 'Direct Card');
+  assert.equal(noneEnabledRentDay[0].recommendedCard, 'Bilt');
+  assert.equal(noneEnabledRentDay[0].rawPercentValue, 10.8);
+});
+
 test('hasEstimatedHours detects explicit flag and 7-day 11/11.5/12-23 placeholders', () => {
   const daily = [0, 1, 2, 3, 4, 5, 6];
   assert.equal(hasEstimatedHours({ hours: [{ days: daily, openHour: 11, closeHour: 23 }] }), true);
@@ -5969,3 +6050,38 @@ test('prepareWalletContext forwards explicit evaluation date into buildRentDayCa
     }
   }
 });
+
+test('calculateScopedRewardScore respects enabledPrograms subsets and matches calculateRankedStacks', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const multiProgramVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    blackbird: { available: true, flyEarn: 100 },
+    resyRewards: { available: true, bonusMultiplier: 4 },
+  };
+  const filters = ['all', 'inKind', 'Seated', 'Bilt', 'Blackbird', 'Resy Rewards'] as const;
+  const programSubsets = [
+    undefined,
+    new Set<'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards'>(['inKind', 'Seated', 'Bilt', 'Blackbird', 'Resy Rewards']),
+    new Set<'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards'>(['Seated', 'Bilt']),
+    new Set<'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards'>(['Resy Rewards']),
+    new Set<'inKind' | 'Seated' | 'Bilt' | 'Blackbird' | 'Resy Rewards'>(),
+  ];
+
+  for (const enabledPrograms of programSubsets) {
+    const opts = { asOf: '2026-12-06', now, enabledPrograms };
+    const ranked = calculateRankedStacks(multiProgramVenue, cards, false, opts);
+    for (const filter of filters) {
+      const expected = selectScopedStack(ranked, filter).stack.rawPercentValue;
+      const actual = calculateScopedRewardScore(multiProgramVenue, cards, false, filter, opts);
+      assert.equal(
+        actual,
+        expected,
+        `expected score parity for filter=${filter} with enabledPrograms=${enabledPrograms ? [...enabledPrograms].join(',') : 'all'}`
+      );
+    }
+  }
+});
+
