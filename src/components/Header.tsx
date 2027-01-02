@@ -1,6 +1,5 @@
 import React from 'react';
 import { Sparkles, EyeOff, Navigation, CreditCard } from 'lucide-react';
-import { formatRuleEndLabel } from '../data/programRules';
 
 interface HeaderProps {
   isNearMeActive?: boolean;
@@ -8,14 +7,10 @@ interface HeaderProps {
   onLocateMe: () => void;
   isRentDay: boolean;
   isBiltEnabled?: boolean;
-  hasBiltCard?: boolean;
-  onToggleRentDay?: () => void;
   hiddenCount: number;
   onOpenHiddenModal: () => void;
   onOpenWalletModal: () => void;
-  onOpenImprove?: () => void;
   activeCardCount?: number;
-  improveButtonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -24,14 +19,12 @@ export const Header: React.FC<HeaderProps> = ({
   onLocateMe,
   isRentDay,
   isBiltEnabled,
-  hasBiltCard,
-  onToggleRentDay,
   hiddenCount,
   onOpenHiddenModal,
   onOpenWalletModal,
   activeCardCount,
 }) => {
-  const biltEnabled = hasBiltCard ?? isBiltEnabled ?? true;
+  const biltEnabled = isBiltEnabled ?? true;
   const rentDayActive = isRentDay && biltEnabled;
 
   return (
@@ -47,54 +40,17 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full sm:w-auto shrink-0">
-          {onToggleRentDay ? (
+          {rentDayActive && (
             <button
               type="button"
-              onClick={onToggleRentDay}
-              disabled={!biltEnabled}
-              aria-pressed={rentDayActive}
-              aria-label={
-                !biltEnabled
-                  ? 'Rent Day, unavailable without Bilt Mastercard'
-                  : rentDayActive
-                    ? 'Rent Day 2x, Bilt bonus enabled'
-                    : 'Rent Day, enable Bilt 2x bonus'
-              }
-              className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                !biltEnabled
-                  ? 'bg-slate-800/40 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed'
-                  : rentDayActive
-                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 motion-safe:active:scale-95'
-                    : 'bg-[#151B26] sm:bg-slate-800/70 border-slate-700/80 text-slate-200 sm:text-slate-300 hover:text-white hover:bg-slate-800 motion-safe:active:scale-95'
-              }`}
-              title={
-                biltEnabled
-                  ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${formatRuleEndLabel('bilt-rent-day-double')}`
-                  : 'Enable Bilt Mastercard in Wallet to use Rent Day 2x'
-              }
+              onClick={onOpenWalletModal}
+              aria-label="Rent Day 2x, Bilt bonus active"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border bg-amber-500/20 border-amber-400/60 text-amber-200 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              title="Bilt Rent Day 2x active — manage in Wallet"
             >
-              <Sparkles
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  rentDayActive ? 'text-amber-300' : !biltEnabled ? 'text-slate-500' : 'text-indigo-400 sm:text-slate-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="hidden sm:inline whitespace-nowrap">{rentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
-              <span className="sm:hidden whitespace-nowrap">Rent Day</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">Rent Day 2x</span>
             </button>
-          ) : (
-            rentDayActive && (
-              <button
-                type="button"
-                onClick={onOpenWalletModal}
-                aria-label="Rent Day 2x, Bilt bonus active"
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-full sm:rounded-lg border bg-amber-500/20 border-amber-400/60 text-amber-200 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                title="Bilt Rent Day 2x active — manage in Wallet"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                <span className="whitespace-nowrap">Rent Day 2x</span>
-              </button>
-            )
           )}
 
         <button

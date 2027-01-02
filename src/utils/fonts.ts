@@ -10,7 +10,7 @@ export interface AsyncFontLink {
   ): void;
 }
 
-export interface AsyncFontRoot {
+interface AsyncFontRoot {
   querySelectorAll(selector: string): Iterable<unknown> | ArrayLike<unknown>;
 }
 
