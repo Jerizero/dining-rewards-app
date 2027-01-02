@@ -26,7 +26,7 @@ import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/em
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { restoreFocusWithFallback } from './utils/focusRestoration';
 import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
+import { buildGroupedNeighborhoodOptions, getSelectableNeighborhoodValues, isOutsideNycSelection, normalizeNeighborhood } from './utils/neighborhoods';
 import {
   compareVenuesForSortMode,
   createSearchSuggestionIndex,
@@ -48,6 +48,7 @@ import {
   HIDDEN_KEY,
   SAVED_VENUES_STORAGE_KEY,
   VIEW_STATE_KEY,
+  INCLUDE_OUTSIDE_NYC_KEY,
   RECENT_SEARCHES_KEY,
   VALID_CUISINES,
   VIEW_MODE_KEY,
@@ -68,6 +69,9 @@ import {
   loadKeyboardShortcutsEnabled,
   saveKeyboardShortcutsEnabled,
   getLocalDateKey,
+  getSavedIncludeOutsideNyc,
+  getSavedIncludeOutsideNycPreference,
+  saveIncludeOutsideNyc,
   loadWalletCards,
   saveWalletCards,
   loadPointValuations,
@@ -92,14 +96,17 @@ import { CheckCircle2, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } fro
 
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
-const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const NEIGHBORHOOD_GROUPS = buildGroupedNeighborhoodOptions(VENUES);
+const SELECTABLE_NEIGHBORHOODS = getSelectableNeighborhoodValues(NEIGHBORHOOD_GROUPS);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
+const normalizeScopedNeighborhood = (area: Neighborhood, include: boolean): Neighborhood =>
+  !include && (area === 'All NYC' || isOutsideNycSelection(area)) ? 'All' : area;
 
 const venueSearchIndex = createVenueSearchIndex();
 
 const SEARCH_SUGGESTION_INDEX = createSearchSuggestionIndex(
   VENUES,
-  NEIGHBORHOOD_OPTIONS,
+  SELECTABLE_NEIGHBORHOODS.filter((area) => area !== 'All NYC'),
   VALID_CUISINES
 );
 
@@ -154,7 +161,12 @@ export const App: React.FC = () => {
 
   // Lazily hydrate unified view state once before first render
   const [initialViewState] = useState(() =>
-    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
+    loadViewState(SELECTABLE_NEIGHBORHOODS, isActualRentDay, initialDate)
+  );
+  const [initialIncludeOutsideNyc] = useState(
+    () =>
+      getSavedIncludeOutsideNycPreference() ??
+      isOutsideNycSelection(initialViewState.selectedNeighborhood)
   );
   const [initialViewStateRaw] = useState(() => readRawViewState());
   const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
@@ -170,8 +182,9 @@ export const App: React.FC = () => {
   const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
     initialViewState.selectedCuisine
   );
-  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(
-    initialViewState.selectedNeighborhood
+  const [includeOutsideNyc, setIncludeOutsideNyc] = useState<boolean>(initialIncludeOutsideNyc);
+  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(() =>
+    normalizeScopedNeighborhood(initialViewState.selectedNeighborhood, initialIncludeOutsideNyc)
   );
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [savedOnly, setSavedOnly] = useState(false);
@@ -360,6 +373,7 @@ export const App: React.FC = () => {
     searchQuery,
     selectedCuisine,
     selectedNeighborhood,
+    includeOutsideNyc,
     openNowOnly,
     savedOnly,
     platformFilter,
@@ -380,7 +394,7 @@ export const App: React.FC = () => {
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
       pendingFilterScrollResetRef.current = false;
       const syncDate = new Date();
-      const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
+      const synced = loadViewState(SELECTABLE_NEIGHBORHOODS, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
       const forceAll = options?.forceAll === true;
       const shouldApply = (field: ViewStateField) =>
@@ -388,7 +402,19 @@ export const App: React.FC = () => {
 
       if (shouldApply('searchQuery')) setSearchQuery(synced.searchQuery);
       if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
-      if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
+      if (shouldApply('selectedNeighborhood')) {
+        const savedIncludePreference = getSavedIncludeOutsideNycPreference();
+        const syncedInclude =
+          savedIncludePreference ?? isOutsideNycSelection(synced.selectedNeighborhood);
+        setSelectedNeighborhood(
+          normalizeScopedNeighborhood(synced.selectedNeighborhood, syncedInclude)
+        );
+        if (syncedInclude) {
+          setIncludeOutsideNyc(true);
+        } else if (savedIncludePreference === false) {
+          setIncludeOutsideNyc(false);
+        }
+      }
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
       if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
       if (shouldApply('sortMode')) {
@@ -515,6 +541,7 @@ export const App: React.FC = () => {
       if (e.key === null) {
         dirtyViewFieldsRef.current.clear();
         applyViewStateFromStorage({ forceAll: true });
+        setIncludeOutsideNyc(getSavedIncludeOutsideNyc());
       } else if (e.key === VIEW_STATE_KEY) {
         const { synced, appliedSortMode } = applyViewStateFromStorage();
         if (appliedSortMode && synced.sortMode === 'closest' && userLocationRef.current === null) {
@@ -524,6 +551,18 @@ export const App: React.FC = () => {
             setUserLocation(cached);
           }
           void resumeClosestLocation(cached !== null);
+        }
+      } else if (e.key === INCLUDE_OUTSIDE_NYC_KEY) {
+        const syncedInclude = getSavedIncludeOutsideNyc();
+        setIncludeOutsideNyc(syncedInclude);
+        if (!syncedInclude) {
+          setSelectedNeighborhood((prev) => normalizeScopedNeighborhood(prev, false));
+          const syncDate = new Date();
+          const stored = loadViewState(SELECTABLE_NEIGHBORHOODS, isNycRentDay(syncDate), syncDate);
+          const normalizedStored = normalizeScopedNeighborhood(stored.selectedNeighborhood, false);
+          if (normalizedStored !== stored.selectedNeighborhood) {
+            persistViewDelta(['selectedNeighborhood'], { selectedNeighborhood: normalizedStored });
+          }
         }
       }
       if (e.key === PROGRAMS_STORAGE_KEY || e.key === null) {
@@ -567,7 +606,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
+  }, [applyViewStateFromStorage, clearFeedStatus, persistViewDelta, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -630,6 +669,10 @@ export const App: React.FC = () => {
     handleRecordRecentSearch(neighborhood);
     syncStaleViewStateBeforeWrite(['selectedNeighborhood', 'searchQuery']);
     pendingFilterScrollResetRef.current = true;
+    if (isOutsideNycSelection(neighborhood) && !includeOutsideNyc) {
+      setIncludeOutsideNyc(true);
+      saveIncludeOutsideNyc(true);
+    }
     setSelectedNeighborhood(neighborhood);
     setSearchQuery('');
     persistViewDelta(['selectedNeighborhood', 'searchQuery'], {
@@ -660,7 +703,22 @@ export const App: React.FC = () => {
   };
 
   const handleNeighborhoodChange = (value: Neighborhood) => {
+    if (isOutsideNycSelection(value) && !includeOutsideNyc) {
+      setIncludeOutsideNyc(true);
+      saveIncludeOutsideNyc(true);
+    }
     updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
+  };
+
+  const handleToggleIncludeOutsideNyc = () => {
+    const nextInclude = !includeOutsideNyc;
+    const nextNeighborhood = normalizeScopedNeighborhood(selectedNeighborhood, nextInclude);
+    pendingFilterScrollResetRef.current = true;
+    if (nextNeighborhood !== selectedNeighborhood) {
+      updateViewField('selectedNeighborhood', setSelectedNeighborhood, nextNeighborhood);
+    }
+    setIncludeOutsideNyc(nextInclude);
+    saveIncludeOutsideNyc(nextInclude);
   };
 
   const handleToggleOpenNow = () => {
@@ -880,6 +938,7 @@ export const App: React.FC = () => {
       current.searchQuery !== '' ||
       current.selectedCuisine !== 'All' ||
       current.selectedNeighborhood !== 'All' ||
+      includeOutsideNyc !== false ||
       current.openNowOnly !== false ||
       current.platformFilter !== 'all' ||
       current.sortMode !== 'top-reward' ||
@@ -890,6 +949,8 @@ export const App: React.FC = () => {
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
+    setIncludeOutsideNyc(false);
+    saveIncludeOutsideNyc(false);
     setOpenNowOnly(false);
     setSavedOnly(false);
     setPlatformFilter('all');
@@ -910,6 +971,11 @@ export const App: React.FC = () => {
   const handleRelaxFilter = (kind: RelaxableFilterKind) => {
     mainRef.current?.focus();
     switch (kind) {
+      case 'outsideNyc':
+        if (!includeOutsideNyc) {
+          handleToggleIncludeOutsideNyc();
+        }
+        break;
       case 'openNow':
         updateViewField('openNowOnly', setOpenNowOnly, false);
         break;
@@ -1146,6 +1212,7 @@ export const App: React.FC = () => {
       hiddenIdSet,
       selectedCuisine,
       selectedNeighborhood,
+      includeOutsideNyc,
       platformFilter,
       includeUnverifiedBilt,
     };
@@ -1198,6 +1265,7 @@ export const App: React.FC = () => {
     openNowOnly,
     selectedCuisine,
     selectedNeighborhood,
+    includeOutsideNyc,
     platformFilter,
     includeUnverifiedBilt,
     deferredSearchQuery,
@@ -1214,6 +1282,7 @@ export const App: React.FC = () => {
       hiddenIdSet,
       selectedCuisine,
       selectedNeighborhood,
+      includeOutsideNyc,
       platformFilter: 'Bilt',
       includeUnverifiedBilt: true,
     };
@@ -1248,6 +1317,7 @@ export const App: React.FC = () => {
     savedOnly,
     selectedCuisine,
     selectedNeighborhood,
+    includeOutsideNyc,
     deferredSearchQuery,
     openNowOnly,
     now,
@@ -1261,6 +1331,7 @@ export const App: React.FC = () => {
         hiddenIdSet,
         selectedCuisine,
         selectedNeighborhood,
+        includeOutsideNyc,
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
@@ -1276,6 +1347,7 @@ export const App: React.FC = () => {
     hiddenIdSet,
     selectedCuisine,
     selectedNeighborhood,
+    includeOutsideNyc,
     platformFilter,
     includeUnverifiedBilt,
     deferredSearchQuery,
@@ -1367,11 +1439,16 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
-  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}|${savedOnly}`;
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${includeOutsideNyc}|${platformFilter}|${openNowOnly}|${savedOnly}`;
+  const isNycScoped = !includeOutsideNyc || selectedNeighborhood === 'All NYC';
+  const spotsLabel = savedOnly
+    ? (isNycScoped ? 'saved NYC spots' : 'saved spots')
+    : (isNycScoped ? 'NYC spots' : 'spots');
   const hasActiveMapFilters =
     deferredSearchQuery.trim() !== '' ||
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
+    includeOutsideNyc ||
     platformFilter !== 'all' ||
     openNowOnly ||
     savedOnly;
@@ -1451,7 +1528,9 @@ export const App: React.FC = () => {
           onCuisineChange={handleCuisineChange}
           selectedNeighborhood={selectedNeighborhood}
           onNeighborhoodChange={handleNeighborhoodChange}
-          neighborhoods={NEIGHBORHOOD_OPTIONS}
+          neighborhoodGroups={NEIGHBORHOOD_GROUPS}
+          includeOutsideNyc={includeOutsideNyc}
+          onToggleIncludeOutsideNyc={handleToggleIncludeOutsideNyc}
           openNowOnly={openNowOnly}
           onToggleOpenNow={handleToggleOpenNow}
           savedOnly={savedOnly}
@@ -1583,18 +1662,18 @@ export const App: React.FC = () => {
                 <>
                   Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
                   <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} in map area ·
+                  {spotsLabel} in map area ·
                 </>
               ) : (
                 <>
                   Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} on map ·
+                  {spotsLabel} on map ·
                 </>
               )
             ) : (
               <>
                 Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-                <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
+                <strong className="text-slate-200">{filteredVenues.length}</strong> {spotsLabel}
               </>
             )}
             {effectiveSortMode === 'closest'

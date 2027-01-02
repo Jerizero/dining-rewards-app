@@ -11,9 +11,17 @@ import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../sr
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { VENUES } from '../src/data/venues';
 import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
+import { classifyOutsideNycRegion, normalizeNeighborhood } from '../src/utils/neighborhoods';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import type { GroupedSearchSuggestions } from '../src/utils/search';
-import { KEYBOARD_SHORTCUTS_KEY, RECENT_SEARCHES_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
+import {
+  INCLUDE_OUTSIDE_NYC_KEY,
+  KEYBOARD_SHORTCUTS_KEY,
+  RECENT_SEARCHES_KEY,
+  VALID_CUISINES,
+  VALID_PLATFORMS,
+  VIEW_STATE_KEY,
+} from '../src/utils/storage';
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
 
@@ -106,6 +114,234 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(sortBtn.textContent?.trim(), 'Top %');
     assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
 
+  });
+});
+
+describe('NYC-only default scope, grouped areas, and regional recovery', () => {
+  const fire = (el: HTMLSelectElement | HTMLInputElement, value: string, event: 'change' | 'input') => {
+    const proto = el instanceof window.HTMLSelectElement ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new window.Event(event, { bubbles: true }));
+  };
+
+  it('defaults to All NYC, renders borough optgroups, filters sub-regions, and recovers suburban searches', async () => {
+    localStorage.clear();
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(area.value, 'All');
+      assert.equal(area.options[0].textContent, 'All NYC');
+      assert.deepEqual(Array.from(area.querySelectorAll('optgroup')).map((g) => g.label), ['Manhattan', 'Brooklyn', 'Queens', 'The Bronx', 'Staten Island', 'Outside NYC']);
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+
+      const cuisine = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const program = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      await act(async () => { fire(cuisine, 'Steakhouse', 'change'); fire(program, 'Bilt', 'change'); });
+      assert.ok(!Array.from(container.querySelectorAll('article')).some((a) => a.textContent?.includes('Outside NYC')));
+
+      const search = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      await act(async () => { fire(cuisine, 'All', 'change'); fire(program, 'all', 'change'); fire(search, 'The Stamford Diner', 'input'); });
+      const recover = Array.from(container.querySelectorAll('main button')).find((b) => b.textContent?.includes('Include Outside NYC'))!;
+      assert.ok(recover && recover.textContent?.includes('(1)'));
+      await act(async () => recover.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      assert.ok(container.querySelector('main')!.textContent!.includes('The Stamford Diner'));
+
+      await act(async () => fire(search, '', 'input'));
+      assert.deepEqual([area.options[0].textContent, area.options[1].textContent], ['All Areas', 'All NYC']);
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${VENUES.length} spots`));
+
+      await act(async () => toggle.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      await act(async () => fire(area, 'New Jersey', 'change'));
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      const njCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) === 'Outside NYC' && classifyOutsideNycRegion(v.address) === 'New Jersey').length;
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${njCount} spots`));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('honors legacy saved Outside NYC neighborhood on reload', async () => {
+    localStorage.clear();
+    localStorage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('Outside NYC'));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      assert.equal(container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!.value, 'Outside NYC');
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      const outsideCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) === 'Outside NYC').length;
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${outsideCount} spots`));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('persists normalized neighborhood on cross-tab INCLUDE_OUTSIDE_NYC_KEY opt-out and stays NYC-only after reload', async () => {
+    localStorage.clear();
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      await act(async () => fire(area, 'New Jersey', 'change'));
+      assert.equal(area.value, 'New Jersey');
+      assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY)!).selectedNeighborhood, 'New Jersey');
+
+      // Simulate another tab turning off Include Outside NYC without updating VIEW_STATE_KEY
+      localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(false));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: INCLUDE_OUTSIDE_NYC_KEY,
+            newValue: 'false',
+            storageArea: window.localStorage,
+          })
+        );
+      });
+
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(area.value, 'All');
+      assert.equal(JSON.parse(localStorage.getItem(VIEW_STATE_KEY)!).selectedNeighborhood, 'All');
+
+      // Full remount (reload) stays NYC-only
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await act(async () => root.render(<App />));
+      const reloadedArea = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const reloadedToggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(reloadedToggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(reloadedArea.value, 'All');
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('respects explicit false INCLUDE_OUTSIDE_NYC_KEY even if stale view state has an outside neighborhood', async () => {
+    localStorage.clear();
+    localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(false));
+    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ selectedNeighborhood: 'Outside NYC' }));
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(area.value, 'All');
+      assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('keeps NYC-only scope on cross-tab VIEW_STATE_KEY outside neighborhood sync when INCLUDE_OUTSIDE_NYC_KEY is explicitly false', async () => {
+    localStorage.clear();
+    localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(false));
+    const nycCount = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC').length;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<App />));
+      const area = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const toggle = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Include Outside NYC')!;
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+      assert.equal(area.value, 'All');
+
+      // Simulate another tab (or stale write) updating VIEW_STATE_KEY to an outside neighborhood while opt-out is false
+      for (const outsideArea of ['New Jersey', 'Outside NYC'] as const) {
+        const nextRaw = JSON.stringify({ selectedNeighborhood: outsideArea });
+        localStorage.setItem(VIEW_STATE_KEY, nextRaw);
+        await act(async () => {
+          window.dispatchEvent(
+            new window.StorageEvent('storage', {
+              key: VIEW_STATE_KEY,
+              newValue: nextRaw,
+              storageArea: window.localStorage,
+            })
+          );
+        });
+
+        assert.equal(toggle.getAttribute('aria-pressed'), 'false', `toggle stays off for ${outsideArea}`);
+        assert.equal(area.value, 'All', `neighborhood normalizes to All for ${outsideArea}`);
+        assert.match(container.querySelector('main')!.textContent!, new RegExp(`of ${nycCount} NYC spots`));
+      }
+
+      // When INCLUDE_OUTSIDE_NYC_KEY is unset (legacy), VIEW_STATE_KEY with an outside neighborhood enables outside scope
+      localStorage.removeItem(INCLUDE_OUTSIDE_NYC_KEY);
+      const legacyRaw = JSON.stringify({ selectedNeighborhood: 'Outside NYC' });
+      localStorage.setItem(VIEW_STATE_KEY, legacyRaw);
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: VIEW_STATE_KEY,
+            newValue: legacyRaw,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+      assert.equal(area.value, 'Outside NYC');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('omits Include Outside NYC button in FilterBar when onToggleIncludeOutsideNyc is omitted and invokes callback when provided', async (t) => {
+    const { container: withoutCb, unmount: unmountWithoutCb } = await mountElement(
+      <FilterBar {...createFilterBarProps()} />
+    );
+    t.after(unmountWithoutCb);
+    const missingBtn = Array.from(withoutCb.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Include Outside NYC'
+    );
+    assert.equal(missingBtn, undefined, 'button is omitted when callback is not provided');
+
+    let toggleCalls = 0;
+    const { container: withCb, unmount: unmountWithCb } = await mountElement(
+      <FilterBar
+        {...createFilterBarProps()}
+        includeOutsideNyc={false}
+        onToggleIncludeOutsideNyc={() => {
+          toggleCalls += 1;
+        }}
+      />
+    );
+    t.after(unmountWithCb);
+    const renderedBtn = Array.from(withCb.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Include Outside NYC'
+    );
+    assert.ok(renderedBtn, 'button renders when callback is provided');
+    await act(async () => {
+      renderedBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.equal(toggleCalls, 1);
   });
 });
 
@@ -793,8 +1029,9 @@ describe('FilterBar search combobox and recent searches', () => {
 describe('App Bilt Dining scope bar and empty-state recovery', () => {
   it('explains verified-only Bilt count beside the list, toggles unverified spots inline, and offers empty-state recovery', async () => {
     window.localStorage.clear();
-    const verifiedTotal = VENUES.filter((v) => v.bilt?.available && isVerifiedBilt(v.bilt)).length;
-    const unverifiedTotal = VENUES.filter((v) => v.bilt?.available && !isVerifiedBilt(v.bilt)).length;
+    const nycVenues = VENUES.filter((v) => normalizeNeighborhood(v.neighborhood) !== 'Outside NYC');
+    const verifiedTotal = nycVenues.filter((v) => v.bilt?.available && isVerifiedBilt(v.bilt)).length;
+    const unverifiedTotal = nycVenues.filter((v) => v.bilt?.available && !isVerifiedBilt(v.bilt)).length;
     assert.ok(verifiedTotal > 0 && unverifiedTotal > 0, 'Catalog contains verified and unverified Bilt spots');
 
     const { container, unmount } = await mountElement(<App />);
@@ -844,13 +1081,13 @@ describe('App Bilt Dining scope bar and empty-state recovery', () => {
         )
       );
       const statusText = container.querySelector('main [role="status"]')?.textContent ?? '';
-      assert.match(statusText, new RegExp(`of ${verifiedTotal + unverifiedTotal} spots`));
+      assert.match(statusText, new RegExp(`of ${verifiedTotal + unverifiedTotal} NYC spots`));
 
       // Toggle back off and search for an unverified-only Bilt venue to trigger empty-state recovery
       await act(async () => {
         inlineToggle.click();
       });
-      const unverifiedSample = VENUES.find((v) => v.bilt?.available && !isVerifiedBilt(v.bilt));
+      const unverifiedSample = nycVenues.find((v) => v.bilt?.available && !isVerifiedBilt(v.bilt));
       assert.ok(unverifiedSample, 'Found unverified Bilt venue');
       const searchInput = container.querySelector<HTMLInputElement>(
         'input[aria-label="Search spot, dish, or neighborhood"]'

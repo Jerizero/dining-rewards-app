@@ -640,6 +640,32 @@ export function getSavedNeighborhood(): string | null {
   }
 }
 
+export const INCLUDE_OUTSIDE_NYC_KEY = 'dining_arbitrage_include_outside_nyc_v1';
+
+export function getSavedIncludeOutsideNycPreference(): boolean | null {
+  try {
+    const raw = localStorage.getItem(INCLUDE_OUTSIDE_NYC_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'boolean' ? parsed : null;
+  } catch (e) {
+    console.error('Failed to read outside NYC preference from localStorage', e);
+    return null;
+  }
+}
+
+export function getSavedIncludeOutsideNyc(): boolean {
+  return getSavedIncludeOutsideNycPreference() === true;
+}
+
+export function saveIncludeOutsideNyc(include: boolean): void {
+  try {
+    localStorage.setItem(INCLUDE_OUTSIDE_NYC_KEY, JSON.stringify(Boolean(include)));
+  } catch (e) {
+    console.error('Failed to save outside NYC preference', e);
+  }
+}
+
 export const PROGRAMS_STORAGE_KEY = 'dining_arbitrage_programs_v1';
 
 export function getSavedPrograms(): DiningProgram[] {
@@ -849,6 +875,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
+    localStorage.removeItem(INCLUDE_OUTSIDE_NYC_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
     localStorage.removeItem(RECENT_SEARCHES_KEY);
     localStorage.removeItem(VIEW_MODE_KEY);

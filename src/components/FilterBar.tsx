@@ -16,7 +16,7 @@ import {
   ChevronRight,
   History,
 } from 'lucide-react';
-import { CuisineType, DisplayMode, Neighborhood, SortMode, Venue, ViewMode } from '../types';
+import { CuisineType, DisplayMode, Neighborhood, NeighborhoodOptionGroup, SortMode, Venue, ViewMode } from '../types';
 import { getPlatformDisplayName } from '../utils/calculator';
 import {
   EMPTY_GROUPED_SUGGESTIONS,
@@ -43,6 +43,9 @@ interface FilterBarProps {
   selectedNeighborhood: Neighborhood;
   onNeighborhoodChange: (n: Neighborhood) => void;
   neighborhoods?: readonly Neighborhood[];
+  neighborhoodGroups?: readonly NeighborhoodOptionGroup[];
+  includeOutsideNyc?: boolean;
+  onToggleIncludeOutsideNyc?: () => void;
   openNowOnly: boolean;
   onToggleOpenNow: () => void;
   savedOnly?: boolean;
@@ -89,6 +92,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   selectedNeighborhood,
   onNeighborhoodChange,
   neighborhoods = ['All'],
+  neighborhoodGroups,
+  includeOutsideNyc = false,
+  onToggleIncludeOutsideNyc,
   openNowOnly,
   onToggleOpenNow,
   savedOnly = false,
@@ -298,6 +304,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onSearchChange('');
     onCuisineChange('All');
     onNeighborhoodChange('All');
+    if (includeOutsideNyc && onToggleIncludeOutsideNyc) onToggleIncludeOutsideNyc();
     if (openNowOnly) onToggleOpenNow();
     if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onPlatformFilterChange('all');
@@ -310,6 +317,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     Boolean(searchQuery.trim()) ||
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
+    includeOutsideNyc ||
     openNowOnly ||
     savedOnly ||
     platformFilter !== 'all' ||
@@ -780,11 +788,27 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 : 'bg-[#141923] text-slate-200'
             }`}
           >
-            {neighborhoods.map((area) => (
-              <option key={area} value={area} className="bg-[#141923] text-slate-100">
-                {area === 'All' ? 'All Areas' : area}
-              </option>
-            ))}
+            {includeOutsideNyc && <option value="All" className="bg-[#141923] text-slate-100">All Areas</option>}
+            <option value={includeOutsideNyc ? 'All NYC' : 'All'} className="bg-[#141923] text-slate-100">
+              All NYC
+            </option>
+            {neighborhoodGroups
+              ? neighborhoodGroups.map((group) => (
+                  <optgroup key={group.label} label={group.label} className="bg-[#141923] text-slate-400">
+                    {group.options.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-[#141923] text-slate-100">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : neighborhoods
+                  .filter((area) => area !== 'All' && area !== 'All NYC')
+                  .map((area) => (
+                    <option key={area} value={area} className="bg-[#141923] text-slate-100">
+                      {area}
+                    </option>
+                  ))}
           </select>
 
           <select
@@ -820,6 +844,21 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
+
+          {onToggleIncludeOutsideNyc && (
+            <button
+              type="button"
+              aria-pressed={includeOutsideNyc}
+              onClick={onToggleIncludeOutsideNyc}
+              className={`w-full sm:w-auto min-w-0 truncate inline-flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                includeOutsideNyc
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#141923] text-slate-300 hover:text-white'
+              }`}
+            >
+              Include Outside NYC
+            </button>
+          )}
 
           {onToggleIncludeUnverifiedBilt && (
             <button

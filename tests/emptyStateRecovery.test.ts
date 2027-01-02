@@ -286,6 +286,59 @@ describe('computeEmptyStateRecovery', () => {
     );
   });
 
+  it('offers Include Outside NYC recovery and keeps neighborhood relaxation scoped to NYC when includeOutsideNyc is false', () => {
+    const venues: Venue[] = [
+      makeVenue({
+        id: 'nj-1',
+        name: 'The Stamford Diner',
+        neighborhood: 'Outside NYC',
+        address: '135 Harvard Ave, Stamford, CT 06902',
+        cuisine: 'American',
+      }),
+      makeVenue({
+        id: 'soho-1',
+        name: 'SoHo Bistro',
+        neighborhood: 'SoHo',
+        cuisine: 'American',
+      }),
+    ];
+
+    const searchResult = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'All',
+        selectedNeighborhood: 'All',
+        includeOutsideNyc: false,
+        platformFilter: 'all',
+        searchQuery: 'Stamford Diner',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.ok(
+      searchResult.actions.some((a) => a.kind === 'outsideNyc' && a.label === 'Include Outside NYC (1)' && a.count === 1),
+      'offers Include Outside NYC (1) recovery action for suburban search match'
+    );
+
+    const neighborhoodResult = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'American',
+        selectedNeighborhood: 'West Village',
+        includeOutsideNyc: false,
+        platformFilter: 'all',
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(neighborhoodResult.actions, [
+      { kind: 'neighborhood', label: 'All NYC (1 spot)', count: 1 },
+    ]);
+  });
+
   it('uses lazy VenueSearchIndex only when search tokens are active and earlier filters pass', () => {
     const frenchVenue = makeVenue({
       id: 'lazy-1',

@@ -25,6 +25,8 @@ import {
   clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getSavedIncludeOutsideNyc,
+  getSavedIncludeOutsideNycPreference,
   getSavedPrograms,
   getSavedVenueIds,
   hideVenue,
@@ -43,6 +45,7 @@ import {
   removeRecentSearchWithStatus,
   resetHiddenVenues,
   restoreHiddenVenues,
+  saveIncludeOutsideNyc,
   saveKeyboardShortcutsEnabled,
   savePointValuations,
   savePrograms,
@@ -158,6 +161,27 @@ describe('storage hidden venue helpers', () => {
 
     const remaining = unhideVenue('v1', ['v1', 'v2', 'v3']);
     assert.deepEqual(remaining, ['v2', 'v3']);
+  });
+
+  it('persists includeOutsideNyc preference, clears it, and handles invalid/throwing storage', () => {
+    const store = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: store, configurable: true, writable: true });
+    assert.equal(getSavedIncludeOutsideNycPreference(), null);
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    saveIncludeOutsideNyc(true);
+    assert.equal(getSavedIncludeOutsideNycPreference(), true);
+    assert.equal(getSavedIncludeOutsideNyc(), true);
+    saveIncludeOutsideNyc(false);
+    assert.equal(getSavedIncludeOutsideNycPreference(), false);
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    saveIncludeOutsideNyc(true); clearAppStorage();
+    assert.equal(getSavedIncludeOutsideNycPreference(), null);
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    store.setItem('dining_arbitrage_include_outside_nyc_v1', '{bad-json');
+    assert.equal(getSavedIncludeOutsideNycPreference(), null);
+    assert.equal(getSavedIncludeOutsideNyc(), false);
+    Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage({ throwOnSet: true }), configurable: true, writable: true });
+    assert.doesNotThrow(() => saveIncludeOutsideNyc(true));
   });
 
   it('defaults to all 5 dining programs, persists subsets & empty selection, handles malformed JSON/quota errors, and clears on reset', () => {

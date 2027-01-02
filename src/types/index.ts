@@ -19,8 +19,14 @@ export type CuisineType =
   | 'Cocktails & Bar'
   | 'Bakery & Coffee';
 
+export type OutsideNycRegion = 'New Jersey' | 'Westchester & Rockland' | 'Long Island' | 'Connecticut';
+
+export interface NeighborhoodOption { value: Neighborhood; label: string; }
+export interface NeighborhoodOptionGroup { label: string; options: NeighborhoodOption[]; }
+
 export type Neighborhood =
   | 'All'
+  | 'All NYC'
   | 'West Village'
   | 'SoHo'
   | 'East Village'
@@ -51,6 +57,7 @@ export type Neighborhood =
   | 'Greenwich Village'
   | 'Washington Heights & Inwood'
   | 'Outside NYC'
+  | OutsideNycRegion
   | 'Area unknown'
   | (string & {});
 

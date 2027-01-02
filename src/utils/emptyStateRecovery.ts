@@ -1,6 +1,6 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
 import { getPlatformDisplayName, isBiltEligible, isOpenNow } from './calculator';
-import { normalizeNeighborhood } from './neighborhoods';
+import { matchesNeighborhoodFilter } from './neighborhoods';
 import {
   buildVenueSearchText,
   matchesSearchTokens,
@@ -12,6 +12,7 @@ export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
+  includeOutsideNyc?: boolean;
   platformFilter: string;
   searchQuery: string;
   openNowOnly: boolean;
@@ -19,6 +20,7 @@ export interface VenueFilterCriteria {
 }
 
 export type RecoveryActionKind =
+  | 'outsideNyc'
   | 'openNow'
   | 'unverifiedBilt'
   | 'neighborhood'
@@ -43,13 +45,14 @@ export interface EmptyStateRecoveryResult {
 }
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
-  openNow: 0,
-  unverifiedBilt: 1,
-  platform: 2,
-  neighborhood: 3,
-  cuisine: 4,
-  search: 5,
-  hidden: 6,
+  outsideNyc: 0,
+  openNow: 1,
+  unverifiedBilt: 2,
+  platform: 3,
+  neighborhood: 4,
+  cuisine: 5,
+  search: 6,
+  hidden: 7,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -82,8 +85,11 @@ export function matchesVenueStaticFilters(
   if (criteria.hiddenIdSet.has(venue.id)) return false;
   if (criteria.selectedCuisine !== 'All' && venue.cuisine !== criteria.selectedCuisine) return false;
   if (
-    criteria.selectedNeighborhood !== 'All' &&
-    normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+    !matchesNeighborhoodFilter(
+      venue,
+      criteria.selectedNeighborhood,
+      criteria.includeOutsideNyc ?? true
+    )
   ) {
     return false;
   }
@@ -198,6 +204,7 @@ export function computeEmptyStateRecovery(
   isVenueOpen: (venue: Venue, currentNow: Date) => boolean = (venue, currentNow) =>
     isOpenNow(venue.hours, currentNow)
 ): EmptyStateRecoveryResult {
+  const includeOutsideNyc = criteria.includeOutsideNyc ?? true;
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
   const includeUnverifiedBilt = criteria.includeUnverifiedBilt === true;
@@ -205,11 +212,13 @@ export function computeEmptyStateRecovery(
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
+  const hasOutsideNycScope = !includeOutsideNyc && criteria.selectedNeighborhood === 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
   const hasFilterConstraint =
     hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
+    outsideNyc: 0,
     openNow: 0,
     unverifiedBilt: 0,
     neighborhood: 0,
@@ -235,10 +244,19 @@ export function computeEmptyStateRecovery(
     }
     if (
       hasNeighborhood &&
-      normalizeNeighborhood(venue.neighborhood) !== criteria.selectedNeighborhood
+      !matchesNeighborhoodFilter(venue, criteria.selectedNeighborhood, includeOutsideNyc)
+    ) {
+      if (cheapMissCount >= 1 || !matchesNeighborhoodFilter(venue, 'All', includeOutsideNyc)) {
+        continue;
+      }
+      missKind = 'neighborhood';
+      cheapMissCount += 1;
+    } else if (
+      hasOutsideNycScope &&
+      !matchesNeighborhoodFilter(venue, 'All', false)
     ) {
       if (cheapMissCount >= 1) continue;
-      missKind = 'neighborhood';
+      missKind = 'outsideNyc';
       cheapMissCount += 1;
     }
     if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)) {
@@ -284,6 +302,13 @@ export function computeEmptyStateRecovery(
   const truncatedSearch = hasSearch ? truncateSearchLabel(criteria.searchQuery) : '';
   const actions: RecoveryAction[] = [];
 
+  if (counts.outsideNyc > 0) {
+    actions.push({
+      kind: 'outsideNyc',
+      label: `Include Outside NYC (${counts.outsideNyc})`,
+      count: counts.outsideNyc,
+    });
+  }
   if (counts.openNow > 0) {
     actions.push({
       kind: 'openNow',
@@ -308,7 +333,7 @@ export function computeEmptyStateRecovery(
   if (counts.neighborhood > 0) {
     actions.push({
       kind: 'neighborhood',
-      label: `All areas (${counts.neighborhood} ${pluralizeSpot(counts.neighborhood)})`,
+      label: `${includeOutsideNyc ? 'All areas' : 'All NYC'} (${counts.neighborhood} ${pluralizeSpot(counts.neighborhood)})`,
       count: counts.neighborhood,
     });
   }
