@@ -25,6 +25,7 @@ export interface BuildVenueProgramBadgesParams {
   userCards: readonly CardProfile[];
   stack: Pick<Recommendation, 'primaryPlatform' | 'recommendedCardId' | 'recommendedCard'>;
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   freshnessEval?: VenueFreshnessEvaluation;
   asOf?: string | Date;
   now?: Date;
@@ -79,7 +80,7 @@ export function buildBiltBadgeDescriptor(
     label: `Bilt ${multText}${isProxy ? ' · Unverified' : ''}`,
     tone,
     title: isProxy
-      ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app'
+      ? 'Unverified Bilt Dining listing — confirm enrollment in the Bilt app'
       : undefined,
   };
 }
@@ -89,6 +90,7 @@ export function buildVenueProgramBadges({
   userCards,
   stack,
   isRentDay,
+  includeUnverifiedBilt = true,
   freshnessEval,
   asOf = CATALOG_AS_OF,
   now,
@@ -127,7 +129,7 @@ export function buildVenueProgramBadges({
     });
   }
 
-  if (visibleOffers.bilt && venue.bilt) {
+  if (visibleOffers.bilt && venue.bilt && (includeUnverifiedBilt || isVerifiedBilt(venue.bilt))) {
     const winningCard = resolveWinningCard(userCards, stack);
     badges.push(buildBiltBadgeDescriptor(venue.bilt, winningCard, stack, isRentDay, now));
   }

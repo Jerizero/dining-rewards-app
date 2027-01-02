@@ -115,7 +115,7 @@ function getRentDaySwitch(dialog: Element): HTMLButtonElement {
 }
 
 function getUnverifiedBiltButton(container: HTMLElement): HTMLButtonElement {
-  const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('search button')).find(
+  const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-bilt-scope-bar] button')).find(
     (b) => b.textContent?.includes('Include unverified Bilt')
   );
   assert.ok(btn, 'Include unverified Bilt button should exist');
@@ -195,6 +195,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await expectScrollReset('neighborhood dropdown', () => setSelectValue(neighborhoodSelect, 'SoHo'));
       await expectScrollReset('Open Now toggle', () => getOpenNowButton(container).click());
       await expectScrollReset('rewards program dropdown', () => setSelectValue(programSelect, 'inKind'));
+      await expectScrollReset('rewards program dropdown (Bilt)', () => setSelectValue(programSelect, 'Bilt'));
       await expectScrollReset('Include unverified Bilt toggle', () => getUnverifiedBiltButton(container).click());
       await expectScrollReset('Closest sort toggle', () => getSortButton(container).click());
       await expectScrollReset('Top % sort toggle', () => getSortButton(container).click());

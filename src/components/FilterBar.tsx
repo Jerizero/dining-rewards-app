@@ -6,7 +6,6 @@ import {
   ArrowDownUp,
   RotateCcw,
   LoaderCircle,
-  TriangleAlert,
   Bookmark,
   LayoutGrid,
   Table2,
@@ -821,22 +820,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             ))}
           </select>
 
-          {onToggleIncludeUnverifiedBilt && (
-            <button
-              type="button"
-              aria-pressed={includeUnverifiedBilt}
-              onClick={onToggleIncludeUnverifiedBilt}
-              className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 px-2.5 py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-xs font-medium control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                includeUnverifiedBilt
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                  : 'bg-[#141923] text-slate-300 hover:text-white'
-              }`}
-              title="Include unverified Rewards Network proxy listings in Bilt stack rankings"
-            >
-              <TriangleAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Include unverified Bilt</span>
-            </button>
-          )}
 
           {hasActiveFilters && (
             <button

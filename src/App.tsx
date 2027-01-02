@@ -1103,6 +1103,8 @@ export const App: React.FC = () => {
     [savedIdSet, hiddenIdSet]
   );
 
+  const effectiveIncludeUnverifiedBilt = platformFilter === 'Bilt' && includeUnverifiedBilt;
+
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
@@ -1110,7 +1112,7 @@ export const App: React.FC = () => {
       asOf: CATALOG_AS_OF,
       now: passNow,
       walletContext,
-      includeUnverifiedBilt,
+      includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
       tipPercent,
       inKindCreditDiscountPct,
       enabledPrograms: enabledProgramSet,
@@ -1120,7 +1122,7 @@ export const App: React.FC = () => {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
+  }, [cards, isRentDay, valuations, effectiveIncludeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
 
   const searchSuggestions = useMemo(() => {
     return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
@@ -1147,7 +1149,7 @@ export const App: React.FC = () => {
       selectedCuisine,
       selectedNeighborhood,
       platformFilter,
-      includeUnverifiedBilt,
+      includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
     };
     const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
 
@@ -1199,7 +1201,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
-    includeUnverifiedBilt,
+    effectiveIncludeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
@@ -1264,7 +1266,7 @@ export const App: React.FC = () => {
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
-        includeUnverifiedBilt,
+        includeUnverifiedBilt: effectiveIncludeUnverifiedBilt,
       },
       now,
       venueSearchIndex,
@@ -1277,9 +1279,9 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
-    includeUnverifiedBilt,
     deferredSearchQuery,
     openNowOnly,
+    effectiveIncludeUnverifiedBilt,
     now,
   ]);
 
@@ -1461,10 +1463,7 @@ export const App: React.FC = () => {
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
-          includeUnverifiedBilt={includeUnverifiedBilt}
-          onToggleIncludeUnverifiedBilt={
-            platformFilter === 'Bilt' ? undefined : handleToggleIncludeUnverifiedBilt
-          }
+          includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
           suggestions={searchSuggestions}
@@ -1722,6 +1721,7 @@ export const App: React.FC = () => {
                 userLocation={userLocation}
                 userCards={cards}
                 isRentDay={isRentDay}
+                includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
                 filterKey={mapFilterKey}
                 onAreaCountChange={setMapAreaCount}
                 onHideVenue={handleHideVenue}
@@ -1749,7 +1749,7 @@ export const App: React.FC = () => {
                     venue={venue}
                     userCards={cards}
                     isRentDay={isRentDay}
-                    includeUnverifiedBilt={includeUnverifiedBilt}
+                    includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
                     valuations={valuations}
                     inKindCreditDiscountPct={inKindCreditDiscountPct}
                     tipPercent={tipPercent}
@@ -1838,7 +1838,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
-        includeUnverifiedBilt={includeUnverifiedBilt}
+        includeUnverifiedBilt={effectiveIncludeUnverifiedBilt}
         valuations={valuations}
         inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}

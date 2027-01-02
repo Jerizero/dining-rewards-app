@@ -1393,7 +1393,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       now: new Date('2026-12-11T12:00:00Z'),
     });
 
-    // 1. FilterBar: TriangleAlert on unverified Bilt toggle + outline-hidden on List/Map view buttons
+    // 1. FilterBar: outline-hidden on List/Map view buttons (unverified Bilt toggle moved to contextual Bilt scope bar)
     await withMounted(
       <FilterBar
         {...createFilterBarProps()}
@@ -1404,9 +1404,11 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       />,
       (container) => {
         assertNoOutlineNone(container, 'FilterBar');
-        const warningIcon = container.querySelector('svg.lucide-triangle-alert');
-        assert.ok(warningIcon, 'FilterBar renders canonical TriangleAlert icon on unverified Bilt toggle');
-        assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'FilterBar TriangleAlert preserves aria-hidden="true"');
+        assert.equal(
+          container.querySelector('svg.lucide-triangle-alert'),
+          null,
+          'FilterBar omits permanent unverified Bilt toggle icon'
+        );
 
         const viewButtons = Array.from(container.querySelectorAll('[aria-label="View mode"] button'));
         assert.equal(viewButtons.length, 2, 'FilterBar renders List and Map view buttons');

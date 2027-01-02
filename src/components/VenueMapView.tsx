@@ -27,6 +27,7 @@ interface VenueMapViewProps {
   userLocation: { lat: number; lng: number } | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  includeUnverifiedBilt?: boolean;
   filterKey: string;
   onAreaCountChange?: (count: number | null) => void;
   onHideVenue: (id: string) => void;
@@ -202,7 +203,7 @@ function fitVenuesView(
 }
 
 const VenueMapView: React.FC<VenueMapViewProps> = ({
-  venues, totalCatalogCount, hasActiveFilters, userLocation, userCards, isRentDay, filterKey,
+  venues, totalCatalogCount, hasActiveFilters, userLocation, userCards, isRentDay, includeUnverifiedBilt = true, filterKey,
   onAreaCountChange, onHideVenue, onFlagVenue, onShowDetails, onSwitchToList,
   asOf = CATALOG_AS_OF, now,
 }) => {
@@ -880,6 +881,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
               userCards,
               stack,
               isRentDay,
+              includeUnverifiedBilt,
               freshnessEval,
               asOf,
               now,

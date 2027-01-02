@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilterBar } from '../src/components/FilterBar';
+import { VENUES } from '../src/data/venues';
 import { App } from '../src/App';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
 import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
-import { VENUES } from '../src/data/venues';
 import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import type { GroupedSearchSuggestions } from '../src/utils/search';
@@ -275,13 +275,16 @@ describe('FilterBar cuisine and rewards program options', () => {
   });
 });
 
-describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', () => {
-  it('defaults off, toggles via click/Enter/Space, ignores Escape, and resets cleanly', async () => {
+describe('FilterBar and contextual Bilt Dining unverified toggle accessibility', () => {
+  it('omits Include unverified Bilt from FilterBar Row 2 on all views while preserving Reset when active', async () => {
     function Wrapper() {
-      const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(false);
+      const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(true);
+      const [platformFilter, setPlatformFilter] = useState('Bilt');
       return (
         <FilterBar
           {...createFilterBarProps()}
+          platformFilter={platformFilter}
+          onPlatformFilterChange={setPlatformFilter}
           includeUnverifiedBilt={includeUnverifiedBilt}
           onToggleIncludeUnverifiedBilt={() => setIncludeUnverifiedBilt((prev) => !prev)}
         />
@@ -292,60 +295,250 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
 
     try {
 
-      const findToggle = () =>
+      const findFilterBarBiltToggle = () =>
         Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Include unverified Bilt')
-        ) as HTMLButtonElement | undefined;
+        );
 
-      const toggleBtn = findToggle();
-      assert.ok(toggleBtn, 'Include unverified Bilt toggle renders');
-      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'defaults to off');
+      assert.equal(
+        findFilterBarBiltToggle(),
+        undefined,
+        'FilterBar never renders an Include unverified Bilt button'
+      );
+
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset appears when platformFilter or includeUnverifiedBilt is active');
+
+      await act(async () => {
+        resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
       assert.equal(
         container.querySelector('button[title="Reset filters"]'),
         null,
-        'Reset stays hidden when toggle is off'
+        'Reset clears platformFilter and includeUnverifiedBilt cleanly'
+      );
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('scopes contextual Bilt bar to Bilt Dining, supports keyboard/focus, filters to verified spots, and resets cleanly in App', async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setSelectValue = async (select: HTMLSelectElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      await act(async () => {
+        setter.call(select, value);
+        select.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+
+      // Default view: no unverified Bilt control in FilterBar or feed header
+      assert.equal(
+        container.querySelector('[data-bilt-scope-bar]'),
+        null,
+        'Bilt scope bar is hidden on default All Programs view'
+      );
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).some((b) =>
+          b.textContent?.includes('Include unverified Bilt')
+        ),
+        false,
+        'No Include unverified Bilt button renders on default view'
       );
 
-      // Click turns it on and surfaces Reset
-      await act(async () => {
-        toggleBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-      });
-      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
-      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
-      assert.ok(resetBtn, 'Reset appears when Include unverified Bilt is active');
+      // Non-Bilt program view: still hidden
+      const platformSelect = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Rewards Program"]'
+      )!;
+      await setSelectValue(platformSelect, 'inKind');
+      assert.equal(
+        container.querySelector('[data-bilt-scope-bar]'),
+        null,
+        'Bilt scope bar stays hidden on non-Bilt program views'
+      );
 
-      // Escape does not inadvertently toggle the button
+      // Select Bilt Dining: contextual scope bar appears with verified count and toggle off
+      await setSelectValue(platformSelect, 'Bilt');
+      const scopeBar = container.querySelector('[data-bilt-scope-bar]');
+      assert.ok(scopeBar, 'Contextual Bilt scope bar renders when Bilt Dining is selected');
+      assert.match(scopeBar.textContent ?? '', /Showing \d+ verified Bilt Dining spots/);
+
+      const toggleBtn = scopeBar.querySelector<HTMLButtonElement>('button[aria-pressed]');
+      assert.ok(toggleBtn, 'Contextual Include unverified Bilt toggle button renders');
+      assert.equal(toggleBtn.tagName, 'BUTTON');
+      assert.equal(toggleBtn.type, 'button');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+      assert.match(toggleBtn.textContent ?? '', /Include unverified Bilt/);
+      assert.equal(
+        toggleBtn.getAttribute('title'),
+        'Also show unverified Bilt Dining listings that require checking enrollment in the Bilt app'
+      );
+      assert.doesNotMatch(toggleBtn.getAttribute('title') ?? '', /Rewards Network|proxy/i);
+
+      // Every rendered card on verified-only Bilt view recommends Bilt Dining (zero Direct Card fallbacks or unverified pills)
+      const verifiedCards = Array.from(container.querySelectorAll('main article'));
+      assert.ok(verifiedCards.length > 0, 'Verified Bilt Dining cards render');
+      for (const card of verifiedCards) {
+        const cardText = card.textContent ?? '';
+        assert.doesNotMatch(cardText, /Pay Directly with Card/, 'Verified Bilt card never falls back to Direct Card');
+        assert.doesNotMatch(cardText, /· Unverified/, 'Verified Bilt card renders zero unverified pills');
+      }
+
+      // Focus retention + Escape ignored + click/Enter/Space toggle behavior
       toggleBtn.focus();
+      assert.equal(document.activeElement, toggleBtn);
       await act(async () => {
         toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       });
-      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Escape leaves toggle state unchanged');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Escape leaves toggle state unchanged');
+      assert.equal(document.activeElement, toggleBtn, 'Focus stays on toggle after Escape');
 
-      // Enter / Space activate native <button type="button">
-      assert.equal(toggleBtn.tagName, 'BUTTON');
-      assert.equal(toggleBtn.type, 'button');
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Click turns toggle on');
+      assert.equal(document.activeElement, toggleBtn, 'Focus stays on toggle after click');
+
       await act(async () => {
         toggleBtn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         toggleBtn.click();
       });
-      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Enter activation toggles off');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Enter toggles off');
+      assert.equal(document.activeElement, toggleBtn, 'Focus stays on toggle after Enter');
 
       await act(async () => {
         toggleBtn.dispatchEvent(new window.KeyboardEvent('keyup', { key: ' ', bubbles: true }));
         toggleBtn.click();
       });
-      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Space activation toggles on');
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Space toggles on');
+      assert.equal(document.activeElement, toggleBtn, 'Focus stays on toggle after Space');
 
-      // Reset turns Include unverified Bilt back off
-      const activeResetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
-      assert.ok(activeResetBtn, 'Reset button renders while active');
+      // Reset clears Bilt filter and includeUnverifiedBilt
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'Reset button renders while Bilt filter is active');
       await act(async () => {
-        activeResetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       });
-      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Reset turns toggle off');
-      assert.equal(container.querySelector('button[title="Reset filters"]'), null);
+      assert.equal(container.querySelector('[data-bilt-scope-bar]'), null, 'Reset hides Bilt scope bar');
+      assert.equal(platformSelect.value, 'all', 'Reset restores All Programs');
     } finally {
-      await unmount();
+      await act(async () => root.unmount());
+      container.remove();
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+    }
+  });
+
+  it('does not let unverified Bilt affect scoring or venue-card badges after switching from Bilt Dining to All Programs', async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setSelectValue = async (select: HTMLSelectElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+      await act(async () => {
+        setter.call(select, value);
+        select.dispatchEvent(new window.Event('change', { bubbles: true }));
+      });
+    };
+
+    const setInputValue = async (input: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => {
+        setter.call(input, value);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const platformSelect = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Rewards Program"]'
+      )!;
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[type="search"], input[placeholder*="Search"]'
+      )!;
+
+      const unverifiedVenue = VENUES.find(
+        (v) => v.bilt?.available && !isVerifiedBilt(v.bilt)
+      );
+      assert.ok(unverifiedVenue, 'Catalog includes at least one unverified Bilt venue');
+
+      // Select Bilt Dining, search for the unverified Bilt venue, and enable Include unverified Bilt
+      await setSelectValue(platformSelect, 'Bilt');
+      await setInputValue(searchInput, unverifiedVenue.name);
+      const toggleBtn = container.querySelector<HTMLButtonElement>(
+        '[data-bilt-scope-bar] button[aria-pressed]'
+      )!;
+      await act(async () => {
+        toggleBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+
+      // Under Bilt + unverified enabled, the venue renders with its unverified badge and proxy warning
+      const biltUnverifiedCards = Array.from(container.querySelectorAll('main article')).filter(
+        (card) => (card.textContent ?? '').includes(unverifiedVenue.name)
+      );
+      assert.ok(
+        biltUnverifiedCards.length > 0,
+        'Unverified Bilt venue renders while Bilt filter + toggle are active'
+      );
+      assert.match(
+        biltUnverifiedCards[0].textContent ?? '',
+        /· Unverified/,
+        'Unverified Bilt badge renders while Bilt filter + toggle are active'
+      );
+
+      // Switch back to All Programs without turning off the toggle first
+      await setSelectValue(platformSelect, 'all');
+      assert.equal(
+        container.querySelector('[data-bilt-scope-bar]'),
+        null,
+        'Bilt scope bar disappears on All Programs'
+      );
+
+      // The same unverified Bilt venue on All Programs must not show unverified badges or proxy scoring
+      const allProgramCards = Array.from(container.querySelectorAll('main article')).filter(
+        (card) => (card.textContent ?? '').includes(unverifiedVenue.name)
+      );
+      assert.ok(allProgramCards.length > 0, 'Venue still appears when searched on All Programs');
+      for (const card of allProgramCards) {
+        const text = card.textContent ?? '';
+        assert.doesNotMatch(
+          text,
+          /· Unverified/,
+          'Unverified Bilt footer badge does not leak onto All Programs'
+        );
+        assert.doesNotMatch(
+          text,
+          /Unverified Bilt proxy/,
+          'Unverified Bilt scoring warning does not leak onto All Programs'
+        );
+      }
+
+      // Clearing search on All Programs leaves no phantom Reset button
+      await setInputValue(searchInput, '');
+      assert.equal(
+        container.querySelector('button[title="Reset filters"]'),
+        null,
+        'No phantom Reset button appears on All Programs'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      window.localStorage.clear();
+      window.sessionStorage.clear();
     }
   });
 });

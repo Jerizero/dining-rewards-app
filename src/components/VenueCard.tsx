@@ -211,6 +211,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     userCards,
     stack,
     isRentDay,
+    includeUnverifiedBilt,
     freshnessEval,
     asOf,
     now,

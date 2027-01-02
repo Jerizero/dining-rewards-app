@@ -34,7 +34,7 @@ const sampleCards: CardProfile[] = [
   { id: 'bilt', name: 'Bilt', diningMultiplier: 3, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
 ];
 
-async function renderCard(venue: Venue, distance?: number) {
+async function renderCard(venue: Venue, distance?: number, includeUnverifiedBilt = false) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -44,6 +44,7 @@ async function renderCard(venue: Venue, distance?: number) {
         venue={venue}
         userCards={sampleCards}
         isRentDay={false}
+        includeUnverifiedBilt={includeUnverifiedBilt}
         distance={distance}
         isOpen={true}
         onHideVenue={() => {}}
@@ -515,7 +516,7 @@ describe('VenueCard program brand badges and rating formatting', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
     };
 
-    const proxyRender = await renderCard(proxyVenue);
+    const proxyRender = await renderCard(proxyVenue, undefined, true);
     try {
       const proxyBadge = proxyRender.container.querySelector<HTMLElement>('[data-program-badge="Bilt"]');
       assert.ok(proxyBadge, 'unverified Bilt proxy badge renders');
@@ -1208,11 +1209,12 @@ describe('VenueCard', () => {
       await inKindWin.unmount();
     }
 
-    // 6. Unverified Bilt proxy listing: Amex Gold wins -> ~+3x · Unverified; Bilt wins on Rent Day -> ~9x Rent Day · Unverified
+    // 6. Unverified Bilt proxy listing (with includeUnverifiedBilt: true): Amex Gold wins -> ~+3x · Unverified; Bilt wins on Rent Day -> ~9x Rent Day · Unverified
     const proxyNonRent = await renderVenueCard({
       venue: proxyBiltVenue,
       userCards: defaultWallet,
       isRentDay: false,
+      includeUnverifiedBilt: true,
       onHideVenue: () => {},
     });
     try {
@@ -1221,7 +1223,7 @@ describe('VenueCard', () => {
       );
       assert.ok(biltBadge, 'renders unverified proxy Bilt badge');
       assert.equal(biltBadge.textContent?.trim(), 'Bilt ~+3x · Unverified');
-      assert.match(biltBadge.getAttribute('title') || '', /Unverified Rewards Network proxy listing/);
+      assert.match(biltBadge.getAttribute('title') || '', /Unverified Bilt Dining listing/);
     } finally {
       await proxyNonRent.unmount();
     }
@@ -1230,6 +1232,7 @@ describe('VenueCard', () => {
       venue: proxyBiltVenue,
       userCards: defaultWallet,
       isRentDay: true,
+      includeUnverifiedBilt: true,
       onHideVenue: () => {},
     });
     try {
@@ -1238,7 +1241,7 @@ describe('VenueCard', () => {
       );
       assert.ok(biltBadge, 'renders unverified proxy Bilt badge on Rent Day');
       assert.equal(biltBadge.textContent?.trim(), 'Bilt ~9x Rent Day · Unverified');
-      assert.match(biltBadge.getAttribute('title') || '', /Unverified Rewards Network proxy listing/);
+      assert.match(biltBadge.getAttribute('title') || '', /Unverified Bilt Dining listing/);
     } finally {
       await proxyRentDay.unmount();
     }
@@ -1378,7 +1381,7 @@ describe('VenueCard', () => {
       bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
     };
 
-    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%), Bilt chip shows ~+3x · Unverified, no Proxy Listing warning
+    // Default (includeUnverifiedBilt: false): Seated (14% + 8% = 22%) wins over inKind (17.3%); unverified Bilt footer pill, Bilt conflict, and Proxy Listing warning are hidden
     const defaultCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -1387,12 +1390,13 @@ describe('VenueCard', () => {
       onHideVenue: () => {},
     });
     const defaultText = defaultCard.container.textContent || '';
-    assert.match(defaultText, /Bilt ~\+3x · Unverified/);
+    assert.doesNotMatch(defaultText, /Bilt ~\+3x · Unverified/);
+    assert.doesNotMatch(defaultText, /Conflict: inKind forfeits Bilt/);
     assert.match(defaultText, /22%/);
     assert.doesNotMatch(defaultText, /Unverified Bilt proxy/);
     await defaultCard.unmount();
 
-    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays Proxy Listing warning
+    // Opt-in (includeUnverifiedBilt: true): Seated+Bilt (14% + 8% + 5.4% = 27.4%) wins and displays footer Bilt pill, Bilt conflict, and Proxy Listing warning
     const optInCard = await renderVenueCard({
       venue: missingVerifiedBiltVenue,
       userCards: defaultWallet,
@@ -1402,6 +1406,7 @@ describe('VenueCard', () => {
     });
     const optInText = optInCard.container.textContent || '';
     assert.match(optInText, /Bilt ~\+3x · Unverified/);
+    assert.match(optInText, /Conflict: inKind forfeits Bilt/);
     assert.match(optInText, /27\.4%/);
     assert.match(optInText, /Unverified Bilt proxy/);
     await optInCard.unmount();
