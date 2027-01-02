@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
+import { App } from '../src/App';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
 import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
@@ -12,7 +12,8 @@ import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { VENUES } from '../src/data/venues';
 import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
-import { KEYBOARD_SHORTCUTS_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
+import type { GroupedSearchSuggestions } from '../src/utils/search';
+import { KEYBOARD_SHORTCUTS_KEY, RECENT_SEARCHES_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
 
@@ -345,6 +346,446 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
       assert.equal(container.querySelector('button[title="Reset filters"]'), null);
     } finally {
       await unmount();
+    }
+  });
+});
+
+const comboboxSampleVenue: Venue = {
+  id: 'v-carbone',
+  name: 'Carbone',
+  neighborhood: 'Greenwich Village',
+  address: '181 Thompson St',
+  lat: 40.7279,
+  lng: -74.0001,
+  cuisine: 'Italian',
+  priceRange: '$$$$',
+  description: 'Classic Italian-American dining room.',
+  hours: [],
+  tags: ['Pasta'],
+};
+
+const comboboxSuggestions: GroupedSearchSuggestions = {
+  venues: [
+    {
+      kind: 'venue',
+      id: comboboxSampleVenue.id,
+      venue: comboboxSampleVenue,
+      neighborhood: 'Greenwich Village',
+      cuisine: 'Italian',
+      rewardLabel: '~31% back',
+      rewardPct: 31,
+    },
+  ],
+  neighborhoods: [{ kind: 'neighborhood', value: 'Carroll Gardens', label: 'Carroll Gardens' }],
+  cuisines: [{ kind: 'cuisine', value: 'Italian', label: 'Italian' }],
+  tags: [{ kind: 'tag', value: 'Carpaccio', label: 'Carpaccio' }],
+};
+
+describe('FilterBar search combobox and recent searches', () => {
+  it('displays recent searches on empty focus with remove and Clear all controls', async () => {
+    const removed: string[] = [];
+    let cleared = 0;
+    const selected: string[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery=""
+            onSearchChange={() => {}}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All', 'West Village']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+            recentSearches={['West Village', 'Omakase']}
+            onSelectRecentSearch={(term) => selected.push(term)}
+            onRemoveRecentSearch={(term) => removed.push(term)}
+            onClearRecentSearches={() => {
+              cleared += 1;
+            }}
+          />
+        )
+      );
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]');
+      assert.ok(input, 'search input has role="combobox"');
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+      assert.equal(input.getAttribute('aria-autocomplete'), 'list');
+
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+      });
+
+      assert.equal(input.getAttribute('aria-expanded'), 'true');
+      const listbox = container.querySelector('[role="listbox"]');
+      assert.ok(listbox, 'listbox popover opens on empty focus when recent searches exist');
+      assert.equal(input.getAttribute('aria-controls'), listbox.id);
+
+      const options = Array.from(listbox.querySelectorAll('[role="option"]'));
+      assert.equal(options.length, 2);
+      assert.equal(options[0].textContent?.trim(), 'West Village');
+
+      const removeBtn = listbox.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove West Village from recent searches"]'
+      );
+      assert.ok(removeBtn, 'individual remove button renders');
+      await act(async () => {
+        removeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.deepEqual(removed, ['West Village']);
+
+      await act(async () => {
+        options[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.deepEqual(selected, ['Omakase']);
+
+      await act(async () => {
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const clearAllBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Clear all'
+      );
+      assert.ok(clearAllBtn, 'Clear all button renders');
+      await act(async () => {
+        clearAllBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(cleared, 1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('supports ArrowDown, ArrowUp, Enter, Escape, and Tab keyboard navigation with aria-activedescendant', async () => {
+    const pickedVenues: Venue[] = [];
+    const pickedAreas: string[] = [];
+    let queryChanges = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery="Car"
+            onSearchChange={() => {
+              queryChanges += 1;
+            }}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All', 'Carroll Gardens']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+            suggestions={comboboxSuggestions}
+            onSelectVenueSuggestion={(v) => pickedVenues.push(v)}
+            onSelectNeighborhoodSuggestion={(n) => pickedAreas.push(n)}
+          />
+        )
+      );
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+      });
+
+      const options = Array.from(container.querySelectorAll('[role="option"]'));
+      assert.equal(options.length, 4, 'renders venue, neighborhood, cuisine, and tag options');
+
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-activedescendant'), options[0].id);
+      assert.equal(options[0].getAttribute('aria-selected'), 'true');
+
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-activedescendant'), options[1].id);
+
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-activedescendant'), options[0].id);
+
+      // Escape closes popover without clearing searchQuery and keeps focus on input
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+      assert.equal(container.querySelector('[role="listbox"]'), null);
+      assert.equal(queryChanges, 0);
+      assert.equal(document.activeElement, input);
+
+      // ArrowDown reopens and Enter selects highlighted venue
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.deepEqual(pickedVenues.map((v) => v.id), ['v-carbone']);
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+
+      // Tab closes popover naturally
+      await act(async () => {
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-expanded'), 'true');
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders an empty-suggestion state inside the popover when nothing matches', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery="zzzz-no-match"
+            onSearchChange={() => {}}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+          />
+        )
+      );
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+      });
+
+      const listbox = container.querySelector('[role="listbox"]');
+      assert.ok(listbox, 'listbox renders for empty-suggestion state');
+      assert.ok(listbox.textContent?.includes('No matches for'));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('opens VenueDetailModal on venue selection, applies neighborhood filter, and syncs recent searches across tabs in App', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setInputValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'West');
+      });
+
+      const listbox = container.querySelector('[role="listbox"]');
+      assert.ok(listbox, 'suggestions listbox opens in App');
+
+      const venueOptions = Array.from(listbox.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+      assert.ok(venueOptions.length > 0, 'matching options render in App');
+
+      // Pick the first venue option -> opens VenueDetailModal directly
+      await act(async () => {
+        venueOptions[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const dialog = container.querySelector('[role="dialog"]');
+      assert.ok(dialog, 'VenueDetailModal opens directly on venue suggestion click');
+
+      // Close modal via Escape
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+
+      // Pick a neighborhood suggestion -> sets neighborhood filter and clears search input
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'West Village');
+      });
+      const areaOption = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
+        (btn) => btn.textContent?.includes('Filter area') && btn.textContent?.includes('West Village')
+      );
+      assert.ok(areaOption, 'West Village neighborhood suggestion renders');
+      await act(async () => {
+        areaOption.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(input.value, '', 'search query clears after selecting neighborhood suggestion');
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      assert.equal(neighborhoodSelect.value, 'West Village');
+
+      // Cross-tab storage sync updates recent searches
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Synced Ramen', 'SoHo']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const syncedListbox = container.querySelector('[role="listbox"]');
+      assert.ok(syncedListbox?.textContent?.includes('Synced Ramen'), 'cross-tab recent search appears on focus');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('preserves unpersisted in-memory recent searches across storage events after a failed setItem until a write succeeds', async () => {
+    localStorage.clear();
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Alpha']));
+
+    const storageProto = Object.getPrototypeOf(window.localStorage) as Storage;
+    const origSetItem = storageProto.setItem;
+    const origConsoleError = console.error;
+    let failRecentWrites = false;
+    console.error = () => {};
+    storageProto.setItem = function (key: string, value: string) {
+      if (failRecentWrites && key === RECENT_SEARCHES_KEY) {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem.call(this, key, value);
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setInputValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+
+      // Fail writes to RECENT_SEARCHES_KEY and submit 'Bravo'
+      failRecentWrites = true;
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'Bravo');
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(
+        localStorage.getItem(RECENT_SEARCHES_KEY),
+        JSON.stringify(['Alpha']),
+        'localStorage still holds only Alpha after quota error'
+      );
+
+      // Simulate another tab updating RECENT_SEARCHES_KEY while this tab has unpersisted 'Bravo'
+      failRecentWrites = false;
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Charlie', 'Alpha']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+
+      // Clear input and focus to inspect recent searches popover
+      await act(async () => {
+        setInputValue(input, '');
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listboxDuringDrift = container.querySelector('[role="listbox"]');
+      assert.ok(listboxDuringDrift?.textContent?.includes('Bravo'), 'unpersisted Bravo is preserved across storage event');
+      assert.ok(listboxDuringDrift?.textContent?.includes('Alpha'), 'Alpha remains in recent searches');
+
+      // Once a subsequent write succeeds, dirty flag clears and cross-tab sync resumes
+      await act(async () => {
+        setInputValue(input, 'Delta');
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(
+        localStorage.getItem(RECENT_SEARCHES_KEY),
+        JSON.stringify(['Delta', 'Bravo', 'Alpha']),
+        'recovered write persists full in-memory recent search list'
+      );
+
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Synced After Recovery']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      await act(async () => {
+        setInputValue(input, '');
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listboxAfterRecovery = container.querySelector('[role="listbox"]');
+      assert.ok(
+        listboxAfterRecovery?.textContent?.includes('Synced After Recovery'),
+        'cross-tab sync resumes once local writes succeed'
+      );
+    } finally {
+      storageProto.setItem = origSetItem;
+      console.error = origConsoleError;
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
     }
   });
 });
