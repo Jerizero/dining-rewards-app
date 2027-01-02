@@ -21,6 +21,8 @@ import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';
 import './walletModalFocus.test';
+import './quickStackVenue.test';
+import './quickStackCheckModal.test';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -2024,6 +2026,14 @@ import './appErrorBoundary.test';
 import './closestSortReset.test';
 
 describe('Cross-tab hidden venues sync', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
   it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
     localStorage.clear();
     const venueA = VENUES[0];
