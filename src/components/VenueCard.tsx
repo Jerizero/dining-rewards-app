@@ -33,6 +33,7 @@ import {
 } from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import {
   buildVenueProgramBadges,
@@ -119,10 +120,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       includeUnverifiedBilt,
       tipPercent,
     });
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildVenueMapsUrl(venue);
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const winningCard = resolveWinningCard(userCards, stack);
-  const neighborhood = (venue.neighborhood || '').trim();
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
 
   const visibleProgramCount =
     Number(inKindVisible) +
@@ -484,14 +485,19 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 </span>
               )}
 
-              {distance !== undefined && (
+              {venue.approximateLocation ? (
+                <>
+                  {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
+                  <span className="text-slate-400 font-mono text-[11px]">Area only</span>
+                </>
+              ) : distance !== undefined ? (
                 <>
                   {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
                   <span className="text-zinc-300 font-mono text-[11px] tabular-nums">{formatDistance(distance)}</span>
                 </>
-              )}
+              ) : null}
 
-              {(neighborhood || distance !== undefined) && (
+              {(neighborhood || venue.approximateLocation || distance !== undefined) && (
                 <span className="text-zinc-700" aria-hidden="true">•</span>
               )}
               {estimatedHours ? (

@@ -8,6 +8,7 @@ import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
+import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
 import VenueMapView from '../src/components/VenueMapView';
 import { EmptyStateRecovery } from '../src/components/EmptyStateRecovery';
 import { RewardAlertPills } from '../src/components/RewardAlerts';
@@ -695,6 +696,42 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       <VenueDetailModal venue={biltOnlyVenue} userCards={cards} isRentDay={false} rankedStacks={[unknownStack]} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => {
         assert.equal(container.querySelector('.border-t.border-zinc-700\\/60'), null, 'modal must not render an empty alert divider when no renderable alerts exist');
+      }
+    );
+  });
+
+  it('normalizes neighborhood labels and shows Area only in VenueDetailModal and HiddenPlacesModal', async () => {
+    const rawApproxVenue: Venue = {
+      ...swagatVenue,
+      id: 'v-raw-approx',
+      name: 'Spygold',
+      neighborhood: 'Husdon Yards',
+      address: 'Hudson Yards, New York, NY',
+      approximateLocation: true,
+    };
+
+    await withMounted(
+      <VenueDetailModal venue={rawApproxVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hudson Yards/, 'VenueDetailModal displays normalized neighborhood');
+        assert.doesNotMatch(text, /Husdon Yards/, 'VenueDetailModal omits raw typo neighborhood');
+        assert.match(text, /Area only/, 'VenueDetailModal displays Area only for approximateLocation venues');
+      }
+    );
+
+    await withMounted(
+      <HiddenPlacesModal
+        isOpen
+        onClose={() => {}}
+        hiddenVenues={[rawApproxVenue]}
+        onUnhide={() => {}}
+        onRestoreAll={() => {}}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hudson Yards/, 'HiddenPlacesModal displays normalized neighborhood');
+        assert.doesNotMatch(text, /Husdon Yards/, 'HiddenPlacesModal omits raw typo neighborhood');
       }
     );
   });

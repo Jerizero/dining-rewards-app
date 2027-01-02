@@ -6,6 +6,7 @@ import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
@@ -68,7 +69,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           tipPercent,
         });
   const stack = rankedStacks[0];
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildVenueMapsUrl(venue);
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
   const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
   const bookingProvider = safeBookingUrl ? getBookingProviderName(safeBookingUrl) : undefined;
   const bookLabel = bookingProvider ? `Book on ${bookingProvider}` : 'Book';
@@ -136,10 +138,14 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       subtitle={
         <>
           <p className="text-xs text-slate-400 mt-0.5">
-            {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
+            {venue.cuisine} · {venue.priceRange}{neighborhood ? ` · ${neighborhood}` : ''}
           </p>
-          <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
-            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
+          <p className="text-xs text-text-muted mt-1 flex items-center gap-1 flex-wrap">
+            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{venue.address}</span>
+            {venue.approximateLocation && (
+              <span className="font-mono text-[11px] text-slate-400">· Area only</span>
+            )}
           </p>
           <div className="flex items-center gap-2 flex-wrap pt-2">
             <a

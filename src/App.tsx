@@ -24,7 +24,7 @@ import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/em
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { restoreFocusWithFallback } from './utils/focusRestoration';
 import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
-import { buildNeighborhoodOptions } from './utils/neighborhoods';
+import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import {
   compareVenuesForSortMode,
   createVenueSearchIndex,
@@ -1754,7 +1754,7 @@ export const App: React.FC = () => {
         }
         itemMeta={
           feedbackTarget && feedbackTarget.surface !== 'header'
-            ? `${feedbackTarget.venue.neighborhood} · ${feedbackTarget.venue.cuisine}`
+            ? `${normalizeNeighborhood(feedbackTarget.venue.neighborhood)} · ${feedbackTarget.venue.cuisine}`
             : undefined
         }
       />
