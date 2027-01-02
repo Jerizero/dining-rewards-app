@@ -34,16 +34,19 @@ import {
 } from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import type { VenueSearchMatchContext } from '../utils/search';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import {
   buildVenueProgramBadges,
+  getPaymentMechanicLabel,
   resolveVenueHoursStatus,
   resolveWinningCard,
 } from '../utils/venueDisplay';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { validateHttpUrl } from '../utils/nextActions';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
+import { StackPills } from './StackPills';
 
 interface VenueCardProps {
   venue: Venue;
@@ -121,10 +124,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       includeUnverifiedBilt,
       tipPercent,
     });
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildVenueMapsUrl(venue);
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const winningCard = resolveWinningCard(userCards, stack);
-  const neighborhood = (venue.neighborhood || '').trim();
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
 
   const visibleProgramCount =
     Number(inKindVisible) +
@@ -136,11 +139,12 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     visibleProgramCount >= 2 ? 'All programs' : 'Details';
   // Determine the primary payment/claim mechanic
   const getMechanicBadge = () => {
+    const label = getPaymentMechanicLabel(stack, venue);
     switch (stack.primaryPlatform) {
       case 'inKind':
         return {
           icon: <Smartphone className="w-3 h-3 text-emerald-400" aria-hidden="true" />,
-          label: 'Pay In-App at Table',
+          label,
           desc: 'Open inKind when check arrives, enter check #, and pay balance',
           bg: 'bg-emerald-950/60 border-emerald-800/40 text-emerald-300',
         };
@@ -150,7 +154,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           icon: requiresBooking
             ? <CalendarCheck className="w-3 h-3 text-sky-400" aria-hidden="true" />
             : <CreditCard className="w-3 h-3 text-sky-400" aria-hidden="true" />,
-          label: requiresBooking ? 'Book in Seated + Linked Card' : 'Activate Monthly + Linked Card',
+          label,
           desc: requiresBooking
             ? 'Book through the Seated app and pay with a linked card — third-party booking links forfeit Seated rewards'
             : 'Link a card and activate this restaurant for the month in Seated, then pay normally (no receipt upload)',
@@ -161,7 +165,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
         const isProxy = !isVerifiedBilt(venue.bilt);
         return {
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
-          label: isProxy ? 'Confirm in Bilt App + Linked Card' : 'Swipe Any Linked Card',
+          label,
           desc: isProxy
             ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
             : 'Automatic background earn. No in-app booking or scanning required',
@@ -171,7 +175,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
-          label: 'NFC Puck Tap / In-App Pay',
+          label,
           desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
         };
@@ -184,7 +188,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           : 'an enrolled Amex card';
         return {
           icon: <CalendarCheck className="w-3 h-3 text-rose-400" aria-hidden="true" />,
-          label: 'Book in Resy Rewards Tab',
+          label,
           desc: `Book through the Resy iOS Rewards tab and pay with ${resyCardPhrase}`,
           bg: 'bg-rose-950/60 border-rose-800/40 text-rose-300',
         };
@@ -192,7 +196,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       default:
         return {
           icon: <CreditCard className="w-3 h-3 text-slate-400" aria-hidden="true" />,
-          label: 'Pay Directly with Card',
+          label,
           desc: 'Standard dining transaction',
           bg: 'bg-slate-800/60 border-slate-700/60 text-slate-300',
         };
@@ -296,36 +300,12 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 {stack.directive}
               </span>
               {stackComponents.length > 0 && (
-                <div
-                  data-stack-pills="true"
-                  className="flex flex-wrap items-center gap-1 pt-0.5"
-                  aria-label="Stack breakdown"
-                >
-                  {stackComponents.map((comp, idx) => (
-                    <React.Fragment key={`${comp.kind}-${comp.label}-${idx}`}>
-                      {idx > 0 && (
-                        <span className="text-[10px] font-mono text-slate-500" aria-hidden="true">
-                          +
-                        </span>
-                      )}
-                      <data
-                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-mono font-medium leading-none ${
-                          comp.rentDay
-                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                            : comp.unverified
-                              ? 'bg-amber-950/40 border-amber-700/50 text-amber-300'
-                              : comp.kind === 'platform'
-                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                                : comp.kind === 'bonus'
-                                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-200'
-                                  : 'bg-slate-800/90 border-slate-700/80 text-slate-200'
-                        }`}
-                      >
-                        {comp.label}
-                      </data>
-                    </React.Fragment>
-                  ))}
-                </div>
+                <StackPills
+                  components={stackComponents}
+                  as="data"
+                  ariaLabel="Stack breakdown"
+                  className="pt-0.5"
+                />
               )}
               {stackEquation && (
                 <>
@@ -509,14 +489,19 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 </span>
               )}
 
-              {distance !== undefined && (
+              {venue.approximateLocation ? (
+                <>
+                  {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
+                  <span className="text-slate-400 font-mono text-[11px]">Area only</span>
+                </>
+              ) : distance !== undefined ? (
                 <>
                   {neighborhood && <span className="text-zinc-700" aria-hidden="true">•</span>}
                   <span className="text-zinc-300 font-mono text-[11px] tabular-nums">{formatDistance(distance)}</span>
                 </>
-              )}
+              ) : null}
 
-              {(neighborhood || distance !== undefined) && (
+              {(neighborhood || venue.approximateLocation || distance !== undefined) && (
                 <span className="text-zinc-700" aria-hidden="true">•</span>
               )}
               {estimatedHours ? (
