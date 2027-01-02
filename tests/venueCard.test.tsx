@@ -628,7 +628,7 @@ describe('WalletModal dining programs tab and VenueDetailModal ranking', () => {
   });
 
   it('ranks only enabled programs as #1 Best in VenueDetailModal', async () => {
-    const multiVenue: Venue = { ...baseVenue, inKind: { available: true, bonusPercentage: 25 }, seated: { available: true, rewardPercentage: 20, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } };
+    const multiVenue: Venue = { ...baseVenue, inKind: { available: true, bonusPercentage: 25 }, seated: { available: true, rewardPercentage: 20, bookingRequired: false }, bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
