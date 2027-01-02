@@ -1,6 +1,6 @@
 import React from 'react';
 import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
-import { Venue, CardProfile, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
+import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
@@ -22,6 +22,7 @@ interface VenueDetailModalProps {
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
   onTestLiveRates?: (venue: Venue) => void;
   isSaved?: boolean;
   onToggleSave?: (id: string) => void;
@@ -42,6 +43,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  enabledPrograms,
   onTestLiveRates,
   isSaved = false,
   onToggleSave,
@@ -71,6 +73,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
+          enabledPrograms,
         });
   const stack = rankedStacks[0];
   const mapsUrl = buildVenueMapsUrl(venue);
