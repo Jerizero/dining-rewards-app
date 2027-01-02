@@ -9,6 +9,10 @@ interface WalletContext {
   bestCard: CardProfile | undefined;
   bestCardMult: number;
   isRentDayWinner: boolean;
+  rentDaySpendCap?: number;
+  rentDayRateLabel?: string;
+  isRentDayDouble?: boolean;
+  rentDayCapWarning?: RecommendationWarning | null;
   bestDiningCard: string;
   bestDiningCardShort: string;
   bestDiningCardPct: number;
@@ -20,7 +24,6 @@ interface WalletContext {
   bestAmexShort: string;
   biltCpp: number;
   amexCpp: number;
-  rentDayCapWarning: RecommendationWarning | null;
 }
 
 interface CalculateOptions {
@@ -42,6 +45,12 @@ export function isVerifiedBilt(bilt?: BiltReward | null): boolean {
 export function isBiltEligible(bilt?: BiltReward, includeUnverifiedBilt = false): boolean {
   if (!bilt?.available) return false;
   return includeUnverifiedBilt ? true : isVerifiedBilt(bilt);
+}
+
+function formatRentDayRateLabel(diningMultiplier: number, effectiveMultiplier: number): string {
+  return Math.abs(effectiveMultiplier - diningMultiplier * 2) < 1e-9
+    ? 'Rent Day 2x'
+    : `Rent Day ${effectiveMultiplier}x`;
 }
 
 const UNVERIFIED_BILT_PROXY_WARNING: RecommendationWarning = {
@@ -231,12 +240,10 @@ export function isBiltPointsCard(card: CardProfile): boolean {
 }
 
 export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boolean, at?: Date): boolean {
-  return Boolean(
-    isRentDay &&
-      isBiltRentDayDoubleActive(at) &&
-      card?.rentDayMultiplier &&
-      card.rentDayMultiplier > card.diningMultiplier
-  );
+  if (!isRentDay || !card?.rentDayMultiplier || !isBiltRentDayDoubleActive(at)) {
+    return false;
+  }
+  return clampMultiplier(card.rentDayMultiplier) > clampMultiplier(card.diningMultiplier);
 }
 
 export function pickBestAmexMrCard(
@@ -589,7 +596,8 @@ function buildRentDayCapWarning(
   const bonusMultiplierDiff = biltRentDayMult - biltBaseMult;
   const capSpend = bonusMultiplierDiff > 0 ? RENT_DAY_BONUS_POINT_CAP / bonusMultiplierDiff : 0;
   const capSpendText = `$${formatDollarAmount(capSpend)}`;
-  const maxLabelDollars = Math.floor(capSpend).toLocaleString('en-US');
+  const maxLabelDollars = Math.round(capSpend).toLocaleString('en-US');
+  const rateLabel = formatRentDayRateLabel(biltBaseMult, biltRentDayMult);
 
   let runnerUp: CardProfile | undefined;
   let runnerUpRate = biltBaseRate;
@@ -609,7 +617,7 @@ function buildRentDayCapWarning(
   return {
     code: 'rent-day-cap',
     label: `1,000 pt cap ($${maxLabelDollars} max)`,
-    detail: `Bilt Rent Day 2x caps at 1,000 bonus pts (${capSpendText} spend). Bonus earn drops after ${capSpendText}${crossoverClause}.`,
+    detail: `Bilt ${rateLabel} caps at 1,000 bonus pts (${capSpendText} spend). Bonus earn drops after ${capSpendText}${crossoverClause}.`,
   };
 }
 
@@ -682,7 +690,7 @@ export function prepareWalletContext(
   at?: Date
 ): WalletContext {
   const activeCards = cards.filter((c) => c.enabled !== false);
-  const hasRentDayCard = activeCards.some((c) => Boolean(c.rentDayMultiplier));
+  const hasRentDayCard = activeCards.some((c) => isRentDayBoosted(c, true, at));
   const effectiveRentDay = isRentDay && hasRentDayCard && isBiltRentDayDoubleActive(at);
 
   const bestCardEntry = pickBestDiningCard(activeCards, effectiveRentDay, valuations, at);
@@ -693,7 +701,15 @@ export function prepareWalletContext(
   const bestAmexMult = bestAmexEntry?.multiplier ?? -1;
 
   const bestCardMult = bestCardEntry ? bestCardEntry.multiplier : 0;
+  const bestCardBaseMult = bestCard ? getEffectiveCardMultiplier(bestCard, false, at) : 0;
   const isRentDayWinner = isRentDayBoosted(bestCard, effectiveRentDay, at);
+  const rentDayBonusDelta = isRentDayWinner && bestCard ? bestCardMult - bestCardBaseMult : 0;
+  const rentDaySpendCap = rentDayBonusDelta > 0 ? Math.round(1000 / rentDayBonusDelta) : 0;
+  const rentDayRateLabel =
+    isRentDayWinner && bestCard ? formatRentDayRateLabel(bestCardBaseMult, bestCardMult) : '';
+  const isRentDayDouble = Boolean(
+    isRentDayWinner && bestCard && Math.abs(bestCardMult - bestCardBaseMult * 2) < 1e-9
+  );
   const bestDiningCard = bestCard ? bestCard.name : 'None';
   const bestDiningCardShort = bestCard ? getCardShortName(bestCard) : '';
   const bestDiningCardPct = bestCardEntry ? bestCardEntry.pct : 0;
@@ -702,7 +718,7 @@ export function prepareWalletContext(
     : bestCard.pointType === 'Cash Back'
       ? `${bestCardMult}% Cash Back`
       : isRentDayWinner
-        ? `${bestCardMult}x ${bestCard.pointType} (Rent Day 2x, 1k pt cap)`
+        ? `${bestCardMult}x ${bestCard.pointType} (${rentDayRateLabel}, 1k pt cap)`
         : `${bestCardMult}x ${bestCard.pointType}`;
   const bestCardComponent: StackComponent | null = !bestCard
     ? null
@@ -728,6 +744,10 @@ export function prepareWalletContext(
     bestCard,
     bestCardMult,
     isRentDayWinner,
+    rentDaySpendCap,
+    rentDayRateLabel,
+    isRentDayDouble,
+    rentDayCapWarning,
     bestDiningCard,
     bestDiningCardShort,
     bestDiningCardPct,
@@ -739,7 +759,6 @@ export function prepareWalletContext(
     bestAmexShort: bestAmex ? getCardShortName(bestAmex) : '',
     biltCpp: getPointCpp('Bilt Points', valuations),
     amexCpp: getPointCpp('Amex MR', valuations),
-    rentDayCapWarning,
   };
 }
 
@@ -770,8 +789,24 @@ export function calculateRankedStacks(
     bestAmexShort,
     biltCpp,
     amexCpp,
-    rentDayCapWarning,
   } = wallet;
+
+  const bestCardBaseMult = bestCard ? getEffectiveCardMultiplier(bestCard, false, walletNow) : 0;
+  const rentDayBonusDelta = isRentDayWinner && bestCard ? bestCardMult - bestCardBaseMult : 0;
+  const rentDaySpendCap =
+    wallet.rentDaySpendCap ?? (rentDayBonusDelta > 0 ? Math.round(1000 / rentDayBonusDelta) : 0);
+  const rentDayRateLabel =
+    wallet.rentDayRateLabel ??
+    (isRentDayWinner && bestCard ? formatRentDayRateLabel(bestCardBaseMult, bestCardMult) : '');
+  const isRentDayDouble =
+    wallet.isRentDayDouble ??
+    Boolean(isRentDayWinner && bestCard && Math.abs(bestCardMult - bestCardBaseMult * 2) < 1e-9);
+  const rentDayCapWarning =
+    wallet.rentDayCapWarning !== undefined
+      ? wallet.rentDayCapWarning
+      : isRentDayWinner && bestCard
+        ? buildRentDayCapWarning(bestCard, wallet.activeCards, valuations, walletNow)
+        : null;
 
   const inKindState = venue.inKind?.available
     ? offerFreshnessState(venue.inKind, asOf, now)
@@ -1242,7 +1277,7 @@ export function calculateRankedStacks(
     const directive = !bestCard
       ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}${blackbirdSuffix}`
       : usingBilt
-        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? 'Rent Day 2x, 1k bonus pt cap' : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}${blackbirdSuffix}`
+        ? `Pay with ${bestDiningCardShort} (${isRentDayWinner ? `${rentDayRateLabel}, 1k bonus pt cap` : `${proxyPrefix}${totalPts}x total Bilt pts`})${proxySuffix}${blackbirdSuffix}`
         : `Pay with ${bestDiningCardShort} linked in Bilt Wallet (${defaultCardPoints} + ${proxyPrefix}${basePts}x Bilt)${proxySuffix}${blackbirdSuffix}`;
     const headline = usingBilt
       ? isRentDayWinner
@@ -1263,7 +1298,11 @@ export function calculateRankedStacks(
     ];
     if (usingBilt) {
       details.push(
-        `Earns ${bestCardMult}x from ${bestDiningCardShort} (${isRentDayWinner ? 'Double Points on Rent Day, capped at 1,000 bonus pts / ~$333 spend' : `${bestCardMult}x standard dining`})`
+        `Earns ${bestCardMult}x from ${bestDiningCardShort} (${
+          isRentDayWinner
+            ? `${isRentDayDouble ? 'Double Points on Rent Day' : rentDayRateLabel}, capped at 1,000 bonus pts / ~$${rentDaySpendCap} spend`
+            : `${bestCardMult}x standard dining`
+        })`
       );
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);

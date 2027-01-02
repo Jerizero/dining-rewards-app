@@ -22,6 +22,7 @@ import {
   clampTipPercent,
   clampValuation,
   formatPercent,
+  getEffectiveCardMultiplier,
   getPointCpp,
 } from '../utils/calculator';
 
@@ -518,11 +519,21 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
             {cards.map((card) => {
               const isEnabled = card.enabled !== false;
-              const cpp = getPointCpp(card.pointType, valuations);
-              const effectivePct = (card.diningMultiplier * cpp).toFixed(1);
-              const isEditing = editingCardId === card.id;
+              const baseMult = clampMultiplier(card.diningMultiplier);
+              const hasRentDayBoost = Boolean(
+                card.rentDayMultiplier && clampMultiplier(card.rentDayMultiplier) > baseMult
+              );
               const hasRentDayControl = Boolean(card.rentDayMultiplier && onToggleRentDay);
-              const isRentDayActive = Boolean(isRentDay && isEnabled && rentDayLive);
+              const canUseRentDay = isEnabled && hasRentDayBoost && rentDayLive;
+              const rentDaySwitchActive = Boolean(isRentDay && canUseRentDay);
+              const effectiveMult = getEffectiveCardMultiplier(card, rentDaySwitchActive, now);
+              const cpp = getPointCpp(card.pointType, valuations);
+              const effectivePct = (effectiveMult * cpp).toFixed(1);
+              const isEditing = editingCardId === card.id;
+              const activeRentDayLabel =
+                Math.abs(effectiveMult - baseMult * 2) < 1e-9
+                  ? 'Rent Day 2x'
+                  : `Rent Day ${effectiveMult}x`;
 
               return (
                 <div
@@ -539,7 +550,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                       <span className={`font-semibold text-sm ${isEnabled ? 'text-slate-50' : 'text-slate-300'}`}>
                         {card.name}
                       </span>
-                      {card.rentDayMultiplier && card.rentDayMultiplier > card.diningMultiplier && (
+                      {hasRentDayBoost && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 tabular-nums">
                           {rentDayLive
                             ? `${card.rentDayMultiplier}x Rent Day through ${rentDayEndLabel}`
@@ -549,7 +560,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     </div>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                       <span className={`text-xs tabular-nums ${isEnabled ? 'text-slate-400' : 'text-text-muted'}`}>
-                        {card.diningMultiplier}x {card.pointType} · ~{effectivePct}% at {formatCpp(cpp)}¢
+                        {effectiveMult}x {card.pointType} · ~{effectivePct}% at {formatCpp(cpp)}¢
                       </span>
                       {isEditing ? (
                         <>
@@ -671,31 +682,35 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         type="button"
                         role="switch"
                         onClick={onToggleRentDay}
-                        disabled={!isEnabled || !rentDayLive}
-                        aria-checked={isRentDayActive}
+                        disabled={!canUseRentDay}
+                        aria-checked={rentDaySwitchActive}
                         aria-label={
                           !rentDayLive
                             ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
-                            : isRentDayActive
-                              ? 'Bilt Rent Day 2x enabled'
-                              : 'Enable Bilt Rent Day 2x'
+                            : isEnabled && !hasRentDayBoost
+                              ? `Bilt Rent Day unavailable at max ${MAX_MULTIPLIER}x multiplier`
+                              : rentDaySwitchActive
+                                ? `Bilt ${activeRentDayLabel} enabled`
+                                : 'Enable Bilt Rent Day 2x'
                         }
                         title={
-                          rentDayLive
-                            ? `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
-                            : `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                          !rentDayLive
+                            ? `Bilt Rent Day 2x ended ${rentDayEndLabel}`
+                            : isEnabled && !hasRentDayBoost
+                              ? `Bilt Rent Day unavailable at max ${MAX_MULTIPLIER}x multiplier`
+                              : `Bilt Rent Day (1st of month: 2x points up to 1,000 bonus pts). Last day ${rentDayEndLabel}`
                         }
                         className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed ${
-                          isRentDayActive
+                          rentDaySwitchActive
                             ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
                             : 'bg-slate-800/80 border-slate-700/80 text-slate-300 hover:text-slate-50 hover:bg-slate-800'
                         }`}
                       >
                         <Sparkles
-                          className={`w-3.5 h-3.5 ${isRentDayActive ? 'text-amber-300' : 'text-slate-400'}`}
+                          className={`w-3.5 h-3.5 ${rentDaySwitchActive ? 'text-amber-300' : 'text-slate-400'}`}
                           aria-hidden="true"
                         />
-                        <span>{isRentDayActive ? 'Rent Day 2x' : 'Rent Day'}</span>
+                        <span>{rentDaySwitchActive ? activeRentDayLabel : 'Rent Day'}</span>
                       </button>
                     </div>
                   )}

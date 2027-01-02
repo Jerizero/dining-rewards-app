@@ -20,7 +20,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampMultiplier, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -260,7 +260,13 @@ export const App: React.FC = () => {
   );
   const activeCardCount = activeCards.length;
   const hasBiltCard = useMemo(
-    () => cards.some((c) => c.enabled !== false && Boolean(c.rentDayMultiplier)),
+    () =>
+      cards.some(
+        (c) =>
+          c.enabled !== false &&
+          Boolean(c.rentDayMultiplier) &&
+          clampMultiplier(c.rentDayMultiplier as number) > clampMultiplier(c.diningMultiplier)
+      ),
     [cards]
   );
 
@@ -316,13 +322,6 @@ export const App: React.FC = () => {
   };
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
-
-  useEffect(() => {
-    if (!canUseRentDay && isRentDay) {
-      pendingFilterScrollResetRef.current = false;
-      setIsRentDay(false);
-    }
-  }, [canUseRentDay, isRentDay]);
 
   // Keep open/closed status fresh every minute and when returning to the tab
   useEffect(() => {
@@ -441,6 +440,15 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  useEffect(() => {
+    if (!canUseRentDay && isRentDay) {
+      pendingFilterScrollResetRef.current = false;
+      syncStaleViewStateBeforeWrite(['isRentDay']);
+      setIsRentDay(false);
+      persistViewDelta(['isRentDay'], { isRentDay: false, rentDayDate: getLocalDateKey() });
+    }
+  }, [canUseRentDay, isRentDay, syncStaleViewStateBeforeWrite, persistViewDelta]);
 
   const reconcileSortModeToTopReward = useCallback(() => {
     syncStaleViewStateBeforeWrite(['sortMode']);
@@ -742,8 +750,16 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateCardMultiplier = (cardId: string, multiplier: number) => {
+    const clamped = clampMultiplier(multiplier);
     updateWalletCards((prev) =>
-      prev.map((c) => (c.id === cardId ? { ...c, diningMultiplier: multiplier } : c))
+      prev.map((c) => {
+        if (c.id !== cardId) return c;
+        const next: CardProfile = { ...c, diningMultiplier: clamped };
+        if (c.id === 'bilt' && typeof c.rentDayMultiplier === 'number') {
+          next.rentDayMultiplier = clampMultiplier(clamped * 2);
+        }
+        return next;
+      })
     );
   };
 
@@ -1941,7 +1957,7 @@ export const App: React.FC = () => {
         onResetDefaultCards={handleResetDefaultCards}
         onUpdateValuations={handleUpdateValuations}
         onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
-        isRentDay={isRentDay}
+        isRentDay={isRentDay && canUseRentDay}
         onToggleRentDay={handleToggleRentDay}
         rentDayOfferLive={rentDayOfferLive}
         now={now}

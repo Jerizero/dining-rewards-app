@@ -25,6 +25,7 @@ import {
   clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getLocalDateKey,
   getSavedPrograms,
   getSavedVenueIds,
   hideVenue,
@@ -36,6 +37,7 @@ import {
   loadTipPercent,
   loadViewMode,
   loadViewState,
+  loadWalletCards,
   markWalletConfirmed,
   recordRecentSearch,
   recordRecentSearchWithStatus,
@@ -405,6 +407,45 @@ describe('storage wallet confirmation helpers', () => {
     assert.equal(isWalletConfirmed(), false);
     assert.doesNotThrow(() => markWalletConfirmed());
     assert.doesNotThrow(() => clearAppStorage());
+  });
+
+  it('rescales stale Bilt rentDayMultiplier on load and persists isRentDay: false across reloads or blocked writes', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    storage.setItem(
+      CARDS_V2_KEY,
+      JSON.stringify([
+        { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 6, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+      ])
+    );
+    const loaded6x = loadWalletCards(USER_CARDS);
+    assert.equal(loaded6x.find((c) => c.id === 'bilt')?.rentDayMultiplier, 12);
+
+    storage.setItem(
+      CARDS_V2_KEY,
+      JSON.stringify([
+        { id: 'bilt', name: 'Bilt Mastercard', diningMultiplier: 20, rentDayMultiplier: 6, pointType: 'Bilt Points', enabled: true },
+      ])
+    );
+    const loaded20x = loadWalletCards(USER_CARDS);
+    assert.equal(loaded20x.find((c) => c.id === 'bilt')?.rentDayMultiplier, 20);
+
+    const today = new Date('2026-12-01T12:00:00');
+    assert.equal(saveViewState({ isRentDay: false, rentDayDate: getLocalDateKey(today) }), true);
+    assert.equal(JSON.parse(storage.getItem(VIEW_STATE_KEY) || '{}').isRentDay, false);
+    assert.equal(loadViewState(['All'], true, today).isRentDay, false);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+    assert.equal(saveViewState({ isRentDay: false, rentDayDate: getLocalDateKey(today) }), false);
   });
 });
 

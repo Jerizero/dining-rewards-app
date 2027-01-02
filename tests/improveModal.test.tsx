@@ -2471,3 +2471,116 @@ describe('Cross-tab view state sync', () => {
     }
   });
 });
+
+describe('Rent Day WalletModal preview & App persistence sync', () => {
+  it('shows Rent Day multiplier and effective % in WalletModal when isRentDay is true and base % when false', async () => {
+    const noop = () => {};
+    const bilt6x = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 6, rentDayMultiplier: 12 } : c));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={USER_CARDS} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={false} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('3x Bilt Points · ~5.4% at 1.8¢'), 'base preview at 3x');
+
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={USER_CARDS} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('6x Bilt Points · ~10.8% at 1.8¢'), 'Rent Day preview at 3x -> 6x');
+
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={bilt6x} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('12x Bilt Points · ~21.6% at 1.8¢'), 'Rent Day preview at 6x -> 12x');
+
+      const disabledBilt = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, enabled: false } : c));
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={disabledBilt} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('3x Bilt Points · ~5.4% at 1.8¢'), 'disabled Bilt shows base 3x even when isRentDay is true');
+
+      const clampedBilt = USER_CARDS.map((c) => (c.id === 'bilt' ? { ...c, diningMultiplier: 15, rentDayMultiplier: 20 } : c));
+      await act(async () => root.render(<WalletModal isOpen onClose={noop} cards={clampedBilt} valuations={DEFAULT_POINT_VALUATIONS} isRentDay={true} onToggleRentDay={noop} onToggleCard={noop} onUpdateCardMultiplier={noop} onAddCustomCard={noop} onDeleteCustomCard={noop} onUpdateValuations={noop} />));
+      assert.ok(container.textContent?.includes('Rent Day 20x'), 'clamped 15x -> 20x switch shows Rent Day 20x');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('persists isRentDay: false on Bilt disable across reload, derives 2x on multiplier edit, and handles blocked localStorage', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-01T17:00:00Z') });
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+    const orig = globalThis.localStorage;
+    const origErr = console.error;
+    const setLS = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let rootMounted = false;
+    try {
+      saveViewState({ isRentDay: true, rentDayDate: getLocalDateKey() });
+      await act(async () => root.render(<App />));
+      rootMounted = true;
+      const headerRentPill = () => container.querySelector<HTMLButtonElement>('header button[aria-label*="Rent Day"]');
+      const walletRentSwitch = () => container.querySelector<HTMLButtonElement>('[role="dialog"] button[role="switch"][aria-label*="Rent Day"]')!;
+      assert.ok(headerRentPill(), 'header shows active Rent Day 2x pill');
+
+      // Open WalletModal, edit Bilt to 6x -> derives 12x Rent Day and ~21.6%
+      await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
+      assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'true');
+      await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="edit Bilt Mastercard dining multiplier"]')!.click(); });
+      const multInput = container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Bilt Mastercard"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(multInput, '6');
+        multInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => { multInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+      assert.ok(container.textContent?.includes('12x Rent Day'), 'derived 12x Rent Day badge');
+      assert.ok(container.textContent?.includes('12x Bilt Points · ~21.6% at 1.8¢'), 'WalletModal reflects 12x Rent Day');
+
+      // Disable Bilt while Rent Day is active -> turns off Rent Day and persists isRentDay: false
+      await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Disable Bilt Mastercard"]')!.click(); });
+      assert.equal(walletRentSwitch().disabled, true);
+      assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'false');
+      assert.equal(headerRentPill(), null, 'header Rent Day pill hides when Bilt is disabled');
+      assert.equal(JSON.parse(orig.getItem(VIEW_STATE_KEY) || '{}').isRentDay, false);
+
+      // Reload App -> Rent Day stays false
+      await act(async () => root.unmount());
+      rootMounted = false;
+      const root2 = createRoot(container);
+      try {
+        await act(async () => root2.render(<App />));
+        assert.equal(headerRentPill(), null, 'header Rent Day pill remains hidden after reload');
+
+        // Re-enable Bilt, turn Rent Day on in WalletModal, then block localStorage writes and edit Bilt to 20x -> disables without throwing
+        await act(async () => { container.querySelector<HTMLButtonElement>('header button[aria-label^="Wallet "]')!.click(); });
+        assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'false');
+        assert.equal(walletRentSwitch().disabled, true);
+        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Enable Bilt Mastercard"]')!.click(); });
+        await act(async () => { walletRentSwitch().click(); });
+        assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'true');
+        assert.ok(headerRentPill(), 'header Rent Day pill reappears when enabled');
+        console.error = () => {};
+        setLS({ getItem: (k: string) => orig.getItem(k), setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: (k: string) => orig.removeItem(k), clear: () => orig.clear() });
+        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label*="edit Bilt Mastercard dining multiplier"]')!.click(); });
+        const maxInput = container.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for Bilt Mastercard"]')!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(maxInput, '20');
+          maxInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
+        await act(async () => { maxInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+        assert.equal(walletRentSwitch().disabled, true, '20x disables WalletModal Rent Day switch even when localStorage throws');
+        assert.equal(walletRentSwitch().getAttribute('aria-checked'), 'false');
+        assert.equal(headerRentPill(), null, '20x hides header Rent Day pill');
+      } finally {
+        await act(async () => root2.unmount());
+      }
+    } finally {
+      if (rootMounted) await act(async () => root.unmount());
+      t.mock.timers.reset();
+      setLS(orig);
+      console.error = origErr;
+      localStorage.clear();
+      window.history.replaceState(null, '', '/');
+      container.remove();
+    }
+  });
+});
+
