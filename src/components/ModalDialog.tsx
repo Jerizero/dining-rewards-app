@@ -53,9 +53,9 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     <div role="dialog" aria-modal="true" aria-labelledby={titleId} {...backdropProps} className={backdropClass}>
       <div ref={resolvedDialogRef} tabIndex={-1} className={panelClass}>
         <div className={headerClass}>
-          <div className={isSlate ? 'min-w-0' : undefined}><h2 id={titleId} className={resolvedTitleClass}>{title}</h2>{subtitleNode}</div>
+          <div className={isSlate || headerActions ? 'min-w-0' : undefined}><h2 id={titleId} className={resolvedTitleClass}>{title}</h2>{subtitleNode}</div>
           {headerActions ? (
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {headerActions}
               <button ref={resolvedCloseRef} type="button" onClick={onClose} aria-label={closeLabel} className={closeButtonClass}><X className="w-4 h-4" aria-hidden="true" /></button>
             </div>

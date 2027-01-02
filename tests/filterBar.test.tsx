@@ -792,6 +792,7 @@ describe('FilterBar search combobox and recent searches', () => {
 
 describe('App Bilt Dining scope bar and empty-state recovery', () => {
   it('explains verified-only Bilt count beside the list, toggles unverified spots inline, and offers empty-state recovery', async () => {
+    window.history.replaceState(null, '', '/');
     window.localStorage.clear();
     const verifiedTotal = VENUES.filter((v) => v.bilt?.available && isVerifiedBilt(v.bilt)).length;
     const unverifiedTotal = VENUES.filter((v) => v.bilt?.available && !isVerifiedBilt(v.bilt)).length;
@@ -2355,6 +2356,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
   });
 
   it('toggles single-character shortcuts in App status bar with persistence, cross-tab sync, and blocked-storage resilience', async () => {
+    window.history.replaceState(null, '', '/');
     window.localStorage.clear();
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -2467,6 +2469,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       await act(async () => root.unmount());
       container.remove();
       window.localStorage.clear();
+      window.history.replaceState(null, '', '/');
     }
   });
 });

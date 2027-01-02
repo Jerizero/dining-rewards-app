@@ -88,7 +88,10 @@ import {
   saveSessionLocation,
   clearSessionLocation,
 } from './utils/storage';
-import { CheckCircle2, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
+import { buildShareUrl, copyUrlToClipboard, parseUrlState, serializeUrlState, shareOrCopyUrl } from './utils/urlState';
+import { CheckCircle2, AlertCircle, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
+
+const SHARE_TOAST_DURATION_MS = 3500;
 
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
@@ -152,32 +155,50 @@ export const App: React.FC = () => {
   const [initialDate] = useState(() => new Date());
   const isActualRentDay = isNycRentDay(initialDate);
 
-  // Lazily hydrate unified view state once before first render
+  // Lazily hydrate unified view state and URL query state once before first render.
+  // Valid URL parameters take precedence over localStorage without overwriting it.
   const [initialViewState] = useState(() =>
     loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
+  );
+  const [initialUrl] = useState(() =>
+    parseUrlState(
+      typeof window !== 'undefined' ? window.location.search : '',
+      NEIGHBORHOOD_OPTIONS,
+      VENUES
+    )
   );
   const [initialViewStateRaw] = useState(() => readRawViewState());
   const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
   const lastKnownViewStateRawRef = useRef<string | null>(initialViewStateRaw);
 
   // State
-  const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
+  const [searchQuery, setSearchQuery] = useState(() =>
+    initialUrl.hasValidUrlQuery ? initialUrl.searchQuery : initialViewState.searchQuery
+  );
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const recentSearchesRef = useRef(recentSearches);
   recentSearchesRef.current = recentSearches;
   const recentSearchesDirtyRef = useRef(false);
-  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(
-    initialViewState.selectedCuisine
+  const [selectedCuisine, setSelectedCuisine] = useState<CuisineType>(() =>
+    initialUrl.hasValidUrlCuisine ? initialUrl.selectedCuisine : initialViewState.selectedCuisine
   );
-  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(
-    initialViewState.selectedNeighborhood
+  const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood>(() =>
+    initialUrl.hasValidUrlArea
+      ? initialUrl.selectedNeighborhood
+      : initialViewState.selectedNeighborhood
   );
-  const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
+  const [openNowOnly, setOpenNowOnly] = useState(() =>
+    initialUrl.hasValidUrlOpen ? initialUrl.openNowOnly : initialViewState.openNowOnly
+  );
   const [savedOnly, setSavedOnly] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(() => getSavedVenueIds());
-  const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
-  const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [platformFilter, setPlatformFilter] = useState(() =>
+    initialUrl.hasValidUrlProgram ? initialUrl.platformFilter : initialViewState.platformFilter
+  );
+  const [sortMode, setSortMode] = useState<SortMode>(() =>
+    initialUrl.hasValidUrlSort ? initialUrl.sortMode : initialViewState.sortMode
+  );
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
   const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
@@ -273,7 +294,15 @@ export const App: React.FC = () => {
   const locationRequestIdRef = useRef(0);
   const clearLocationEpochRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
-  const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
+  const [detailVenue, setDetailVenue] = useState<Venue | null>(() =>
+    initialUrl.venueId ? VENUES.find((v) => v.id === initialUrl.venueId) ?? null : null
+  );
+  const [shareToast, setShareToast] = useState<{
+    message: string;
+    tone: 'success' | 'error';
+  } | null>(null);
+  const shareToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shareRequestIdRef = useRef(0);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
@@ -368,13 +397,50 @@ export const App: React.FC = () => {
     includeUnverifiedBilt,
   ]);
 
-  // Track mount status to avoid state updates after unmount
+  // Track mount status to avoid state updates after unmount and clean up share toast timer
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (shareToastTimerRef.current !== null) {
+        clearTimeout(shareToastTimerRef.current);
+        shareToastTimerRef.current = null;
+      }
     };
   }, []);
+
+  // Sync active filter, sort, and venue modal state to URL query parameters
+  useEffect(() => {
+    try {
+      const nextSearch = serializeUrlState(
+        {
+          searchQuery,
+          selectedNeighborhood,
+          selectedCuisine,
+          platformFilter,
+          openNowOnly,
+          sortMode,
+          venueId: detailVenue?.id ?? null,
+        },
+        window.location.search,
+        { includeDefaults: true }
+      );
+      if (nextSearch !== window.location.search) {
+        const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    } catch {
+      // Ignore history API restrictions in sandboxed or opaque origins
+    }
+  }, [
+    searchQuery,
+    selectedNeighborhood,
+    selectedCuisine,
+    platformFilter,
+    openNowOnly,
+    sortMode,
+    detailVenue,
+  ]);
 
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
@@ -970,6 +1036,130 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
+  const dismissShareToast = useCallback(() => {
+    if (shareToastTimerRef.current !== null) {
+      clearTimeout(shareToastTimerRef.current);
+      shareToastTimerRef.current = null;
+    }
+    setShareToast(null);
+  }, []);
+
+  const showShareToast = useCallback((message: string, tone: 'success' | 'error') => {
+    if (shareToastTimerRef.current !== null) {
+      clearTimeout(shareToastTimerRef.current);
+      shareToastTimerRef.current = null;
+    }
+    setShareToast({ message, tone });
+    shareToastTimerRef.current = setTimeout(() => {
+      shareToastTimerRef.current = null;
+      if (isMountedRef.current) {
+        setShareToast(null);
+      }
+    }, SHARE_TOAST_DURATION_MS);
+  }, []);
+
+  const handleShareSearch = useCallback(async () => {
+    const requestId = ++shareRequestIdRef.current;
+    const url = buildShareUrl(window.location.href, {
+      searchQuery,
+      selectedNeighborhood,
+      selectedCuisine,
+      platformFilter,
+      openNowOnly,
+      sortMode,
+      venueId: null,
+    });
+    const outcome = await shareOrCopyUrl({
+      url,
+      title: 'Dining Arbitrage NYC',
+      text: 'Check out these NYC dining rewards spots',
+    });
+    if (!isMountedRef.current || requestId !== shareRequestIdRef.current) return;
+    if (outcome.status === 'copied') {
+      showShareToast('Search link copied', 'success');
+    } else if (outcome.status === 'shared') {
+      showShareToast('Search link shared', 'success');
+    } else if (outcome.status === 'error') {
+      showShareToast('Could not copy link', 'error');
+    }
+  }, [
+    searchQuery,
+    selectedNeighborhood,
+    selectedCuisine,
+    platformFilter,
+    openNowOnly,
+    sortMode,
+    showShareToast,
+  ]);
+
+  const handleCopyVenueLink = useCallback(
+    async (venue: Venue) => {
+      const requestId = ++shareRequestIdRef.current;
+      const url = buildShareUrl(window.location.href, {
+        searchQuery,
+        selectedNeighborhood,
+        selectedCuisine,
+        platformFilter,
+        openNowOnly,
+        sortMode,
+        venueId: venue.id,
+      });
+      const outcome = await copyUrlToClipboard(url);
+      if (!isMountedRef.current || requestId !== shareRequestIdRef.current) return;
+      if (outcome === 'copied') {
+        showShareToast(`Link copied for ${venue.name}`, 'success');
+      } else {
+        showShareToast('Could not copy link', 'error');
+      }
+    },
+    [
+      searchQuery,
+      selectedNeighborhood,
+      selectedCuisine,
+      platformFilter,
+      openNowOnly,
+      sortMode,
+      showShareToast,
+    ]
+  );
+
+  const handleShareVenue = useCallback(
+    async (venue: Venue) => {
+      const requestId = ++shareRequestIdRef.current;
+      const url = buildShareUrl(window.location.href, {
+        searchQuery,
+        selectedNeighborhood,
+        selectedCuisine,
+        platformFilter,
+        openNowOnly,
+        sortMode,
+        venueId: venue.id,
+      });
+      const outcome = await shareOrCopyUrl({
+        url,
+        title: `${venue.name} — Dining Arbitrage NYC`,
+        text: `Rewards details for ${venue.name} in ${venue.neighborhood}`,
+      });
+      if (!isMountedRef.current || requestId !== shareRequestIdRef.current) return;
+      if (outcome.status === 'copied') {
+        showShareToast(`Link copied for ${venue.name}`, 'success');
+      } else if (outcome.status === 'shared') {
+        showShareToast(`Shared ${venue.name}`, 'success');
+      } else if (outcome.status === 'error') {
+        showShareToast('Could not copy link', 'error');
+      }
+    },
+    [
+      searchQuery,
+      selectedNeighborhood,
+      selectedCuisine,
+      platformFilter,
+      openNowOnly,
+      sortMode,
+      showShareToast,
+    ]
+  );
+
   const handleSelectVenueSuggestion = useCallback(
     (venue: Venue) => {
       handleRecordRecentSearch(venue.name);
@@ -1467,6 +1657,7 @@ export const App: React.FC = () => {
           }
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          onShareSearch={handleShareSearch}
           suggestions={searchSuggestions}
           recentSearches={recentSearches}
           onSelectVenueSuggestion={handleSelectVenueSuggestion}
@@ -1761,6 +1952,7 @@ export const App: React.FC = () => {
                     onToggleSave={handleToggleSave}
                     onHideVenue={handleHideVenue}
                     onFlagVenue={handleFlagVenue}
+                    onShareVenue={handleShareVenue}
                     onShowDetails={handleShowDetails}
                     asOf={CATALOG_AS_OF}
                     now={now}
@@ -1833,6 +2025,32 @@ export const App: React.FC = () => {
         />
       )}
 
+      {/* Share Confirmation Toast */}
+      {shareToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed ${activeUndo ? 'bottom-20' : 'bottom-5'} left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100vw-2rem)] flex items-center gap-2.5 bg-[#131822]/95 backdrop-blur-sm border border-slate-700/80 shadow-xl rounded-full px-3.5 py-2`}
+        >
+          {shareToast.tone === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          )}
+          <span className="text-xs font-medium text-slate-200 truncate">
+            {shareToast.message}
+          </span>
+          <button
+            type="button"
+            onClick={dismissShareToast}
+            aria-label="Dismiss notification"
+            className="text-slate-400 hover:text-slate-200 transition-colors ml-0.5 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Hidden Places Management Bottom Sheet */}
       <VenueDetailModal
         venue={detailVenue}
@@ -1852,6 +2070,7 @@ export const App: React.FC = () => {
         isSaved={detailVenue ? savedIdSet.has(detailVenue.id) : false}
         onToggleSave={handleToggleSave}
         onClose={() => setDetailVenue(null)}
+        onCopyVenueLink={handleCopyVenueLink}
         asOf={CATALOG_AS_OF}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}

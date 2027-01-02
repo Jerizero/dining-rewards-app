@@ -35,6 +35,7 @@ describe('App LIFO undo stack and storage fallback', () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     console.error = () => {};
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
@@ -46,6 +47,7 @@ describe('App LIFO undo stack and storage fallback', () => {
   });
 
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     console.error = originalConsoleError;
     if (originalLocalStorageDescriptor) {
       Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);

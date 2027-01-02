@@ -6,6 +6,7 @@ import {
   ArrowDownUp,
   RotateCcw,
   LoaderCircle,
+  Share2,
   TriangleAlert,
   Bookmark,
   LayoutGrid,
@@ -56,6 +57,7 @@ interface FilterBarProps {
   onToggleIncludeUnverifiedBilt?: () => void;
   locationLoading?: boolean;
   onResetFilters?: () => void;
+  onShareSearch?: () => void;
   suggestions?: GroupedSearchSuggestions;
   recentSearches?: readonly string[];
   onSelectVenueSuggestion?: (venue: Venue) => void;
@@ -102,6 +104,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onToggleIncludeUnverifiedBilt,
   locationLoading = false,
   onResetFilters,
+  onShareSearch,
   suggestions = EMPTY_GROUPED_SUGGESTIONS,
   recentSearches = [],
   onSelectVenueSuggestion,
@@ -820,6 +823,19 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </option>
             ))}
           </select>
+
+          {onShareSearch && (
+            <button
+              type="button"
+              onClick={onShareSearch}
+              aria-label="Share search link"
+              title="Share current search and filters"
+              className="justify-self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#141923] control-toggle text-slate-200 hover:text-white shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Share2 className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <span>Share</span>
+            </button>
+          )}
 
           {onToggleIncludeUnverifiedBilt && (
             <button

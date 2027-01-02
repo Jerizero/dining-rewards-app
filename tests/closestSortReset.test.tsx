@@ -128,6 +128,7 @@ async function mountApp(): Promise<{ container: HTMLDivElement; root: Root; unmo
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
+      window.history.replaceState(null, '', '/');
     },
   };
 }
@@ -146,10 +147,12 @@ describe('Closest toggle geolocation & unified reset', () => {
   const originalGeolocationDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
 
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     installLocalStorage();
   });
 
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     if (originalLocalStorageDescriptor) {
       Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
     } else {
@@ -883,8 +886,9 @@ describe('Geolocation auto-resume, session cache, and reconciliation', () => {
     });
   }
 
-  beforeEach(() => { installLocalStorage(); installSessionStorage(); });
+  beforeEach(() => { window.history.replaceState(null, '', '/'); installLocalStorage(); installSessionStorage(); });
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     restore(globalThis, 'localStorage', origLocal);
     restore(globalThis, 'sessionStorage', origSession);
     restore(navigator, 'geolocation', origGeo);

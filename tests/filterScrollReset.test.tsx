@@ -131,6 +131,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
   let scrollCalls: unknown[];
 
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
       writable: true,
@@ -165,6 +166,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       setScrollY(0);
     }
     window.scrollTo = originalScrollTo;
+    window.history.replaceState(null, '', '/');
   });
 
   it('calls window.scrollTo({ top: 0, behavior: "auto" }) for every user-driven filter, sort, Rent Day, and Reset change when scrolled down', async () => {

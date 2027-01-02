@@ -15,6 +15,7 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './urlState.test';
 import './headerWalletChrome.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';
@@ -22,7 +23,7 @@ import './labelInName.test';
 import './walletModalFocus.test';
 import './quickStackVenue.test';
 import './quickStackCheckModal.test';
-import { describe, it } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -2025,6 +2026,14 @@ import './appErrorBoundary.test';
 import './closestSortReset.test';
 
 describe('Cross-tab hidden venues sync', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
   it('syncs hiddenIds on storage events so a stale tab does not re-hide restored venues', async () => {
     localStorage.clear();
     const venueA = VENUES[0];
@@ -2078,6 +2087,14 @@ describe('Cross-tab hidden venues sync', () => {
 });
 
 describe('Cross-tab view state sync', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
   it('syncs view state on storage events so another tab toggling Open Now preserves neighborhood and Rent Day', async () => {
     localStorage.clear();
     const container = document.createElement('div');
