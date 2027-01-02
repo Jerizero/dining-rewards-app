@@ -240,7 +240,7 @@ export function isRentDayBoosted(card: CardProfile | undefined, isRentDay: boole
 }
 
 export function pickBestAmexMrCard(
-  cards: CardProfile[]
+  cards: readonly CardProfile[]
 ): { card: CardProfile; multiplier: number } | null {
   let best: { card: CardProfile; multiplier: number } | null = null;
   for (const card of cards) {
@@ -517,6 +517,18 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
+export function getBestEnabledAmexCard(cards: readonly CardProfile[]): CardProfile | undefined {
+  return pickBestAmexMrCard(cards)?.card;
+}
+
+export function matchesPlatformFilter(
+  rankedStacks: Recommendation[],
+  platformFilter: string
+): boolean {
+  if (platformFilter === 'all') return true;
+  return rankedStacks.some((stack) => stack.primaryPlatform === platformFilter);
+}
+
 const RENT_DAY_BONUS_POINT_CAP = 1000;
 
 function formatDollarAmount(amount: number): string {
@@ -572,7 +584,6 @@ function makeOfferCapWarning(program: string, capNote?: string): RecommendationW
     detail: `${program}: ${trimmed}`,
   };
 }
-
 
 interface EvaluatedCard {
   card: CardProfile;

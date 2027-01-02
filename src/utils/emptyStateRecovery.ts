@@ -1,5 +1,10 @@
-import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isBiltEligible, isOpenNow } from './calculator';
+import type { CuisineType, Neighborhood, Recommendation, Venue } from '../types';
+import {
+  getPlatformDisplayName,
+  isBiltEligible,
+  isOpenNow,
+  matchesPlatformFilter as matchesRankedStackPlatformFilter,
+} from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import {
   buildVenueSearchText,
@@ -196,7 +201,8 @@ export function computeEmptyStateRecovery(
   now: Date = new Date(),
   venueSearchTextSource?: ReadonlyMap<string, string> | VenueSearchIndex,
   isVenueOpen: (venue: Venue, currentNow: Date) => boolean = (venue, currentNow) =>
-    isOpenNow(venue.hours, currentNow)
+    isOpenNow(venue.hours, currentNow),
+  venueRankedStacks?: ReadonlyMap<string, Recommendation[]>
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
@@ -241,7 +247,12 @@ export function computeEmptyStateRecovery(
       missKind = 'neighborhood';
       cheapMissCount += 1;
     }
-    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)) {
+    if (
+      hasPlatform &&
+      !(venueRankedStacks
+        ? matchesRankedStackPlatformFilter(venueRankedStacks.get(venue.id) ?? [], criteria.platformFilter)
+        : matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt))
+    ) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
       cheapMissCount += 1;

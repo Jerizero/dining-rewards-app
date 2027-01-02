@@ -50,6 +50,7 @@ interface FilterBarProps {
   onToggleSavedOnly?: () => void;
   platformFilter: string;
   onPlatformFilterChange: (p: string) => void;
+  hasAmexMrCard?: boolean;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
   includeUnverifiedBilt?: boolean;
@@ -96,6 +97,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onToggleSavedOnly,
   platformFilter,
   onPlatformFilterChange,
+  hasAmexMrCard = true,
   sortMode,
   onSortModeChange,
   includeUnverifiedBilt = false,
@@ -816,7 +818,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           >
             {VALID_PLATFORMS.map((p) => (
               <option key={p} value={p} className="bg-[#141923] text-slate-100">
-                {p === 'all' ? 'All Programs' : getPlatformDisplayName(p)}
+                {p === 'all'
+                  ? 'All Programs'
+                  : p === 'Resy Rewards' && !hasAmexMrCard
+                    ? 'Resy Rewards (needs Amex MR)'
+                    : getPlatformDisplayName(p)}
               </option>
             ))}
           </select>

@@ -23,6 +23,7 @@ import {
   formatDistance,
   calculateBestStack,
   getPlatformDisplayName,
+  getBestEnabledAmexCard,
   getCardShortName,
   formatPercent,
   formatStackEquation,
@@ -107,7 +108,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       seated: seatedVisible,
       bilt: biltVisible,
       blackbird: blackbirdVisible,
-      resyRewards: resyVisible,
+      resyRewards: resyOfferVisible,
     },
   } = freshnessEval;
   const stack =
@@ -123,6 +124,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const mapsUrl = buildVenueMapsUrl(venue);
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const winningCard = resolveWinningCard(userCards, stack);
+  const hasEligibleAmexCard = Boolean(getBestEnabledAmexCard(userCards));
+  const resyVisible = resyOfferVisible && hasEligibleAmexCard;
   const neighborhood = normalizeNeighborhood(venue.neighborhood);
 
   const visibleProgramCount =

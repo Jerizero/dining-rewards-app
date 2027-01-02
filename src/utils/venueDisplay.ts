@@ -2,6 +2,7 @@ import type { ProgramBadgeTone, RewardsProgram } from '../components/ProgramBadg
 import type { BiltReward, CardProfile, Recommendation, Venue } from '../types';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import {
+  getBestEnabledAmexCard,
   getEffectiveCardMultiplier,
   hasEstimatedHours,
   isBiltPointsCard,
@@ -139,7 +140,7 @@ export function buildVenueProgramBadges({
     });
   }
 
-  if (visibleOffers.resyRewards && venue.resyRewards) {
+  if (visibleOffers.resyRewards && venue.resyRewards && Boolean(getBestEnabledAmexCard(userCards))) {
     badges.push({
       program: 'Resy Rewards',
       label: `Resy Rewards +${venue.resyRewards.bonusMultiplier || 4}x MR`,
