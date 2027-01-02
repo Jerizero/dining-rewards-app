@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Venue } from '../src/types';
 import {
   computeEmptyStateRecovery,
+  matchesPlatformFilter,
   matchesVenueStaticFilters,
   truncateSearchLabel,
   type VenueFilterCriteria,
@@ -395,6 +396,110 @@ describe('computeEmptyStateRecovery', () => {
       WEDNESDAY_1PM_NYC
     );
     assert.deepEqual(boilerplateRecovery.actions, [{ kind: 'search', label: 'Clear "offering signature" (2 spots)', count: 2 }]);
+  });
+
+  it('excludes unverified Bilt venues from Bilt filter and recovery counts by default and includes them when includeUnverifiedBilt is true', () => {
+    const verifiedBilt = makeVenue({
+      id: 'bilt-verified',
+      name: 'Charlie Bird',
+      neighborhood: 'SoHo',
+      cuisine: 'Italian',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    });
+    const unverifiedBilt = makeVenue({
+      id: 'bilt-unverified',
+      name: 'Proxy Pasta',
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+    });
+    const missingVerifiedBilt = makeVenue({
+      id: 'bilt-missing-flag',
+      name: 'Legacy Proxy',
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    });
+
+    // Direct matchesPlatformFilter check (default fails closed, opt-in includes all)
+    assert.equal(matchesPlatformFilter(verifiedBilt, 'Bilt'), true);
+    assert.equal(matchesPlatformFilter(unverifiedBilt, 'Bilt'), false);
+    assert.equal(matchesPlatformFilter(missingVerifiedBilt, 'Bilt'), false);
+    assert.equal(matchesPlatformFilter(unverifiedBilt, 'Bilt', true), true);
+    assert.equal(matchesPlatformFilter(missingVerifiedBilt, 'Bilt', true), true);
+
+    // matchesVenueStaticFilters honors includeUnverifiedBilt
+    assert.equal(
+      matchesVenueStaticFilters(
+        unverifiedBilt,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'All',
+          selectedNeighborhood: 'All',
+          platformFilter: 'Bilt',
+          includeUnverifiedBilt: false,
+        },
+        [],
+        buildVenueSearchText(unverifiedBilt)
+      ),
+      false
+    );
+    assert.equal(
+      matchesVenueStaticFilters(
+        unverifiedBilt,
+        {
+          hiddenIdSet: new Set(),
+          selectedCuisine: 'All',
+          selectedNeighborhood: 'All',
+          platformFilter: 'Bilt',
+          includeUnverifiedBilt: true,
+        },
+        [],
+        buildVenueSearchText(unverifiedBilt)
+      ),
+      true
+    );
+
+    // Empty-state recovery when filtering by Bilt in West Village:
+    // Default mode: offers "Include unverified Bilt" (2 spots), "All programs" (2 spots), and "All areas" (1 verified SoHo spot).
+    const venues = [verifiedBilt, unverifiedBilt, missingVerifiedBilt];
+    const defaultRecovery = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'Bilt',
+        searchQuery: '',
+        openNowOnly: false,
+        includeUnverifiedBilt: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.match(defaultRecovery.diagnostic, /on verified Bilt Dining/);
+    assert.deepEqual(defaultRecovery.actions, [
+      { kind: 'unverifiedBilt', label: 'Include unverified Bilt (2 spots)', count: 2 },
+      { kind: 'platform', label: 'All programs (2 spots)', count: 2 },
+      { kind: 'neighborhood', label: 'All areas (1 spot)', count: 1 },
+    ]);
+
+    // Opt-in mode with cuisine mismatch (French): relaxing cuisine finds the 2 West Village proxy venues
+    const optInRecovery = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'French',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'Bilt',
+        searchQuery: '',
+        openNowOnly: false,
+        includeUnverifiedBilt: true,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(optInRecovery.actions, [
+      { kind: 'cuisine', label: 'All cuisines (2 spots)', count: 2 },
+    ]);
   });
 
   it('returns accurate context-aware headings across all four hiddenMatchCount and hasFilterConstraint combinations', () => {

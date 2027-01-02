@@ -3,18 +3,22 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { FilterBar } from '../src/components/FilterBar';
+import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import { VenueCard } from '../src/components/VenueCard';
 import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { EmptyStateRecovery, type RelaxableFilterKind } from '../src/components/EmptyStateRecovery';
+import VenueMapView from '../src/components/VenueMapView';
 import { App } from '../src/App';
 import { VENUES } from '../src/data/venues';
-import { hasEstimatedHours } from '../src/utils/calculator';
+import { calculateBestStack, hasEstimatedHours } from '../src/utils/calculator';
 import { normalizeNeighborhood } from '../src/utils/neighborhoods';
 import { VIEW_STATE_KEY, clearAppStorage } from '../src/utils/storage';
 import { extractRewardAlerts } from '../src/utils/rewardAlerts';
 import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
+import { createFilterBarProps } from './testFixtures';
 
 const cards: CardProfile[] = [
   { id: 'amex-gold', name: 'American Express Gold', diningMultiplier: 4, pointType: 'Amex MR', enabled: true },
@@ -34,7 +38,7 @@ const swagatVenue: Venue = {
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
   inKind: { available: true, bonusPercentage: 20 },
   seated: { available: true, rewardPercentage: 30, bookingRequired: true },
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   bookingUrl: 'https://resy.com/cities/ny/swagat',
 };
 
@@ -149,7 +153,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       ...swagatVenue,
       seated: undefined,
       inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     };
     await withMounted(
       <VenueDetailModal venue={mixedStale} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-12T12:00:00Z')} />,
@@ -365,12 +369,12 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     };
 
     await withMounted(
-      <VenueDetailModal venue={sottoLaLuna} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      <VenueDetailModal venue={sottoLaLuna} userCards={cards} isRentDay={false} includeUnverifiedBilt={true} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => assertCheckInSection(container, ['Bilt'])
     );
 
     await withMounted(
-      <VenueDetailModal venue={davidBurkeTavern} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      <VenueDetailModal venue={davidBurkeTavern} userCards={cards} isRentDay={false} includeUnverifiedBilt={true} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
       (container) => assertCheckInSection(container, ['Seated', 'Bilt'])
     );
   });
@@ -459,6 +463,108 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.match(text, /Effective return on total bill \(8\.875% NYC tax \+ 18% tip\)/);
         assert.match(text, /Seated earns on pre-tax F&B only; card & Bilt earn on total bill/i);
         assert.match(text, /Pre-tax F&B programs \(inKind, Seated, Resy Rewards\) are normalized to total spend/i);
+      }
+    );
+  });
+
+  it('hides unverified Bilt action row and inKind-vs-Bilt conflict banner by default and restores both when includeUnverifiedBilt is enabled', async () => {
+    const inKindAndUnverifiedBilt: Venue = {
+      ...swagatVenue,
+      id: 'death-and-co-test',
+      name: 'Death & Co',
+      seated: undefined,
+      inKind: { available: true, bonusPercentage: 20 },
+      bilt: {
+        available: true,
+        baseMultiplier: 3,
+        isNeighborhoodPartner: true,
+        source: 'rewards-network-proxy',
+        verified: false,
+      },
+    };
+
+    // Default mode (includeUnverifiedBilt: false): VenueDetailModal omits Bilt action and inKind-vs-Bilt split banner
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={false}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Save 20% upfront with inKind/);
+        assert.doesNotMatch(text, /Mutually exclusive/i);
+        assert.doesNotMatch(text, /forfeits card-linked/i);
+        assert.doesNotMatch(text, /Confirm enrollment in the Bilt app/i);
+        const actionPrograms = Array.from(
+          container.querySelectorAll('li > a span.font-semibold, li > div span.font-semibold')
+        ).map((el) =>
+          el.textContent?.trim()
+        );
+        assert.deepEqual(actionPrograms, ['inKind']);
+      }
+    );
+
+    // Default mode: VenueCard omits inKind-vs-Bilt conflict pill
+    await withMounted(
+      <VenueCard
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={false}
+        onHideVenue={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Conflict: inKind forfeits Bilt/i);
+      }
+    );
+
+    // Opt-in mode (includeUnverifiedBilt: true): VenueDetailModal restores proxy Bilt action row and inKind-vs-Bilt banner
+    await withMounted(
+      <VenueDetailModal
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={true}
+        onClose={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Mutually exclusive/i);
+        assert.match(text, /forfeits card-linked Bilt rewards/i);
+        assert.match(text, /Confirm enrollment in the Bilt app \(proxy listing\)/i);
+        const actionPrograms = Array.from(
+          container.querySelectorAll('li > a span.font-semibold, li > div span.font-semibold')
+        ).map((el) =>
+          el.textContent?.trim()
+        );
+        assert.deepEqual(actionPrograms, ['Bilt', 'inKind']);
+      }
+    );
+
+    // Opt-in mode: VenueCard restores inKind-vs-Bilt conflict pill
+    await withMounted(
+      <VenueCard
+        venue={inKindAndUnverifiedBilt}
+        userCards={cards}
+        isRentDay={false}
+        includeUnverifiedBilt={true}
+        onHideVenue={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Conflict: inKind forfeits Bilt/i);
       }
     );
   });
@@ -1269,6 +1375,170 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /20% back in bonus credit on food and beverage only/);
         assert.doesNotMatch(text, /user credit discount/);
+      }
+    );
+  });
+
+  it('uses canonical Lucide TriangleAlert and Tailwind v4 outline-hidden across FilterBar, VenueCard, VenueCompareTable, MapErrorBoundary, and VenueMapView', async () => {
+    const assertNoOutlineNone = (root: ParentNode, label: string) => {
+      const offenders = Array.from(root.querySelectorAll('*')).filter((el) => {
+        const cls = el.getAttribute('class') ?? '';
+        return /(?:^|\s)(?:[a-z-]+:)*outline-none(?:\s|$)/.test(cls);
+      });
+      assert.equal(offenders.length, 0, `${label} must not use deprecated Tailwind v3 outline-none`);
+    };
+
+    const swagatStack = calculateBestStack(swagatVenue, cards, false, {
+      asOf: '2026-12-06',
+      now: new Date('2026-12-11T12:00:00Z'),
+    });
+
+    // 1. FilterBar: TriangleAlert on unverified Bilt toggle + outline-hidden on List/Map view buttons
+    await withMounted(
+      <FilterBar
+        {...createFilterBarProps()}
+        includeUnverifiedBilt={false}
+        onToggleIncludeUnverifiedBilt={() => {}}
+        displayMode="list"
+        onDisplayModeChange={() => {}}
+      />,
+      (container) => {
+        assertNoOutlineNone(container, 'FilterBar');
+        const warningIcon = container.querySelector('svg.lucide-triangle-alert');
+        assert.ok(warningIcon, 'FilterBar renders canonical TriangleAlert icon on unverified Bilt toggle');
+        assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'FilterBar TriangleAlert preserves aria-hidden="true"');
+
+        const viewButtons = Array.from(container.querySelectorAll('[aria-label="View mode"] button'));
+        assert.equal(viewButtons.length, 2, 'FilterBar renders List and Map view buttons');
+        for (const btn of viewButtons) {
+          assert.ok(
+            btn.className.includes('focus-visible:outline-hidden'),
+            `FilterBar view button "${btn.textContent?.trim()}" uses focus-visible:outline-hidden`
+          );
+          assert.ok(
+            btn.className.includes('focus-visible:ring-2'),
+            `FilterBar view button "${btn.textContent?.trim()}" preserves focus-visible:ring-2`
+          );
+        }
+      }
+    );
+
+    // 2. VenueCard: outline-hidden on card container
+    await withMounted(
+      <VenueCard
+        venue={swagatVenue}
+        userCards={cards}
+        isRentDay={false}
+        stack={swagatStack}
+        onHideVenue={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      (container) => {
+        assertNoOutlineNone(container, 'VenueCard');
+        const article = container.querySelector('article[data-venue-item="swagat"]');
+        assert.ok(article, 'VenueCard article renders');
+        assert.ok(article.className.includes('focus:outline-hidden'), 'VenueCard article uses focus:outline-hidden');
+        assert.ok(article.className.includes('focus:ring-2'), 'VenueCard article preserves focus:ring-2');
+      }
+    );
+
+    // 3. VenueCompareTable: outline-hidden on region, row, venue link, and action buttons
+    await withMounted(
+      <VenueCompareTable
+        items={[{ venue: swagatVenue, distance: 0.3, stack: swagatStack, isOpen: true }]}
+        onShowDetails={() => {}}
+        onHideVenue={() => {}}
+      />,
+      (container) => {
+        assertNoOutlineNone(container, 'VenueCompareTable');
+        const region = container.querySelector('[role="region"]');
+        assert.ok(region?.className.includes('focus-visible:outline-hidden'), 'VenueCompareTable region uses focus-visible:outline-hidden');
+        const row = container.querySelector('tr[data-venue-item="swagat"]');
+        assert.ok(row?.className.includes('focus:outline-hidden'), 'VenueCompareTable row uses focus:outline-hidden');
+        const primaryLink = container.querySelector('a[data-venue-primary-link="swagat"]');
+        assert.ok(primaryLink?.className.includes('focus-visible:outline-hidden'), 'VenueCompareTable venue link uses focus-visible:outline-hidden');
+        const actionButtons = Array.from(container.querySelectorAll('tbody button'));
+        assert.equal(actionButtons.length, 2, 'VenueCompareTable renders All programs and Hide buttons');
+        for (const btn of actionButtons) {
+          assert.ok(btn.className.includes('focus-visible:outline-hidden'), 'VenueCompareTable action button uses focus-visible:outline-hidden');
+        }
+      }
+    );
+
+    // 4. MapErrorBoundary: TriangleAlert + outline-hidden on fallback buttons
+    function ThrowingMapChild(): React.ReactElement {
+      throw new Error('Synthetic map failure');
+    }
+    const originalConsoleError = console.error;
+    console.error = () => {};
+    try {
+      await withMounted(
+        <MapErrorBoundary onReturnToList={() => {}} onReload={() => {}}>
+          <ThrowingMapChild />
+        </MapErrorBoundary>,
+        (container) => {
+          assertNoOutlineNone(container, 'MapErrorBoundary');
+          const warningIcon = container.querySelector('svg.lucide-triangle-alert');
+          assert.ok(warningIcon, 'MapErrorBoundary renders canonical TriangleAlert icon');
+          assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'MapErrorBoundary TriangleAlert preserves aria-hidden="true"');
+          const buttons = Array.from(container.querySelectorAll('button'));
+          assert.equal(buttons.length, 2, 'MapErrorBoundary renders Return to List and Reload buttons');
+          for (const btn of buttons) {
+            assert.ok(btn.className.includes('focus-visible:outline-hidden'), 'MapErrorBoundary button uses focus-visible:outline-hidden');
+            assert.ok(btn.className.includes('focus-visible:ring-2'), 'MapErrorBoundary button preserves focus-visible:ring-2');
+          }
+        }
+      );
+    } finally {
+      console.error = originalConsoleError;
+    }
+
+    // 5. VenueMapView: outline-hidden on map canvas, zoom controls, FOCUS_RING buttons + TriangleAlert in tile error banner
+    await withMounted(
+      <VenueMapView
+        venues={[{ venue: swagatVenue, distance: 0.3, stack: swagatStack, isOpen: true }]}
+        totalCatalogCount={1}
+        userLocation={null}
+        userCards={cards}
+        isRentDay={false}
+        filterKey="api-migration-check"
+        onHideVenue={() => {}}
+        onFlagVenue={() => {}}
+        onShowDetails={() => {}}
+        onSwitchToList={() => {}}
+        asOf="2026-12-06"
+        now={new Date('2026-12-11T12:00:00Z')}
+      />,
+      async (container) => {
+        const canvas = container.querySelector('[role="region"]');
+        assert.ok(canvas, 'VenueMapView canvas renders');
+        assert.ok(canvas.className.includes('focus:outline-hidden'), 'VenueMapView canvas uses focus:outline-hidden');
+
+        const tileImgs = Array.from(container.querySelectorAll('.dining-map-tiles img'));
+        assert.ok(tileImgs.length >= 3, 'VenueMapView renders tile images');
+        await act(async () => {
+          for (const img of tileImgs.slice(0, 3)) {
+            img.dispatchEvent(new window.Event('error'));
+          }
+        });
+
+        assertNoOutlineNone(container, 'VenueMapView');
+        const alertBanner = container.querySelector('[role="alert"]');
+        assert.ok(alertBanner, 'VenueMapView renders tile error banner after 3 tile errors');
+        const warningIcon = alertBanner.querySelector('svg.lucide-triangle-alert');
+        assert.ok(warningIcon, 'VenueMapView tile error banner renders canonical TriangleAlert icon');
+        assert.equal(warningIcon.getAttribute('aria-hidden'), 'true', 'VenueMapView TriangleAlert preserves aria-hidden="true"');
+        const switchToListBtn = alertBanner.querySelector('button');
+        assert.ok(
+          switchToListBtn?.className.includes('focus-visible:outline-hidden'),
+          'VenueMapView FOCUS_RING button uses focus-visible:outline-hidden'
+        );
+        const zoomInBtn = container.querySelector('button[aria-label="Zoom in"]');
+        assert.ok(
+          zoomInBtn?.className.includes('focus-visible:outline-hidden'),
+          'VenueMapView zoom button uses focus-visible:outline-hidden'
+        );
       }
     );
   });
