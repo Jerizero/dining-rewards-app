@@ -1,11 +1,13 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_DINING_PROGRAMS,
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   HIDDEN_KEY,
   KEYBOARD_SHORTCUTS_KEY,
   MAX_RECENT_SEARCHES,
+  PROGRAMS_STORAGE_KEY,
   RECENT_SEARCHES_KEY,
   SAVED_VENUES_STORAGE_KEY,
   SESSION_LOCATION_KEY,
@@ -23,6 +25,7 @@ import {
   clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getSavedPrograms,
   getSavedVenueIds,
   hideVenue,
   isWalletConfirmed,
@@ -42,6 +45,7 @@ import {
   restoreHiddenVenues,
   saveKeyboardShortcutsEnabled,
   savePointValuations,
+  savePrograms,
   saveSessionLocation,
   saveTipPercent,
   saveViewMode,
@@ -154,6 +158,30 @@ describe('storage hidden venue helpers', () => {
 
     const remaining = unhideVenue('v1', ['v1', 'v2', 'v3']);
     assert.deepEqual(remaining, ['v2', 'v3']);
+  });
+
+  it('defaults to all 5 dining programs, persists subsets & empty selection, handles malformed JSON/quota errors, and clears on reset', () => {
+    const mem = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
+
+    assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
+    savePrograms(['Bilt', 'inKind']);
+    assert.deepEqual(getSavedPrograms(), ['inKind', 'Bilt']);
+    savePrograms([]);
+    assert.deepEqual(getSavedPrograms(), []);
+
+    for (const bad of ['', '{broken', '{"a":1}', '"Bilt"', '["Unknown", 123]']) {
+      mem.setItem(PROGRAMS_STORAGE_KEY, bad);
+      assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
+    }
+
+    savePrograms(['Bilt']);
+    clearAppStorage();
+    assert.equal(mem.getItem(PROGRAMS_STORAGE_KEY), null);
+    assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
+
+    Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage({ throwOnSet: true }), configurable: true, writable: true });
+    assert.doesNotThrow(() => savePrograms(['inKind']));
   });
 
   it('returns an empty list from resetHiddenVenues when localStorage.removeItem throws SecurityError', () => {
