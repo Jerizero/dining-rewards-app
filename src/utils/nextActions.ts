@@ -11,6 +11,7 @@ import {
   clampInKindDiscount,
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   formatPercent,
+  isBiltEligible,
   isBiltPointsCard,
   isRentDayBoosted,
   isVerifiedBilt,
@@ -52,6 +53,7 @@ interface NextActionsOptions {
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
+  includeUnverifiedBilt?: boolean;
   inKindCreditDiscountPct?: number;
 }
 
@@ -114,11 +116,12 @@ export function venueNextActions(
   const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
   const hasInKind = isOfferVisible(venue.inKind);
   const hasSeated = isOfferVisible(venue.seated);
-  const hasBilt = isOfferVisible(venue.bilt);
+  const hasBilt = isOfferVisible(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
   const hasResy = isOfferVisible(venue.resyRewards);
   const hasBlackbird = isOfferVisible(venue.blackbird);
   const hasBookingLink = Boolean(safeBookingUrl);

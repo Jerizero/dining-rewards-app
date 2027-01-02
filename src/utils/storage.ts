@@ -31,7 +31,7 @@ export const DEFAULT_DINING_CREDITS: DiningCreditPreferences = {
 export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
 export const SESSION_LOCATION_TTL_MS = 15 * 60 * 1000;
 
-export interface SessionLocation {
+interface SessionLocation {
   lat: number;
   lng: number;
 }
@@ -329,8 +329,8 @@ export const VALID_PLATFORMS = [
   'Resy Rewards',
 ] as const;
 
-export const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
-export const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
+const VALID_SORT_MODES: readonly SortMode[] = ['top-reward', 'closest'];
+const VALID_VIEW_MODES: readonly ViewMode[] = ['cards', 'table'];
 
 const VALID_CUISINE_SET = new Set<string>(VALID_CUISINES);
 const VALID_PLATFORM_SET = new Set<string>(VALID_PLATFORMS);
@@ -348,7 +348,7 @@ export interface PersistedViewState {
   includeUnverifiedBilt: boolean;
 }
 
-export interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
+interface SaveViewStateInput extends Omit<PersistedViewState, 'isRentDay'> {
   isRentDay?: boolean;
   rentDayDate?: string;
 }
@@ -580,13 +580,11 @@ export function getHiddenVenueIds(validIds?: ReadonlySet<string>): string[] {
 }
 
 function updateHiddenVenues(
-  first: string | string[],
-  second: string | string[] | undefined,
+  venueId: string,
+  currentIds: string[] | undefined,
   mutate: (ids: string[], venueId: string) => string[],
   errorMessage: string
 ): string[] {
-  const venueId = Array.isArray(first) ? (second as string) : first;
-  const currentIds = Array.isArray(first) ? first : (second as string[] | undefined);
   const stored = getHiddenVenueIds();
   const updated = mutate(stored, venueId);
   try {
@@ -598,30 +596,20 @@ function updateHiddenVenues(
   }
 }
 
-export function hideVenue(venueId: string, currentIds?: string[]): string[];
-export function hideVenue(currentIds: string[], venueId: string): string[];
-export function hideVenue(
-  first: string | string[],
-  second?: string | string[]
-): string[] {
+export function hideVenue(venueId: string, currentIds?: string[]): string[] {
   return updateHiddenVenues(
-    first,
-    second,
-    (ids, venueId) => (ids.includes(venueId) ? ids : [...ids, venueId]),
+    venueId,
+    currentIds,
+    (ids, id) => (ids.includes(id) ? ids : [...ids, id]),
     'Failed to save hidden venue'
   );
 }
 
-export function unhideVenue(venueId: string, currentIds?: string[]): string[];
-export function unhideVenue(currentIds: string[], venueId: string): string[];
-export function unhideVenue(
-  first: string | string[],
-  second?: string | string[]
-): string[] {
+export function unhideVenue(venueId: string, currentIds?: string[]): string[] {
   return updateHiddenVenues(
-    first,
-    second,
-    (ids, venueId) => ids.filter((id) => id !== venueId),
+    venueId,
+    currentIds,
+    (ids, id) => ids.filter((existingId) => existingId !== id),
     'Failed to unhide venue'
   );
 }
@@ -673,7 +661,7 @@ export function resetHiddenVenues(): string[] {
   try {
     localStorage.removeItem(HIDDEN_KEY);
     return [];
-  } catch (e) {
+  } catch {
     return [];
   }
 }

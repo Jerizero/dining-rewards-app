@@ -66,7 +66,7 @@ test('Seated and Bilt actions do not link to the venue booking page (that skips 
     ...base,
     bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
     seated: { available: true, bookingRequired: false, rewardPercentage: 10 },
-    bilt: { available: true, baseMultiplier: 3 },
+    bilt: { available: true, baseMultiplier: 3, verified: true },
   } as unknown as Venue;
   const actions = venueNextActions(venue, 'https://maps.example.com');
   const seated = actions.find((a) => a.program === 'Seated');
@@ -167,7 +167,7 @@ test('venueNextActions flags inKind against Bilt & Seated and flags Seated booki
     bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: true, rewardPercentage: 15 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -199,7 +199,7 @@ test('venueNextActions omits duplicate inKind conflictNote on Seated when bookin
     ...base,
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -216,7 +216,7 @@ test('venueNextActions omits expired offers', () => {
   const venue = {
     ...base,
     inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -233,7 +233,7 @@ test('venueNextActions omits individual offers whose verifiedAt is older than 45
   const venue = {
     ...base,
     inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -406,7 +406,10 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
       verified: false,
     },
   } as unknown as Venue;
-  const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  const defaultProxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.equal(defaultProxyBilt, undefined, 'unverified proxy Bilt action should be omitted by default');
+
+  const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com', { includeUnverifiedBilt: true }).find((a) => a.program === 'Bilt');
   assert.ok(proxyBilt, 'missing proxy Bilt action');
   assert.equal(proxyBilt.url, PARTNER_ACTION_URLS.Bilt);
   assert.match(proxyBilt.action, /Confirm enrollment in the Bilt app/i);
@@ -437,7 +440,10 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
       isNeighborhoodPartner: true,
     },
   } as unknown as Venue;
-  const missingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  const defaultMissingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.equal(defaultMissingFlagBilt, undefined, 'missing-verified Bilt action should be omitted by default');
+
+  const missingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com', { includeUnverifiedBilt: true }).find((a) => a.program === 'Bilt');
   assert.ok(missingFlagBilt, 'missing undefined-verified Bilt action');
   assert.match(missingFlagBilt.action, /Confirm enrollment in the Bilt app/i);
   assert.match(missingFlagBilt.action, /~3x/);
@@ -542,7 +548,7 @@ test('catalog generator stores Seated ranges/activation flags and tags Bilt cura
 test('venueNextActions includes Rewards Network unlinking note on Bilt actions without altering conflictsWith', () => {
   const biltOnlyVenue = {
     ...base,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, verified: true, baseMultiplier: 3, isNeighborhoodPartner: true },
   } as unknown as Venue;
   const standalone = venueNextActions(biltOnlyVenue, 'https://maps.example.com');
   const biltAction = standalone.find((a) => a.program === 'Bilt');
@@ -599,7 +605,7 @@ test('venueNextActions classifies Blackbird under check-in without conflict flag
     bookingUrl: 'https://resy.com/cities/ny/david-burke-tavern',
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: false, rewardPercentage: 13 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     blackbird: { available: true, flyEarn: 200 },
   } as unknown as Venue;
 
@@ -637,7 +643,7 @@ test('venueNextActions marks mutual inKind vs Resy Rewards conflicts alone and a
 
   const allThree = {
     ...inKindAndResy,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
   } as unknown as Venue;
   const allActions = Object.fromEntries(
@@ -698,7 +704,7 @@ test('all partner actions link to official portals and Resy Rewards falls back t
     bookingUrl,
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
-    bilt: { available: true, baseMultiplier: 3 },
+    bilt: { available: true, baseMultiplier: 3, verified: true },
     blackbird: { available: true, flyEarn: 50 },
     resyRewards: { available: true, bonusMultiplier: 4 },
   } as unknown as Venue;
@@ -893,6 +899,59 @@ test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card und
   }).find((a) => a.program === 'Bilt')!.action;
   assert.match(customBiltAction, /\+3x on Bilt Card = 6x total/);
   assert.doesNotMatch(customBiltAction, /American Express Gold/);
+});
+
+test('venueNextActions omits Bilt action and inKind-vs-Bilt conflict on unverified Bilt unless includeUnverifiedBilt is true', async () => {
+  const overlapVenue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+  } as unknown as Venue;
+
+  const defaultActions = venueNextActions(overlapVenue, 'https://maps.example.com');
+  assert.equal(defaultActions.find((a) => a.program === 'Bilt'), undefined);
+  const defaultInKind = defaultActions.find((a) => a.program === 'inKind');
+  assert.ok(defaultInKind);
+  assert.equal(defaultInKind.conflictsWith, undefined);
+  assert.equal(defaultInKind.conflictNote, undefined);
+
+  const optedInActions = venueNextActions(overlapVenue, 'https://maps.example.com', {
+    includeUnverifiedBilt: true,
+  });
+  const optedInBilt = optedInActions.find((a) => a.program === 'Bilt');
+  assert.ok(optedInBilt);
+  assert.match(optedInBilt.action, /Confirm enrollment in the Bilt app/i);
+  assert.deepEqual(optedInBilt.conflictsWith, ['inKind']);
+  const optedInInKind = optedInActions.find((a) => a.program === 'inKind');
+  assert.deepEqual(optedInInKind?.conflictsWith, ['Bilt']);
+  assert.match(optedInInKind?.conflictNote ?? '', /Mutually exclusive with Bilt/);
+
+  // Catalog audit across all unverified Bilt venues
+  const { VENUES } = await import('../src/data/venues');
+  const unverifiedBiltVenues = VENUES.filter((v) => v.bilt?.available && v.bilt.verified !== true);
+  assert.ok(unverifiedBiltVenues.length > 0, 'Expected unverified Bilt venues in catalog');
+
+  for (const venue of unverifiedBiltVenues) {
+    const actions = venueNextActions(venue, 'https://maps.example.com');
+    assert.equal(
+      actions.some((a) => a.program === 'Bilt'),
+      false,
+      `Default next actions must omit unverified Bilt for ${venue.name}`
+    );
+    const inKindAction = actions.find((a) => a.program === 'inKind');
+    assert.equal(
+      inKindAction?.conflictsWith?.includes('Bilt') ?? false,
+      false,
+      `Default inKind action must not list Bilt conflict for ${venue.name}`
+    );
+
+    const optIn = venueNextActions(venue, 'https://maps.example.com', {
+      includeUnverifiedBilt: true,
+    });
+    const optInBilt = optIn.find((a) => a.program === 'Bilt');
+    assert.ok(optInBilt, `Opt-in next actions must include proxy Bilt for ${venue.name}`);
+    assert.match(optInBilt.action, /Confirm enrollment in the Bilt app/i);
+  }
 });
 
 test('venueNextActions emits Seated booking conflictNote without bookingUrl while keeping Book out of conflictsWith', () => {
@@ -1191,4 +1250,3 @@ test('venueNextActions displays active inKindCreditDiscountPct and preserves bas
     assert.equal(action.action, expectedBase);
   }
 });
-
