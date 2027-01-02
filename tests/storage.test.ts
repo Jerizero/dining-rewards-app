@@ -49,6 +49,7 @@ import {
   saveSessionLocation,
   saveTipPercent,
   saveViewMode,
+  saveViewState,
   saveWalletCards,
   toggleSavedVenue,
   unhideVenue,
@@ -520,6 +521,45 @@ describe('storage view state option validation', () => {
     const loaded = loadViewState(['All']);
     assert.equal(loaded.selectedCuisine, 'All');
     assert.equal(loaded.platformFilter, 'all');
+  });
+
+  it('defaults, persists, and validates includeUnverifiedHours with legacy payload compatibility', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    // Empty storage defaults includeUnverifiedHours to false
+    assert.equal(loadViewState(['All', 'Upper West Side']).includeUnverifiedHours, false);
+
+    // Legacy payload omitting includeUnverifiedHours loads cleanly with false
+    storage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        selectedNeighborhood: 'Upper West Side',
+        openNowOnly: true,
+      })
+    );
+    const fromLegacy = loadViewState(['All', 'Upper West Side']);
+    assert.equal(fromLegacy.selectedNeighborhood, 'Upper West Side');
+    assert.equal(fromLegacy.openNowOnly, true);
+    assert.equal(fromLegacy.includeUnverifiedHours, false);
+
+    // saveViewState persists includeUnverifiedHours without clobbering existing fields
+    assert.equal(saveViewState({ includeUnverifiedHours: true }), true);
+    const afterSave = loadViewState(['All', 'Upper West Side']);
+    assert.equal(afterSave.openNowOnly, true);
+    assert.equal(afterSave.includeUnverifiedHours, true);
+
+    // Resetting to false persists cleanly
+    assert.equal(saveViewState({ includeUnverifiedHours: false }), true);
+    assert.equal(loadViewState(['All', 'Upper West Side']).includeUnverifiedHours, false);
+
+    // Non-boolean values fall back to false
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ includeUnverifiedHours: 'yes' }));
+    assert.equal(loadViewState(['All']).includeUnverifiedHours, false);
   });
 });
 

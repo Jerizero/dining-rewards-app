@@ -1188,6 +1188,7 @@ test('loadViewState returns defaults and respects defaultIsRentDay when storage 
       sortMode: 'top-reward',
       isRentDay: false,
       includeUnverifiedBilt: false,
+      includeUnverifiedHours: false,
     });
 
     assert.equal(loadViewState(VALID_TEST_NEIGHBORHOODS, true).isRentDay, true);
@@ -1220,6 +1221,7 @@ test('saveViewState and loadViewState round-trip all valid view-state fields', (
       sortMode: 'closest',
       isRentDay: true,
       includeUnverifiedBilt: false,
+      includeUnverifiedHours: false,
     });
 
     // Explicit false isRentDay overrides defaultIsRentDay = true
@@ -1295,6 +1297,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       sortMode: 'top-reward',
       isRentDay: false,
       includeUnverifiedBilt: false,
+      includeUnverifiedHours: false,
     });
 
     // Non-object JSON values
@@ -1325,6 +1328,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       sortMode: 'top-reward',
       isRentDay: true,
       includeUnverifiedBilt: false,
+      includeUnverifiedHours: false,
     });
 
     // Mix of valid and invalid fields keeps the valid ones
@@ -1350,6 +1354,7 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       sortMode: 'top-reward',
       isRentDay: true,
       includeUnverifiedBilt: false,
+      includeUnverifiedHours: false,
     });
   });
 });
@@ -1420,6 +1425,7 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
         sortMode: 'top-reward',
         isRentDay: false,
         includeUnverifiedBilt: false,
+        includeUnverifiedHours: false,
       });
     }
   );

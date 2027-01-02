@@ -302,6 +302,7 @@ export interface PersistedViewState {
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
   openNowOnly: boolean;
+  includeUnverifiedHours: boolean;
   platformFilter: string;
   sortMode: SortMode;
   isRentDay: boolean;
@@ -326,6 +327,7 @@ function getDefaultViewState(defaultIsRentDay: boolean): PersistedViewState {
     selectedCuisine: 'All',
     selectedNeighborhood: 'All',
     openNowOnly: false,
+    includeUnverifiedHours: false,
     platformFilter: 'all',
     sortMode: 'top-reward',
     isRentDay: defaultIsRentDay,
@@ -394,6 +396,10 @@ export function loadViewState(
         resolveNeighborhoodValue(obj.selectedNeighborhood, validNeighborhoodSet) ??
         defaults.selectedNeighborhood,
       openNowOnly: typeof obj.openNowOnly === 'boolean' ? obj.openNowOnly : defaults.openNowOnly,
+      includeUnverifiedHours:
+        typeof obj.includeUnverifiedHours === 'boolean'
+          ? obj.includeUnverifiedHours
+          : defaults.includeUnverifiedHours,
       platformFilter:
         typeof obj.platformFilter === 'string' && VALID_PLATFORM_SET.has(obj.platformFilter)
           ? obj.platformFilter
@@ -444,6 +450,9 @@ export function saveViewState(state: Partial<SaveViewStateInput>): boolean {
         ? { selectedNeighborhood: state.selectedNeighborhood }
         : {}),
       ...(state.openNowOnly !== undefined ? { openNowOnly: state.openNowOnly } : {}),
+      ...(typeof state.includeUnverifiedHours === 'boolean'
+        ? { includeUnverifiedHours: state.includeUnverifiedHours }
+        : {}),
       ...(state.platformFilter !== undefined ? { platformFilter: state.platformFilter } : {}),
       ...(state.sortMode !== undefined ? { sortMode: state.sortMode } : {}),
       ...(typeof state.isRentDay === 'boolean'
