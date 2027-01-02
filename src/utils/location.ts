@@ -23,9 +23,15 @@ export function hasReliableCoordinates(
   return true;
 }
 
-interface ClosestComparable {
+type ClosestComparable = {
   distance: number | undefined;
-  stack: { rawPercentValue: number };
+} & (
+  | { stack: { rawPercentValue: number }; score?: number }
+  | { score: number; stack?: { rawPercentValue: number } }
+);
+
+function getClosestComparableScore(item: ClosestComparable): number {
+  return item.score ?? item.stack!.rawPercentValue;
 }
 
 export function compareClosestVenues(
@@ -38,11 +44,11 @@ export function compareClosestVenues(
     if (a.distance! !== b.distance!) {
       return a.distance! - b.distance!;
     }
-    return b.stack.rawPercentValue - a.stack.rawPercentValue;
+    return getClosestComparableScore(b) - getClosestComparableScore(a);
   }
   if (aHasDistance) return -1;
   if (bHasDistance) return 1;
-  return b.stack.rawPercentValue - a.stack.rawPercentValue;
+  return getClosestComparableScore(b) - getClosestComparableScore(a);
 }
 
 type LocationResult =

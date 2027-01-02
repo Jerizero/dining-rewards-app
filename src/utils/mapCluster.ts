@@ -23,7 +23,12 @@ interface MapTileDescriptor {
 
 interface ClusterableVenueItem {
   venue: { id: string; lat: number; lng: number };
-  stack: { rawPercentValue: number };
+  stack?: { rawPercentValue: number };
+  score?: number;
+}
+
+function getClusterItemPercent(item: ClusterableVenueItem): number {
+  return item.stack ? item.stack.rawPercentValue : (item.score ?? 0);
 }
 
 type MapClusterItem<T extends ClusterableVenueItem> =
@@ -181,7 +186,7 @@ export function clusterVenues<T extends ClusterableVenueItem>(
   const unclusterZoom = options?.unclusterZoom ?? 16;
   const selectedVenueId = options?.selectedVenueId ?? null;
   const toPoint = (item: T): MapClusterItem<T> => ({
-    type: 'point', id: item.venue.id, lat: item.venue.lat, lng: item.venue.lng, item, maxPercent: item.stack.rawPercentValue,
+    type: 'point', id: item.venue.id, lat: item.venue.lat, lng: item.venue.lng, item, maxPercent: getClusterItemPercent(item),
   });
 
   const buckets = new Map<string, T[]>();
@@ -226,7 +231,8 @@ export function clusterVenues<T extends ClusterableVenueItem>(
       if (lat > north) north = lat;
       if (lng < west) west = lng;
       if (lng > east) east = lng;
-      if (entry.stack.rawPercentValue > maxPercent) maxPercent = entry.stack.rawPercentValue;
+      const entryPct = getClusterItemPercent(entry);
+      if (entryPct > maxPercent) maxPercent = entryPct;
     }
     result.push({
       type: 'cluster', id: `cluster-${zoom}-${key}`,
@@ -240,11 +246,14 @@ export function clusterVenues<T extends ClusterableVenueItem>(
 }
 
 export function formatPinPercent(
-  stack: Pick<Recommendation, 'rawPercentValue' | 'freshness'>,
+  stackOrScore: Pick<Recommendation, 'rawPercentValue' | 'freshness'> | number,
   variant: 'pin' | 'row' = 'pin'
 ): string {
-  if (stack.freshness === 'hidden') {
-    return variant === 'row' ? 'Re-verify' : '?';
+  if (typeof stackOrScore !== 'number') {
+    if (stackOrScore.freshness === 'hidden') {
+      return variant === 'row' ? 'Re-verify' : '?';
+    }
+    return `${Math.max(0, Math.round(stackOrScore.rawPercentValue))}%`;
   }
-  return `${Math.max(0, Math.round(stack.rawPercentValue))}%`;
+  return `${Math.max(0, Math.round(stackOrScore))}%`;
 }

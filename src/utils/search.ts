@@ -20,10 +20,16 @@ export const SEARCH_RELEVANCE_TIER = {
 type SearchRelevanceTier =
   (typeof SEARCH_RELEVANCE_TIER)[keyof typeof SEARCH_RELEVANCE_TIER];
 
-interface SearchRankComparable {
+type SearchRankComparable = {
   relevanceTier: number;
   distance: number | undefined;
-  stack: { rawPercentValue: number };
+} & (
+  | { stack: { rawPercentValue: number }; score?: number }
+  | { score: number; stack?: { rawPercentValue: number } }
+);
+
+function getComparableScore(item: SearchRankComparable): number {
+  return item.score ?? item.stack!.rawPercentValue;
 }
 
 export interface IndexedVenueSuggestion {
@@ -425,7 +431,7 @@ export function compareSearchRankedVenues(
   if (sortMode === 'closest') {
     return compareClosestVenues(a, b);
   }
-  return b.stack.rawPercentValue - a.stack.rawPercentValue;
+  return getComparableScore(b) - getComparableScore(a);
 }
 
 /**
@@ -444,13 +450,15 @@ export function compareVenuesForSortMode(
   hasActiveSearch: boolean
 ): number {
   if (sortMode === 'closest') {
-    if (a.distance !== undefined && b.distance !== undefined) {
-      if (a.distance !== b.distance) {
-        return a.distance - b.distance;
+    const aHasDistance = a.distance !== undefined && Number.isFinite(a.distance);
+    const bHasDistance = b.distance !== undefined && Number.isFinite(b.distance);
+    if (aHasDistance && bHasDistance) {
+      if (a.distance! !== b.distance!) {
+        return a.distance! - b.distance!;
       }
-    } else if (a.distance !== undefined) {
+    } else if (aHasDistance) {
       return -1;
-    } else if (b.distance !== undefined) {
+    } else if (bHasDistance) {
       return 1;
     }
     return compareSearchRankedVenues(a, b, 'top-reward', hasActiveSearch);

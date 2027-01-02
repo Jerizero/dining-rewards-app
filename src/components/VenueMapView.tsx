@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, TriangleAlert, X,
 } from 'lucide-react';
-import type { CardProfile, FilteredVenueItem, Venue } from '../types';
-import { formatDistance, getPlatformDisplayName } from '../utils/calculator';
-import { evaluateVenueFreshness } from '../utils/freshness';
+import type { CardProfile, FilteredVenueItem, Recommendation, ScoredVenueItem, Venue } from '../types';
+import { calculateRankedStacks, formatDistance, getPlatformDisplayName } from '../utils/calculator';
+import { evaluateVenueFreshness, venueFreshnessState } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import {
   clusterVenues, computeBounds, computeFitView, computeViewportBounds, computeVisibleTiles,
@@ -20,14 +20,22 @@ import {
 import { ProgramBadge } from './ProgramBadge';
 import { RewardAlertPills } from './RewardAlerts';
 
+type MapVenueItem = FilteredVenueItem | ScoredVenueItem;
+
+interface ResolvedMapStack {
+  stack: Recommendation;
+  higherOverallStack?: Recommendation;
+}
+
 interface VenueMapViewProps {
-  venues: readonly FilteredVenueItem[];
+  venues: readonly MapVenueItem[];
   totalCatalogCount: number;
   hasActiveFilters?: boolean;
   userLocation: { lat: number; lng: number } | null;
   userCards: CardProfile[];
   isRentDay: boolean;
   filterKey: string;
+  resolveStack?: (venue: Venue) => Recommendation | ResolvedMapStack;
   onAreaCountChange?: (count: number | null) => void;
   onHideVenue: (id: string) => void;
   onFlagVenue: (venue: Venue) => void;
@@ -49,7 +57,7 @@ const FOCUS_RING = 'focus-visible:outline-hidden focus-visible:ring-2 focus-visi
 const ZOOM_BTN_CLS =
   'w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400';
 
-type VenueClusterItem = ReturnType<typeof clusterVenues<FilteredVenueItem>>[number];
+type VenueClusterItem = ReturnType<typeof clusterVenues<MapVenueItem>>[number];
 type MapTileDescriptor = ReturnType<typeof computeVisibleTiles>[number];
 type ClusterEntry = Extract<VenueClusterItem, { type: 'cluster' }>;
 
@@ -135,12 +143,14 @@ const ClusterMarker = React.memo(function ClusterMarker({
 });
 
 interface VenuePinMarkerProps {
-  item: FilteredVenueItem;
+  item: MapVenueItem;
   maxPercent: number;
   left: number;
   top: number;
   isSelected: boolean;
   onSelect: (venueId: string) => void;
+  asOf: string | Date;
+  now?: Date;
 }
 
 const VenuePinMarker = React.memo(function VenuePinMarker({
@@ -150,9 +160,17 @@ const VenuePinMarker = React.memo(function VenuePinMarker({
   top,
   isSelected,
   onSelect,
+  asOf,
+  now,
 }: VenuePinMarkerProps) {
-  const isHiddenFreshness = item.stack.freshness === 'hidden';
-  const pctLabel = formatPinPercent(item.stack, 'pin');
+  const pinStack = 'stack' in item
+    ? item.stack
+    : {
+        rawPercentValue: item.score,
+        freshness: venueFreshnessState(item.venue, asOf, now),
+      };
+  const isHiddenFreshness = pinStack.freshness === 'hidden';
+  const pctLabel = formatPinPercent(pinStack, 'pin');
   const pinAriaLabel = isHiddenFreshness
     ? `${item.venue.name}, Re-verify reward terms`
     : `${item.venue.name}, ${pctLabel} back`;
@@ -191,7 +209,7 @@ const VenuePinMarker = React.memo(function VenuePinMarker({
 });
 
 function fitVenuesView(
-  items: readonly FilteredVenueItem[],
+  items: readonly MapVenueItem[],
   width: number,
   height: number,
   maxZoom = 15
@@ -203,7 +221,7 @@ function fitVenuesView(
 
 const VenueMapView: React.FC<VenueMapViewProps> = ({
   venues, totalCatalogCount, hasActiveFilters, userLocation, userCards, isRentDay, filterKey,
-  onAreaCountChange, onHideVenue, onFlagVenue, onShowDetails, onSwitchToList,
+  resolveStack, onAreaCountChange, onHideVenue, onFlagVenue, onShowDetails, onSwitchToList,
   asOf = CATALOG_AS_OF, now,
 }) => {
   const filtersActive = hasActiveFilters ?? (venues.length > 0 && venues.length < totalCatalogCount);
@@ -314,6 +332,22 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     () => venues.find((entry) => entry.venue.id === selectedVenueId) ?? null,
     [venues, selectedVenueId]
   );
+  const selectedResolved = useMemo<ResolvedMapStack | null>(() => {
+    if (!selectedEntry) return null;
+    if ('stack' in selectedEntry) {
+      return {
+        stack: selectedEntry.stack,
+        higherOverallStack: selectedEntry.higherOverallStack,
+      };
+    }
+    if (resolveStack) {
+      const resolved = resolveStack(selectedEntry.venue);
+      return 'stack' in resolved ? resolved : { stack: resolved };
+    }
+    return {
+      stack: calculateRankedStacks(selectedEntry.venue, userCards, isRentDay, { asOf, now })[0],
+    };
+  }, [selectedEntry, resolveStack, userCards, isRentDay, asOf, now]);
   const clusterEntries = useMemo(() => {
     if (!clusterVenueIds || clusterVenueIds.length === 0) return [];
     const idSet = new Set(clusterVenueIds);
@@ -704,6 +738,8 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
                   top={top}
                   isSelected={entry.item.venue.id === selectedVenueId}
                   onSelect={handleSelectVenue}
+                  asOf={asOf}
+                  now={now}
                 />
               );
             })}
@@ -712,11 +748,13 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
               <VenuePinMarker
                 key={`selected-${selectedEntry.venue.id}`}
                 item={selectedEntry}
-                maxPercent={selectedEntry.stack.rawPercentValue}
+                maxPercent={'stack' in selectedEntry ? selectedEntry.stack.rawPercentValue : selectedEntry.score}
                 left={standaloneSelectedPos.left}
                 top={standaloneSelectedPos.top}
                 isSelected={true}
                 onSelect={handleSelectVenue}
+                asOf={asOf}
+                now={now}
               />
             )}
 
@@ -831,7 +869,13 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
           <ul className="mt-1.5 max-h-[220px] overflow-y-auto divide-y divide-slate-800/80">
             {clusterEntries.map((entry) => {
               const hoursStatus = resolveVenueHoursStatus(entry.venue, entry.isOpen, now);
-              const isHiddenFreshness = entry.stack.freshness === 'hidden';
+              const rowStack = 'stack' in entry
+                ? entry.stack
+                : {
+                    rawPercentValue: entry.score,
+                    freshness: venueFreshnessState(entry.venue, asOf, now),
+                  };
+              const isHiddenFreshness = rowStack.freshness === 'hidden';
               return (
                 <li key={entry.venue.id}>
                   <button
@@ -852,7 +896,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
                           : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                       }`}
                     >
-                      {formatPinPercent(entry.stack, 'row')}
+                      {formatPinPercent(rowStack, 'row')}
                     </span>
                   </button>
                 </li>
@@ -863,8 +907,9 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
       )}
 
       {/* Floating Selected Venue Preview Card */}
-      {selectedEntry && (() => {
-        const { venue, distance, stack, higherOverallStack, isOpen } = selectedEntry;
+      {selectedEntry && selectedResolved && (() => {
+        const { venue, distance, isOpen } = selectedEntry;
+        const { stack, higherOverallStack } = selectedResolved;
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue.name} ${venue.address}`)}`;
         const freshnessEval = evaluateVenueFreshness(
           venue,

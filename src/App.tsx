@@ -19,8 +19,8 @@ import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
-import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, ScoredVenueItem, PointValuations } from './types';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, calculateScopedRewardScore, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -94,6 +94,7 @@ const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
+const VENUE_BY_ID = new Map<string, Venue>(VENUES.map((v) => [v.id, v]));
 
 const venueSearchIndex = createVenueSearchIndex();
 
@@ -1103,39 +1104,58 @@ export const App: React.FC = () => {
     [savedIdSet, hiddenIdSet]
   );
 
-  const venueRankedStacks = useMemo(() => {
-    const passNow = new Date();
-    const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = {
+  const stackOptions = useMemo(() => {
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations, now);
+    return {
       asOf: CATALOG_AS_OF,
-      now: passNow,
+      now,
       walletContext,
       includeUnverifiedBilt,
       tipPercent,
       inKindCreditDiscountPct,
       enabledPrograms: enabledProgramSet,
     };
-    const stacks = new Map<string, Recommendation[]>();
-    for (const venue of VENUES) {
-      stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
-    }
-    return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet, now]);
 
   const searchSuggestions = useMemo(() => {
-    return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
+    const grouped = getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
       hiddenIdSet,
       getVenueReward: (venueId) => {
-        const ranked = venueRankedStacks.get(venueId);
-        if (!ranked) return undefined;
-        const { stack } = selectScopedStack(ranked, platformFilter);
+        const venue = VENUE_BY_ID.get(venueId);
+        if (!venue) return undefined;
         return {
-          effectiveValue: stack.effectiveValue,
-          rawPercentValue: stack.rawPercentValue,
+          effectiveValue: '',
+          rawPercentValue: calculateScopedRewardScore(
+            venue,
+            cards,
+            isRentDay,
+            platformFilter,
+            valuations,
+            stackOptions
+          ),
         };
       },
     });
-  }, [deferredSearchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
+    if (grouped.venues.length === 0) return grouped;
+    return {
+      ...grouped,
+      venues: grouped.venues.map((suggestion) => {
+        const ranked = calculateRankedStacks(
+          suggestion.venue,
+          cards,
+          isRentDay,
+          valuations,
+          stackOptions
+        );
+        const { stack } = selectScopedStack(ranked, platformFilter);
+        return {
+          ...suggestion,
+          rewardLabel: stack.effectiveValue,
+          rewardPct: stack.rawPercentValue,
+        };
+      }),
+    };
+  }, [deferredSearchQuery, hiddenIdSet, cards, isRentDay, valuations, stackOptions, platformFilter]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -1149,7 +1169,7 @@ export const App: React.FC = () => {
       platformFilter,
       includeUnverifiedBilt,
     };
-    const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
+    const result: Array<ScoredVenueItem & { relevanceTier: number }> = [];
 
     for (const venue of VENUES) {
       if (savedOnly && !savedIdSet.has(venue.id)) continue;
@@ -1173,8 +1193,14 @@ export const App: React.FC = () => {
         userLocation && hasReliableCoordinates(venue)
           ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
           : undefined;
-      const rankedStacks = venueRankedStacks.get(venue.id)!;
-      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
+      const score = calculateScopedRewardScore(
+        venue,
+        cards,
+        isRentDay,
+        platformFilter,
+        valuations,
+        stackOptions
+      );
       const relevanceTier = hasSearchQuery
         ? getVenueSearchRelevanceTier(
             venue,
@@ -1184,7 +1210,7 @@ export const App: React.FC = () => {
             true
           )
         : 0;
-      result.push({ venue, distance, stack, higherOverallStack, isOpen, relevanceTier });
+      result.push({ venue, distance, score, isOpen, relevanceTier });
     }
 
     // Sorting
@@ -1202,7 +1228,10 @@ export const App: React.FC = () => {
     includeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
-    venueRankedStacks,
+    stackOptions,
+    cards,
+    isRentDay,
+    valuations,
     effectiveSortMode,
     now,
   ]);
@@ -1283,9 +1312,29 @@ export const App: React.FC = () => {
     now,
   ]);
 
+  const resolveMapVenueStack = useCallback(
+    (venue: Venue) =>
+      selectScopedStack(
+        calculateRankedStacks(venue, cards, isRentDay, valuations, stackOptions),
+        platformFilter
+      ),
+    [cards, isRentDay, valuations, stackOptions, platformFilter]
+  );
+
   const visibleVenues = useMemo(
-    () => filteredVenues.slice(0, visibleCount),
-    [filteredVenues, visibleCount]
+    () =>
+      filteredVenues.slice(0, visibleCount).map(({ venue, distance, isOpen }) => {
+        const rankedStacks = calculateRankedStacks(
+          venue,
+          cards,
+          isRentDay,
+          valuations,
+          stackOptions
+        );
+        const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
+        return { venue, distance, stack, higherOverallStack, isOpen };
+      }),
+    [filteredVenues, visibleCount, cards, isRentDay, valuations, stackOptions, platformFilter]
   );
   visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
 
@@ -1358,8 +1407,8 @@ export const App: React.FC = () => {
 
   const detailRankedStacks = useMemo(() => {
     if (!detailVenue) return undefined;
-    return venueRankedStacks.get(detailVenue.id);
-  }, [detailVenue, venueRankedStacks]);
+    return calculateRankedStacks(detailVenue, cards, isRentDay, valuations, stackOptions);
+  }, [detailVenue, cards, isRentDay, valuations, stackOptions]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
   const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget || quickStackTarget);
@@ -1723,6 +1772,7 @@ export const App: React.FC = () => {
                 userCards={cards}
                 isRentDay={isRentDay}
                 filterKey={mapFilterKey}
+                resolveStack={resolveMapVenueStack}
                 onAreaCountChange={setMapAreaCount}
                 onHideVenue={handleHideVenue}
                 onFlagVenue={handleFlagVenue}
