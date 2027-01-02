@@ -1,4 +1,4 @@
-import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, PriceTier, SortMode, ViewMode } from '../types';
+import type { CardProfile, CuisineType, DiningProgram, Neighborhood, PointType, PointValuations, PriceTier, SortMode, ViewMode } from '../types';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
@@ -9,6 +9,10 @@ import {
   clampValuation,
 } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
+
+export const ALL_DINING_PROGRAMS: readonly DiningProgram[] = ['inKind', 'Seated', 'Bilt', 'Blackbird', 'Resy Rewards'];
+const VALID_PROGRAM_SET = new Set<string>(ALL_DINING_PROGRAMS);
+const isDiningProgram = (value: unknown): value is DiningProgram => typeof value === 'string' && VALID_PROGRAM_SET.has(value);
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
@@ -21,6 +25,8 @@ export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
 export const INKIND_DISCOUNT_KEY = 'dining_arbitrage_inkind_discount_v1';
 export const TIP_PERCENT_KEY = 'dining_arbitrage_tip_percent_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
+export const RECENT_SEARCHES_KEY = 'dining_arbitrage_recent_searches_v1';
+export const MAX_RECENT_SEARCHES = 5;
 export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
 export const SESSION_LOCATION_TTL_MS = 15 * 60 * 1000;
 
@@ -674,6 +680,32 @@ export function getSavedNeighborhood(): string | null {
   }
 }
 
+export const PROGRAMS_STORAGE_KEY = 'dining_arbitrage_programs_v1';
+
+export function getSavedPrograms(): DiningProgram[] {
+  try {
+    const raw = localStorage.getItem(PROGRAMS_STORAGE_KEY);
+    if (!raw) return [...ALL_DINING_PROGRAMS];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...ALL_DINING_PROGRAMS];
+    if (parsed.length === 0) return [];
+    const valid = new Set(parsed.filter(isDiningProgram));
+    if (valid.size === 0) return [...ALL_DINING_PROGRAMS];
+    return ALL_DINING_PROGRAMS.filter((p) => valid.has(p));
+  } catch (e) {
+    console.error('Failed to read saved programs from localStorage', e);
+    return [...ALL_DINING_PROGRAMS];
+  }
+}
+
+export function savePrograms(programs: readonly DiningProgram[]): void {
+  try {
+    localStorage.setItem(PROGRAMS_STORAGE_KEY, JSON.stringify(programs));
+  } catch (e) {
+    console.error('Failed to save programs', e);
+  }
+}
+
 export const SAVED_VENUES_STORAGE_KEY = 'dining_arbitrage_saved_venues_v1';
 
 export function getSavedVenueIds(): string[] {
@@ -719,14 +751,13 @@ export function clearSavedVenues(): string[] {
   }
   return [];
 }
-
-
 export function isWalletConfirmed(): boolean {
   try {
     return (
       localStorage.getItem(WALLET_CONFIRMED_KEY) === 'true' ||
       localStorage.getItem(CARDS_STORAGE_KEY) !== null ||
-      localStorage.getItem(CARDS_V2_KEY) !== null
+      localStorage.getItem(CARDS_V2_KEY) !== null ||
+      localStorage.getItem(PROGRAMS_STORAGE_KEY) !== null
     );
   } catch (e) {
     console.error('Failed to read wallet confirmation state from localStorage', e);
@@ -742,6 +773,110 @@ export function markWalletConfirmed(): void {
   }
 }
 
+function cleanRecentSearchTerm(query: string): string {
+  return (query ?? '').trim().replace(/\s+/g, ' ');
+}
+
+function sanitizeRecentSearches(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = cleanRecentSearchTerm(item);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= MAX_RECENT_SEARCHES) break;
+  }
+  return result;
+}
+
+export function loadRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizeRecentSearches(parsed);
+  } catch (e) {
+    console.error('Failed to read recent searches from localStorage', e);
+    return [];
+  }
+}
+
+function mergeRecordedSearch(list: readonly string[], cleaned: string): string[] {
+  const key = cleaned.toLowerCase();
+  const filtered = list.filter((item) => item.toLowerCase() !== key);
+  return [cleaned, ...filtered].slice(0, MAX_RECENT_SEARCHES);
+}
+
+export interface RecentSearchPersistResult {
+  searches: string[];
+  persisted: boolean;
+}
+
+export function recordRecentSearchWithStatus(
+  query: string,
+  currentSearches?: readonly string[]
+): { searches: string[]; persisted: boolean | null } {
+  const cleaned = cleanRecentSearchTerm(query);
+  if (!cleaned) {
+    return {
+      searches: currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches(),
+      persisted: null,
+    };
+  }
+  const base = currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches();
+  const updated = mergeRecordedSearch(base, cleaned);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+    return { searches: updated, persisted: true };
+  } catch (e) {
+    console.error('Failed to save recent searches to localStorage', e);
+    return { searches: updated, persisted: false };
+  }
+}
+
+export function recordRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+  return recordRecentSearchWithStatus(query, currentSearches).searches;
+}
+
+export function removeRecentSearchWithStatus(
+  query: string,
+  currentSearches?: readonly string[]
+): RecentSearchPersistResult {
+  const key = cleanRecentSearchTerm(query).toLowerCase();
+  const base = currentSearches ? sanitizeRecentSearches(currentSearches) : loadRecentSearches();
+  const updated = key ? base.filter((item) => item.toLowerCase() !== key) : base;
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+    return { searches: updated, persisted: true };
+  } catch (e) {
+    console.error('Failed to remove recent search from localStorage', e);
+    return { searches: updated, persisted: false };
+  }
+}
+
+export function removeRecentSearch(query: string, currentSearches?: readonly string[]): string[] {
+  return removeRecentSearchWithStatus(query, currentSearches).searches;
+}
+
+export function clearRecentSearchesWithStatus(): RecentSearchPersistResult {
+  try {
+    localStorage.removeItem(RECENT_SEARCHES_KEY);
+    return { searches: [], persisted: true };
+  } catch (e) {
+    console.error('Failed to clear recent searches from localStorage', e);
+    return { searches: [], persisted: false };
+  }
+}
+
+export function clearRecentSearches(): string[] {
+  return clearRecentSearchesWithStatus().searches;
+}
+
 export function clearAppStorage(): void {
   try {
     localStorage.removeItem(HIDDEN_KEY);
@@ -750,10 +885,12 @@ export function clearAppStorage(): void {
     localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(PROGRAMS_STORAGE_KEY);
     localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
+    localStorage.removeItem(RECENT_SEARCHES_KEY);
     localStorage.removeItem(VIEW_MODE_KEY);
     localStorage.removeItem(KEYBOARD_SHORTCUTS_KEY);
   } catch (e) {
