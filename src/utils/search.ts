@@ -1,4 +1,5 @@
 import type { CuisineType, Neighborhood, SortMode, Venue } from '../types';
+import { getPlatformDisplayName } from './calculator';
 import { getEditorialDescription } from './description';
 import { compareClosestVenues } from './location';
 import { normalizeNeighborhood } from './neighborhoods';
@@ -457,6 +458,143 @@ export function compareVenuesForSortMode(
   }
   return compareSearchRankedVenues(a, b, sortMode, hasActiveSearch);
 }
+
+export interface VenueSearchMatchContext {
+  kind: 'address' | 'tag';
+  label: 'Address match' | 'Tag match';
+  value: string;
+}
+
+/**
+ * Formats the feed status banner sort phrase, distinguishing active search
+ * ordering (relevance-first in top-reward mode, proximity-first with relevance
+ * tie-breaking in closest mode) from default browsing sort copy.
+ */
+export function formatFeedStatusSortPhrase(
+  effectiveSortMode: SortMode,
+  platformFilter: string,
+  hasSearchQuery: boolean
+): string {
+  if (effectiveSortMode === 'closest') {
+    return hasSearchQuery ? 'sorted by proximity, then relevance' : 'sorted by proximity';
+  }
+  if (hasSearchQuery) {
+    if (platformFilter !== 'all') {
+      return `ranked by relevance, then highest ${getPlatformDisplayName(platformFilter)} reward`;
+    }
+    return 'ranked by relevance, then highest reward';
+  }
+  if (platformFilter !== 'all') {
+    return `sorted by highest ${getPlatformDisplayName(platformFilter)} reward`;
+  }
+  return 'sorted by highest reward';
+}
+
+const TRAILING_COUNTRY_RE = /,?\s*(?:USA|United States)$/i;
+const TRAILING_STATE_ZIP_RE =
+  /(?:,\s*(?!(?:ST|RD|DR|LN|CT|PL)\b)[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?|,?\s*\d{5}(?:-\d{4})?)$/;
+const TRAILING_CITY_RE =
+  /,?\s*(?:New York City|New York|Manhattan|Brooklyn|Queens|Bronx|Staten Island|Long Island City|Astoria|Williamsburg|Hoboken|Jersey City)$/i;
+
+function formatStreetAddressCue(address: string, matchedTokens: readonly string[]): string {
+  const trimmed = address.trim().replace(/\s+,/g, ',').replace(/\s+/g, ' ');
+  if (!trimmed) return '';
+
+  let concise = trimmed.replace(TRAILING_COUNTRY_RE, '').trim();
+  concise = concise.replace(TRAILING_STATE_ZIP_RE, '').trim();
+  let prev = '';
+  while (concise !== prev) {
+    prev = concise;
+    concise = concise.replace(TRAILING_CITY_RE, '').trim();
+  }
+  concise = concise.replace(/,+\s*$/, '').trim();
+
+  if (concise) {
+    const normalizedConcise = normalizeSearchQuery(concise);
+    if (matchesSearchTokens(normalizedConcise, matchedTokens)) {
+      return concise;
+    }
+  }
+
+  return trimmed;
+}
+
+function formatTagCueLabel(tag: string): string {
+  const trimmed = tag.trim();
+  if (!trimmed) return '';
+  if (trimmed === trimmed.toLowerCase()) {
+    return trimmed.replace(/(^|[\s/-])([a-z])/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+  }
+  return trimmed;
+}
+
+/**
+ * Inspects active search tokens against a venue's visible VenueCard fields
+ * (name, cuisine, neighborhood, editorial description) and hidden indexed fields
+ * (address, tags). Returns a match cue only when the query is non-empty and at least
+ * one token is absent from visible card fields but present in address or tags.
+ */
+export function getVenueSearchMatchContext(
+  venue: SearchableVenue,
+  query: string,
+  precomputedTokens?: readonly string[]
+): VenueSearchMatchContext | null {
+  const tokens = precomputedTokens ?? tokenizeSearchQuery(query);
+  if (tokens.length === 0) return null;
+
+  const visibleText = [
+    venue.name || '',
+    venue.cuisine || '',
+    venue.neighborhood || '',
+    getEditorialDescription(venue.description),
+  ]
+    .map((field) => normalizeSearchQuery(field))
+    .join('\0');
+
+  const unmatchedTokens = tokens.filter((token) => !matchesSearchTokens(visibleText, [token]));
+  if (unmatchedTokens.length === 0) return null;
+
+  const rawAddress = (venue.address || '').trim();
+  if (rawAddress) {
+    const normalizedAddress = normalizeSearchQuery(rawAddress);
+    const addressMatchedTokens = unmatchedTokens.filter((token) =>
+      matchesSearchTokens(normalizedAddress, [token])
+    );
+    if (addressMatchedTokens.length > 0) {
+      return {
+        kind: 'address',
+        label: 'Address match',
+        value: formatStreetAddressCue(rawAddress, addressMatchedTokens),
+      };
+    }
+  }
+
+  const matchedTags: string[] = [];
+  const seenNormalizedTags = new Set<string>();
+  for (const rawTag of venue.tags ?? []) {
+    const normalizedTag = normalizeSearchQuery(rawTag);
+    if (!normalizedTag || seenNormalizedTags.has(normalizedTag)) continue;
+    if (unmatchedTokens.some((token) => matchesSearchTokens(normalizedTag, [token]))) {
+      const formatted = formatTagCueLabel(rawTag);
+      if (formatted) {
+        seenNormalizedTags.add(normalizedTag);
+        matchedTags.push(formatted);
+        if (matchedTags.length === 2) break;
+      }
+    }
+  }
+
+  if (matchedTags.length > 0) {
+    return {
+      kind: 'tag',
+      label: 'Tag match',
+      value: matchedTags.join(', '),
+    };
+  }
+
+  return null;
+}
+
 /**
  * Returns a match rank for a pre-normalized target string against a pre-normalized query:
  *   0 = exact match

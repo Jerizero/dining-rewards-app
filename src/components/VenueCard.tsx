@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import {
   MapPin,
+  Tag,
   Clock,
   EyeOff,
   Flag,
@@ -34,6 +35,7 @@ import {
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
+import type { VenueSearchMatchContext } from '../utils/search';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import {
   buildVenueProgramBadges,
@@ -58,6 +60,7 @@ interface VenueCardProps {
   stack?: Recommendation;
   higherOverallStack?: Recommendation;
   isOpen?: boolean;
+  searchMatchContext?: VenueSearchMatchContext | null;
   onHideVenue: (id: string) => void;
   isSaved?: boolean;
   onToggleSave?: (id: string) => void;
@@ -79,6 +82,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   stack: precomputedStack,
   higherOverallStack,
   isOpen,
+  searchMatchContext,
   onHideVenue,
   isSaved = false,
   onToggleSave,
@@ -588,6 +592,24 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </button>
           </div>
         </div>
+
+        {searchMatchContext && (
+          <div
+            data-search-match-cue={searchMatchContext.kind}
+            className="mt-2 flex flex-wrap items-center gap-1.5"
+          >
+            <span className="inline-flex items-start gap-1.5 max-w-full rounded border border-emerald-800/35 bg-emerald-950/25 px-2 py-0.5 text-[11px] leading-snug text-emerald-300/85">
+              {searchMatchContext.kind === 'address' ? (
+                <MapPin className="w-3 h-3 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <Tag className="w-3 h-3 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <span className="min-w-0 wrap-break-word">
+                {searchMatchContext.label} · {searchMatchContext.value}
+              </span>
+            </span>
+          </div>
+        )}
 
         {editorialDesc && (
           <p className="text-xs text-zinc-400 mt-2 leading-relaxed line-clamp-2 text-pretty">

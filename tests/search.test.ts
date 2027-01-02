@@ -6,7 +6,9 @@ import {
   compareVenuesForSortMode,
   createSearchSuggestionIndex,
   createVenueSearchIndex,
+  formatFeedStatusSortPhrase,
   getGroupedSearchSuggestions,
+  getVenueSearchMatchContext,
   getVenueSearchRelevanceTier,
   matchesSearchTokens,
   normalizeSearchQuery,
@@ -583,6 +585,191 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
   for (const venue of boilerplateCatalogVenues) {
     assert.equal(matchesSearchTokens(buildVenueSearchText(venue), tokens), false);
   }
+});
+
+test('formatFeedStatusSortPhrase distinguishes active search relevance ranking from default browsing sort', () => {
+  assert.equal(formatFeedStatusSortPhrase('top-reward', 'all', false), 'sorted by highest reward');
+  assert.equal(formatFeedStatusSortPhrase('top-reward', 'inKind', false), 'sorted by highest inKind reward');
+  assert.equal(formatFeedStatusSortPhrase('top-reward', 'Bilt', false), 'sorted by highest Bilt Dining reward');
+  assert.equal(formatFeedStatusSortPhrase('closest', 'all', false), 'sorted by proximity');
+  assert.equal(formatFeedStatusSortPhrase('closest', 'inKind', false), 'sorted by proximity');
+
+  assert.equal(formatFeedStatusSortPhrase('top-reward', 'all', true), 'ranked by relevance, then highest reward');
+  assert.equal(
+    formatFeedStatusSortPhrase('top-reward', 'inKind', true),
+    'ranked by relevance, then highest inKind reward'
+  );
+  assert.equal(
+    formatFeedStatusSortPhrase('top-reward', 'Bilt', true),
+    'ranked by relevance, then highest Bilt Dining reward'
+  );
+  assert.equal(formatFeedStatusSortPhrase('closest', 'all', true), 'sorted by proximity, then relevance');
+  assert.equal(formatFeedStatusSortPhrase('closest', 'inKind', true), 'sorted by proximity, then relevance');
+});
+
+test('getVenueSearchMatchContext returns cues only for hidden address or tag matches and prefers address', () => {
+  const venue: SearchableVenue = {
+    name: 'Grotta Azzurra',
+    cuisine: 'Italian',
+    neighborhood: 'Chinatown & Little Italy',
+    address: '177 Mulberry St, New York, NY 10013',
+    tags: ['italian', 'pizza', 'late night', 'wood-fired pizza', 'Pizza'],
+    description: 'Historic Little Italy institution serving homemade pastas.',
+  };
+
+  // Empty / whitespace queries return null
+  assert.equal(getVenueSearchMatchContext(venue, ''), null);
+  assert.equal(getVenueSearchMatchContext(venue, '   '), null);
+
+  // Visible card fields (name, cuisine, neighborhood, editorial description) return null
+  assert.equal(getVenueSearchMatchContext(venue, 'grotta'), null);
+  assert.equal(getVenueSearchMatchContext(venue, 'italian'), null);
+  assert.equal(getVenueSearchMatchContext(venue, 'little italy'), null);
+  assert.equal(getVenueSearchMatchContext(venue, 'homemade pastas'), null);
+
+  // Apostrophe-folded queries match visible names, hidden addresses, and hidden tags consistently
+  const apostropheVenue: SearchableVenue = {
+    name: "L'Artusi",
+    cuisine: 'Italian',
+    neighborhood: 'West Village',
+    address: "123 St. Mark's Pl, New York, NY 10003",
+    tags: ["chef's table"],
+    description: 'Bustling West Village Italian spot.',
+  };
+  assert.equal(getVenueSearchMatchContext(apostropheVenue, "l'artusi"), null);
+  assert.equal(getVenueSearchMatchContext(apostropheVenue, 'lartusi'), null);
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, "mark's"), {
+    kind: 'address',
+    label: 'Address match',
+    value: "123 St. Mark's Pl",
+  });
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, 'marks'), {
+    kind: 'address',
+    label: 'Address match',
+    value: "123 St. Mark's Pl",
+  });
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, "chef's table"), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: "Chef's Table",
+  });
+  assert.deepEqual(getVenueSearchMatchContext(apostropheVenue, 'chefs'), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: "Chef's Table",
+  });
+
+  // Address match strips trailing city/state/ZIP when street contains the matched token
+  assert.deepEqual(getVenueSearchMatchContext(venue, 'mulberry'), {
+    kind: 'address',
+    label: 'Address match',
+    value: '177 Mulberry St',
+  });
+
+  // ZIP code query preserves the full address because the matched token is in the suffix
+  assert.deepEqual(getVenueSearchMatchContext(venue, '10013'), {
+    kind: 'address',
+    label: 'Address match',
+    value: '177 Mulberry St, New York, NY 10013',
+  });
+
+  // Street-only addresses (with or without country suffix) preserve street suffixes like St/Rd/Dr/Ln/Ct/Pl
+  for (const [address, query, expected] of [
+    ['177 Mulberry St', 'mulberry', '177 Mulberry St'],
+    ['177 Mulberry ST', 'mulberry', '177 Mulberry ST'],
+    ['177 Mulberry St, USA', 'mulberry', '177 Mulberry St'],
+    ['177 Mulberry ST, USA', 'mulberry', '177 Mulberry ST'],
+    ['50 Mulberry Rd', 'mulberry', '50 Mulberry Rd'],
+    ['50 Mulberry RD', 'mulberry', '50 Mulberry RD'],
+    ['12 Mulberry Dr', 'mulberry', '12 Mulberry Dr'],
+    ['12 Mulberry DR', 'mulberry', '12 Mulberry DR'],
+    ['5 Mulberry Ln', 'mulberry', '5 Mulberry Ln'],
+    ['5 Mulberry LN', 'mulberry', '5 Mulberry LN'],
+    ['8 Mulberry Ct', 'mulberry', '8 Mulberry Ct'],
+    ['8 Mulberry CT', 'mulberry', '8 Mulberry CT'],
+    ['42 Mulberry Pl', 'mulberry', '42 Mulberry Pl'],
+    ['42 Mulberry PL', 'mulberry', '42 Mulberry PL'],
+    ['177 Mulberry ST 10013', 'mulberry', '177 Mulberry ST'],
+    ['177 Mulberry ST 10013, USA', 'mulberry', '177 Mulberry ST'],
+    ['50 Mulberry RD 12345', 'mulberry', '50 Mulberry RD'],
+    ['50 Mulberry RD 12345-6789', 'mulberry', '50 Mulberry RD'],
+    ['12 Mulberry DR 10013', 'mulberry', '12 Mulberry DR'],
+    ['5 Mulberry LN 10013', 'mulberry', '5 Mulberry LN'],
+    ['8 Mulberry CT 10013', 'mulberry', '8 Mulberry CT'],
+    ['42 Mulberry PL 10013', 'mulberry', '42 Mulberry PL'],
+    ['177 Mulberry, ST 10013', 'mulberry', '177 Mulberry, ST'],
+    ['177 Mulberry St, NY 10013', 'mulberry', '177 Mulberry St'],
+    ['177 Mulberry St, 10013', 'mulberry', '177 Mulberry St'],
+    ['71 Mulberry Suite 1, New York, NY', 'mulberry', '71 Mulberry Suite 1'],
+  ] as const) {
+    assert.deepEqual(
+      getVenueSearchMatchContext({ ...venue, address }, query),
+      {
+        kind: 'address',
+        label: 'Address match',
+        value: expected,
+      },
+      `Expected ${JSON.stringify(address)} to format as ${JSON.stringify(expected)}`
+    );
+  }
+
+  // Address cue takes precedence when both address and tags match unmatched tokens
+  assert.deepEqual(getVenueSearchMatchContext(venue, 'mulberry pizza'), {
+    kind: 'address',
+    label: 'Address match',
+    value: '177 Mulberry St',
+  });
+
+  // Tag match deduplicates case-insensitively, title-cases lowercase tags, and caps at 2 tags
+  assert.deepEqual(getVenueSearchMatchContext(venue, 'pizza'), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: 'Pizza, Wood-Fired Pizza',
+  });
+
+  // Boilerplate template-echo descriptions are treated as hidden (not visible on VenueCard)
+  const boilerplateVenue: SearchableVenue = {
+    name: 'Sushi By Bou - Nomad',
+    cuisine: 'Japanese',
+    neighborhood: 'Gramercy & Murray Hill',
+    address: '32 E 32nd Street, New York, NY 10016',
+    tags: ['Cocktails', 'Omakase', 'Seafood'],
+    description: 'Sushi By Bou - Nomad in Gramercy & Murray Hill offering signature Japanese fare. Rated 4.6★.',
+  };
+  assert.deepEqual(getVenueSearchMatchContext(boilerplateVenue, 'omakase'), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: 'Omakase',
+  });
+});
+
+test('getVenueSearchMatchContext matches real catalog expectations for mulberry, pizza, and omakase', () => {
+  const byName = (name: string) => {
+    const found = VENUES.find((v) => v.name === name);
+    assert.ok(found, `Expected catalog venue ${name}`);
+    return found;
+  };
+
+  assert.deepEqual(getVenueSearchMatchContext(byName('Grotta Azzurra'), 'mulberry'), {
+    kind: 'address',
+    label: 'Address match',
+    value: '177 Mulberry St',
+  });
+  assert.equal(getVenueSearchMatchContext(byName("Regina's Grocery - Mulberry St."), 'mulberry'), null);
+  assert.equal(getVenueSearchMatchContext(byName('The Mulberry'), 'mulberry'), null);
+
+  assert.deepEqual(getVenueSearchMatchContext(byName('La Piazza'), 'pizza'), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: 'Pizza',
+  });
+  assert.equal(getVenueSearchMatchContext(byName('See No Evil Pizza'), 'pizza'), null);
+
+  assert.deepEqual(getVenueSearchMatchContext(byName('Sushi By Bou - Nomad'), 'omakase'), {
+    kind: 'tag',
+    label: 'Tag match',
+    value: 'Omakase',
+  });
 });
 
 test('compareSearchRankedVenues ranks verified-distance venues ahead of approximateLocation (undefined distance) venues in closest mode', () => {

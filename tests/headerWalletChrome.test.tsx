@@ -125,7 +125,7 @@ describe('Streamlined Header, WalletModal Rent Day & empty-state recovery', () =
       const hideBtn = container.querySelector<HTMLButtonElement>('main article button[aria-label^="Hide "]')!;
       await act(async () => hideBtn.click());
 
-      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, street, or neighborhood"]')!;
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
       await act(async () => {
         setter.call(searchInput, 'zzzz-nonexistent-venue-xyz');

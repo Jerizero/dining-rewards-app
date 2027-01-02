@@ -350,6 +350,25 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
   });
 });
 
+describe('FilterBar search input copy', () => {
+  it('advertises street search in both placeholder and aria-label', async (t) => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
+    t.after(unmount);
+
+    const searchInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search spot, dish, street, or neighborhood"]'
+    );
+    assert.ok(searchInput, 'search input renders with street-inclusive aria-label');
+    assert.equal(
+      searchInput.getAttribute('placeholder'),
+      'Search spot, dish, street, or area...',
+      'search input placeholder advertises street search'
+    );
+  });
+});
+
 const comboboxSampleVenue: Venue = {
   id: 'v-carbone',
   name: 'Carbone',
@@ -853,7 +872,7 @@ describe('App Bilt Dining scope bar and empty-state recovery', () => {
       const unverifiedSample = VENUES.find((v) => v.bilt?.available && !isVerifiedBilt(v.bilt));
       assert.ok(unverifiedSample, 'Found unverified Bilt venue');
       const searchInput = container.querySelector<HTMLInputElement>(
-        'input[aria-label="Search spot, dish, or neighborhood"]'
+        'input[aria-label="Search spot, dish, street, or neighborhood"]'
       );
       assert.ok(searchInput, 'Search input renders');
       await act(async () => {
@@ -2294,7 +2313,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       <FilterBar {...createFilterBarProps({ searchQuery: '' })} />
     );
     t.after(unmountEnabled);
-    const enabledKbd = enabledContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+    const enabledKbd = enabledContainer.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"] + kbd');
     assert.ok(enabledKbd, 'renders decorative kbd hint next to search input by default');
     assert.equal(enabledKbd.textContent?.trim(), '/', 'shows / hint when character shortcuts are enabled');
 
@@ -2318,7 +2337,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
       );
       t.after(unmountWin);
-      const winKbd = winContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      const winKbd = winContainer.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"] + kbd');
       assert.ok(winKbd, 'renders modifier kbd hint on Windows');
       assert.equal(winKbd.textContent?.trim(), 'Ctrl+K', 'shows Ctrl+K hint on Windows when character shortcuts are disabled');
 
@@ -2327,7 +2346,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
       );
       t.after(unmountLinux);
-      const linuxKbd = linuxContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      const linuxKbd = linuxContainer.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"] + kbd');
       assert.ok(linuxKbd, 'renders modifier kbd hint on Linux');
       assert.equal(linuxKbd.textContent?.trim(), 'Ctrl+K', 'shows Ctrl+K hint on Linux when character shortcuts are disabled');
 
@@ -2337,7 +2356,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         <FilterBar {...createFilterBarProps({ searchQuery: '', characterShortcutsEnabled: false })} />
       );
       t.after(unmountMac);
-      const macKbd = macContainer.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      const macKbd = macContainer.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"] + kbd');
       assert.ok(macKbd, 'renders modifier kbd hint on macOS');
       assert.equal(macKbd.textContent?.trim(), '⌘K', 'shows ⌘K hint on macOS when character shortcuts are disabled');
     } finally {
@@ -2365,7 +2384,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         b.textContent?.includes('Shortcuts:')
       );
     const findSearchHintKbd = () =>
-      container.querySelector('input[aria-label="Search spot, dish, or neighborhood"] + kbd');
+      container.querySelector('input[aria-label="Search spot, dish, street, or neighborhood"] + kbd');
 
     try {
       await act(async () => root.render(<App />));
@@ -2406,7 +2425,7 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
       assert.equal(jEv.defaultPrevented, false, 'bare j does not preventDefault when toggled off in App');
       assert.ok(document.activeElement === toggleBtn, 'bare / and j keep focus on toggle button when off');
 
-      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, or neighborhood"]')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search spot, dish, street, or neighborhood"]')!;
       const ctrlK = new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
       await act(async () => {
         window.dispatchEvent(ctrlK);

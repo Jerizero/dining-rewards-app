@@ -55,6 +55,8 @@ import {
   getVenueSearchRelevanceTier,
   compareSearchRankedVenues,
   SEARCH_RELEVANCE_TIER,
+  formatFeedStatusSortPhrase,
+  getVenueSearchMatchContext,
 } from '../src/utils/search';
 import type { CardProfile, DiningProgram, PointType, Recommendation, Venue } from '../src/types';
 
@@ -5337,6 +5339,28 @@ test('catalog audit: curated Bilt venues are verified in venues.json, proxy rows
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('search status banner phrases and match cues align with calculator platform labels and catalog ranking', () => {
+  for (const platform of ['inKind', 'Seated', 'Bilt', 'Blackbird'] as const) {
+    const label = getPlatformDisplayName(platform);
+    assert.equal(
+      formatFeedStatusSortPhrase('top-reward', platform, false),
+      `sorted by highest ${label} reward`
+    );
+    assert.equal(
+      formatFeedStatusSortPhrase('top-reward', platform, true),
+      `ranked by relevance, then highest ${label} reward`
+    );
+  }
+
+  const grotta = VENUES.find((v) => v.name === 'Grotta Azzurra');
+  assert.ok(grotta, 'Expected Grotta Azzurra in catalog');
+  assert.deepEqual(getVenueSearchMatchContext(grotta, 'mulberry'), {
+    kind: 'address',
+    label: 'Address match',
+    value: '177 Mulberry St',
+  });
 });
 
 test('NYC total-bill normalization computes exact percentages on $100 F&B + 8.875% tax + 20% tip ($128.875 total)', () => {

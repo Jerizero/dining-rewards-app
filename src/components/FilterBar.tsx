@@ -352,7 +352,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               ref={searchInputRef}
               type="text"
               role="combobox"
-              aria-label="Search spot, dish, or neighborhood"
+              aria-label="Search spot, dish, street, or neighborhood"
               aria-expanded={isPopoverVisible}
               aria-controls={listboxId}
               aria-activedescendant={activeOptionId}
@@ -367,7 +367,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 setActiveIndex(-1);
               }}
               onKeyDown={handleInputKeyDown}
-              placeholder="Search spot, dish, or area..."
+              placeholder="Search spot, dish, street, or area..."
               className={`w-full pl-8 ${!searchQuery && !characterShortcutsEnabled ? 'pr-9 lg:pr-16' : 'pr-9'} py-1.5 bg-[#141923] control-field rounded-lg text-base sm:text-sm text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-400 ${
                 isPopoverVisible ? 'border-emerald-500/80' : ''
               }`}

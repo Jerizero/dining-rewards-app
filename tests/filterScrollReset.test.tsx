@@ -80,7 +80,7 @@ async function mountApp(options?: { strictMode?: boolean }): Promise<{
 
 function getSearchInput(container: HTMLElement): HTMLInputElement {
   const el = container.querySelector<HTMLInputElement>(
-    'input[aria-label="Search spot, dish, or neighborhood"]'
+    'input[aria-label="Search spot, dish, street, or neighborhood"]'
   );
   assert.ok(el, 'search input should exist');
   return el;
