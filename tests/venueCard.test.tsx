@@ -381,15 +381,12 @@ describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
         root.render(
           <>
             <Header
-              userLocation={null}
               locationLoading={false}
               onLocateMe={() => {}}
-              isRentDay={false}
-              onToggleRentDay={() => {}}
+              isRentDay={true}
               hiddenCount={0}
               onOpenHiddenModal={() => {}}
               onOpenWalletModal={() => {}}
-              onOpenImprove={() => {}}
             />
             <VenueCard
               venue={jargonVenue}
@@ -414,8 +411,10 @@ describe('Plain diner copy, mobile Rent Day label, and text selection', () => {
           </>
         )
       );
-      const mobileSpan = container.querySelector('header button[aria-pressed] span.sm\\:hidden');
-      assert.equal(mobileSpan?.textContent?.trim(), 'Rent Day');
+      const rentDayBtn = container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]');
+      assert.ok(rentDayBtn);
+      assert.equal(rentDayBtn.textContent?.trim(), 'Rent Day 2x');
+      assert.ok(rentDayBtn.className.includes('select-none'));
 
       const expandBtns = Array.from(container.querySelectorAll('button[aria-expanded="false"]')) as HTMLButtonElement[];
       assert.ok(expandBtns.length >= 2);

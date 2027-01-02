@@ -14,7 +14,7 @@ export interface RewardAlertDetail {
   tone: 'cap' | 'conflict';
 }
 
-export interface ExtractedRewardAlerts {
+interface ExtractedRewardAlerts {
   capWarnings: RecommendationWarning[];
   inKindConflictTargets: string[];
   seatedBookingConflict: ProgramConflict | undefined;
@@ -23,11 +23,11 @@ export interface ExtractedRewardAlerts {
   hasAlerts: boolean;
 }
 
-export interface ExtractRewardAlertsOptions {
+interface ExtractRewardAlertsOptions {
   includeInKindConflict?: boolean;
 }
 
-export function formatInKindConflictWarning(targets: string[]): string | null {
+function formatInKindConflictWarning(targets: string[]): string | null {
   if (targets.length === 0) return null;
   return `Paying in-app with inKind forfeits card-linked ${targets.join(' & ')} rewards. Pay in-app with inKind OR swipe a linked card.`;
 }

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
-export interface ModalDialogProps {
+interface ModalDialogProps {
   isOpen: boolean;
   onClose: () => void;
   titleId: string;
