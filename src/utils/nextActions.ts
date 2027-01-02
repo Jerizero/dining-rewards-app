@@ -14,6 +14,7 @@ import {
   detectVenueConflicts,
   formatPercent,
   formatSeatedRateRange,
+  isBiltEligible,
   isBiltPointsCard,
   isRentDayBoosted,
   isVerifiedBilt,
@@ -52,6 +53,7 @@ interface NextActionsOptions {
   userCards?: CardProfile[];
   isRentDay?: boolean;
   valuations?: PointValuations;
+  includeUnverifiedBilt?: boolean;
   inKindCreditDiscountPct?: number;
 }
 
@@ -89,14 +91,20 @@ export function venueNextActions(
   const bestAmexEntry = hasWallet ? pickBestAmexMrCard(userCards) : null;
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const {
     inKind: hasInKind,
     seated: hasSeated,
-    bilt: hasBilt,
+    bilt: hasVisibleBilt,
     resyRewards: hasResy,
     blackbird: hasBlackbird,
   } = getVisibleOffers(venue, asOf, now);
-  const venueConflicts = detectVenueConflicts(venue, { asOf, now });
+  const hasBilt = hasVisibleBilt && isBiltEligible(venue.bilt, includeUnverifiedBilt);
+  const venueConflicts = detectVenueConflicts(venue, {
+    asOf,
+    now,
+    includeUnverifiedBilt,
+  });
   const cardLinkedConflictsForInKind = venueConflicts
     .filter((c) => c.code === 'inkind-vs-card-linked')
     .map((c) => c.programs[1]);

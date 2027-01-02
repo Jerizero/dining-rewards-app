@@ -3,7 +3,7 @@ import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, getVisibleOffers, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 
-export interface WalletContext {
+interface WalletContext {
   activeCards: CardProfile[];
   effectiveRentDay: boolean;
   bestCard: CardProfile | undefined;
@@ -23,7 +23,7 @@ export interface WalletContext {
   rentDayCapWarning: RecommendationWarning | null;
 }
 
-export interface CalculateOptions {
+interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
   valuations?: PointValuations;
@@ -36,6 +36,11 @@ export interface CalculateOptions {
 
 export function isVerifiedBilt(bilt?: BiltReward): boolean {
   return bilt?.available === true && bilt.verified === true;
+}
+
+export function isBiltEligible(bilt?: BiltReward, includeUnverifiedBilt = false): boolean {
+  if (!bilt?.available) return false;
+  return includeUnverifiedBilt ? true : isVerifiedBilt(bilt);
 }
 
 const UNVERIFIED_BILT_PROXY_WARNING: RecommendationWarning = {
@@ -102,13 +107,15 @@ export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null):
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const {
     inKind: hasInKind,
-    bilt: hasBilt,
+    bilt: hasVisibleBilt,
     seated: hasSeated,
     resyRewards: hasResy,
   } = getVisibleOffers(venue, asOf, now);
-  return buildVenueConflicts(venue, hasInKind, hasBilt, hasSeated, hasResy);
+  const biltEligible = hasVisibleBilt && isBiltEligible(venue.bilt, includeUnverifiedBilt);
+  return buildVenueConflicts(venue, hasInKind, biltEligible, hasSeated, hasResy);
 }
 
 /**
@@ -218,7 +225,7 @@ function resolveCalculateArgs(
   };
 }
 
-export function isAmexMrCard(card: CardProfile): boolean {
+function isAmexMrCard(card: CardProfile): boolean {
   return card.pointType === 'Amex MR';
 }
 
@@ -414,7 +421,6 @@ const DAY_NAMES: Record<number, string> = {
   5: 'Fri',
   6: 'Sat',
 };
-const TEMPLATE_ECHO_RE = /\boffering signature .+ fare\.\s*Rated\s+\d/i;
 
 export function hasEstimatedHours(venue: Pick<Venue, 'hours' | 'hoursEstimated'>): boolean {
   if (typeof venue.hoursEstimated === 'boolean') return venue.hoursEstimated;
@@ -479,49 +485,7 @@ export function formatSchedule(hours: OperatingHours[]): string {
     .join(' · ');
 }
 
-export function isTemplateEcho(description?: string): boolean {
-  return TEMPLATE_ECHO_RE.test(description || '');
-}
-
-export function sanitizeVenueDescription(description?: string): string {
-  let text = (description || '').trim();
-  if (!text || isTemplateEcho(text)) return '';
-
-  // Strip unmatched leading double or curly opening quotes
-  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
-    text = text.slice(1).trimStart();
-  }
-  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
-    text = text.slice(1).trimStart();
-  }
-
-  // Collapse four or more trailing dots (e.g. "Kitchen....") to a single period
-  if (/\.{4,}$/.test(text)) {
-    text = text.replace(/\.{4,}$/, '.');
-  } else if (text.endsWith('...')) {
-    const body = text.slice(0, -3);
-    const trimmedBody = body.trimEnd();
-    if (/[.!?]["”']?$/.test(trimmedBody)) {
-      text = trimmedBody;
-    } else if (body.length >= 145) {
-      // Hard 150-char slice: drop trailing partial word if slice did not end on whitespace
-      let clean = /\S$/.test(body) && /\s/.test(body) ? body.replace(/\s+\S+$/, '') : body;
-      clean = clean.replace(/[\s,;:–—\-("“']+$/, '');
-      text = /[.!?]["”']?$/.test(clean) ? clean : `${clean}...`;
-    } else {
-      text = `${trimmedBody}...`;
-    }
-  }
-
-  // Strip any remaining unmatched leading quote exposed after truncation cleanup
-  if (text.startsWith('"') && (text.match(/"/g)?.length ?? 0) % 2 === 1) {
-    text = text.slice(1).trimStart();
-  }
-  if (text.startsWith('“') && (text.match(/“/g)?.length ?? 0) > (text.match(/”/g)?.length ?? 0)) {
-    text = text.slice(1).trimStart();
-  }
-  return text;
-}
+export { isTemplateEchoDescription as isTemplateEcho, sanitizeVenueDescription } from './description';
 
 export function calculateDistance(
   lat1: number,
@@ -623,7 +587,7 @@ function makeOfferCapWarning(program: string, capNote?: string): RecommendationW
     detail: `${program}: ${trimmed}`,
   };
 }
-export interface EvaluatedCard {
+interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
   pct: number;
@@ -912,7 +876,13 @@ export function calculateRankedStacks(
     return stackWarnings;
   };
 
-  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive, resyActive);
+  const conflicts = buildVenueConflicts(
+    venue,
+    inKindActive,
+    biltEligibleForScoring,
+    seatedActive,
+    resyActive
+  );
   const candidates: Recommendation[] = [];
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)

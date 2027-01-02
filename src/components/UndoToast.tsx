@@ -1,5 +1,6 @@
 import React, { RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { Eye, EyeOff, RotateCcw, X } from 'lucide-react';
+import { restoreFocusWithFallback } from '../utils/focusRestoration';
 
 interface UndoToastProps {
   message: string;
@@ -14,30 +15,6 @@ interface UndoToastProps {
 
 function isPositiveTimeout(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
-}
-
-function isFocusableElement(el: HTMLElement | null | undefined): el is HTMLElement {
-  return Boolean(
-    el &&
-      el.isConnected &&
-      el !== document.body &&
-      el !== document.documentElement &&
-      !el.hasAttribute('disabled') &&
-      !el.hidden &&
-      el.getAttribute('aria-hidden') !== 'true' &&
-      !el.closest('[hidden], [aria-hidden="true"], [inert]') &&
-      typeof el.focus === 'function'
-  );
-}
-
-function tryFocusElement(
-  el: HTMLElement | null | undefined,
-  excludedContainer: HTMLElement | null
-): boolean {
-  if (!isFocusableElement(el)) return false;
-  if (excludedContainer && excludedContainer.contains(el)) return false;
-  el.focus();
-  return document.activeElement === el;
 }
 
 export const UndoToast: React.FC<UndoToastProps> = ({
@@ -81,17 +58,10 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     const previousFocus = previousFocusRef.current;
     previousFocusRef.current = null;
 
-    if (tryFocusElement(previousFocus, container)) {
-      return;
-    }
-
-    const fallback = fallbackFocusRefLatest.current?.current;
-    if (tryFocusElement(fallback, container)) {
-      return;
-    }
-
-    const main = document.querySelector<HTMLElement>('main[tabindex], main#main-content');
-    tryFocusElement(main, container);
+    restoreFocusWithFallback([previousFocus, fallbackFocusRefLatest.current?.current], {
+      excludedContainer: container,
+      fallbackToMain: true,
+    });
   }, []);
 
   const triggerDismiss = useCallback(() => {
