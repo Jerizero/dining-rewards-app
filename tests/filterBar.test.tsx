@@ -17,58 +17,46 @@ import { KEYBOARD_SHORTCUTS_KEY, RECENT_SEARCHES_KEY, VALID_CUISINES, VALID_PLAT
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
 
-describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
-  it('starts aria-label with "Top %" when sortMode is top-reward', async (t) => {
-    const { container, unmount } = await mountElement(
+function setSelectValue(el: HTMLSelectElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new window.Event('change', { bubbles: true }));
+}
+
+describe('FilterBar sort, rating, and price controls', () => {
+  it('renders a native Sort order select with all five sort options and reflects sortMode', async (t) => {
+    const { container, rerender, unmount } = await mountElement(
       <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
     );
     t.after(unmount);
 
-    const sortBtn = container.querySelector('button[title="Toggle sort order"]');
-    assert.ok(sortBtn, 'sort button renders with Toggle sort order title');
+    const sortSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]');
+    assert.ok(sortSelect, 'sort select renders with Sort order aria-label');
+    assert.equal(sortSelect.value, 'top-reward');
 
-    const visibleText = sortBtn.textContent?.trim() ?? '';
-    const ariaLabel = sortBtn.getAttribute('aria-label') ?? '';
-    assert.equal(visibleText, 'Top %');
-    assert.equal(ariaLabel, 'Top %, sorted by top reward. Switch to Closest');
-    assert.ok(ariaLabel.startsWith(visibleText), 'aria-label starts with visible label text');
+    const options = Array.from(sortSelect.options).map((o) => ({ value: o.value, label: o.textContent?.trim() }));
+    assert.deepEqual(options, [
+      { value: 'top-reward', label: 'Top %' },
+      { value: 'closest', label: 'Closest' },
+      { value: 'rating-desc', label: 'Rating' },
+      { value: 'price-asc', label: 'Price: Low-High' },
+      { value: 'name', label: 'Name' },
+    ]);
 
+    await rerender(<FilterBar {...createFilterBarProps({ sortMode: 'closest' })} />);
+    assert.equal(sortSelect.value, 'closest');
+
+    await rerender(<FilterBar {...createFilterBarProps({ sortMode: 'rating-desc' })} />);
+    assert.equal(sortSelect.value, 'rating-desc');
+
+    await rerender(<FilterBar {...createFilterBarProps({ sortMode: 'price-asc' })} />);
+    assert.equal(sortSelect.value, 'price-asc');
+
+    await rerender(<FilterBar {...createFilterBarProps({ sortMode: 'name' })} />);
+    assert.equal(sortSelect.value, 'name');
   });
 
-  it('starts aria-label with "Closest" when sortMode is closest', async (t) => {
-    const { container, unmount } = await mountElement(
-      <FilterBar {...createFilterBarProps({ sortMode: 'closest' })} />
-    );
-    t.after(unmount);
-
-    const sortBtn = container.querySelector('button[title="Toggle sort order"]');
-    assert.ok(sortBtn, 'sort button renders with Toggle sort order title');
-
-    const visibleText = sortBtn.textContent?.trim() ?? '';
-    const ariaLabel = sortBtn.getAttribute('aria-label') ?? '';
-    assert.equal(visibleText, 'Closest');
-    assert.equal(ariaLabel, 'Closest, sorted by distance. Switch to Top %');
-    assert.ok(ariaLabel.startsWith(visibleText), 'aria-label starts with visible label text');
-
-  });
-
-  it('keeps visible text and aria-label aligned for fallback SortMode values', async (t) => {
-    const { container, unmount } = await mountElement(
-      <FilterBar {...createFilterBarProps({ sortMode: 'closest' })} />
-    );
-    t.after(unmount);
-
-    const sortBtn = container.querySelector('button[title="Toggle sort order"]');
-    assert.ok(sortBtn, 'sort button renders for fallback sortMode');
-
-    const visibleText = sortBtn.textContent?.trim() ?? '';
-    const ariaLabel = sortBtn.getAttribute('aria-label') ?? '';
-    assert.equal(visibleText, 'Closest');
-    assert.ok(ariaLabel.startsWith(visibleText), 'fallback aria-label starts with visible label text');
-
-  });
-
-  it('toggles sortMode via onSortModeChange and updates aria-label on click', async (t) => {
+  it('calls onSortModeChange when selecting new sort modes', async (t) => {
     const received: SortMode[] = [];
     function Wrapper() {
       const [mode, setMode] = useState<SortMode>('top-reward');
@@ -88,24 +76,116 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     const { container, unmount } = await mountElement(<Wrapper />);
     t.after(unmount);
 
-    const sortBtn = container.querySelector('button[title="Toggle sort order"]');
-    assert.ok(sortBtn, 'sort button renders');
-    assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
+    const sortSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]')!;
+    assert.ok(sortSelect, 'sort select renders');
+    assert.equal(sortSelect.value, 'top-reward');
 
     await act(async () => {
-      sortBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      setSelectValue(sortSelect, 'rating-desc');
     });
-    assert.deepEqual(received, ['closest']);
-    assert.equal(sortBtn.textContent?.trim(), 'Closest');
-    assert.equal(sortBtn.getAttribute('aria-label'), 'Closest, sorted by distance. Switch to Top %');
+    assert.deepEqual(received, ['rating-desc']);
+    assert.equal(sortSelect.value, 'rating-desc');
 
     await act(async () => {
-      sortBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      setSelectValue(sortSelect, 'closest');
     });
-    assert.deepEqual(received, ['closest', 'top-reward']);
-    assert.equal(sortBtn.textContent?.trim(), 'Top %');
-    assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
+    assert.deepEqual(received, ['rating-desc', 'closest']);
+    assert.equal(sortSelect.value, 'closest');
 
+    await act(async () => {
+      setSelectValue(sortSelect, 'top-reward');
+    });
+    assert.deepEqual(received, ['rating-desc', 'closest', 'top-reward']);
+    assert.equal(sortSelect.value, 'top-reward');
+  });
+
+  it('renders Minimum rating select and inline price tier toggle buttons with aria-pressed', async (t) => {
+    const toggled: string[] = [];
+    const ratings: Array<number | null> = [];
+    const { container, unmount } = await mountElement(
+      <FilterBar
+        {...createFilterBarProps({ sortMode: 'top-reward' })}
+        selectedPrices={['$', '$$']}
+        onTogglePrice={(p) => toggled.push(p)}
+        minRating={4}
+        onMinRatingChange={(r) => ratings.push(r)}
+      />
+    );
+    t.after(unmount);
+
+    const ratingSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Minimum rating"]');
+    assert.ok(ratingSelect, 'Minimum rating select renders');
+    assert.equal(ratingSelect.value, '4');
+    assert.deepEqual(
+      Array.from(ratingSelect.options).map((o) => o.value),
+      ['', '4', '4.5']
+    );
+
+    await act(async () => {
+      setSelectValue(ratingSelect, '4.5');
+    });
+    assert.deepEqual(ratings, [4.5]);
+
+    const priceGroup = container.querySelector('[role="group"][aria-label="Price tier"]');
+    assert.ok(priceGroup, 'price tier group renders');
+    const priceButtons = Array.from(priceGroup.querySelectorAll('button'));
+    assert.deepEqual(
+      priceButtons.map((b) => ({ text: b.textContent?.trim(), pressed: b.getAttribute('aria-pressed') })),
+      [
+        { text: '$', pressed: 'true' },
+        { text: '$$', pressed: 'true' },
+        { text: '$$$', pressed: 'false' },
+        { text: '$$$$', pressed: 'false' },
+      ]
+    );
+
+    await act(async () => {
+      priceButtons[2].click();
+    });
+    assert.deepEqual(toggled, ['$$$']);
+  });
+
+  it('shows a Locating... option in Sort order select while locationLoading is true and ignores changes', async (t) => {
+    const received: SortMode[] = [];
+    const { container, rerender, unmount } = await mountElement(
+      <FilterBar
+        {...createFilterBarProps({
+          sortMode: 'top-reward',
+          locationLoading: true,
+          onSortModeChange: (next) => received.push(next),
+        })}
+      />
+    );
+    t.after(unmount);
+
+    const sortSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]')!;
+    assert.equal(sortSelect.disabled, true);
+    assert.equal(sortSelect.getAttribute('aria-busy'), 'true');
+    assert.equal(sortSelect.value, '__locating__');
+    assert.equal(sortSelect.selectedOptions[0]?.textContent?.trim(), 'Locating...');
+
+    await act(async () => {
+      setSelectValue(sortSelect, 'closest');
+    });
+    assert.deepEqual(received, [], 'ignores sort changes while locationLoading is true');
+
+    await rerender(
+      <FilterBar
+        {...createFilterBarProps({
+          sortMode: 'closest',
+          locationLoading: false,
+          onSortModeChange: (next) => received.push(next),
+        })}
+      />
+    );
+    assert.equal(sortSelect.disabled, false);
+    assert.equal(sortSelect.getAttribute('aria-busy'), 'false');
+    assert.equal(sortSelect.value, 'closest');
+    assert.equal(
+      Array.from(sortSelect.options).some((o) => o.value === '__locating__'),
+      false,
+      'Locating... option is removed once locationLoading is false'
+    );
   });
 });
 
@@ -202,10 +282,14 @@ describe('FilterBar List / Map view mode toggle', () => {
     // Filters stay intact after switching to Map
     const searchInput = container.querySelector<HTMLInputElement>('input[type="text"]');
     assert.equal(searchInput?.value, 'Italian');
-    const selects = Array.from(container.querySelectorAll('select'));
-    assert.equal(selects[0].value, 'Nolita');
-    assert.equal(selects[1].value, 'Italian');
-    assert.equal(selects[2].value, 'Seated');
+    const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]');
+    const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]');
+    const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]');
+    const sortSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]');
+    assert.equal(neighborhoodSelect?.value, 'Nolita');
+    assert.equal(cuisineSelect?.value, 'Italian');
+    assert.equal(programSelect?.value, 'Seated');
+    assert.equal(sortSelect?.value, 'top-reward');
 
     await act(async () => {
       listBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));

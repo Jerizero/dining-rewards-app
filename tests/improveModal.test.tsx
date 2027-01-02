@@ -12,6 +12,7 @@ import './targetSizes.test';
 import './dialogFocusAndLiveRegions.test';
 import './modalDialog.test';
 import './filterBar.test';
+import './priceRatingSort.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';

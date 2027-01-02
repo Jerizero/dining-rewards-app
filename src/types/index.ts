@@ -54,7 +54,9 @@ export type Neighborhood =
   | 'Area unknown'
   | (string & {});
 
-export type SortMode = 'top-reward' | 'closest';
+export type PriceTier = '$' | '$$' | '$$$' | '$$$$';
+
+export type SortMode = 'top-reward' | 'closest' | 'rating-desc' | 'price-asc' | 'name';
 
 export type ViewMode = 'cards' | 'table';
 
@@ -135,7 +137,7 @@ export interface Venue {
   approximateLocation?: boolean;
   coordinatesApproximate?: boolean;
   cuisine: CuisineType;
-  priceRange: '$' | '$$' | '$$$' | '$$$$';
+  priceRange: PriceTier;
   description: string;
   hours: OperatingHours[];
   hoursEstimated?: boolean;

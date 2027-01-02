@@ -86,11 +86,23 @@ function getSearchInput(container: HTMLElement): HTMLInputElement {
   return el;
 }
 
-function getSortButton(container: HTMLElement): HTMLButtonElement {
-  const btn = container.querySelector<HTMLButtonElement>(
-    'button[aria-label*="Switch to Closest"], button[aria-label*="Switch to Top %"], button[aria-label="Locating to sort by closest"]'
-  );
-  assert.ok(btn, 'sort toggle button should exist');
+function getSortSelect(container: HTMLElement): HTMLSelectElement {
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Sort order"]');
+  assert.ok(select, 'sort order select should exist');
+  return select;
+}
+
+function getMinRatingSelect(container: HTMLElement): HTMLSelectElement {
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Minimum rating"]');
+  assert.ok(select, 'minimum rating select should exist');
+  return select;
+}
+
+function getPriceChip(container: HTMLElement, tier: string): HTMLButtonElement {
+  const btn = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('div[aria-label="Price tier"] button')
+  ).find((b) => b.textContent?.trim() === tier);
+  assert.ok(btn, `price tier chip ${tier} should exist`);
   return btn;
 }
 
@@ -196,8 +208,10 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await expectScrollReset('Open Now toggle', () => getOpenNowButton(container).click());
       await expectScrollReset('rewards program dropdown', () => setSelectValue(programSelect, 'inKind'));
       await expectScrollReset('Include unverified Bilt toggle', () => getUnverifiedBiltButton(container).click());
-      await expectScrollReset('Closest sort toggle', () => getSortButton(container).click());
-      await expectScrollReset('Top % sort toggle', () => getSortButton(container).click());
+      await expectScrollReset('minimum rating dropdown', () => setSelectValue(getMinRatingSelect(container), '4'));
+      await expectScrollReset('price tier chip', () => getPriceChip(container, '$$').click());
+      await expectScrollReset('Closest sort option', () => setSelectValue(getSortSelect(container), 'closest'));
+      await expectScrollReset('Top % sort option', () => setSelectValue(getSortSelect(container), 'top-reward'));
 
       // Rent Day toggle now lives inside WalletModal
       await act(async () => {
@@ -501,7 +515,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     setScrollY(600);
 
     await act(async () => {
-      getSortButton(container).click();
+      setSelectValue(getSortSelect(container), 'closest');
     });
     assert.ok(pendingResolve, 'geolocation request is pending');
 
@@ -612,9 +626,9 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       setScrollY(1400);
       scrollCalls.length = 0;
 
-      // Click Closest while scrolled down; geolocation stays pending
+      // Select Closest while scrolled down; geolocation stays pending
       await act(async () => {
-        getSortButton(container).click();
+        setSelectValue(getSortSelect(container), 'closest');
       });
       assert.ok(pendingOk && pendingErr, 'geolocation request should be pending');
       assert.equal(scrollCalls.length, 0, 'must not scroll before geolocation resolves');
@@ -646,7 +660,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       scrollCalls.length = 0;
 
       await act(async () => {
-        getSortButton(container).click();
+        setSelectValue(getSortSelect(container), 'closest');
       });
       assert.ok(pendingErr, 'second geolocation request should be pending');
 

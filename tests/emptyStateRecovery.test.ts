@@ -286,6 +286,39 @@ describe('computeEmptyStateRecovery', () => {
     );
   });
 
+  it('computes counterfactual relaxation actions for price tier and minimum rating filters', () => {
+    const venues: Venue[] = [
+      // Matches rating (>= 4.5) and cuisine/neighborhood, fails price ('$') -> counts toward relaxing price
+      makeVenue({ id: 'p1', name: 'High Rated Diner', priceRange: '$', rating: 4.7 }),
+      makeVenue({ id: 'p2', name: 'High Rated Bistro', priceRange: '$$', rating: 4.6 }),
+      // Matches price ('$$$$') and cuisine/neighborhood, fails rating (< 4.5) -> counts toward relaxing rating
+      makeVenue({ id: 'r1', name: 'Luxe Lounge', priceRange: '$$$$', rating: 4.2 }),
+      // Fails both price and rating -> should not count for either single relaxation
+      makeVenue({ id: 'both', name: 'Budget Spot', priceRange: '$', rating: 3.8 }),
+    ];
+
+    const criteria: VenueFilterCriteria = {
+      hiddenIdSet: new Set(),
+      selectedCuisine: 'Italian',
+      selectedNeighborhood: 'West Village',
+      platformFilter: 'all',
+      selectedPrices: ['$$$$'],
+      minRating: 4.5,
+      searchQuery: '',
+      openNowOnly: false,
+    };
+
+    const result = computeEmptyStateRecovery(venues, criteria, WEDNESDAY_1PM_NYC);
+    assert.equal(
+      result.diagnostic,
+      'No Italian spots in West Village at $$$$ rated 4.5+ were found. Relax one filter to see matches:'
+    );
+    assert.deepEqual(result.actions, [
+      { kind: 'price', label: 'Any price (2 spots)', count: 2 },
+      { kind: 'rating', label: 'Any rating (1 spot)', count: 1 },
+    ]);
+  });
+
   it('uses lazy VenueSearchIndex only when search tokens are active and earlier filters pass', () => {
     const frenchVenue = makeVenue({
       id: 'lazy-1',

@@ -1,4 +1,4 @@
-import type { CuisineType, Neighborhood, Venue } from '../types';
+import type { CuisineType, Neighborhood, PriceTier, Venue } from '../types';
 import { getPlatformDisplayName, isBiltEligible, isOpenNow } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import {
@@ -7,12 +7,15 @@ import {
   tokenizeSearchQuery,
   type VenueSearchIndex,
 } from './search';
+import { matchesMinRating, matchesPriceFilter } from './venueFilters';
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
   platformFilter: string;
+  selectedPrices?: readonly PriceTier[];
+  minRating?: number | null;
   searchQuery: string;
   openNowOnly: boolean;
   includeUnverifiedBilt?: boolean;
@@ -21,6 +24,8 @@ export interface VenueFilterCriteria {
 export type RecoveryActionKind =
   | 'openNow'
   | 'unverifiedBilt'
+  | 'price'
+  | 'rating'
   | 'neighborhood'
   | 'cuisine'
   | 'platform'
@@ -46,10 +51,12 @@ const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
   openNow: 0,
   unverifiedBilt: 1,
   platform: 2,
-  neighborhood: 3,
-  cuisine: 4,
-  search: 5,
-  hidden: 6,
+  price: 3,
+  rating: 4,
+  neighborhood: 5,
+  cuisine: 6,
+  search: 7,
+  hidden: 8,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -87,7 +94,15 @@ export function matchesVenueStaticFilters(
   ) {
     return false;
   }
-  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt === true)) return false;
+  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt === true)) {
+    return false;
+  }
+  if (criteria.selectedPrices && !matchesPriceFilter(venue.priceRange, criteria.selectedPrices)) {
+    return false;
+  }
+  if (criteria.minRating != null && !matchesMinRating(venue.rating, criteria.minRating)) {
+    return false;
+  }
   if (searchTokens.length > 0) {
     const haystack =
       typeof venueSearchText === 'string' ? venueSearchText : venueSearchText.get(venue);
@@ -129,6 +144,12 @@ function buildSubjectPhrase(
         ? `verified ${getPlatformDisplayName(criteria.platformFilter)}`
         : getPlatformDisplayName(criteria.platformFilter);
     parts.push(`on ${platformLabel}`);
+  }
+  if (criteria.selectedPrices && criteria.selectedPrices.length > 0) {
+    parts.push(`at ${criteria.selectedPrices.join('/')}`);
+  }
+  if (criteria.minRating != null) {
+    parts.push(`rated ${criteria.minRating.toFixed(1)}+`);
   }
   return parts.join(' ');
 }
@@ -206,12 +227,22 @@ export function computeEmptyStateRecovery(
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
+  const hasPrice = (criteria.selectedPrices?.length ?? 0) > 0;
+  const hasRating = criteria.minRating != null;
   const hasFilterConstraint =
-    hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
+    hasCuisine ||
+    hasNeighborhood ||
+    hasPlatform ||
+    hasPrice ||
+    hasRating ||
+    hasSearch ||
+    criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
     unverifiedBilt: 0,
+    price: 0,
+    rating: 0,
     neighborhood: 0,
     cuisine: 0,
     platform: 0,
@@ -244,6 +275,16 @@ export function computeEmptyStateRecovery(
     if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
+      cheapMissCount += 1;
+    }
+    if (hasPrice && !matchesPriceFilter(venue.priceRange, criteria.selectedPrices!)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'price';
+      cheapMissCount += 1;
+    }
+    if (hasRating && !matchesMinRating(venue.rating, criteria.minRating!)) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'rating';
       cheapMissCount += 1;
     }
     if (hasSearch) {
@@ -303,6 +344,20 @@ export function computeEmptyStateRecovery(
       kind: 'platform',
       label: `All programs (${counts.platform} ${pluralizeSpot(counts.platform)})`,
       count: counts.platform,
+    });
+  }
+  if (counts.price > 0) {
+    actions.push({
+      kind: 'price',
+      label: `Any price (${counts.price} ${pluralizeSpot(counts.price)})`,
+      count: counts.price,
+    });
+  }
+  if (counts.rating > 0) {
+    actions.push({
+      kind: 'rating',
+      label: `Any rating (${counts.rating} ${pluralizeSpot(counts.rating)})`,
+      count: counts.rating,
     });
   }
   if (counts.neighborhood > 0) {
