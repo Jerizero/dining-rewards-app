@@ -540,4 +540,190 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await second.unmount();
     }
   });
+
+  it('does not leave pendingFilterScrollResetRef set when a filter is set to its current value', async () => {
+    const originalPermissions = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+    let pendingResumeResolve: GeoSuccess | null = null;
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: {
+        query: async () => ({ state: 'granted' }),
+      },
+    });
+    installGeolocation((ok) => {
+      pendingResumeResolve = ok;
+    });
+    localStorage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        sortMode: 'closest',
+      })
+    );
+
+    const { container, unmount } = await mountApp();
+    try {
+      // Wait for resumeClosestLocation to pass permissions.query and await geolocation
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.ok(pendingResumeResolve, 'resumeClosestLocation should be awaiting geolocation');
+
+      const searchInput = getSearchInput(container);
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+
+      setScrollY(640);
+      scrollCalls.length = 0;
+
+      // Re-setting filters to the exact values they already have must not arm scroll reset
+      await act(async () => {
+        setInputValue(searchInput, '');
+        setSelectValue(cuisineSelect, 'All');
+        setSelectValue(neighborhoodSelect, 'All');
+        setSelectValue(programSelect, 'all');
+      });
+      assert.equal(scrollCalls.length, 0, 'no-op filter updates must not scroll');
+
+      // Later unrelated effectiveSortMode update (auto-resumed geolocation) must not scroll either
+      await act(async () => {
+        pendingResumeResolve!({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+      });
+      assert.equal(
+        scrollCalls.length,
+        0,
+        'later unrelated filter-effect run must not scroll after no-op filter updates'
+      );
+      assert.equal(window.scrollY, 640, 'scroll position stays untouched');
+
+      // A genuine user filter change afterwards still scrolls to top as expected
+      await act(async () => {
+        setSelectValue(cuisineSelect, 'Japanese');
+      });
+      assert.equal(scrollCalls.length, 1, 'real user filter change still scrolls to top');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(window.scrollY, 0);
+    } finally {
+      await unmount();
+      if (originalPermissions) {
+        Object.defineProperty(navigator, 'permissions', originalPermissions);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).permissions;
+      }
+    }
+  });
+
+  it('resets scroll to top when clicking Closest while scrolled down and geolocation resolves asynchronously, and skips scroll when geolocation is denied', async () => {
+    let pendingOk: GeoSuccess | null = null;
+    let pendingErr: GeoError | null = null;
+    installGeolocation((ok, err) => {
+      pendingOk = ok;
+      pendingErr = err;
+    });
+
+    const { container, unmount } = await mountApp();
+    try {
+      setScrollY(1400);
+      scrollCalls.length = 0;
+
+      // Select Closest while scrolled down; geolocation stays pending
+      await act(async () => {
+        setSelectValue(getSortSelect(container), 'closest');
+      });
+      assert.ok(pendingOk && pendingErr, 'geolocation request should be pending');
+      assert.equal(scrollCalls.length, 0, 'must not scroll before geolocation resolves');
+      assert.equal(window.scrollY, 1400);
+
+      // Geolocation succeeds asynchronously -> effectiveSortMode flips to closest and scrolls to top
+      const resolveSuccess = pendingOk!;
+      pendingOk = null;
+      pendingErr = null;
+      await act(async () => {
+        resolveSuccess({ coords: { latitude: 40.7336, longitude: -74.0027 } });
+      });
+
+      assert.equal(scrollCalls.length, 1, 'async geolocation success after clicking Closest must scroll to top');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(window.scrollY, 0);
+      assert.match(container.textContent ?? '', /sorted by proximity/);
+
+      // Clear location back to top-reward, then test failed async geolocation while scrolled down
+      const clearLocBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find(
+        (b) => b.textContent?.includes('Clear location')
+      );
+      assert.ok(clearLocBtn, 'Clear location button should be visible');
+      await act(async () => {
+        clearLocBtn.click();
+      });
+
+      setScrollY(1400);
+      scrollCalls.length = 0;
+
+      await act(async () => {
+        setSelectValue(getSortSelect(container), 'closest');
+      });
+      assert.ok(pendingErr, 'second geolocation request should be pending');
+
+      const resolveDenied = pendingErr!;
+      pendingOk = null;
+      pendingErr = null;
+      await act(async () => {
+        resolveDenied({ code: 1, PERMISSION_DENIED: 1 });
+      });
+
+      assert.equal(scrollCalls.length, 0, 'denied geolocation must not scroll');
+      assert.equal(window.scrollY, 1400);
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('keeps Rent Day active across FilterBar Reset and only renders Reset when a resettable filter is active', async () => {
+    localStorage.setItem(
+      VIEW_STATE_KEY,
+      JSON.stringify({
+        isRentDay: true,
+        rentDayDate: getLocalDateKey(),
+      })
+    );
+
+    const { container, unmount } = await mountApp();
+    try {
+      assert.ok(
+        container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
+        'Rent Day 2x badge starts active'
+      );
+      assert.equal(
+        container.querySelector('button[title="Reset filters"]'),
+        null,
+        'FilterBar Reset button is not shown when only Rent Day is active and all resettable filters are at defaults'
+      );
+
+      // Activate a resettable filter, scroll down, then click Reset
+      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      await act(async () => {
+        setSelectValue(cuisineSelect, 'Japanese');
+      });
+
+      const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
+      assert.ok(resetBtn, 'FilterBar Reset button appears once a resettable filter is active');
+
+      setScrollY(640);
+      scrollCalls.length = 0;
+      await act(async () => {
+        resetBtn.click();
+      });
+
+      assert.equal(scrollCalls.length, 1, 'Reset scrolls to top when a resettable filter changes');
+      assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
+      assert.equal(window.scrollY, 0);
+      assert.equal(cuisineSelect.value, 'All', 'resettable filter resets to default');
+      assert.ok(
+        container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
+        'Reset preserves Rent Day state (isRentDay is not in RESETTABLE_VIEW_FIELDS)'
+      );
+    } finally {
+      await unmount();
+    }
+  });
 });
