@@ -39,6 +39,9 @@ export function isVerifiedBilt(bilt?: BiltReward | null): boolean {
   return bilt?.available === true && bilt.verified === true;
 }
 
+export const BILT_REWARDS_NETWORK_NOTE =
+  'Rewards Network note: Linking a card to Bilt Dining unlinks it from other Rewards Network portals (AAdvantage Dining, Delta SkyMiles Dining, Rakuten Dining).';
+
 export function isBiltEligible(bilt?: BiltReward, includeUnverifiedBilt = false): boolean {
   if (!bilt?.available) return false;
   return includeUnverifiedBilt ? true : isVerifiedBilt(bilt);
@@ -124,6 +127,7 @@ export const POINT_TYPE_CENTS_PER_POINT: PointValuations = {
   'Bilt Points': 1.8,
   'Chase UR': 2.0,
   'CapOne Miles': 1.8,
+  'Citi TYP': 1.8,
   'Cash Back': 1.0,
 };
 
@@ -192,6 +196,9 @@ export function getPointCpp(
   if (pointType === 'Cash Back') return 1.0;
   if (pointType in valuations) {
     return clampValuation(valuations[pointType as PointType], DEFAULT_POINT_VALUATIONS[pointType as PointType] ?? 1.0);
+  }
+  if (pointType in DEFAULT_POINT_VALUATIONS) {
+    return DEFAULT_POINT_VALUATIONS[pointType as PointType];
   }
   return 1.0;
 }
@@ -1043,6 +1050,7 @@ export function calculateRankedStacks(
           ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
+      details.push(BILT_REWARDS_NETWORK_NOTE);
     }
     if (stackBlackbird) {
       details.push(
@@ -1128,6 +1136,7 @@ export function calculateRankedStacks(
           ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks when ${amexShort} is linked in Bilt Wallet`
       );
+      details.push(BILT_REWARDS_NETWORK_NOTE);
     }
     if (stackBlackbird) {
       details.push(
@@ -1218,6 +1227,7 @@ export function calculateRankedStacks(
     } else if (bestCard) {
       details.push(`Earns ${defaultCardPoints} from linked ${bestDiningCardShort}`);
     }
+    details.push(BILT_REWARDS_NETWORK_NOTE);
     if (stackBlackbird) {
       details.push(
         `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
@@ -1288,6 +1298,7 @@ export function calculateRankedStacks(
           ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
+      details.push(BILT_REWARDS_NETWORK_NOTE);
     }
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${fly} $FLY` }];
     if (stackBilt) {

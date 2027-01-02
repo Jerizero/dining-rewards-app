@@ -1,11 +1,11 @@
 import React from 'react';
 import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
-import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
+import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
 import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
-import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { getBookingProviderName, getVenueCreditBadgeLabel, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
 import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
@@ -17,6 +17,7 @@ interface VenueDetailModalProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  diningCredits?: DiningCreditPreferences;
   inKindCreditDiscountPct?: number;
   tipPercent?: number;
   rankedStacks?: Recommendation[];
@@ -37,6 +38,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  diningCredits,
   inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
@@ -90,6 +92,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
     freshness
   );
   const programActions = actions.filter((a) => a.kind === 'program');
+  const creditBadge = getVenueCreditBadgeLabel(venue.bookingUrl, diningCredits);
 
   const baseAlerts = extractRewardAlerts(stack);
   const { inKindConflictTargets } = baseAlerts;
@@ -108,6 +111,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   const renderActionItem = (a: ProgramAction) => {
     const showRowConflictNote = Boolean(a.conflictNote) && !(showGroupedActions && a.program === 'inKind');
+    const rowNotes = [
+      ...(showRowConflictNote && a.conflictNote ? [a.conflictNote] : []),
+      ...(a.note ? [a.note] : []),
+    ];
     const inner = (
       <>
         <div className="flex items-center gap-2">
@@ -115,7 +122,9 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           <span className="flex-1 text-slate-300">{a.action}</span>
           {a.url && <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />}
         </div>
-        {showRowConflictNote && <p className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{a.conflictNote}</p>}
+        {rowNotes.map((noteText, noteIdx) => (
+          <p key={`${a.program}-note-${noteIdx}`} className="text-[11px] text-amber-300/90 pl-[72px] text-pretty">{noteText}</p>
+        ))}
       </>
     );
     return (
@@ -152,6 +161,11 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               <span className="font-mono text-[11px] text-slate-400">· Area only</span>
             )}
           </p>
+          {creditBadge && (
+            <span className="inline-flex items-center mt-2 text-[11px] font-medium px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/35">
+              {creditBadge}
+            </span>
+          )}
           <div className="flex items-center gap-2 flex-wrap pt-2">
             <a
               href={mapsUrl}

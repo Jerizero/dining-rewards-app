@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Wallet, Check, Sparkles, Trash, RotateCcw, TriangleAlert } from 'lucide-react';
-import { CardProfile, DiningProgram, PointType, PointValuations } from '../types';
-import { ALL_DINING_PROGRAMS } from '../utils/storage';
+import { CardProfile, DiningCreditPreferences, DiningCreditProvider, DiningProgram, PointType, PointValuations } from '../types';
+import { ALL_DINING_PROGRAMS, DEFAULT_DINING_CREDITS } from '../utils/storage';
 import { formatRuleEndLabel, isBiltRentDayDoubleActive } from '../data/programRules';
 import { ModalDialog } from './ModalDialog';
 import {
@@ -33,17 +33,20 @@ interface WalletModalProps {
   walletConfirmed?: boolean;
   cards: CardProfile[];
   valuations?: PointValuations;
+  diningCredits?: DiningCreditPreferences;
   inKindCreditDiscountPct?: number;
   tipPercent?: number;
   onToggleCard: (id: string) => void;
   enabledPrograms?: ReadonlySet<DiningProgram>;
   onToggleProgram?: (program: DiningProgram) => void;
   onUpdateCardMultiplier?: (id: string, multiplier: number) => void;
+  onUpdateCardPointType?: (id: string, pointType: PointType) => void;
   onAddCustomCard?: (card: CardProfile) => void;
   onDeleteCustomCard?: (id: string) => void;
   onClearAllCards?: () => void;
   onResetDefaultCards?: () => void;
   onUpdateValuations?: (valuations: PointValuations) => void;
+  onUpdateDiningCredits?: (credits: DiningCreditPreferences) => void;
   onUpdateInKindCreditDiscount?: (discountPct: number) => void;
   onUpdateTipPercent?: (tipPercent: number) => void;
   isRentDay?: boolean;
@@ -60,9 +63,9 @@ const TIP_PRESETS = [15, 18, 20, 25] as const;
 const NYC_TAX_PERCENT_DISPLAY = `${(NYC_SALES_TAX_RATE * 100).toFixed(3)}%`;
 
 const VALUATION_PRESETS: Array<{ label: string; values: PointValuations }> = [
-  { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Cash Back': 1.0 } },
-  { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Cash Back': 1.0 } },
-  { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Cash Back': 1.0 } },
+  { label: 'Cash 1.0¢', values: { 'Amex MR': 1.0, 'Bilt Points': 1.0, 'Chase UR': 1.0, 'CapOne Miles': 1.0, 'Citi TYP': 1.0, 'Cash Back': 1.0 } },
+  { label: 'Balanced 1.5¢', values: { 'Amex MR': 1.5, 'Bilt Points': 1.5, 'Chase UR': 1.5, 'CapOne Miles': 1.5, 'Citi TYP': 1.5, 'Cash Back': 1.0 } },
+  { label: 'Transfer Max', values: { 'Amex MR': 2.0, 'Bilt Points': 2.0, 'Chase UR': 2.0, 'CapOne Miles': 1.85, 'Citi TYP': 1.85, 'Cash Back': 1.0 } },
 ];
 
 const PRIMARY_BLUE_BUTTON_CLASSES =
@@ -99,17 +102,20 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   walletConfirmed = true,
   cards,
   valuations = DEFAULT_POINT_VALUATIONS,
+  diningCredits = DEFAULT_DINING_CREDITS,
   inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   onToggleCard,
   enabledPrograms = DEFAULT_ENABLED_PROGRAMS,
   onToggleProgram = NOOP,
   onUpdateCardMultiplier = NOOP,
+  onUpdateCardPointType,
   onAddCustomCard = NOOP,
   onDeleteCustomCard = NOOP,
   onClearAllCards,
   onResetDefaultCards,
   onUpdateValuations = NOOP,
+  onUpdateDiningCredits,
   onUpdateInKindCreditDiscount,
   onUpdateTipPercent,
   isRentDay = false,
@@ -525,8 +531,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               const isRentDayActive = Boolean(isRentDay && isEnabled && rentDayLive);
 
               return (
+                <React.Fragment key={card.id}>
                 <div
-                  key={card.id}
                   className={`rounded-xl border transition-[color,background-color,border-color] duration-150 overflow-hidden ${
                     isEnabled
                       ? 'bg-[#10141D] border-emerald-500/60 shadow-sm'
@@ -610,6 +616,33 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                         >
                           {card.diningMultiplier}x
                         </button>
+                      )}
+                      {card.id === 'capone-savor' && onUpdateCardPointType && (
+                        <div
+                          role="radiogroup"
+                          aria-label="Capital One Savor reward mode"
+                          className="inline-flex items-center p-0.5 rounded-full bg-zinc-900 border border-zinc-700/80"
+                        >
+                          {(['Cash Back', 'CapOne Miles'] as const).map((mode) => {
+                            const active = card.pointType === mode;
+                            return (
+                              <button
+                                key={mode}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => onUpdateCardPointType(card.id, mode)}
+                                className={`px-2 py-0.5 rounded-full text-[10.5px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                                  active
+                                    ? 'bg-blue-600 text-white'
+                                    : 'text-zinc-400 hover:text-zinc-200'
+                                }`}
+                              >
+                                {mode}
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -700,6 +733,18 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                     </div>
                   )}
                 </div>
+                {card.id === 'bilt' && (
+                  <div
+                    role="note"
+                    className="rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 flex items-start gap-2 text-[11.5px] leading-snug text-amber-300/95"
+                  >
+                    <TriangleAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="text-pretty">
+                      <span className="font-medium text-amber-300">Rewards Network note:</span> Linking a card to Bilt Dining unlinks it from other Rewards Network portals (AAdvantage, Delta, Rakuten Dining).
+                    </p>
+                  </div>
+                )}
+                </React.Fragment>
               );
             })}
 
@@ -814,6 +859,65 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 + Add Custom Card
               </button>
             )}
+
+            <div className="mt-3 rounded-xl bg-zinc-950/75 border border-zinc-800 px-3.5 py-3 space-y-2.5">
+              <h3 className="text-xs font-semibold text-zinc-200 tracking-tight">Dining Credits (Optional)</h3>
+              {(
+                [
+                  { key: 'resy' as DiningCreditProvider, title: 'Resy credit badge', placeholder: 'Resy credit' },
+                  { key: 'opentable' as DiningCreditProvider, title: 'OpenTable credit badge', placeholder: 'OpenTable credit' },
+                ] as const
+              ).map(({ key, title, placeholder }) => {
+                const pref = diningCredits[key];
+                return (
+                  <div key={key} className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className="text-xs text-zinc-300">{title}</span>
+                      {pref.enabled && (
+                        <input
+                          type="text"
+                          maxLength={40}
+                          aria-label={`${title} label`}
+                          value={pref.label}
+                          placeholder={placeholder}
+                          onChange={(e) =>
+                            onUpdateDiningCredits?.({
+                              ...diningCredits,
+                              [key]: { ...pref, label: e.target.value },
+                            })
+                          }
+                          className="w-28 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                        />
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={pref.enabled}
+                      aria-label={`Toggle ${title}`}
+                      onClick={() =>
+                        onUpdateDiningCredits?.({
+                          ...diningCredits,
+                          [key]: { ...pref, enabled: !pref.enabled },
+                        })
+                      }
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        pref.enabled ? 'bg-blue-600' : 'bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition ${
+                          pref.enabled ? 'translate-x-4 bg-white' : 'translate-x-0 bg-zinc-300'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+              <p className="text-[11px] text-zinc-500">
+                Highlights matching booking venues with your own note.
+              </p>
+            </div>
           </div>
         ) : (
           <div
@@ -910,7 +1014,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                           type="text"
                           inputMode="decimal"
                           aria-describedby={`${defaultHintId} ${unitHintId} wallet-cpp-range-hint`}
-                          value={cppDrafts[pt] ?? String(valuations[pt])}
+                          value={cppDrafts[pt] ?? String(valuations[pt] ?? DEFAULT_POINT_VALUATIONS[pt])}
                           onChange={(e) =>
                             setCppDrafts((prev) => ({ ...prev, [pt]: e.target.value }))
                           }

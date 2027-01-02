@@ -16,7 +16,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { ProgramBadge } from './ProgramBadge';
-import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
+import { Venue, CardProfile, Recommendation, PointValuations, DiningCreditPreferences } from '../types';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   formatSchedule,
@@ -42,7 +42,7 @@ import {
   resolveWinningCard,
 } from '../utils/venueDisplay';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
-import { validateHttpUrl } from '../utils/nextActions';
+import { getVenueCreditBadgeLabel, validateHttpUrl } from '../utils/nextActions';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 import { StackPills } from './StackPills';
 
@@ -52,6 +52,7 @@ interface VenueCardProps {
   isRentDay: boolean;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
+  diningCredits?: DiningCreditPreferences;
   inKindCreditDiscountPct?: number;
   tipPercent?: number;
   distance?: number;
@@ -73,6 +74,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   isRentDay,
   includeUnverifiedBilt = false,
   valuations,
+  diningCredits,
   inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   tipPercent = DEFAULT_TIP_PERCENT,
   distance,
@@ -124,6 +126,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
   const winningCard = resolveWinningCard(userCards, stack);
   const neighborhood = normalizeNeighborhood(venue.neighborhood);
+  const creditBadge = getVenueCreditBadgeLabel(venue.bookingUrl, diningCredits);
 
   const visibleProgramCount =
     Number(inKindVisible) +
@@ -610,6 +613,11 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               title={badge.title}
             />
           ))}
+          {creditBadge && (
+            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/35">
+              {creditBadge}
+            </span>
+          )}
           <span
             className={`ml-auto text-[10px] font-mono ${freshness === 'muted' ? 'text-amber-400' : 'text-text-muted'}`}
             title={termsLine}

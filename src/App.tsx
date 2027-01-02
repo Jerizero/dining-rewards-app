@@ -19,7 +19,7 @@ import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
-import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointType, PointValuations, DiningCreditPreferences } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
@@ -45,6 +45,7 @@ import {
   INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
+  DINING_CREDITS_KEY,
   HIDDEN_KEY,
   SAVED_VENUES_STORAGE_KEY,
   VIEW_STATE_KEY,
@@ -72,6 +73,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  loadDiningCredits,
+  saveDiningCredits,
   getSavedPrograms,
   savePrograms,
   loadInKindCreditDiscount,
@@ -240,6 +243,7 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [diningCredits, setDiningCredits] = useState<DiningCreditPreferences>(() => loadDiningCredits());
   const [enabledPrograms, setEnabledPrograms] = useState<DiningProgram[]>(() => getSavedPrograms());
   const enabledProgramSet = useMemo(() => new Set<DiningProgram>(enabledPrograms), [enabledPrograms]);
   const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
@@ -548,6 +552,9 @@ export const App: React.FC = () => {
       if (e.key === null || e.key === VALUATIONS_KEY) {
         setValuations(loadPointValuations());
       }
+      if (e.key === null || e.key === DINING_CREDITS_KEY) {
+        setDiningCredits(loadDiningCredits());
+      }
       if (e.key === null || e.key === INKIND_DISCOUNT_KEY) {
         setInKindCreditDiscountPct(loadInKindCreditDiscount());
       }
@@ -729,6 +736,18 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleUpdateCardPointType = (cardId: string, pointType: PointType) => {
+    setCards((prev) => {
+      const updated = prev.map((c) =>
+        c.id === cardId ? { ...c, pointType } : c
+      );
+      saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
   const handleAddCustomCard = (card: CardProfile) => {
     updateWalletCards((prev) => [...prev, card]);
   };
@@ -756,6 +775,11 @@ export const App: React.FC = () => {
   const handleUpdateValuations = (next: PointValuations) => {
     setValuations(next);
     savePointValuations(next);
+  };
+
+  const handleUpdateDiningCredits = (next: DiningCreditPreferences) => {
+    setDiningCredits(next);
+    saveDiningCredits(next);
   };
 
   const handleUpdateInKindCreditDiscount = (next: number) => {
@@ -1751,6 +1775,7 @@ export const App: React.FC = () => {
                     isRentDay={isRentDay}
                     includeUnverifiedBilt={includeUnverifiedBilt}
                     valuations={valuations}
+                    diningCredits={diningCredits}
                     inKindCreditDiscountPct={inKindCreditDiscountPct}
                     tipPercent={tipPercent}
                     distance={distance}
@@ -1840,6 +1865,7 @@ export const App: React.FC = () => {
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
+        diningCredits={diningCredits}
         inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
@@ -1884,17 +1910,20 @@ export const App: React.FC = () => {
         walletConfirmed={walletConfirmed}
         cards={cards}
         valuations={valuations}
+        diningCredits={diningCredits}
         inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
         enabledPrograms={enabledProgramSet}
         onToggleProgram={handleToggleProgram}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
+        onUpdateCardPointType={handleUpdateCardPointType}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
         onClearAllCards={handleClearAllCards}
         onResetDefaultCards={handleResetDefaultCards}
         onUpdateValuations={handleUpdateValuations}
+        onUpdateDiningCredits={handleUpdateDiningCredits}
         onUpdateInKindCreditDiscount={handleUpdateInKindCreditDiscount}
         isRentDay={isRentDay}
         onToggleRentDay={handleToggleRentDay}

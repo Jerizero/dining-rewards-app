@@ -5,7 +5,7 @@
 // partner portals (or Resy's bookingUrl when valid), never sending inKind, Seated,
 // Bilt, or Blackbird users to a third-party venue bookingUrl.
 
-import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
+import { CardProfile, DiningCreditPreferences, DiningCreditProvider, PointValuations, RewardTermMetadata, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import {
   clampInKindDiscount,
@@ -41,6 +41,8 @@ export interface ProgramAction {
   conflictsWith?: string[];
   /** Human-readable exclusivity or booking warning for this action. */
   conflictNote?: string;
+  /** Additional program caveat note shown under the action row (e.g., Rewards Network unlinking warning). */
+  note?: string;
   /** Grouping hint for the detail view: stackable card-linked vs payment-independent check-in vs mutually exclusive in-app vs venue utility. */
   exclusivityGroup?: 'card-linked' | 'check-in' | 'in-app-exclusive' | 'venue';
 }
@@ -53,6 +55,31 @@ interface NextActionsOptions {
   valuations?: PointValuations;
   includeUnverifiedBilt?: boolean;
   inKindCreditDiscountPct?: number;
+}
+
+export const BILT_REWARDS_NETWORK_UNLINK_NOTE =
+  'Linking a card to Bilt Dining unlinks it from other Rewards Network portals (AAdvantage Dining, Delta SkyMiles Dining, Rakuten Dining).';
+
+export function getBookingCreditProvider(bookingUrl?: unknown): DiningCreditProvider | null {
+  const safeUrl = validateHttpUrl(bookingUrl);
+  if (!safeUrl) return null;
+  const host = new URL(safeUrl).hostname.toLowerCase();
+  if (host === 'resy.com' || host.endsWith('.resy.com')) return 'resy';
+  if (host === 'opentable.com' || host.endsWith('.opentable.com')) return 'opentable';
+  return null;
+}
+
+export function getVenueCreditBadgeLabel(
+  bookingUrl?: unknown,
+  credits?: DiningCreditPreferences
+): string | null {
+  if (!credits) return null;
+  const provider = getBookingCreditProvider(bookingUrl);
+  if (!provider) return null;
+  const pref = credits[provider];
+  if (!pref?.enabled) return null;
+  const trimmed = pref.label.trim();
+  return trimmed || (provider === 'resy' ? 'Resy credit' : 'OpenTable credit');
 }
 
 export function venueNextActions(
@@ -185,6 +212,7 @@ export function venueNextActions(
             conflictsWith: ['inKind'],
           }
         : {}),
+      note: BILT_REWARDS_NETWORK_UNLINK_NOTE,
     });
   }
   if (hasResy && venue.resyRewards) {

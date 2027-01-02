@@ -1,4 +1,4 @@
-import type { CardProfile, CuisineType, DiningProgram, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
+import type { CardProfile, CuisineType, DiningCreditPreferences, DiningProgram, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
@@ -25,6 +25,13 @@ export const VALUATIONS_KEY = 'dining_arbitrage_valuations_v1';
 export const INKIND_DISCOUNT_KEY = 'dining_arbitrage_inkind_discount_v1';
 export const TIP_PERCENT_KEY = 'dining_arbitrage_tip_percent_v1';
 export const WALLET_CONFIRMED_KEY = 'dining_arbitrage_wallet_confirmed_v1';
+export const DINING_CREDITS_KEY = 'dining_arbitrage_dining_credits_v1';
+
+export const DEFAULT_DINING_CREDITS: DiningCreditPreferences = {
+  resy: { enabled: false, label: 'Resy credit' },
+  opentable: { enabled: false, label: 'OpenTable credit' },
+};
+
 export const RECENT_SEARCHES_KEY = 'dining_arbitrage_recent_searches_v1';
 export const MAX_RECENT_SEARCHES = 5;
 export const SESSION_LOCATION_KEY = 'dining_arbitrage_session_location_v1';
@@ -200,6 +207,45 @@ export function savePointValuations(valuations: PointValuations): void {
     localStorage.setItem(VALUATIONS_KEY, JSON.stringify({ ...valuations, 'Cash Back': 1.0 }));
   } catch (e) {
     console.error('Failed to save point valuations to localStorage', e);
+  }
+}
+
+export function loadDiningCredits(): DiningCreditPreferences {
+  const defaults: DiningCreditPreferences = {
+    resy: { ...DEFAULT_DINING_CREDITS.resy },
+    opentable: { ...DEFAULT_DINING_CREDITS.opentable },
+  };
+  try {
+    const raw = localStorage.getItem(DINING_CREDITS_KEY);
+    if (!raw) return defaults;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults;
+    const obj = parsed as Record<string, unknown>;
+    for (const key of ['resy', 'opentable'] as const) {
+      const entry = obj[key];
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const rec = entry as Record<string, unknown>;
+        defaults[key] = {
+          enabled: rec.enabled === true,
+          label:
+            typeof rec.label === 'string'
+              ? rec.label.slice(0, 40)
+              : DEFAULT_DINING_CREDITS[key].label,
+        };
+      }
+    }
+    return defaults;
+  } catch (e) {
+    console.error('Failed to load dining credits from localStorage', e);
+    return defaults;
+  }
+}
+
+export function saveDiningCredits(credits: DiningCreditPreferences): void {
+  try {
+    localStorage.setItem(DINING_CREDITS_KEY, JSON.stringify(credits));
+  } catch (e) {
+    console.error('Failed to save dining credits to localStorage', e);
   }
 }
 
@@ -849,6 +895,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
+    localStorage.removeItem(DINING_CREDITS_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
     localStorage.removeItem(RECENT_SEARCHES_KEY);
     localStorage.removeItem(VIEW_MODE_KEY);
