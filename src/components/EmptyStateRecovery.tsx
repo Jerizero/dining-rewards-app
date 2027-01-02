@@ -1,5 +1,5 @@
 import React, { RefObject } from 'react';
-import { Eye, EyeOff, RotateCcw, Utensils } from 'lucide-react';
+import { Calculator, Eye, EyeOff, RotateCcw, Utensils } from 'lucide-react';
 import type { EmptyStateRecoveryResult, RecoveryActionKind } from '../utils/emptyStateRecovery';
 
 export type RelaxableFilterKind = Exclude<RecoveryActionKind, 'hidden'>;
@@ -11,6 +11,8 @@ interface EmptyStateRecoveryProps {
   onUnhideMatching: (ids: string[]) => void;
   onOpenHiddenModal: (matchingIds?: string[]) => void;
   onResetAllFilters: () => void;
+  searchQuery?: string;
+  onOpenQuickStack?: (query: string) => void;
   primaryActionButtonRef?: RefObject<HTMLButtonElement | null>;
   resetFiltersButtonRef?: RefObject<HTMLButtonElement | null>;
 }
@@ -22,6 +24,8 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
   onUnhideMatching,
   onOpenHiddenModal,
   onResetAllFilters,
+  searchQuery,
+  onOpenQuickStack,
   primaryActionButtonRef,
   resetFiltersButtonRef,
 }) => {
@@ -30,7 +34,9 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
   const relaxActions = recovery.actions.filter(
     (action): action is typeof action & { kind: RelaxableFilterKind } => action.kind !== 'hidden'
   );
-  const hasActions = hasHiddenMatches || relaxActions.length > 0;
+  const trimmedQuery = searchQuery?.trim() ?? '';
+  const showQuickStack = Boolean(onOpenQuickStack && trimmedQuery.length > 0);
+  const hasActions = showQuickStack || hasHiddenMatches || relaxActions.length > 0;
   const showManageHiddenFallback = hiddenCount > 0 && !hasHiddenMatches;
 
   return (
@@ -54,6 +60,16 @@ export const EmptyStateRecovery: React.FC<EmptyStateRecoveryProps> = ({
           className="flex flex-wrap items-center justify-center gap-2.5 mt-6"
           data-empty-state-actions
         >
+          {showQuickStack && (
+            <button
+              type="button"
+              onClick={() => onOpenQuickStack!(trimmedQuery)}
+              className="min-h-9 px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 transition-colors duration-150 cursor-pointer max-w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <Calculator className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+              <span className="break-words">Check stack for &ldquo;{trimmedQuery}&rdquo;</span>
+            </button>
+          )}
           {hasHiddenMatches && (
             <>
               <button
