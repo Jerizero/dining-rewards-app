@@ -1,7 +1,8 @@
 import React from 'react';
 import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Link2, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
@@ -78,6 +79,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       asOf,
       now,
       valuations,
+      includeUnverifiedBilt,
       inKindCreditDiscountPct,
     }),
     freshness
@@ -337,6 +339,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                       ? 'bg-teal-500/15 text-teal-300 border-teal-500/30'
                       : 'bg-slate-800 text-slate-300 border-slate-700';
                   const valueCls = freshness === 'muted' ? 'text-amber-300/90' : isBest ? 'text-emerald-400' : isActive ? 'text-teal-300' : 'text-slate-200';
+                  const cardWarnings = item.warnings.filter((w) => w.code !== 'stale-terms');
                   return (
                     <article key={item.primaryPlatform} className={`rounded-xl bg-[#10141D] border p-3 flex flex-col justify-between space-y-2 ${borderCls}`}>
                       <div className="space-y-1.5">
@@ -375,18 +378,17 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         <div className="text-[11px] text-slate-400">
                           Card: <span className="text-slate-200 font-medium">{item.recommendedCard}</span>
                         </div>
-                        {item.warnings.some((w) => w.code === 'unverified-proxy') && (
+                        {cardWarnings.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1">
-                            {item.warnings
-                              .filter((w) => w.code === 'unverified-proxy')
-                              .map((w, warnIdx) => (
-                                <span
-                                  key={`${w.code}-${warnIdx}`}
-                                  className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                                >
-                                  {w.label}
-                                </span>
-                              ))}
+                            {cardWarnings.map((w, warnIdx) => (
+                              <span
+                                key={`${w.code}-${warnIdx}`}
+                                title={w.detail}
+                                className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                              >
+                                {w.label}
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
