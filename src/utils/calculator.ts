@@ -1,4 +1,4 @@
-import { Venue, OperatingHours, CardProfile, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
+import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
@@ -26,6 +26,7 @@ interface WalletContext {
 interface CalculateOptions {
   asOf?: string | Date;
   now?: Date;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
   valuations?: PointValuations;
   inKindCreditDiscountPct?: number;
   walletContext?: WalletContext;
@@ -34,8 +35,13 @@ interface CalculateOptions {
   tipPercent?: number;
 }
 
-export function isVerifiedBilt(bilt?: BiltReward): boolean {
+export function isVerifiedBilt(bilt?: BiltReward | null): boolean {
   return bilt?.available === true && bilt.verified === true;
+}
+
+export function isBiltEligible(bilt?: BiltReward, includeUnverifiedBilt = false): boolean {
+  if (!bilt?.available) return false;
+  return includeUnverifiedBilt ? true : isVerifiedBilt(bilt);
 }
 
 const UNVERIFIED_BILT_PROXY_WARNING: RecommendationWarning = {
@@ -90,26 +96,22 @@ function buildVenueConflicts(
   ).map((rule) => ({ ...rule, programs: [...rule.programs] as [string, string] }));
 }
 
-/**
- * Returns true only when a venue's Bilt Neighborhood Dining offer is explicitly verified.
- * Fails closed for missing (`undefined`) or `false` flags so unverified/proxy listings
- * always render consistent app-confirmation cues across stack copy, badges, and actions.
- */
-export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null): boolean {
-  return bilt?.verified === true;
-}
-
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const isProgramEnabled = (program: DiningProgram) =>
+    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const biltEligible =
+    isProgramEnabled('Bilt') && active(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
   return buildVenueConflicts(
     venue,
-    active(venue.inKind),
-    active(venue.bilt),
-    active(venue.seated),
-    active(venue.resyRewards)
+    isProgramEnabled('inKind') && active(venue.inKind),
+    biltEligible,
+    isProgramEnabled('Seated') && active(venue.seated),
+    isProgramEnabled('Resy Rewards') && active(venue.resyRewards)
   );
 }
 
@@ -840,11 +842,14 @@ export function calculateRankedStacks(
     ];
   }
 
-  const inKindActive = inKindState !== undefined && inKindState !== 'hidden';
-  const seatedActive = seatedState !== undefined && seatedState !== 'hidden';
-  const biltActive = biltState !== undefined && biltState !== 'hidden';
-  const resyActive = resyState !== undefined && resyState !== 'hidden';
-  const blackbirdActive = blackbirdState !== undefined && blackbirdState !== 'hidden';
+  const isProgramEnabled = (program: DiningProgram) =>
+    options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
+
+  const inKindActive = isProgramEnabled('inKind') && inKindState !== undefined && inKindState !== 'hidden';
+  const seatedActive = isProgramEnabled('Seated') && seatedState !== undefined && seatedState !== 'hidden';
+  const biltActive = isProgramEnabled('Bilt') && biltState !== undefined && biltState !== 'hidden';
+  const resyActive = isProgramEnabled('Resy Rewards') && resyState !== undefined && resyState !== 'hidden';
+  const blackbirdActive = isProgramEnabled('Blackbird') && blackbirdState !== undefined && blackbirdState !== 'hidden';
 
   const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const biltIsProxy = !isVerifiedBilt(venue.bilt);
@@ -911,7 +916,13 @@ export function calculateRankedStacks(
     return stackWarnings;
   };
 
-  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive, resyActive);
+  const conflicts = buildVenueConflicts(
+    venue,
+    inKindActive,
+    biltEligibleForScoring,
+    seatedActive,
+    resyActive
+  );
   const candidates: Recommendation[] = [];
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)

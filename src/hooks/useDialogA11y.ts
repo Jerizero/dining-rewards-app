@@ -1,4 +1,5 @@
 import { MouseEvent, PointerEvent, RefObject, useEffect, useMemo, useRef } from 'react';
+import { restoreFocusWithFallback, tryFocusElement } from '../utils/focusRestoration';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -12,18 +13,6 @@ const FOCUSABLE_SELECTOR = [
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true'
-  );
-}
-
-function isFocusableElement(el: HTMLElement | null | undefined): el is HTMLElement {
-  return Boolean(
-    el &&
-      el.isConnected &&
-      el !== document.body &&
-      el !== document.documentElement &&
-      !el.hasAttribute('disabled') &&
-      el.getAttribute('aria-hidden') !== 'true' &&
-      typeof el.focus === 'function'
   );
 }
 
@@ -72,8 +61,7 @@ export function useDialogA11y({
         return;
       }
       const preferred = initialFocusRef?.current;
-      if (isFocusableElement(preferred)) {
-        preferred.focus();
+      if (tryFocusElement(preferred)) {
         return;
       }
       if (!container) return;
@@ -136,28 +124,18 @@ export function useDialogA11y({
 
       if (!shouldRestoreFocus) return;
 
-      if (isFocusableElement(previouslyFocused)) {
-        previouslyFocused.focus();
+      if (
+        restoreFocusWithFallback([previouslyFocused, fallbackFocusRefLatest.current?.current], {
+          excludedContainer: mountedContainer,
+          fallbackToMain: true,
+        })
+      ) {
         return;
-      }
-
-      const fallback = fallbackFocusRefLatest.current?.current;
-      if (isFocusableElement(fallback)) {
-        fallback.focus();
-        return;
-      }
-
-      const main = document.querySelector<HTMLElement>('main[tabindex], main#main-content');
-      if (isFocusableElement(main)) {
-        main.focus();
-        if (document.activeElement === main) return;
       }
 
       const header = document.querySelector<HTMLElement>('header');
       const headerFocusable = header ? getFocusableElements(header)[0] : null;
-      if (isFocusableElement(headerFocusable)) {
-        headerFocusable.focus();
-      }
+      tryFocusElement(headerFocusable, { excludedContainer: mountedContainer });
     };
   }, [isOpen, containerRef, initialFocusRef]);
 
