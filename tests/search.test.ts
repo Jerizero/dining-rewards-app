@@ -4,7 +4,9 @@ import {
   buildVenueSearchText,
   compareSearchRankedVenues,
   compareVenuesForSortMode,
+  createSearchSuggestionIndex,
   createVenueSearchIndex,
+  getGroupedSearchSuggestions,
   getVenueSearchRelevanceTier,
   matchesSearchTokens,
   normalizeSearchQuery,
@@ -22,6 +24,9 @@ import {
 import { VENUES, USER_CARDS } from '../src/data/venues';
 import { calculateBestStack } from '../src/utils/calculator';
 import { calculateDistance } from '../src/utils/calculator';
+import { buildNeighborhoodOptions } from '../src/utils/neighborhoods';
+import { VALID_CUISINES } from '../src/utils/storage';
+import type { Venue } from '../src/types';
 
 const sampleVenue: SearchableVenue = {
   name: 'Via Carota',
@@ -580,6 +585,25 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
   }
 });
 
+test('compareSearchRankedVenues ranks verified-distance venues ahead of approximateLocation (undefined distance) venues in closest mode', () => {
+  const mixed = [
+    { id: 'approx-high-reward', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 45 } },
+    { id: 'verified-far', relevanceTier: 0, distance: 5.2, stack: { rawPercentValue: 8 } },
+    { id: 'approx-mid-reward', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 20 } },
+    { id: 'verified-near', relevanceTier: 0, distance: 0.4, stack: { rawPercentValue: 12 } },
+  ];
+
+  const closestOrder = [...mixed]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', false))
+    .map((x) => x.id);
+  assert.deepEqual(closestOrder, ['verified-near', 'verified-far', 'approx-high-reward', 'approx-mid-reward']);
+
+  const topRewardOrder = [...mixed]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'top-reward', false))
+    .map((x) => x.id);
+  assert.deepEqual(topRewardOrder, ['approx-high-reward', 'approx-mid-reward', 'verified-near', 'verified-far']);
+});
+
 test('hasReliableCoordinates rejects approximate flag, Times Square placeholder, and non-finite coordinates', () => {
   assert.equal(hasReliableCoordinates({ lat: 40.7591, lng: -73.9862 }), true);
   assert.equal(hasReliableCoordinates({ lat: 40.758018493652344, lng: -73.9855 }), true);
@@ -590,6 +614,10 @@ test('hasReliableCoordinates rejects approximate flag, Times Square placeholder,
   );
   assert.equal(
     hasReliableCoordinates({ lat: 40.7447, lng: -73.9485, coordinatesApproximate: true }),
+    false
+  );
+  assert.equal(
+    hasReliableCoordinates({ lat: 40.7447, lng: -73.9485, approximateLocation: true }),
     false
   );
   assert.equal(hasReliableCoordinates({ lat: Number.NaN, lng: -73.9855 }), false);
@@ -751,4 +779,268 @@ test('getVenueSearchRelevanceTier falls back safely on missing or malformed prec
     getVenueSearchRelevanceTier(unnamedVenue, 'wood-fired', ['wood-fired'], unnamedPrecomputed, true),
     SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION
   );
+});
+
+test('normalizeSearchQuery whitespace guard preserves exact collapse across single spaces, repeated spaces, tabs, newlines, and non-breaking spaces', () => {
+  assert.equal(normalizeSearchQuery(''), '');
+  assert.equal(normalizeSearchQuery('   \t\r\n\u00a0  '), '');
+  // Fast path: already trimmed with only single ASCII spaces
+  assert.equal(normalizeSearchQuery('Via Carota'), 'via carota');
+  assert.equal(normalizeSearchQuery('West Village Italian'), 'west village italian');
+  // Slow path: repeated spaces and non-space whitespace (tabs, newlines, NBSP)
+  assert.equal(normalizeSearchQuery('Via  Carota'), 'via carota');
+  assert.equal(normalizeSearchQuery('Via\tCarota'), 'via carota');
+  assert.equal(normalizeSearchQuery('Via\nCarota'), 'via carota');
+  assert.equal(normalizeSearchQuery('Via\u00a0Carota'), 'via carota');
+  assert.equal(normalizeSearchQuery('  Café\u00a0\tCluny  —  SoHo  '), 'cafe cluny soho');
+});
+
+test('matchesSearchTokens single-character word-start boundaries match ASCII fast path and Unicode fallback', () => {
+  // Underscore (_) is NOT a Unicode letter/number ([\p{L}\p{N}]), so it must remain a word-start boundary
+  assert.equal(matchesSearchTokens('foo_pizza', ['p']), true);
+  assert.equal(matchesSearchTokens('_p', ['p']), true);
+
+  // Start of string and ASCII delimiters/punctuation are word-start boundaries
+  assert.equal(matchesSearchTokens('pizza', ['p']), true);
+  assert.equal(matchesSearchTokens('nyc pizza', ['p']), true);
+  assert.equal(matchesSearchTokens('italian\0pizza', ['p']), true);
+  assert.equal(matchesSearchTokens('(pizza)', ['p']), true);
+  assert.equal(matchesSearchTokens('bar/pub', ['p']), true);
+
+  // ASCII letters (a-z, A-Z) and digits (0-9) block word-start matching
+  assert.equal(matchesSearchTokens('apple', ['p']), false);
+  assert.equal(matchesSearchTokens('9pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('0p', ['p']), false);
+  assert.equal(matchesSearchTokens('Zpizza', ['p']), false);
+  assert.equal(matchesSearchTokens('Apizza', ['p']), false);
+
+  // Non-ASCII Unicode letters/numbers (code >= 128) block word-start matching
+  assert.equal(matchesSearchTokens('épizza', ['p']), false);
+  assert.equal(matchesSearchTokens('ñpizza', ['p']), false);
+  assert.equal(matchesSearchTokens('αpizza', ['p']), false);
+  assert.equal(matchesSearchTokens('日pizza', ['p']), false);
+
+  // Non-ASCII punctuation/symbols (code >= 128) remain word-start boundaries
+  assert.equal(matchesSearchTokens('·pizza', ['p']), true);
+  assert.equal(matchesSearchTokens('«pizza', ['p']), true);
+  assert.equal(matchesSearchTokens('—pizza', ['p']), true);
+
+  // Supplementary-plane Unicode letters/numbers (UTF-16 surrogate pairs) block word-start matching,
+  // while supplementary-plane symbols/emoji remain word-start boundaries
+  assert.equal(matchesSearchTokens('𠀀pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('𝐀pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('𝟏pizza', ['p']), false);
+  assert.equal(matchesSearchTokens('🍕pizza', ['p']), true);
+});
+
+test('buildVenueSearchText handles more than 1,024 unique categorical field values accurately with bounded cache', () => {
+  const uniqueCount = 1200;
+  for (let i = 0; i < uniqueCount; i++) {
+    const tag = i % 2 === 0 ? `  Café\u2013Tag   #${i}  ` : `Chef\u2019s\tPick ${i}`;
+    const venue: SearchableVenue = {
+      name: `Spot ${i}`,
+      cuisine: `Cuisine-${i}`,
+      neighborhood: `Area ${i}`,
+      address: `${i} Main St`,
+      tags: [tag],
+      description: 'Editorial note.',
+    };
+    const searchText = buildVenueSearchText(venue);
+    const expectedTag = normalizeSearchQuery(tag);
+    assert.equal(
+      matchesSearchTokens(searchText, tokenizeSearchQuery(expectedTag)),
+      true,
+      `Expected normalized tag match for index ${i}`
+    );
+    assert.equal(
+      matchesSearchTokens(searchText, tokenizeSearchQuery(`cuisine ${i}`)),
+      true,
+      `Expected normalized cuisine match for index ${i}`
+    );
+    // firstSep still isolates venue.name and lastSep still isolates editorialDescription
+    const firstSep = searchText.indexOf('\0');
+    const lastSep = searchText.lastIndexOf('\0');
+    assert.equal(searchText.slice(0, firstSep), `spot ${i}`);
+    assert.ok(lastSep > firstSep);
+    assert.equal(searchText.slice(lastSep + 1), 'editorial note.');
+  }
+});
+
+test('getVenueSearchRelevanceTier handles alternating apostrophe and non-apostrophe queries without stale query-strip cache state', () => {
+  const apostropheVenue: SearchableVenue = {
+    name: "Joe\u2019s Pizza",
+    cuisine: 'Pizza',
+    neighborhood: 'Greenwich Village',
+    address: '7 Carmine St',
+    tags: ['Slice'],
+    description: 'Classic NYC slice.',
+  };
+  const plainVenue: SearchableVenue = {
+    name: 'Joes Pizza',
+    cuisine: 'Pizza',
+    neighborhood: 'Greenwich Village',
+    address: '7 Carmine St',
+    tags: ['Slice'],
+    description: 'Classic NYC slice.',
+  };
+  const apostropheText = buildVenueSearchText(apostropheVenue);
+  const plainText = buildVenueSearchText(plainVenue);
+
+  const sequence: Array<{ query: string; venue: SearchableVenue; text: string; expected: number }> = [
+    { query: 'p', venue: plainVenue, text: plainText, expected: SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START },
+    { query: "joe's pizza", venue: plainVenue, text: plainText, expected: SEARCH_RELEVANCE_TIER.EXACT_NAME },
+    { query: 'joes pizza', venue: apostropheVenue, text: apostropheText, expected: SEARCH_RELEVANCE_TIER.EXACT_NAME },
+    { query: 'p', venue: apostropheVenue, text: apostropheText, expected: SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START },
+    { query: "joe's", venue: plainVenue, text: plainText, expected: SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START },
+    { query: 'joes', venue: apostropheVenue, text: apostropheText, expected: SEARCH_RELEVANCE_TIER.NAME_PREFIX_OR_WORD_START },
+    { query: 'slice', venue: plainVenue, text: plainText, expected: SEARCH_RELEVANCE_TIER.STRUCTURED_FIELD },
+    { query: 'classic', venue: apostropheVenue, text: apostropheText, expected: SEARCH_RELEVANCE_TIER.EDITORIAL_DESCRIPTION },
+  ];
+
+  for (const { query, venue, text, expected } of sequence) {
+    const normalized = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    assert.equal(getVenueSearchRelevanceTier(venue, query), expected, `Direct mismatch for ${query}`);
+    assert.equal(
+      getVenueSearchRelevanceTier(venue, normalized, tokens, text, true),
+      expected,
+      `Precomputed mismatch for ${query}`
+    );
+  }
+});
+
+test('full 3,300-venue catalog maintains exact match and relevance tier parity across single-char, apostrophe, dash, diacritic, address, and editorial queries', () => {
+  const lazyIndex = createVenueSearchIndex();
+  const queries = [
+    'p',
+    'a',
+    's',
+    'z',
+    "Joe's Pizza",
+    'Joes Pizza',
+    "Xi'an Famous Foods",
+    "Xi'an Famous Foods - Greenpoint",
+    'Rezdôra',
+    'rezdora',
+    'Brooklyn',
+    '10012',
+    'brasserie',
+    'omakase',
+  ];
+
+  for (const query of queries) {
+    const normalizedQuery = normalizeSearchQuery(query);
+    const tokens = tokenizeSearchQuery(query);
+    let matched = 0;
+    for (const venue of VENUES) {
+      const text = lazyIndex.get(venue);
+      if (!matchesSearchTokens(text, tokens)) continue;
+      matched++;
+      const directTier = getVenueSearchRelevanceTier(venue, query);
+      const precomputedTier = getVenueSearchRelevanceTier(
+        venue,
+        normalizedQuery,
+        tokens,
+        text,
+        true
+      );
+      assert.equal(
+        precomputedTier,
+        directTier,
+        `Tier mismatch for "${venue.name}" (${venue.id}) on query ${JSON.stringify(query)}`
+      );
+    }
+    assert.ok(matched > 0, `Expected at least one catalog match for ${JSON.stringify(query)}`);
+  }
+});
+
+function makeVenueFixture(overrides: Partial<Venue> & Pick<Venue, 'id' | 'name'>): Venue {
+  return {
+    neighborhood: 'West Village',
+    address: '100 Bleecker St',
+    lat: 40.73,
+    lng: -74.0,
+    cuisine: 'Italian',
+    priceRange: '$$$',
+    description: 'Neighborhood dining room.',
+    hours: [],
+    tags: [],
+    ...overrides,
+  };
+}
+
+test('getGroupedSearchSuggestions ranks prefix matches ahead of word-start and substring matches', () => {
+  const venues: Venue[] = [
+    makeVenueFixture({ id: 'v-sub', name: 'Ascaris Bistro', neighborhood: 'SoHo', cuisine: 'French' }),
+    makeVenueFixture({ id: 'v-word', name: 'Via Carota', neighborhood: 'West Village', cuisine: 'Italian' }),
+    makeVenueFixture({ id: 'v-prefix-low', name: 'Carnegie Diner', neighborhood: 'Midtown', cuisine: 'American' }),
+    makeVenueFixture({ id: 'v-prefix-high', name: 'Carbone', neighborhood: 'Greenwich Village', cuisine: 'Italian' }),
+  ];
+  const index = createSearchSuggestionIndex(
+    venues,
+    ['All', 'Carroll Gardens', 'West Village', 'Midtown'],
+    ['All', 'Italian', 'French', 'American']
+  );
+
+  const rewardMap: Record<string, { effectiveValue: string; rawPercentValue: number }> = {
+    'v-prefix-high': { effectiveValue: '~31% back', rawPercentValue: 31 },
+    'v-prefix-low': { effectiveValue: '~22% back', rawPercentValue: 22 },
+    'v-word': { effectiveValue: '~28% back', rawPercentValue: 28 },
+    'v-sub': { effectiveValue: '~35% back', rawPercentValue: 35 },
+  };
+
+  const result = getGroupedSearchSuggestions(index, 'Car', {
+    getVenueReward: (id) => rewardMap[id],
+  });
+
+  assert.deepEqual(
+    result.venues.map((v) => v.venue.name),
+    ['Carbone', 'Carnegie Diner', 'Via Carota', 'Ascaris Bistro']
+  );
+  assert.equal(result.venues[0].rewardLabel, '~31% back');
+  assert.deepEqual(
+    result.neighborhoods.map((n) => n.label),
+    ['Carroll Gardens']
+  );
+});
+
+test('getGroupedSearchSuggestions excludes hidden venues and enforces 5/3/3/3 group caps', () => {
+  const venues: Venue[] = Array.from({ length: 8 }, (_, i) =>
+    makeVenueFixture({
+      id: `v-${i}`,
+      name: `West Spot ${i}`,
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      tags: ['West Brunch', 'West Patio', 'West Wine', 'West Omakase'],
+    })
+  );
+  const index = createSearchSuggestionIndex(
+    venues,
+    ['All', 'West Village', 'West Harlem', 'West Chelsea', 'Westwood'],
+    ['All', 'Italian', 'Japanese', 'American', 'Indian']
+  );
+
+  const result = getGroupedSearchSuggestions(index, 'West', {
+    hiddenIdSet: new Set(['v-0', 'v-1']),
+  });
+
+  assert.equal(result.venues.length, 5);
+  assert.ok(result.venues.every((v) => v.id !== 'v-0' && v.id !== 'v-1'));
+  assert.equal(result.neighborhoods.length, 3);
+  assert.equal(result.tags.length, 3);
+
+  const cuisineResult = getGroupedSearchSuggestions(index, 'a');
+  assert.ok(cuisineResult.cuisines.length <= 3);
+});
+
+test('getGroupedSearchSuggestions returns empty groups for blank queries and matches across real catalog', () => {
+  const index = createSearchSuggestionIndex(VENUES, buildNeighborhoodOptions(VENUES), VALID_CUISINES);
+
+  const blank = getGroupedSearchSuggestions(index, '   ');
+  assert.deepEqual(blank, { venues: [], neighborhoods: [], cuisines: [], tags: [] });
+
+  const west = getGroupedSearchSuggestions(index, 'West');
+  assert.ok(west.venues.length > 0 && west.venues.length <= 5);
+  assert.ok(west.neighborhoods.some((n) => n.label === 'West Village'));
+  assert.equal(west.neighborhoods[0].label.toLowerCase().startsWith('west'), true);
 });

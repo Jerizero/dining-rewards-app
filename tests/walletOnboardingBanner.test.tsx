@@ -213,8 +213,8 @@ describe('WalletOnboardingBanner', () => {
     }
   });
 
-  it('opens WalletModal on "Customize wallet" and auto-dismisses on card toggle or modal close', async () => {
-    // Case A: Toggle a card inside WalletModal
+  it('opens WalletModal on "Customize wallet", preserves banner on passive dismiss, and confirms on card edit or "Confirm wallet"', async () => {
+    // Case A: Toggle a card inside WalletModal confirms wallet and hides banner
     const viewToggle = mount(<App />);
     await viewToggle.render();
     try {
@@ -226,6 +226,7 @@ describe('WalletOnboardingBanner', () => {
 
       const dialog = viewToggle.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]');
       assert.ok(dialog, 'WalletModal opens when clicking Customize wallet');
+      assert.ok(findButtonByText(dialog, 'Confirm wallet'), 'footer button reads Confirm wallet when unconfirmed');
 
       const firstCardToggle = dialog.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
       assert.ok(firstCardToggle, 'card toggle button renders inside WalletModal');
@@ -236,40 +237,80 @@ describe('WalletOnboardingBanner', () => {
       assert.equal(getBanner(viewToggle.container), null, 'toggling a card auto-dismisses the banner');
       assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation key is saved on toggle');
       assert.notEqual(localStorage.getItem(CARDS_V2_KEY), null, 'cards are saved on toggle');
+      assert.ok(findButtonByText(dialog, 'Done'), 'footer button updates to Done once wallet is confirmed');
     } finally {
       await viewToggle.unmount();
     }
 
-    // Case B: Close WalletModal without toggling any card
+    // Case B: Passive dismiss via X button or backdrop click without edits keeps banner and restores focus to Customize wallet
     localStorage.clear();
-    const viewClose = mount(<App />);
-    await viewClose.render();
+    const viewDismiss = mount(<App />);
+    await viewDismiss.render();
     try {
-      const customizeBtn = findButtonByText(getBanner(viewClose.container)!, 'Customize wallet')!;
+      const customizeBtn = findButtonByText(getBanner(viewDismiss.container)!, 'Customize wallet')!;
       customizeBtn.focus();
       await act(async () => {
         customizeBtn.click();
       });
 
-      const dialog = viewClose.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      const dialog = viewDismiss.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
       assert.ok(dialog, 'WalletModal opens');
-
-      const doneBtn = findButtonByText(dialog, 'Done')!;
-      doneBtn.focus();
+      const xCloseBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close card wallet dialog"]')!;
+      xCloseBtn.focus();
       await act(async () => {
-        doneBtn.click();
+        xCloseBtn.click();
       });
 
       assert.equal(
-        viewClose.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
+        viewDismiss.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
         null,
-        'WalletModal closes'
+        'X button closes WalletModal'
       );
-      assert.equal(getBanner(viewClose.container), null, 'closing WalletModal auto-dismisses the banner');
-      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation persists on modal close');
+      assert.ok(getBanner(viewDismiss.container), 'X button passive dismiss keeps WalletOnboardingBanner visible');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), null, 'X button passive dismiss leaves WALLET_CONFIRMED_KEY unset');
+      assert.equal(document.activeElement, customizeBtn, 'X button passive dismiss restores focus to Customize wallet');
+
+      // Reopen and dismiss via backdrop click
+      await act(async () => {
+        customizeBtn.click();
+      });
+      const backdrop = viewDismiss.container.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      assert.ok(backdrop, 'WalletModal reopens');
+      await act(async () => {
+        backdrop.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        backdrop.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+      });
+      assert.equal(
+        viewDismiss.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
+        null,
+        'backdrop click closes WalletModal'
+      );
+      assert.ok(getBanner(viewDismiss.container), 'backdrop dismiss keeps WalletOnboardingBanner visible');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), null, 'backdrop dismiss leaves WALLET_CONFIRMED_KEY unset');
+      assert.equal(document.activeElement, customizeBtn, 'backdrop dismiss restores focus to Customize wallet');
+
+      // Case C: Explicit Confirm wallet confirms, hides banner, and moves focus to main#main-content
+      await act(async () => {
+        customizeBtn.click();
+      });
+      const dialogConfirm = viewDismiss.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      const confirmBtn = findButtonByText(dialogConfirm, 'Confirm wallet')!;
+      assert.ok(confirmBtn, 'Confirm wallet button renders in footer when unconfirmed');
+      confirmBtn.focus();
+      await act(async () => {
+        confirmBtn.click();
+      });
+
+      assert.equal(
+        viewDismiss.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
+        null,
+        'Confirm wallet closes WalletModal'
+      );
+      assert.equal(getBanner(viewDismiss.container), null, 'Confirm wallet hides WalletOnboardingBanner');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'Confirm wallet persists WALLET_CONFIRMED_KEY');
       assert.equal(document.activeElement?.id, 'main-content', 'focus restores to main landmark when trigger unmounted');
     } finally {
-      await viewClose.unmount();
+      await viewDismiss.unmount();
     }
   });
 
@@ -423,7 +464,7 @@ describe('WalletOnboardingBanner', () => {
       await unitView.unmount();
     }
 
-    // 2. Integration check: Enter opens WalletModal and Escape closes it, dismisses banner, and restores focus to main
+    // 2. Integration check: Enter opens WalletModal and Escape passively dismisses it, keeping banner and restoring focus to Customize wallet
     const appView = mount(<App />);
     await appView.render();
     try {
@@ -447,15 +488,141 @@ describe('WalletOnboardingBanner', () => {
         null,
         'Escape closes WalletModal'
       );
-      assert.equal(getBanner(appView.container), null, 'Escape-closing WalletModal dismisses the onboarding banner');
-      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'confirmation is saved on Escape close');
+      assert.ok(getBanner(appView.container), 'Escape passive dismiss keeps WalletOnboardingBanner visible');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), null, 'Escape passive dismiss leaves WALLET_CONFIRMED_KEY unset');
+      assert.equal(
+        document.activeElement,
+        customizeBtn,
+        'focus returns to Customize wallet after passive Escape dismiss'
+      );
+
+      // Reopen, edit a card via Clear all, and verify Escape restores focus to main#main-content since banner unmounted
+      await act(async () => {
+        activateButtonWithKey(customizeBtn, 'Enter');
+      });
+      const dialog2 = appView.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      const clearAllBtn = findButtonByText(dialog2, 'Clear all')!;
+      assert.ok(clearAllBtn, 'Clear all button renders in My Cards toolbar');
+      await act(async () => {
+        clearAllBtn.click();
+      });
+      assert.equal(getBanner(appView.container), null, 'bulk Clear all confirms wallet and hides banner');
+      assert.equal(localStorage.getItem(WALLET_CONFIRMED_KEY), 'true', 'bulk Clear all persists WALLET_CONFIRMED_KEY');
+
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
       assert.equal(
         document.activeElement?.id,
         'main-content',
-        'focus moves cleanly to main#main-content after Escape close'
+        'focus moves cleanly to main#main-content after Escape close once banner unmounted'
       );
     } finally {
       await appView.unmount();
+    }
+  });
+
+  it('supports bulk Clear all and Reset defaults in My Cards while preserving custom cards and handling QuotaExceededError', async () => {
+    const view = mount(<App />);
+    await view.render();
+    try {
+      const customizeBtn = findButtonByText(getBanner(view.container)!, 'Customize wallet')!;
+      await act(async () => {
+        customizeBtn.click();
+      });
+
+      const dialog = view.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      assert.ok(dialog.textContent?.includes(`${USER_CARDS.length} of ${USER_CARDS.length} active`), 'toolbar shows initial active count');
+
+      // Add a custom card first so we can verify Reset defaults preserves it
+      const addCustomBtn = findButtonByText(dialog, '+ Add Custom Card')!;
+      await act(async () => {
+        addCustomBtn.click();
+      });
+      const nameInput = dialog.querySelector<HTMLInputElement>('#custom-card-name')!;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => {
+        setter.call(nameInput, 'Citi Custom Cash');
+        nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        nameInput.closest('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      assert.ok(dialog.textContent?.includes('Citi Custom Cash'), 'custom card is added');
+
+      // Edit a default card multiplier (Amex Gold 4x -> 6x)
+      const amexEditBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="4x, edit American Express Gold dining multiplier"]')!;
+      await act(async () => {
+        amexEditBtn.click();
+      });
+      const amexInput = dialog.querySelector<HTMLInputElement>('input[aria-label="Dining multiplier for American Express Gold"]')!;
+      await act(async () => {
+        setter.call(amexInput, '6');
+        amexInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        amexInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.ok(dialog.querySelector('button[aria-label="6x, edit American Express Gold dining multiplier"]'), 'Amex Gold multiplier updated to 6x');
+
+      // Click Clear all -> disables every card, shows 0-card warning banner, announces in live region
+      const clearAllBtn = findButtonByText(dialog, 'Clear all')!;
+      await act(async () => {
+        clearAllBtn.click();
+      });
+      const togglesAfterClear = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'));
+      assert.equal(togglesAfterClear.filter((b) => b.getAttribute('aria-pressed') === 'true').length, 0, 'all cards disabled after Clear all');
+      assert.equal(clearAllBtn.disabled, true, 'Clear all disables when 0 cards are active');
+      assert.ok(dialog.textContent?.includes('All cards are off.'), '0-card warning banner renders after Clear all');
+      const liveRegion = dialog.querySelector('[role="status"][aria-live="polite"]')!;
+      assert.match(liveRegion.textContent ?? '', /All cards disabled/i, 'live region announces Clear all');
+
+      // Click Reset defaults -> restores all 7 USER_CARDS enabled states & multipliers while preserving custom card
+      const resetDefaultsBtn = findButtonByText(dialog, 'Reset defaults')!;
+      await act(async () => {
+        resetDefaultsBtn.click();
+      });
+      assert.ok(dialog.querySelector('button[aria-label="4x, edit American Express Gold dining multiplier"]'), 'Amex Gold multiplier restored to 4x');
+      assert.ok(dialog.textContent?.includes('Citi Custom Cash'), 'custom card is preserved after Reset defaults');
+      const biltToggle = dialog.querySelector<HTMLButtonElement>('button[aria-label="Disable Bilt Mastercard"]');
+      assert.ok(biltToggle, 'default Bilt card re-enabled after Reset defaults');
+      assert.match(liveRegion.textContent ?? '', /Default cards restored/i, 'live region announces Reset defaults');
+    } finally {
+      await view.unmount();
+    }
+
+    // QuotaExceededError during Confirm wallet & bulk Clear all updates React state cleanly without throwing
+    console.error = () => {};
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+    const quotaView = mount(<App />);
+    try {
+      await quotaView.render();
+      const customizeBtn = findButtonByText(getBanner(quotaView.container)!, 'Customize wallet')!;
+      await act(async () => {
+        customizeBtn.click();
+      });
+      const dialog = quotaView.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]')!;
+      const clearAllBtn = findButtonByText(dialog, 'Clear all')!;
+      await act(async () => {
+        clearAllBtn.click();
+      });
+      assert.equal(getBanner(quotaView.container), null, 'Clear all updates confirmed state despite QuotaExceededError');
+      assert.ok(dialog.textContent?.includes('All cards are off.'), '0-card warning renders despite QuotaExceededError');
+      const doneBtn = findButtonByText(dialog, 'Done')!;
+      await act(async () => {
+        doneBtn.click();
+      });
+      assert.equal(
+        quotaView.container.querySelector('[role="dialog"][aria-labelledby="wallet-modal-title"]'),
+        null,
+        'confirm/done closes modal cleanly despite QuotaExceededError'
+      );
+    } finally {
+      await quotaView.unmount();
     }
   });
 

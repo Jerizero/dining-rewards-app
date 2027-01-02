@@ -1,10 +1,12 @@
 import React from 'react';
-import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Flag } from 'lucide-react';
-import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, sanitizeVenueDescription, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
+import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
-import { ProgramAction, validateHttpUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
@@ -19,6 +21,10 @@ interface VenueDetailModalProps {
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
+  onTestLiveRates?: (venue: Venue) => void;
+  isSaved?: boolean;
+  onToggleSave?: (id: string) => void;
   onClose: () => void;
   onFlagVenue?: (venue: Venue) => void;
   asOf?: string | Date;
@@ -35,6 +41,10 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  enabledPrograms,
+  onTestLiveRates,
+  isSaved = false,
+  onToggleSave,
   onClose,
   onFlagVenue,
   asOf = CATALOG_AS_OF,
@@ -61,11 +71,24 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
+          enabledPrograms,
         });
   const stack = rankedStacks[0];
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
-  const safeBookingUrl = validateHttpUrl(venue.bookingUrl);
-  const actions = visibleActions(venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }), freshness);
+  const mapsUrl = buildVenueMapsUrl(venue);
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
+  const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
+  const bookingProvider = safeBookingUrl ? getBookingProviderName(safeBookingUrl) : undefined;
+  const bookLabel = bookingProvider ? `Book on ${bookingProvider}` : 'Book';
+  const actions = visibleActions(
+    venueNextActions(venue, mapsUrl, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      includeUnverifiedBilt,
+      inKindCreditDiscountPct,
+    }),
+    freshness
+  );
   const programActions = actions.filter((a) => a.kind === 'program');
 
   const baseAlerts = extractRewardAlerts(stack);
@@ -120,10 +143,14 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       subtitle={
         <>
           <p className="text-xs text-slate-400 mt-0.5">
-            {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
+            {venue.cuisine} · {venue.priceRange}{neighborhood ? ` · ${neighborhood}` : ''}
           </p>
-          <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
-            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
+          <p className="text-xs text-text-muted mt-1 flex items-center gap-1 flex-wrap">
+            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{venue.address}</span>
+            {venue.approximateLocation && (
+              <span className="font-mono text-[11px] text-slate-400">· Area only</span>
+            )}
           </p>
           <div className="flex items-center gap-2 flex-wrap pt-2">
             <a
@@ -141,15 +168,41 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 href={safeBookingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`Book ${venue.name}`}
+                aria-label={`${bookLabel} for ${venue.name}`}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <span>Book</span>
+                <span>{bookLabel}</span>
                 <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
             )}
+            {onTestLiveRates && (
+              <button
+                type="button"
+                onClick={() => onTestLiveRates(venue)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 hover:border-emerald-400/60 text-xs font-medium text-emerald-200 hover:text-emerald-100 transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <SlidersHorizontal className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span>Test live rates</span>
+              </button>
+            )}
           </div>
         </>
+      }
+      headerActions={
+        onToggleSave ? (
+          <button
+            type="button"
+            aria-pressed={isSaved}
+            onClick={() => onToggleSave(venue.id)}
+            aria-label={isSaved ? `Remove ${venue.name} from saved` : `Save ${venue.name}`}
+            title={isSaved ? 'Saved' : 'Save this place'}
+            className={`p-1.5 rounded-lg hover:bg-slate-800 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+          </button>
+        ) : undefined
       }
       closeLabel="Close details"
       maxWidthClassName="sm:max-w-[680px]"
@@ -290,6 +343,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                       ? 'bg-teal-500/15 text-teal-300 border-teal-500/30'
                       : 'bg-slate-800 text-slate-300 border-slate-700';
                   const valueCls = freshness === 'muted' ? 'text-amber-300/90' : isBest ? 'text-emerald-400' : isActive ? 'text-teal-300' : 'text-slate-200';
+                  const cardWarnings = item.warnings.filter((w) => w.code !== 'stale-terms');
                   return (
                     <article key={item.primaryPlatform} className={`rounded-xl bg-[#10141D] border p-3 flex flex-col justify-between space-y-2 ${borderCls}`}>
                       <div className="space-y-1.5">
@@ -328,18 +382,17 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                         <div className="text-[11px] text-slate-400">
                           Card: <span className="text-slate-200 font-medium">{item.recommendedCard}</span>
                         </div>
-                        {item.warnings.some((w) => w.code === 'unverified-proxy') && (
+                        {cardWarnings.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1">
-                            {item.warnings
-                              .filter((w) => w.code === 'unverified-proxy')
-                              .map((w, warnIdx) => (
-                                <span
-                                  key={`${w.code}-${warnIdx}`}
-                                  className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                                >
-                                  {w.label}
-                                </span>
-                              ))}
+                            {cardWarnings.map((w, warnIdx) => (
+                              <span
+                                key={`${w.code}-${warnIdx}`}
+                                title={w.detail}
+                                className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                              >
+                                {w.label}
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>

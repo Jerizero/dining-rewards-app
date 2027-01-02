@@ -3,13 +3,26 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getCuisine, getNeighborhood, NTA_CHIP, NTAS, UNKNOWN, OUTSIDE } from '../scripts/classifier.cjs';
-import { NEIGHBORHOOD_ALIASES, normalizeVenueName, validateHttpUrl, normalizeNeighborhood } from '../src/utils/sharedHelpers.cjs';
+import {
+  inferStateCode as inferClientStateCode,
+  repairAddressState as repairClientAddressState,
+} from '../src/utils/neighborhoods';
+import { NEIGHBORHOOD_ALIASES, normalizeVenueName, validateHttpUrl, sanitizeBookingUrl, getBookingProviderName, normalizeNeighborhood } from '../src/utils/sharedHelpers.cjs';
 
 const { getRawDir, createUniqueSlug, preserveFallbackVenues, buildGoogleMapsSearchUrl } =
   createRequire(import.meta.url)(path.resolve(process.cwd(), 'scripts/catalogUtils.cjs'));
 
 const requireFromRepo = createRequire(path.resolve(process.cwd(), 'package.json'));
-const { loadCuratedVenues, parseCuratedVenuesSource } = requireFromRepo('./scripts/generate_full_catalog.cjs');
+const {
+  loadCuratedVenues,
+  parseCuratedVenuesSource,
+  generateCatalog,
+  inferStateCode,
+  repairAddressState,
+  formatBlackbirdAddress,
+  buildMapsSearchUrl,
+  normalizeVenueLocation,
+} = requireFromRepo('./scripts/generate_full_catalog.cjs');
 const { fetchPage: fetchBiltPage } = requireFromRepo('./scripts/fetch_all_bilt.cjs');
 const { fetchPage: fetchSeatedPage } = requireFromRepo('./scripts/fetch_all_seated.cjs');
 
@@ -193,6 +206,101 @@ test('12. sharedHelpers normalizes venue names, URLs, and neighborhoods consiste
   assert.equal(normalizeNeighborhood('   '), '');
 });
 
+test('12b. sanitizeBookingUrl strips stale dates, tracking, foreign locales, rewrites .com.au, drops non-booking pages, and preserves venue IDs', () => {
+  // Stale Resy date, seats, and rwg_token stripped
+  assert.equal(
+    sanitizeBookingUrl('https://resy.com/cities/new-york-ny/venues/ella-funt?rwg_token=abc123&date=2025-03-18&seats=2'),
+    'https://resy.com/cities/new-york-ny/venues/ella-funt'
+  );
+  // Chrome search sourceurl, rlz, opi, gei, ihs, source, and non-US hl=en-DO stripped
+  assert.equal(
+    sanitizeBookingUrl('https://www.google.com/maps/reserve/v/dine/c/oZul26PJtuk?source=pa&opi=89978449&hl=en-DO&gei=EtikZ9eu&sourceurl=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dtest&rlz=1C1CHBD&ihs=5'),
+    'https://www.google.com/maps/reserve/v/dine/c/oZul26PJtuk'
+  );
+  // US English hl=en-US is preserved while tracking params are stripped
+  assert.equal(
+    sanitizeBookingUrl('https://www.google.com/maps/reserve/v/dine/c/6OsGc-UPXHs?source=pa&hl=en-US&gei=bqXVa'),
+    'https://www.google.com/maps/reserve/v/dine/c/6OsGc-UPXHs?hl=en-US'
+  );
+  // Non-English lang=es stripped, English lang=en-US preserved
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/r/castell-rooftop-lounge-new-york?lang=es'),
+    'https://www.opentable.com/r/castell-rooftop-lounge-new-york'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/r/david-burke-tavern?restref=1028503&lang=en-US&ot_source=SeatedApp&ot_campaign=seated&corrid=1234'),
+    'https://www.opentable.com/r/david-burke-tavern?restref=1028503&lang=en-US'
+  );
+  // OpenTable Australia host rewritten to .com
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com.au/r/bonsaii-tapas-and-wine-bar-new-york'),
+    'https://www.opentable.com/r/bonsaii-tapas-and-wine-bar-new-york'
+  );
+  // Required provider IDs (rid, restRef, spot_id, client_id, venues) preserved while dateTime, partySize, correlationId, r3uid, otSource, _gl, _ga, callback_url, utm_* stripped
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/booking/restref/availability?rid=1008895&restRef=1008895&partySize=2&dateTime=2026-02-20T19%3A00&correlationId=abc&r3uid=cfe&otSource=Restaurant%20website'),
+    'https://www.opentable.com/booking/restref/availability?rid=1008895&restRef=1008895'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://tmt.spotapps.co/reservations?spot_id=101323&callback_url=http%3A%2F%2Ftipsy-shanghai.com%2F&_gl=123&_ga=456&utm_source=widget'),
+    'https://tmt.spotapps.co/reservations?spot_id=101323'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.sevenrooms.com/reservations/lurefishbar?client_id=40f323&venues=lurefishbar&party_size=4&searchdatetime=2026-01-01T19:00'),
+    'https://www.sevenrooms.com/reservations/lurefishbar?client_id=40f323&venues=lurefishbar'
+  );
+  // Yelp reservations keep venue path and strip date/time/covers/source
+  assert.equal(
+    sanitizeBookingUrl('https://www.yelp.com/reservations/mangetsu-sushi-new-york?source=yelp_biz&date=2026-05-19&time=1900&covers=2'),
+    'https://www.yelp.com/reservations/mangetsu-sushi-new-york'
+  );
+  // OpenTable /r/ links strip stale sd/p/avt slot params and Google Ads PPC params while keeping ref/lang
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/r/altair-new-york?corrid=600040c9&avt=eyJ2IjoyfQ&p=2&sd=2023-11-15T19%3A00%3A00'),
+    'https://www.opentable.com/r/altair-new-york'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.opentable.com/r/ltauha-restaurant-ridgewood?lang=EN&ref=18014&sp=ppc_g_us_restaurants&cmid=12654247124&aid=135252700969&tid=kwd-101&locp=1022698&loci=9004405&mt=&nw=g&d=c&cid=576180033306&pos=&gclid=Cj0'),
+    'https://www.opentable.com/r/ltauha-restaurant-ridgewood?lang=EN&ref=18014'
+  );
+  // SpotHopper popup params (spot_id, destination, promotion) are stripped on Resy/Yelp but spot_id stays on spotapps.co
+  assert.equal(
+    sanitizeBookingUrl('https://resy.com/cities/new-york-ny/venues/cordial?rwg_token=abc&date=2025-11-25&seats=2&source=pop_up&spot_id=634322&destination=reservations&promotion=reservations'),
+    'https://resy.com/cities/new-york-ny/venues/cordial'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.yelp.com/reservations/otani-new-york?spot_id=527535&destination=private_parties&promotion=private_parties'),
+    'https://www.yelp.com/reservations/otani-new-york'
+  );
+  assert.equal(
+    sanitizeBookingUrl('https://www.sevenrooms.com/explore/holywater/reservations/create/search?tracking=yelp'),
+    'https://www.sevenrooms.com/explore/holywater/reservations/create/search'
+  );
+  // Non-booking pages rejected: Yelp /biz/ and bare provider homepages
+  assert.equal(sanitizeBookingUrl('https://www.yelp.com/biz/tavola-new-york'), undefined);
+  assert.equal(sanitizeBookingUrl('https://resy.com/'), undefined);
+  assert.equal(sanitizeBookingUrl('https://www.opentable.com/?utm_source=test'), undefined);
+  // Direct restaurant websites (including root paths and non-OpenTable ?p= params) stay valid
+  assert.equal(sanitizeBookingUrl('https://www.gigino-trattoria.com/reservations/'), 'https://www.gigino-trattoria.com/reservations/');
+  assert.equal(sanitizeBookingUrl('https://barmilagro.com/'), 'https://barmilagro.com/');
+  assert.equal(sanitizeBookingUrl('https://example-bistro.com/?p=123'), 'https://example-bistro.com/?p=123');
+  assert.equal(sanitizeBookingUrl('https://cantina138.as.me/schedule.php'), 'https://cantina138.as.me/schedule.php');
+});
+
+test('12c. getBookingProviderName identifies known booking platforms and returns undefined for direct sites', () => {
+  assert.equal(getBookingProviderName('https://resy.com/cities/ny/swagat'), 'Resy');
+  assert.equal(getBookingProviderName('https://www.opentable.com/r/salvaje-queens'), 'OpenTable');
+  assert.equal(getBookingProviderName('https://www.opentable.com.au/r/arcadia'), 'OpenTable');
+  assert.equal(getBookingProviderName('https://www.yelp.com/reservations/assaia-restaurant-brooklyn'), 'Yelp');
+  assert.equal(getBookingProviderName('https://fp.sevenrooms.com/reservations/locksmithbar'), 'SevenRooms');
+  assert.equal(getBookingProviderName('https://www.google.com/maps/reserve/v/dine/c/oZul26PJtuk'), 'Google');
+  assert.equal(getBookingProviderName('https://www.exploretock.com/pizzettebk/search'), 'Tock');
+  assert.equal(getBookingProviderName('https://tables.toasttab.com/restaurants/abc/reserve'), 'Toast');
+  assert.equal(getBookingProviderName('https://www.gigino-trattoria.com/reservations/'), undefined);
+  assert.equal(getBookingProviderName('https://cantina138.as.me/schedule.php'), undefined);
+  assert.equal(getBookingProviderName('javascript:alert(1)'), undefined);
+});
+
 test('13. catalogUtils handles RAW_DIR, slug collisions, fallback preservation, and Maps URLs', () => {
   assert.equal(getRawDir({ DINING_RAW_DIR: '/tmp/custom-raw' }), '/tmp/custom-raw');
   assert.ok(getRawDir({}).endsWith(path.join('dining-rewards-re')));
@@ -217,4 +325,111 @@ test('13. catalogUtils handles RAW_DIR, slug collisions, fallback preservation, 
   assert.deepEqual(existing.bilt, { available: true, baseMultiplier: 5 });
   assert.ok(fbSeen.has('spot-b'));
   assert.equal(byNorm.get('spot b')?.id, 'spot-b');
+});
+
+test('14. inferStateCode and repairAddressState resolve NJ, CT, and NY from state or ZIP prefix', () => {
+  assert.equal(inferStateCode('nj', '07030'), 'NJ');
+  assert.equal(inferStateCode('CT', '06830'), 'CT');
+  assert.equal(inferStateCode('', '07030'), 'NJ');
+  assert.equal(inferStateCode(undefined, '08540'), 'NJ');
+  assert.equal(inferStateCode(undefined, '06830'), 'CT');
+  assert.equal(inferStateCode(undefined, '10012'), 'NY');
+  assert.equal(inferStateCode(undefined, '11211'), 'NY');
+  assert.equal(inferStateCode(undefined, ''), 'NY');
+
+  assert.equal(
+    repairAddressState('61 14th St, Hoboken, NY 07030'),
+    '61 14th St, Hoboken, NJ 07030'
+  );
+  assert.equal(
+    repairAddressState('120 E Putnam Ave, Greenwich, NY 06830'),
+    '120 E Putnam Ave, Greenwich, CT 06830'
+  );
+  assert.equal(
+    repairAddressState('100 Spring St, New York, NY 10012'),
+    '100 Spring St, New York, NY 10012'
+  );
+  assert.equal(inferStateCode(undefined, '06390'), 'NY');
+  assert.equal(inferStateCode(undefined, '06390-0100'), 'NY');
+  assert.equal(
+    repairAddressState('123 Main St, Fishers Island, NY 06390'),
+    '123 Main St, Fishers Island, NY 06390'
+  );
+
+  assert.equal(inferClientStateCode(undefined, '07030'), 'NJ');
+  assert.equal(inferClientStateCode(undefined, '06830'), 'CT');
+  assert.equal(inferClientStateCode(undefined, '06390'), 'NY');
+  assert.equal(inferClientStateCode(undefined, '06390-0100'), 'NY');
+  assert.equal(
+    repairClientAddressState('123 Main St, Fishers Island, NY 06390'),
+    '123 Main St, Fishers Island, NY 06390'
+  );
+  assert.equal(
+    repairClientAddressState('120 E Putnam Ave, Greenwich, NY 06830'),
+    '120 E Putnam Ave, Greenwich, CT 06830'
+  );
+});
+
+test('14b. Blackbird approximateLocation normalization strips repeated venue name and maps aliases', () => {
+  assert.equal(formatBlackbirdAddress('Flatiron'), 'Flatiron & NoMad, New York, NY');
+  assert.equal(formatBlackbirdAddress('Manhatto'), 'New York, NY');
+  assert.equal(
+    buildMapsSearchUrl('Sweet Graffiti', 'Sweet Graffiti, Flatiron & NoMad, New York, NY'),
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Sweet Graffiti Flatiron & NoMad, New York, NY')}`
+  );
+
+  const normalized = normalizeVenueLocation({
+    id: 'sweet-graffiti',
+    name: 'Sweet Graffiti',
+    neighborhood: 'Flatiron',
+    address: 'Sweet Graffiti, Flatiron, New York, NY',
+    lat: 40.758,
+    lng: -73.9855,
+    tags: ['Flatiron', 'Bakery & Coffee'],
+  });
+  assert.equal(normalized.approximateLocation, true);
+  assert.equal(normalized.neighborhood, 'Flatiron & NoMad');
+  assert.equal(normalized.address, 'Flatiron & NoMad, New York, NY');
+  assert.deepEqual(normalized.tags, ['Flatiron & NoMad', 'Bakery & Coffee']);
+  assert.ok(!normalized.mapsUrl.includes('Sweet%20Graffiti%20Sweet%20Graffiti'));
+});
+
+test('14c. generateCatalog in-place backfill repairs all NY 0xxxx rows and flags all placeholder Blackbird rows', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const outPath = path.join(os.tmpdir(), `venues-audit-${Date.now()}.json`);
+  const prevRawDir = process.env.DINING_RAW_DIR;
+  const prevOutPath = process.env.DINING_OUTPUT_PATH;
+  try {
+    process.env.DINING_RAW_DIR = path.join(os.tmpdir(), `nonexistent-raw-${Date.now()}`);
+    process.env.DINING_OUTPUT_PATH = outPath;
+    generateCatalog();
+
+    const venues = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    const badNyZero = venues.filter((v: { address?: string }) => /, NY 0\d{4}/.test(v.address || ''));
+    assert.equal(badNyZero.length, 0, 'Expected 0 ", NY 0xxxx" addresses after generator backfill');
+
+    const shokudo = venues.find((v: { id: string }) => v.id === 'shokudo');
+    assert.ok(shokudo, 'Expected Shokudo in generated catalog');
+    assert.equal(shokudo.address, '61 14th St, Hoboken, NJ 07030');
+
+    const placeholderRows = venues.filter(
+      (v: { lat: number; lng: number }) => v.lat === 40.758 && v.lng === -73.9855
+    );
+    assert.ok(placeholderRows.length >= 118, `Expected at least 118 placeholder Blackbird rows, got ${placeholderRows.length}`);
+    for (const row of placeholderRows) {
+      assert.equal(row.approximateLocation, true, `Expected approximateLocation: true on ${row.id}`);
+      assert.equal(
+        row.address.toLowerCase().startsWith(`${row.name.toLowerCase()},`),
+        false,
+        `Expected ${row.id} address not to repeat venue name: ${row.address}`
+      );
+    }
+  } finally {
+    if (prevRawDir === undefined) delete process.env.DINING_RAW_DIR;
+    else process.env.DINING_RAW_DIR = prevRawDir;
+    if (prevOutPath === undefined) delete process.env.DINING_OUTPUT_PATH;
+    else process.env.DINING_OUTPUT_PATH = prevOutPath;
+    if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+  }
 });

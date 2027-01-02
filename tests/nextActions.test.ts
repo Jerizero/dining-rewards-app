@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTNER_ACTION_URLS, venueNextActions } from '../src/utils/nextActions';
+import { getBookingProviderName, PARTNER_ACTION_URLS, sanitizeBookingUrl, venueNextActions } from '../src/utils/nextActions';
 import {
   clusterVenues,
   computeBounds,
@@ -13,6 +13,12 @@ import {
   worldPxToLatLng,
 } from '../src/utils/mapCluster';
 import { calculateRankedStacks } from '../src/utils/calculator';
+import {
+  buildVenueProgramBadges,
+  formatVenueHoursLabel,
+  resolveVenueHoursStatus,
+  resolveWinningCard,
+} from '../src/utils/venueDisplay';
 import { VENUES, CATALOG_AS_OF } from '../src/data/venues';
 import { CardProfile, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
@@ -60,7 +66,7 @@ test('Seated and Bilt actions do not link to the venue booking page (that skips 
     ...base,
     bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
     seated: { available: true, bookingRequired: false, rewardPercentage: 10 },
-    bilt: { available: true, baseMultiplier: 3 },
+    bilt: { available: true, baseMultiplier: 3, verified: true },
   } as unknown as Venue;
   const actions = venueNextActions(venue, 'https://maps.example.com');
   const seated = actions.find((a) => a.program === 'Seated');
@@ -161,7 +167,7 @@ test('venueNextActions flags inKind against Bilt & Seated and flags Seated booki
     bookingUrl: 'https://resy.com/cities/ny/le-pavillon',
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: true, rewardPercentage: 15 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -193,7 +199,7 @@ test('venueNextActions omits duplicate inKind conflictNote on Seated when bookin
     ...base,
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -210,7 +216,7 @@ test('venueNextActions omits expired offers', () => {
   const venue = {
     ...base,
     inKind: { available: true, bonusPercentage: 20, expiresAt: '2026-12-01' },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -227,7 +233,7 @@ test('venueNextActions omits individual offers whose verifiedAt is older than 45
   const venue = {
     ...base,
     inKind: { available: true, bonusPercentage: 20, verifiedAt: '2026-09-01' },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   } as unknown as Venue;
 
   const actions = venueNextActions(venue, 'https://maps.example.com', {
@@ -283,13 +289,15 @@ test('venueNextActions rejects non-HTTP(S) schemes and malformed bookingUrls', (
 test('venueNextActions preserves valid http/https bookingUrls including URLs longer than 500 chars', () => {
   const longQuery = 'x'.repeat(850);
   const longGoogleReserveUrl = `https://www.google.com/maps/reserve/v/dine/c/example?source=pa&token=${longQuery}`;
+  const expectedSanitizedLongUrl = `https://www.google.com/maps/reserve/v/dine/c/example?token=${longQuery}`;
   assert.ok(longGoogleReserveUrl.length > 900);
+  assert.ok(expectedSanitizedLongUrl.length > 850);
 
   const validCases: Array<{ input: string; expected: string }> = [
     { input: 'http://www.leafbarandlounge.com/reservations', expected: 'http://www.leafbarandlounge.com/reservations' },
     { input: 'https://resy.com/cities/ny/le-pavillon', expected: 'https://resy.com/cities/ny/le-pavillon' },
     { input: '  HTTPS://resy.com/cities/ny/le-pavillon  ', expected: 'https://resy.com/cities/ny/le-pavillon' },
-    { input: longGoogleReserveUrl, expected: longGoogleReserveUrl },
+    { input: longGoogleReserveUrl, expected: expectedSanitizedLongUrl },
   ];
 
   for (const { input, expected } of validCases) {
@@ -304,22 +312,66 @@ test('venueNextActions preserves valid http/https bookingUrls including URLs lon
   }
 });
 
-test('all existing catalog bookingUrls remain valid and untruncated in venueNextActions', async () => {
+test('all existing catalog bookingUrls are sanitized, clean, and valid in venueNextActions', async () => {
   const { default: venues } = await import('../src/data/venues.json');
   const withBooking = (venues as Venue[]).filter((v) => Boolean(v.bookingUrl));
   assert.ok(withBooking.length > 0, 'expected catalog venues with bookingUrl');
-  let over500Count = 0;
   for (const venue of withBooking) {
+    const rawUrl = venue.bookingUrl!;
+    assert.equal(sanitizeBookingUrl(rawUrl), rawUrl, `catalog bookingUrl for ${venue.name} should already be sanitized`);
+    const parsed = new URL(rawUrl);
+    assert.notEqual(parsed.hostname.toLowerCase(), 'www.opentable.com.au', `${venue.name} should not use opentable.com.au`);
+    assert.equal(parsed.searchParams.has('sourceurl'), false, `${venue.name} should not contain Chrome sourceurl`);
+    assert.equal(parsed.searchParams.has('date'), false, `${venue.name} should not contain hardcoded date`);
+    assert.equal(parsed.searchParams.has('rwg_token'), false, `${venue.name} should not contain rwg_token`);
+    if (parsed.hostname.toLowerCase().endsWith('opentable.com')) {
+      for (const param of ['sd', 'p', 'avt', 'sp']) {
+        assert.equal(parsed.searchParams.has(param), false, `${venue.name} should not contain OpenTable ${param}`);
+      }
+    }
+    if (parsed.hostname.toLowerCase().endsWith('resy.com') || parsed.hostname.toLowerCase().endsWith('yelp.com')) {
+      for (const param of ['spot_id', 'destination', 'promotion']) {
+        assert.equal(parsed.searchParams.has(param), false, `${venue.name} should not contain ${param}`);
+      }
+    }
     const actions = venueNextActions(venue, 'https://maps.example.com');
     const book = actions.find((a) => a.program === 'Book');
     assert.ok(book?.url, `expected Book action with valid url for ${venue.name}`);
+    assert.equal(book.url, rawUrl);
     assert.match(book.url, /^https?:\/\//);
-    if (venue.bookingUrl!.length > 500) {
-      over500Count++;
-      assert.ok(book.url.length > 500, `long bookingUrl for ${venue.name} should not be truncated`);
+    const provider = getBookingProviderName(rawUrl);
+    if (provider) {
+      assert.equal(book.action, `Grab a table on ${provider}.`);
+    } else {
+      assert.equal(book.action, 'Grab a table on the venue booking page.');
     }
   }
-  assert.ok(over500Count >= 4, 'expected at least 4 catalog bookingUrls longer than 500 chars');
+});
+
+test('venueNextActions names booking provider on Book action and drops non-booking URLs', () => {
+  const resyActions = venueNextActions(
+    { ...base, bookingUrl: 'https://resy.com/cities/ny/le-pavillon?date=2025-03-18&seats=2' } as unknown as Venue,
+    'https://maps.example.com'
+  );
+  const resyBook = resyActions.find((a) => a.program === 'Book');
+  assert.equal(resyBook?.action, 'Grab a table on Resy.');
+  assert.equal(resyBook?.url, 'https://resy.com/cities/ny/le-pavillon');
+
+  const directActions = venueNextActions(
+    { ...base, bookingUrl: 'https://www.gigino-trattoria.com/reservations/' } as unknown as Venue,
+    'https://maps.example.com'
+  );
+  const directBook = directActions.find((a) => a.program === 'Book');
+  assert.equal(directBook?.action, 'Grab a table on the venue booking page.');
+  assert.equal(directBook?.url, 'https://www.gigino-trattoria.com/reservations/');
+
+  for (const nonBookingUrl of ['https://www.yelp.com/biz/tavola-new-york', 'https://resy.com/']) {
+    const actions = venueNextActions(
+      { ...base, bookingUrl: nonBookingUrl } as unknown as Venue,
+      'https://maps.example.com'
+    );
+    assert.equal(actions.find((a) => a.program === 'Book'), undefined);
+  }
 });
 
 test('Seated next action displays base-to-max range and monthly activation copy without receipt upload', () => {
@@ -354,7 +406,10 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
       verified: false,
     },
   } as unknown as Venue;
-  const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  const defaultProxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.equal(defaultProxyBilt, undefined, 'unverified proxy Bilt action should be omitted by default');
+
+  const proxyBilt = venueNextActions(proxyVenue, 'https://maps.example.com', { includeUnverifiedBilt: true }).find((a) => a.program === 'Bilt');
   assert.ok(proxyBilt, 'missing proxy Bilt action');
   assert.equal(proxyBilt.url, PARTNER_ACTION_URLS.Bilt);
   assert.match(proxyBilt.action, /Confirm enrollment in the Bilt app/i);
@@ -385,7 +440,10 @@ test('Bilt proxy venue includes app confirmation note while curated Bilt venue k
       isNeighborhoodPartner: true,
     },
   } as unknown as Venue;
-  const missingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  const defaultMissingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com').find((a) => a.program === 'Bilt');
+  assert.equal(defaultMissingFlagBilt, undefined, 'missing-verified Bilt action should be omitted by default');
+
+  const missingFlagBilt = venueNextActions(missingFlagVenue, 'https://maps.example.com', { includeUnverifiedBilt: true }).find((a) => a.program === 'Bilt');
   assert.ok(missingFlagBilt, 'missing undefined-verified Bilt action');
   assert.match(missingFlagBilt.action, /Confirm enrollment in the Bilt app/i);
   assert.match(missingFlagBilt.action, /~3x/);
@@ -493,7 +551,7 @@ test('venueNextActions classifies Blackbird under check-in without conflict flag
     bookingUrl: 'https://resy.com/cities/ny/david-burke-tavern',
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: false, rewardPercentage: 13 },
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     blackbird: { available: true, flyEarn: 200 },
   } as unknown as Venue;
 
@@ -531,7 +589,7 @@ test('venueNextActions marks mutual inKind vs Resy Rewards conflicts alone and a
 
   const allThree = {
     ...inKindAndResy,
-    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
   } as unknown as Venue;
   const allActions = Object.fromEntries(
@@ -592,7 +650,7 @@ test('all partner actions link to official portals and Resy Rewards falls back t
     bookingUrl,
     inKind: { available: true, bonusPercentage: 20 },
     seated: { available: true, bookingRequired: false, rewardPercentage: 15 },
-    bilt: { available: true, baseMultiplier: 3 },
+    bilt: { available: true, baseMultiplier: 3, verified: true },
     blackbird: { available: true, flyEarn: 50 },
     resyRewards: { available: true, bonusMultiplier: 4 },
   } as unknown as Venue;
@@ -788,6 +846,59 @@ test('venueNextActions flips Bilt recommendation from Amex Gold to Bilt Card und
   assert.doesNotMatch(customBiltAction, /American Express Gold/);
 });
 
+test('venueNextActions omits Bilt action and inKind-vs-Bilt conflict on unverified Bilt unless includeUnverifiedBilt is true', async () => {
+  const overlapVenue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+  } as unknown as Venue;
+
+  const defaultActions = venueNextActions(overlapVenue, 'https://maps.example.com');
+  assert.equal(defaultActions.find((a) => a.program === 'Bilt'), undefined);
+  const defaultInKind = defaultActions.find((a) => a.program === 'inKind');
+  assert.ok(defaultInKind);
+  assert.equal(defaultInKind.conflictsWith, undefined);
+  assert.equal(defaultInKind.conflictNote, undefined);
+
+  const optedInActions = venueNextActions(overlapVenue, 'https://maps.example.com', {
+    includeUnverifiedBilt: true,
+  });
+  const optedInBilt = optedInActions.find((a) => a.program === 'Bilt');
+  assert.ok(optedInBilt);
+  assert.match(optedInBilt.action, /Confirm enrollment in the Bilt app/i);
+  assert.deepEqual(optedInBilt.conflictsWith, ['inKind']);
+  const optedInInKind = optedInActions.find((a) => a.program === 'inKind');
+  assert.deepEqual(optedInInKind?.conflictsWith, ['Bilt']);
+  assert.match(optedInInKind?.conflictNote ?? '', /Mutually exclusive with Bilt/);
+
+  // Catalog audit across all unverified Bilt venues
+  const { VENUES } = await import('../src/data/venues');
+  const unverifiedBiltVenues = VENUES.filter((v) => v.bilt?.available && v.bilt.verified !== true);
+  assert.ok(unverifiedBiltVenues.length > 0, 'Expected unverified Bilt venues in catalog');
+
+  for (const venue of unverifiedBiltVenues) {
+    const actions = venueNextActions(venue, 'https://maps.example.com');
+    assert.equal(
+      actions.some((a) => a.program === 'Bilt'),
+      false,
+      `Default next actions must omit unverified Bilt for ${venue.name}`
+    );
+    const inKindAction = actions.find((a) => a.program === 'inKind');
+    assert.equal(
+      inKindAction?.conflictsWith?.includes('Bilt') ?? false,
+      false,
+      `Default inKind action must not list Bilt conflict for ${venue.name}`
+    );
+
+    const optIn = venueNextActions(venue, 'https://maps.example.com', {
+      includeUnverifiedBilt: true,
+    });
+    const optInBilt = optIn.find((a) => a.program === 'Bilt');
+    assert.ok(optInBilt, `Opt-in next actions must include proxy Bilt for ${venue.name}`);
+    assert.match(optInBilt.action, /Confirm enrollment in the Bilt app/i);
+  }
+});
+
 test('venueNextActions emits Seated booking conflictNote without bookingUrl while keeping Book out of conflictsWith', () => {
   const now = new Date(`${CATALOG_AS_OF}T12:00:00Z`);
   const opts = { asOf: CATALOG_AS_OF, now };
@@ -859,3 +970,228 @@ test('venueNextActions emits Seated booking conflictNote without bookingUrl whil
   assert.equal(staleBook.conflictNote, undefined);
 });
 
+test('formatPinPercent withholds 0% when stack freshness is hidden', () => {
+  assert.equal(formatPinPercent({ rawPercentValue: 0, freshness: 'hidden' }), '?');
+  assert.equal(formatPinPercent({ rawPercentValue: 0, freshness: 'hidden' }, 'pin'), '?');
+  assert.equal(formatPinPercent({ rawPercentValue: 0, freshness: 'hidden' }, 'row'), 'Re-verify');
+  assert.equal(formatPinPercent({ rawPercentValue: 24.4, freshness: 'fresh' }, 'pin'), '24%');
+  assert.equal(formatPinPercent({ rawPercentValue: 24.4, freshness: 'muted' }, 'row'), '24%');
+});
+
+test('venueDisplay resolves winning card, Bilt multipliers, Rent Day cutoff, program badges, and hours status', () => {
+  const freshAsOf = '2026-12-01';
+  const decRentDay = new Date('2026-12-01T17:00:00Z');
+  const postCutoffRentDay = new Date('2027-02-01T17:00:00Z');
+  const amexGold: CardProfile = {
+    id: 'amex-gold',
+    name: 'Amex Gold',
+    diningMultiplier: 4,
+    pointType: 'Amex MR',
+    enabled: true,
+  };
+  const biltDefault: CardProfile = {
+    id: 'bilt',
+    name: 'Bilt Mastercard',
+    diningMultiplier: 3,
+    rentDayMultiplier: 6,
+    pointType: 'Bilt Points',
+    enabled: true,
+  };
+  const customBilt: CardProfile = {
+    id: 'custom-bilt',
+    name: 'Custom Bilt Elite',
+    diningMultiplier: 4,
+    rentDayMultiplier: 8,
+    pointType: 'Bilt Points',
+    enabled: true,
+    isCustom: true,
+  };
+
+  // resolveWinningCard matches recommendedCardId and ignores disabled cards
+  assert.equal(
+    resolveWinningCard([amexGold, { ...biltDefault, enabled: false }, customBilt], {
+      recommendedCardId: 'custom-bilt',
+      recommendedCard: 'Custom Bilt Elite',
+    })?.id,
+    'custom-bilt'
+  );
+  assert.equal(
+    resolveWinningCard([{ ...biltDefault, enabled: false }], {
+      recommendedCardId: 'bilt',
+      recommendedCard: 'Bilt Mastercard',
+    }),
+    undefined
+  );
+
+  // Default wallet (Amex Gold winning) shows Bilt +5x on verified and ~+5x · Unverified on proxy
+  const verifiedBiltVenue = {
+    ...base,
+    id: 'v-bilt-verified',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: freshAsOf },
+  } as unknown as Venue;
+  const proxyBiltVenue = {
+    ...base,
+    id: 'v-bilt-proxy',
+    bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: false, verifiedAt: freshAsOf },
+  } as unknown as Venue;
+
+  const amexWinningStack = {
+    primaryPlatform: 'Bilt' as const,
+    recommendedCardId: 'amex-gold',
+    recommendedCard: 'Amex Gold',
+  };
+  const verifiedBadges = buildVenueProgramBadges({
+    venue: verifiedBiltVenue,
+    userCards: [amexGold, biltDefault],
+    stack: amexWinningStack,
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.deepEqual(verifiedBadges, [{ program: 'Bilt', label: 'Bilt +5x', tone: 'default', title: undefined }]);
+
+  const proxyBadges = buildVenueProgramBadges({
+    venue: proxyBiltVenue,
+    userCards: [amexGold, biltDefault],
+    stack: amexWinningStack,
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.equal(proxyBadges[0]?.label, 'Bilt ~+5x · Unverified');
+  assert.equal(proxyBadges[0]?.tone, 'proxy');
+  assert.ok(proxyBadges[0]?.title);
+
+  // Disabled id === 'bilt' + enabled custom Bilt Points card winning: doubles on Rent Day before cutoff, reverts after
+  const customWinningStack = {
+    primaryPlatform: 'Bilt' as const,
+    recommendedCardId: 'custom-bilt',
+    recommendedCard: 'Custom Bilt Elite',
+  };
+  const customCards = [{ ...biltDefault, enabled: false }, customBilt];
+  const customNonRentDay = buildVenueProgramBadges({
+    venue: verifiedBiltVenue,
+    userCards: customCards,
+    stack: customWinningStack,
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.equal(customNonRentDay[0]?.label, 'Bilt 9x');
+  assert.equal(customNonRentDay[0]?.tone, 'default');
+
+  const customRentDayBeforeCutoff = buildVenueProgramBadges({
+    venue: verifiedBiltVenue,
+    userCards: customCards,
+    stack: customWinningStack,
+    isRentDay: true,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.equal(customRentDayBeforeCutoff[0]?.label, 'Bilt 13x Rent Day');
+  assert.equal(customRentDayBeforeCutoff[0]?.tone, 'rent-day');
+
+  const postCutoffVenue = {
+    ...verifiedBiltVenue,
+    bilt: { ...verifiedBiltVenue.bilt!, verifiedAt: '2027-01-25' },
+  } as unknown as Venue;
+  const customRentDayAfterCutoff = buildVenueProgramBadges({
+    venue: postCutoffVenue,
+    userCards: customCards,
+    stack: customWinningStack,
+    isRentDay: true,
+    asOf: '2027-01-25',
+    now: postCutoffRentDay,
+  });
+  assert.equal(customRentDayAfterCutoff[0]?.label, 'Bilt 9x');
+  assert.equal(customRentDayAfterCutoff[0]?.tone, 'default');
+
+  // Seated range and Resy || 4 fallback
+  const multiProgramVenue = {
+    ...base,
+    id: 'v-multi-badges',
+    inKind: { available: true, bonusPercentage: 20, verifiedAt: freshAsOf },
+    seated: { available: true, rewardPercentage: 15, baseRewardPercentage: 15, maxRewardPercentage: 35, bookingRequired: false, verifiedAt: freshAsOf },
+    blackbird: { available: true, flyEarn: 500, verifiedAt: freshAsOf },
+    resyRewards: { available: true, bonusMultiplier: 0, verifiedAt: freshAsOf },
+  } as unknown as Venue;
+  const multiBadges = buildVenueProgramBadges({
+    venue: multiProgramVenue,
+    userCards: [amexGold],
+    stack: { primaryPlatform: 'inKind', recommendedCardId: 'amex-gold', recommendedCard: 'Amex Gold' },
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: decRentDay,
+  });
+  assert.deepEqual(
+    multiBadges.map((b) => b.label),
+    ['inKind 20%', 'Seated 15% to 35%', 'Blackbird 500 $FLY', 'Resy Rewards +4x MR']
+  );
+
+  // Stale (>45d) catalog withholds all badges
+  const staleBadges = buildVenueProgramBadges({
+    venue: multiProgramVenue,
+    userCards: [amexGold],
+    stack: { primaryPlatform: 'Direct Card', recommendedCardId: 'amex-gold', recommendedCard: 'Amex Gold' },
+    isRentDay: false,
+    asOf: freshAsOf,
+    now: postCutoffRentDay,
+  });
+  assert.deepEqual(staleBadges, []);
+
+  // Hours status resolution
+  const estimatedVenue = {
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+  };
+  assert.equal(resolveVenueHoursStatus(estimatedVenue, false), 'unverified');
+  assert.equal(formatVenueHoursLabel('unverified'), 'Hours unverified');
+
+  const verifiedHoursVenue = {
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 17, closeHour: 23 }],
+  };
+  assert.equal(resolveVenueHoursStatus(verifiedHoursVenue, true), 'open');
+  assert.equal(formatVenueHoursLabel('open'), 'Open Now');
+  assert.equal(resolveVenueHoursStatus(verifiedHoursVenue, false), 'closed');
+  assert.equal(formatVenueHoursLabel('closed'), 'Closed');
+});
+
+test('venueNextActions displays active inKindCreditDiscountPct and preserves base copy when 0, omitted, or NaN', () => {
+  const inKindVenue = {
+    ...base,
+    inKind: { available: true, bonusPercentage: 20 },
+  } as unknown as Venue;
+  const now = new Date('2026-12-11T12:00:00Z');
+  const expectedBase =
+    'Pay with the inKind app to get 20% back in bonus credit on food and beverage only (excludes tax and tip).';
+
+  const discounted3Arg = venueNextActions(inKindVenue, 'https://maps.example.com', {
+    now,
+    inKindCreditDiscountPct: 25,
+  }).find((a) => a.program === 'inKind')!;
+  assert.equal(
+    discounted3Arg.action,
+    'Pay with the inKind app to get 20% back in bonus credit + 25% user credit discount on food and beverage only (excludes tax and tip).'
+  );
+
+  const discounted5Arg = venueNextActions(inKindVenue, 'https://maps.example.com', [], false, {
+    now,
+    inKindCreditDiscountPct: 25,
+  }).find((a) => a.program === 'inKind')!;
+  assert.equal(discounted5Arg.action, discounted3Arg.action);
+
+  // Clamps above max (35%) and rounds to 1 decimal place
+  const clampedHigh = venueNextActions(inKindVenue, 'https://maps.example.com', {
+    now,
+    inKindCreditDiscountPct: 50,
+  }).find((a) => a.program === 'inKind')!;
+  assert.match(clampedHigh.action, /\+ 35% user credit discount/);
+
+  // 0, omitted, NaN, and negative all preserve the exact base copy
+  for (const discount of [0, undefined, Number.NaN, -10]) {
+    const action = venueNextActions(inKindVenue, 'https://maps.example.com', {
+      now,
+      ...(discount !== undefined ? { inKindCreditDiscountPct: discount } : {}),
+    }).find((a) => a.program === 'inKind')!;
+    assert.equal(action.action, expectedBase);
+  }
+});

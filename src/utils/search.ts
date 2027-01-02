@@ -1,4 +1,4 @@
-import type { SortMode, Venue } from '../types';
+import type { CuisineType, Neighborhood, SortMode, Venue } from '../types';
 import { getEditorialDescription } from './description';
 import { compareClosestVenues } from './location';
 import { normalizeNeighborhood } from './neighborhoods';
@@ -17,23 +17,102 @@ export const SEARCH_RELEVANCE_TIER = {
   EDITORIAL_DESCRIPTION: 4,
 } as const;
 
-export type SearchRelevanceTier =
+type SearchRelevanceTier =
   (typeof SEARCH_RELEVANCE_TIER)[keyof typeof SEARCH_RELEVANCE_TIER];
 
-export interface SearchRankComparable {
+interface SearchRankComparable {
   relevanceTier: number;
   distance: number | undefined;
   stack: { rawPercentValue: number };
 }
 
+export interface IndexedVenueSuggestion {
+  venue: Venue;
+  canonicalNeighborhood: string;
+  normalizedName: string;
+  normalizedNeighborhood: string;
+  normalizedCuisine: string;
+  normalizedTags: string[];
+  combinedTokensText: string;
+}
+
+export interface IndexedLabelSuggestion<T extends string = string> {
+  value: T;
+  label: string;
+  normalized: string;
+}
+
+export interface SearchSuggestionIndex {
+  venues: IndexedVenueSuggestion[];
+  neighborhoods: IndexedLabelSuggestion<Neighborhood>[];
+  cuisines: IndexedLabelSuggestion<CuisineType>[];
+  tags: IndexedLabelSuggestion<string>[];
+}
+
+export interface VenueSuggestion {
+  kind: 'venue';
+  id: string;
+  venue: Venue;
+  neighborhood: string;
+  cuisine: string;
+  rewardLabel?: string;
+  rewardPct?: number;
+}
+
+export interface NeighborhoodSuggestion {
+  kind: 'neighborhood';
+  value: Neighborhood;
+  label: string;
+}
+
+export interface CuisineSuggestion {
+  kind: 'cuisine';
+  value: CuisineType;
+  label: string;
+}
+
+export interface TagSuggestion {
+  kind: 'tag';
+  value: string;
+  label: string;
+}
+
+export interface GroupedSearchSuggestions {
+  venues: VenueSuggestion[];
+  neighborhoods: NeighborhoodSuggestion[];
+  cuisines: CuisineSuggestion[];
+  tags: TagSuggestion[];
+}
+
+export interface VenueRewardSummary {
+  effectiveValue: string;
+  rawPercentValue: number;
+}
+
+export interface GroupedSearchSuggestionsOptions {
+  hiddenIdSet?: ReadonlySet<string>;
+  getVenueReward?: (venueId: string) => VenueRewardSummary | undefined;
+  maxVenues?: number;
+  maxNeighborhoods?: number;
+  maxCuisines?: number;
+  maxTags?: number;
+}
+
+export const EMPTY_GROUPED_SUGGESTIONS: GroupedSearchSuggestions = {
+  venues: [],
+  neighborhoods: [],
+  cuisines: [],
+  tags: [],
+};
+
 const APOSTROPHE_VARIANT_RE = /[\u2018\u2019`\u02bc\u2032\uff07]/g;
 const DASH_VARIANT_RE = /[-\u2010-\u2015\u2212]/g;
 
 function stripApostrophes(text: string): string {
-  return text.replace(/'/g, '');
+  return text.includes("'") ? text.replace(/'/g, '') : text;
 }
 
-export type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
+type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
 
 export interface VenueSearchIndex {
   get(venue: IndexableVenue): string;
@@ -64,12 +143,19 @@ export function normalizeSearchText(text: string): string {
     .toLowerCase();
 }
 
+const COLLAPSIBLE_WHITESPACE_RE = /\s{2,}|[^\S ]/;
+
 /**
  * Folds diacritics, apostrophe variants, and dashes, lowercases the query,
  * trims outer whitespace, and collapses internal whitespace runs to a single space.
  */
 export function normalizeSearchQuery(query: string): string {
-  return normalizeSearchText(query).trim().replace(/\s+/g, ' ');
+  if (!query) return '';
+  const trimmed = normalizeSearchText(query).trim();
+  if (!trimmed) return '';
+  return COLLAPSIBLE_WHITESPACE_RE.test(trimmed)
+    ? trimmed.replace(/\s+/g, ' ')
+    : trimmed;
 }
 
 /**
@@ -85,26 +171,51 @@ export function tokenizeSearchQuery(query: string): string[] {
     .filter((token) => token.length > 0);
 }
 
-function buildStructuredSearchText(venue: SearchableVenue): string {
-  const fields = [
-    venue.name || '',
-    venue.cuisine || '',
-    venue.neighborhood || '',
-    normalizeNeighborhood(venue.neighborhood),
-    venue.address || '',
-    ...(venue.tags ?? []),
-  ]
-    // normalizeSearchQuery folds diacritics, apostrophes, dashes, case, and whitespace per field.
-    .map((field) => normalizeSearchQuery(field));
+const FIELD_NORMALIZATION_CACHE_MAX = 1024;
+const fieldNormalizationCache = new Map<string, string>();
 
+function normalizeCachedField(raw: string): string {
+  if (!raw) return '';
+  const cached = fieldNormalizationCache.get(raw);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const normalized = normalizeSearchQuery(raw);
+  if (fieldNormalizationCache.size < FIELD_NORMALIZATION_CACHE_MAX) {
+    fieldNormalizationCache.set(raw, normalized);
+  }
+  return normalized;
+}
+
+function pushNormalizedField(expanded: string[], normalized: string): void {
+  expanded.push(normalized);
+  if (normalized.includes("'")) {
+    const stripped = stripApostrophes(normalized).trim().replace(/\s+/g, ' ');
+    if (stripped) {
+      expanded.push(stripped);
+    }
+  }
+}
+
+function buildStructuredSearchText(venue: SearchableVenue): string {
   const expanded: string[] = [];
-  for (const field of fields) {
-    expanded.push(field);
-    if (field.includes("'")) {
-      const stripped = stripApostrophes(field).trim().replace(/\s+/g, ' ');
-      if (stripped) {
-        expanded.push(stripped);
-      }
+  // Keep venue.name first so precomputedSearchText.slice(0, firstSep) stays invariant.
+  pushNormalizedField(expanded, normalizeSearchQuery(venue.name || ''));
+  pushNormalizedField(expanded, normalizeCachedField(venue.cuisine || ''));
+
+  const rawNeighborhood = venue.neighborhood || '';
+  pushNormalizedField(expanded, normalizeCachedField(rawNeighborhood));
+  const canonicalNeighborhood = normalizeNeighborhood(venue.neighborhood);
+  if (canonicalNeighborhood !== rawNeighborhood) {
+    pushNormalizedField(expanded, normalizeCachedField(canonicalNeighborhood));
+  }
+
+  pushNormalizedField(expanded, normalizeSearchQuery(venue.address || ''));
+
+  const tags = venue.tags;
+  if (tags) {
+    for (let i = 0; i < tags.length; i++) {
+      pushNormalizedField(expanded, normalizeCachedField(tags[i]));
     }
   }
 
@@ -145,11 +256,29 @@ export function createVenueSearchIndex(): VenueSearchIndex {
 
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
 
+function isWordChar(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  if (code < 128) {
+    return (
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90)
+    );
+  }
+  if (code >= 0xdc00 && code <= 0xdfff && index > 0) {
+    const high = text.charCodeAt(index - 1);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return WORD_CHAR_RE.test(text.slice(index - 1, index + 1));
+    }
+  }
+  return WORD_CHAR_RE.test(text[index]);
+}
+
 function matchesAtWordStart(normalizedHaystack: string, needle: string): boolean {
   if (!needle) return false;
   let idx = normalizedHaystack.indexOf(needle);
   while (idx !== -1) {
-    if (idx === 0 || !WORD_CHAR_RE.test(normalizedHaystack[idx - 1])) {
+    if (idx === 0 || !isWordChar(normalizedHaystack, idx - 1)) {
       return true;
     }
     idx = normalizedHaystack.indexOf(needle, idx + 1);
@@ -189,6 +318,12 @@ export function matchesSearchTokens(
     }
     return false;
   });
+}
+
+function stripQueryApostrophes(normalizedQuery: string): string {
+  return normalizedQuery.includes("'")
+    ? stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ')
+    : normalizedQuery;
 }
 
 /**
@@ -233,13 +368,15 @@ export function getVenueSearchRelevanceTier(
   const normalizedName = hasValidPrecomputed
     ? precomputedSearchText!.slice(0, firstSep)
     : normalizeSearchQuery(venue.name || '');
-  const strippedQuery = stripApostrophes(normalizedQuery).trim().replace(/\s+/g, ' ');
+  const strippedQuery = stripQueryApostrophes(normalizedQuery);
   const strippedName = normalizedName.includes("'")
     ? stripApostrophes(normalizedName).trim().replace(/\s+/g, ' ')
     : normalizedName;
+  const hasApostropheVariant =
+    strippedQuery !== normalizedQuery || strippedName !== normalizedName;
   if (
     normalizedName === normalizedQuery ||
-    (strippedQuery !== '' && strippedName === strippedQuery)
+    (hasApostropheVariant && strippedQuery !== '' && strippedName === strippedQuery)
   ) {
     return SEARCH_RELEVANCE_TIER.EXACT_NAME;
   }
@@ -248,7 +385,8 @@ export function getVenueSearchRelevanceTier(
     normalizedName.startsWith(normalizedQuery) ||
     matchesAtWordStart(normalizedName, normalizedQuery) ||
     tokens.every((token) => matchesAtWordStart(normalizedName, token)) ||
-    (strippedQuery !== '' &&
+    (hasApostropheVariant &&
+      strippedQuery !== '' &&
       (strippedName.startsWith(strippedQuery) ||
         matchesAtWordStart(strippedName, strippedQuery) ||
         tokens.every((token) => matchesAtWordStart(strippedName, token))))
@@ -318,4 +456,238 @@ export function compareVenuesForSortMode(
     return compareSearchRankedVenues(a, b, 'top-reward', hasActiveSearch);
   }
   return compareSearchRankedVenues(a, b, sortMode, hasActiveSearch);
+}
+/**
+ * Returns a match rank for a pre-normalized target string against a pre-normalized query:
+ *   0 = exact match
+ *   1 = prefix match
+ *   2 = word-start match (immediately after a non-word character)
+ *   3 = substring match
+ *  -1 = no match
+ */
+function getMatchRank(normalizedTarget: string, normalizedQuery: string): number {
+  if (!normalizedTarget || !normalizedQuery) return -1;
+  if (normalizedTarget === normalizedQuery) return 0;
+  if (normalizedTarget.startsWith(normalizedQuery)) return 1;
+
+  let idx = normalizedTarget.indexOf(normalizedQuery);
+  if (idx === -1) return -1;
+
+  while (idx !== -1) {
+    if (idx === 0 || !WORD_CHAR_RE.test(normalizedTarget[idx - 1])) {
+      return 2;
+    }
+    idx = normalizedTarget.indexOf(normalizedQuery, idx + 1);
+  }
+  return 3;
+}
+
+/**
+ * Builds a lightweight, reusable search suggestion index across venues, canonical
+ * neighborhoods, cuisines, and deduplicated tags.
+ */
+export function createSearchSuggestionIndex(
+  venues: readonly Venue[],
+  neighborhoods: readonly Neighborhood[],
+  cuisines: readonly CuisineType[]
+): SearchSuggestionIndex {
+  const tagCounts = new Map<string, { label: string; count: number }>();
+  const indexedVenues: IndexedVenueSuggestion[] = [];
+
+  for (const venue of venues) {
+    const canonicalNeighborhood = normalizeNeighborhood(venue.neighborhood) || venue.neighborhood;
+    const normalizedName = normalizeSearchQuery(venue.name);
+    const normalizedNeighborhood = normalizeSearchQuery(canonicalNeighborhood);
+    const normalizedCuisine = normalizeSearchQuery(venue.cuisine);
+    const normalizedTags: string[] = [];
+
+    for (const rawTag of venue.tags ?? []) {
+      const cleaned = rawTag.trim();
+      if (!cleaned) continue;
+      const norm = normalizeSearchQuery(cleaned);
+      if (!norm) continue;
+      normalizedTags.push(norm);
+      const existing = tagCounts.get(norm);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        tagCounts.set(norm, { label: cleaned, count: 1 });
+      }
+    }
+
+    indexedVenues.push({
+      venue,
+      canonicalNeighborhood,
+      normalizedName,
+      normalizedNeighborhood,
+      normalizedCuisine,
+      normalizedTags,
+      combinedTokensText: [
+        normalizedName,
+        normalizedNeighborhood,
+        normalizedCuisine,
+        ...normalizedTags,
+      ].join('\0'),
+    });
+  }
+
+  const indexedNeighborhoods: IndexedLabelSuggestion<Neighborhood>[] = [];
+  const seenNeighborhoods = new Set<string>();
+  for (const area of neighborhoods) {
+    if (!area || area === 'All') continue;
+    const normalized = normalizeSearchQuery(area);
+    if (!normalized || seenNeighborhoods.has(normalized)) continue;
+    seenNeighborhoods.add(normalized);
+    indexedNeighborhoods.push({ value: area, label: area, normalized });
+  }
+
+  const indexedCuisines: IndexedLabelSuggestion<CuisineType>[] = [];
+  const seenCuisines = new Set<string>();
+  for (const cuisine of cuisines) {
+    if (!cuisine || cuisine === 'All') continue;
+    const normalized = normalizeSearchQuery(cuisine);
+    if (!normalized || seenCuisines.has(normalized)) continue;
+    seenCuisines.add(normalized);
+    indexedCuisines.push({ value: cuisine, label: cuisine, normalized });
+  }
+
+  const indexedTags: IndexedLabelSuggestion<string>[] = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+    .map(([normalized, { label }]) => ({ value: label, label, normalized }));
+
+  return {
+    venues: indexedVenues,
+    neighborhoods: indexedNeighborhoods,
+    cuisines: indexedCuisines,
+    tags: indexedTags,
+  };
+}
+
+function rankLabelSuggestions<T extends string>(
+  entries: readonly IndexedLabelSuggestion<T>[],
+  normalizedQuery: string,
+  limit: number
+): IndexedLabelSuggestion<T>[] {
+  if (limit <= 0) return [];
+  const matches: Array<{ entry: IndexedLabelSuggestion<T>; rank: number }> = [];
+  for (const entry of entries) {
+    const rank = getMatchRank(entry.normalized, normalizedQuery);
+    if (rank !== -1) {
+      matches.push({ entry, rank });
+    }
+  }
+  matches.sort((a, b) => a.rank - b.rank || a.entry.label.localeCompare(b.entry.label));
+  return matches.slice(0, limit).map((m) => m.entry);
+}
+
+/**
+ * Returns prefix-prioritized grouped suggestions across venues, neighborhoods,
+ * cuisines, and tags. Hidden venues in hiddenIdSet are excluded.
+ */
+export function getGroupedSearchSuggestions(
+  index: SearchSuggestionIndex,
+  query: string,
+  options: GroupedSearchSuggestionsOptions = {}
+): GroupedSearchSuggestions {
+  const normalizedQuery = normalizeSearchQuery(query);
+  if (!normalizedQuery) return EMPTY_GROUPED_SUGGESTIONS;
+
+  const {
+    hiddenIdSet,
+    getVenueReward,
+    maxVenues = 5,
+    maxNeighborhoods = 3,
+    maxCuisines = 3,
+    maxTags = 3,
+  } = options;
+
+  const tokens = normalizedQuery.includes(' ') ? normalizedQuery.split(' ') : null;
+  const venueMatches: Array<{
+    entry: IndexedVenueSuggestion;
+    rank: number;
+    rewardLabel?: string;
+    rewardPct: number;
+  }> = [];
+
+  for (const entry of index.venues) {
+    if (hiddenIdSet?.has(entry.venue.id)) continue;
+
+    let rank = getMatchRank(entry.normalizedName, normalizedQuery);
+    if (rank === -1) {
+      const areaRank = getMatchRank(entry.normalizedNeighborhood, normalizedQuery);
+      const cuisineRank = getMatchRank(entry.normalizedCuisine, normalizedQuery);
+      let tagRank = -1;
+      for (const tag of entry.normalizedTags) {
+        const candidate = getMatchRank(tag, normalizedQuery);
+        if (candidate !== -1 && (tagRank === -1 || candidate < tagRank)) {
+          tagRank = candidate;
+        }
+      }
+      const secondaryRanks = [areaRank, cuisineRank, tagRank].filter((r) => r !== -1);
+      if (secondaryRanks.length > 0) {
+        rank = Math.min(...secondaryRanks) + 4;
+      } else if (tokens && matchesSearchTokens(entry.combinedTokensText, tokens)) {
+        rank = 8;
+      }
+    }
+
+    if (rank !== -1) {
+      const reward = getVenueReward?.(entry.venue.id);
+      venueMatches.push({
+        entry,
+        rank,
+        rewardLabel: reward?.effectiveValue,
+        rewardPct: reward?.rawPercentValue ?? -1,
+      });
+    }
+  }
+
+  venueMatches.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.rewardPct - a.rewardPct ||
+      a.entry.venue.name.localeCompare(b.entry.venue.name)
+  );
+
+  const venues: VenueSuggestion[] = venueMatches.slice(0, maxVenues).map((m) => ({
+    kind: 'venue',
+    id: m.entry.venue.id,
+    venue: m.entry.venue,
+    neighborhood: m.entry.canonicalNeighborhood,
+    cuisine: m.entry.venue.cuisine,
+    rewardLabel: m.rewardLabel,
+    rewardPct: m.rewardPct >= 0 ? m.rewardPct : undefined,
+  }));
+
+  const neighborhoods: NeighborhoodSuggestion[] = rankLabelSuggestions(
+    index.neighborhoods,
+    normalizedQuery,
+    maxNeighborhoods
+  ).map((entry) => ({
+    kind: 'neighborhood',
+    value: entry.value,
+    label: entry.label,
+  }));
+
+  const cuisines: CuisineSuggestion[] = rankLabelSuggestions(
+    index.cuisines,
+    normalizedQuery,
+    maxCuisines
+  ).map((entry) => ({
+    kind: 'cuisine',
+    value: entry.value,
+    label: entry.label,
+  }));
+
+  const tags: TagSuggestion[] = rankLabelSuggestions(
+    index.tags,
+    normalizedQuery,
+    maxTags
+  ).map((entry) => ({
+    kind: 'tag',
+    value: entry.value,
+    label: entry.label,
+  }));
+
+  return { venues, neighborhoods, cuisines, tags };
 }

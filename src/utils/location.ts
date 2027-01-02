@@ -10,9 +10,9 @@ export const PLACEHOLDER_COORDINATES = {
 } as const;
 
 export function hasReliableCoordinates(
-  venue: Pick<Venue, 'lat' | 'lng' | 'coordinatesApproximate'>
+  venue: Pick<Venue, 'lat' | 'lng' | 'coordinatesApproximate' | 'approximateLocation'>
 ): boolean {
-  if (venue.coordinatesApproximate === true) return false;
+  if (venue.coordinatesApproximate === true || venue.approximateLocation === true) return false;
   if (!Number.isFinite(venue.lat) || !Number.isFinite(venue.lng)) return false;
   if (
     venue.lat === PLACEHOLDER_COORDINATES.lat &&
@@ -23,7 +23,7 @@ export function hasReliableCoordinates(
   return true;
 }
 
-export interface ClosestComparable {
+interface ClosestComparable {
   distance: number | undefined;
   stack: { rawPercentValue: number };
 }
@@ -120,7 +120,7 @@ interface GeoLike {
   ): void;
 }
 
-export type GeolocationPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+type GeolocationPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
 
 interface PermissionsLike {
   query(descriptor: { name: 'geolocation' }): Promise<{ state: string }>;

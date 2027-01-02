@@ -12,7 +12,7 @@ export interface MapCenter {
   lng: number;
 }
 
-export interface MapTileDescriptor {
+interface MapTileDescriptor {
   z: number;
   x: number;
   y: number;
@@ -21,12 +21,12 @@ export interface MapTileDescriptor {
   key: string;
 }
 
-export interface ClusterableVenueItem {
+interface ClusterableVenueItem {
   venue: { id: string; lat: number; lng: number };
   stack: { rawPercentValue: number };
 }
 
-export type MapClusterItem<T extends ClusterableVenueItem> =
+type MapClusterItem<T extends ClusterableVenueItem> =
   | { type: 'point'; id: string; lat: number; lng: number; item: T; maxPercent: number }
   | { type: 'cluster'; id: string; lat: number; lng: number; count: number; items: T[]; maxPercent: number; bounds: MapBounds };
 
@@ -239,6 +239,12 @@ export function clusterVenues<T extends ClusterableVenueItem>(
   return [...result, ...standalone];
 }
 
-export function formatPinPercent(stack: Pick<Recommendation, 'rawPercentValue'>): string {
+export function formatPinPercent(
+  stack: Pick<Recommendation, 'rawPercentValue' | 'freshness'>,
+  variant: 'pin' | 'row' = 'pin'
+): string {
+  if (stack.freshness === 'hidden') {
+    return variant === 'row' ? 'Re-verify' : '?';
+  }
   return `${Math.max(0, Math.round(stack.rawPercentValue))}%`;
 }

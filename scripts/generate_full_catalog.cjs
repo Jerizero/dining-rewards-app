@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
-const { normalizeVenueName: normalizeName, validateHttpUrl } = require('../src/utils/sharedHelpers.cjs');
+const { normalizeVenueName: normalizeName, sanitizeBookingUrl, normalizeNeighborhood } = require('../src/utils/sharedHelpers.cjs');
 const { getRawDir, createUniqueSlug, normalizePreservedBilt, copyMissingPrograms, preserveFallbackVenues, buildGoogleMapsSearchUrl } = require('./catalogUtils.cjs');
 
 const { getNeighborhood, getBorough, getCuisine, zipOf, UNKNOWN, OUTSIDE } = require('./classifier.cjs');
@@ -112,6 +112,85 @@ function getPriceRange(ratingOrStr) {
   return '$$';
 }
 
+const PLACEHOLDER_LAT = 40.7580;
+const PLACEHOLDER_LNG = -73.9855;
+
+function normalizeNeighborhoodLabel(raw) {
+  return normalizeNeighborhood(raw) || UNKNOWN;
+}
+
+function inferStateCode(state, zip) {
+  const cleanedState = (state || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cleanedState)) {
+    return cleanedState;
+  }
+  const zipMatch = String(zip || '').match(/\b(\d{5})\b/);
+  if (zipMatch) {
+    const zip5 = zipMatch[1];
+    if (zip5 === '06390') return 'NY';
+    const prefix = zip5.slice(0, 2);
+    if (prefix === '07' || prefix === '08') return 'NJ';
+    if (prefix === '06') return 'CT';
+    if (prefix >= '10' && prefix <= '14') return 'NY';
+  }
+  return 'NY';
+}
+
+function repairAddressState(address) {
+  if (typeof address !== 'string' || !address) return address;
+  return address.replace(/,\s*NY\s+(0[678]\d{3})\b/g, (_match, zip) => {
+    const state = inferStateCode(undefined, zip);
+    return `, ${state} ${zip}`;
+  });
+}
+
+function formatBlackbirdAddress(neighborhood) {
+  const normalized = normalizeNeighborhoodLabel(neighborhood);
+  if (!normalized || normalized === UNKNOWN) {
+    return 'New York, NY';
+  }
+  return `${normalized}, New York, NY`;
+}
+
+function buildMapsSearchUrl(name, address) {
+  const cleanName = (name || '').trim();
+  let cleanAddress = (address || '').trim();
+  const prefix = `${cleanName},`;
+  if (cleanName && cleanAddress.toLowerCase().startsWith(prefix.toLowerCase())) {
+    cleanAddress = cleanAddress.slice(prefix.length).trim();
+  }
+  const query = [cleanName, cleanAddress].filter(Boolean).join(' ');
+  return buildGoogleMapsSearchUrl(query);
+}
+
+function normalizeVenueLocation(venue) {
+  const isApprox =
+    venue.approximateLocation === true ||
+    venue.coordinatesApproximate === true ||
+    (venue.lat === PLACEHOLDER_LAT && venue.lng === PLACEHOLDER_LNG);
+  const nextNeighborhood = normalizeNeighborhoodLabel(venue.neighborhood);
+  if (nextNeighborhood !== venue.neighborhood) {
+    if (Array.isArray(venue.tags)) {
+      venue.tags = venue.tags.map((t) => (t === venue.neighborhood ? nextNeighborhood : t));
+    }
+    venue.neighborhood = nextNeighborhood;
+  }
+  let nextAddress = repairAddressState(venue.address || '');
+  if (isApprox) {
+    venue.approximateLocation = true;
+    venue.coordinatesApproximate = true;
+    const prefix = `${(venue.name || '').trim()},`;
+    const stripped = nextAddress.toLowerCase().startsWith(prefix.toLowerCase())
+      ? nextAddress.slice(prefix.length).trim()
+      : nextAddress.trim();
+    nextAddress = /^\d+\s/.test(stripped) ? stripped : formatBlackbirdAddress(venue.neighborhood);
+  }
+  if (nextAddress !== venue.address || isApprox) {
+    venue.address = nextAddress;
+    venue.mapsUrl = buildMapsSearchUrl(venue.name, venue.address);
+  }
+  return venue;
+}
 function generateCatalog() {
   const rawDir = getRawDir();
   const inkindPath = path.join(rawDir, 'inkind/all_locations.json');
@@ -160,15 +239,29 @@ function generateCatalog() {
     }
   }
 
+  function normalizeBookingUrl(venue) {
+    if ('bookingUrl' in venue) {
+      const cleanBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
+      if (cleanBookingUrl) {
+        venue.bookingUrl = cleanBookingUrl;
+      } else {
+        delete venue.bookingUrl;
+      }
+    }
+  }
+
   if (!hasInkindRaw && !hasSeatedRaw && !hasBiltRaw && !hasBlackbirdRaw && previousVenues.length > 0) {
     const backfilled = previousVenues.map((prev) => {
-      if (!prev.bilt?.available) return prev;
-      const clone = { ...prev, bilt: { ...prev.bilt } };
-      normalizeBiltProvenance(clone);
+      const clone = { ...prev, ...(prev.bilt ? { bilt: { ...prev.bilt } } : {}), ...(Array.isArray(prev.tags) ? { tags: [...prev.tags] } : {}) };
+      if (clone.bilt?.available) {
+        normalizeBiltProvenance(clone);
+      }
+      normalizeVenueLocation(clone);
+      normalizeBookingUrl(clone);
       return clone;
     });
     fs.writeFileSync(jsonOutputPath, JSON.stringify(backfilled, null, 2), 'utf8');
-    console.log(`Backfilled Bilt provenance in place across ${backfilled.length} venues to ${jsonOutputPath}`);
+    console.log(`Backfilled provenance, location fields, and sanitized booking URLs in place across ${backfilled.length} venues to ${jsonOutputPath}`);
     return;
   }
 
@@ -249,8 +342,9 @@ for (const loc of nycInKind) {
 
   const lat = loc.address.latitude;
   const lng = loc.address.longitude;
-  const address = `${loc.address.street}, ${loc.address.city}, NY ${loc.address.zip_code || ''}`.trim();
-  const neighborhood = getNeighborhood(lat, lng, `${loc.address.city || ''}, NY ${loc.address.zip_code || ''}`);
+  const state = inferStateCode(loc.address.state_code, loc.address.zip_code);
+  const address = `${loc.address.street}, ${loc.address.city}, ${state} ${loc.address.zip_code || ''}`.trim();
+  const neighborhood = getNeighborhood(lat, lng, `${loc.address.city || ''}, ${state} ${loc.address.zip_code || ''}`);
   const brandTagsText = (brand && brand.tags ? brand.tags.map(t => tagsMap.get(t.id)).join(' ') : '');
   const cuisine = getCuisine(brandTagsText, cleanName);
   const priceRange = getPriceRange(brand ? brand.check_average : 'mid');
@@ -317,8 +411,6 @@ if (!hasSeatedRaw && previousVenues.length > 0) {
   console.log(`Preserved ${preservedSeated} Seated venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${seatedRaw.length} Seated NYC locations...`);
-let seatedMerged = 0;
-let seatedAdded = 0;
 
 for (const s of seatedRaw) {
   const cleanName = (s.name || '').trim();
@@ -338,14 +430,13 @@ for (const s of seatedRaw) {
     notes: `${rateLabel} back via Seated (activate monthly with linked card)`,
   };
 
-  const validBookingUrl = validateHttpUrl(s.primaryBookingProvider?.url);
+  const validBookingUrl = sanitizeBookingUrl(s.primaryBookingProvider?.url);
 
   if (match) {
     match.seated = seatedReward;
     if (s.placesRating && !match.rating) match.rating = s.placesRating;
     if (s.placesReviewCount && !match.reviewCount) match.reviewCount = s.placesReviewCount;
     if (validBookingUrl && !match.bookingUrl) match.bookingUrl = validBookingUrl;
-    seatedMerged++;
     continue;
   }
 
@@ -383,7 +474,6 @@ for (const s of seatedRaw) {
 
   finalVenues.push(newV);
   venuesByNormName.set(norm, newV);
-  seatedAdded++;
 }
 
 // 4. Bilt Rewards (2,000 venues) — fall back to existing catalog Bilt entries if raw dump is absent
@@ -395,8 +485,6 @@ if (!hasBiltRaw && previousVenues.length > 0) {
   console.log(`Preserved ${preservedBilt} Bilt venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${biltRaw.length} Bilt Rewards NYC locations...`);
-let biltMerged = 0;
-let biltAdded = 0;
 
 for (const b of biltRaw) {
   const cleanName = (b.name || '').trim();
@@ -422,7 +510,6 @@ for (const b of biltRaw) {
     }
     if (b.details?.rating?.overallRating && !match.rating) match.rating = b.details.rating.overallRating;
     if (b.details?.rating?.numberOfRatings && !match.reviewCount) match.reviewCount = b.details.rating.numberOfRatings;
-    biltMerged++;
     continue;
   }
 
@@ -434,7 +521,8 @@ for (const b of biltRaw) {
   const uniqueId = createUniqueSlug(cleanName, `bilt-${b.id}`, seenIds);
 
   const addrObj = loc.address || {};
-  const address = `${addrObj.address1 || ''}, ${addrObj.city || 'New York'}, NY ${addrObj.zip || ''}`.trim();
+  const state = inferStateCode(addrObj.state, addrObj.zip);
+  const address = `${addrObj.address1 || ''}, ${addrObj.city || 'New York'}, ${state} ${addrObj.zip || ''}`.trim();
   const neighborhood = getNeighborhood(lat, lng, address);
   const cuisinesList = b.details?.cuisines || [];
   const cuisine = getCuisine(cuisinesList.join(' '), cleanName);
@@ -464,7 +552,6 @@ for (const b of biltRaw) {
 
   finalVenues.push(newV);
   venuesByNormName.set(norm, newV);
-  biltAdded++;
 }
 
 // 5. Blackbird (152 harvested venues) — fall back to existing catalog Blackbird entries if raw dump is absent
@@ -480,8 +567,6 @@ if (!hasBlackbirdRaw && previousVenues.length > 0) {
   console.log(`Preserved ${preservedBlackbird} Blackbird venues from existing catalog (raw dump absent).`);
 }
 console.log(`Processing ${blackbirdRaw.length} Blackbird NYC locations...`);
-let blackbirdMerged = 0;
-let blackbirdAdded = 0;
 
 for (const bb of blackbirdRaw) {
   const cleanName = (bb.name || '').trim();
@@ -497,14 +582,14 @@ for (const bb of blackbirdRaw) {
 
   if (match) {
     match.blackbird = bbReward;
-    blackbirdMerged++;
     continue;
   }
 
   const uniqueId = createUniqueSlug(cleanName, `bb-${finalVenues.length}`, seenIds);
 
-  // Blackbird sends free-text names (no coordinates); src/utils/neighborhoods.ts normalizes them.
-  const neighborhood = (bb.neighborhood || '').trim() || UNKNOWN;
+  // Blackbird sends free-text names (no coordinates); normalize known aliases and flag approximate location.
+  const neighborhood = normalizeNeighborhoodLabel(bb.neighborhood);
+  const address = formatBlackbirdAddress(neighborhood);
   const cuisine = getCuisine(bb.cuisine || '', cleanName);
   const priceRange = getPriceRange(bb.price);
 
@@ -512,9 +597,10 @@ for (const bb of blackbirdRaw) {
     id: uniqueId,
     name: cleanName,
     neighborhood,
-    address: `${cleanName}, ${neighborhood}, New York, NY`,
-    lat: 40.7580, // Default midtown coords for map clustering if exact coords not in UI dump
-    lng: -73.9855,
+    address,
+    lat: PLACEHOLDER_LAT, // Default midtown coords for map clustering if exact coords not in UI dump
+    lng: PLACEHOLDER_LNG,
+    approximateLocation: true,
     coordinatesApproximate: true,
     cuisine,
     priceRange,
@@ -523,12 +609,11 @@ for (const bb of blackbirdRaw) {
     hoursEstimated: true,
     blackbird: bbReward,
     tags: [neighborhood, cuisine, '10X Club'].filter(Boolean),
-    mapsUrl: buildGoogleMapsSearchUrl(`${cleanName} ${neighborhood} New York`),
+    mapsUrl: buildMapsSearchUrl(cleanName, address),
   };
 
   finalVenues.push(newV);
   venuesByNormName.set(norm, newV);
-  blackbirdAdded++;
 }
 
 // 6. Resy Rewards (Amex): no public venue list, so the launch venues are kept here and survive
@@ -549,6 +634,7 @@ for (const rr of resyRewardsVenues) {
   const match = venuesByNormName.get(normalizeName(rr.name));
   if (match) {
     Object.assign(match, { address: rr.address, lat: rr.lat, lng: rr.lng, mapsUrl, resyRewards });
+    delete match.approximateLocation;
     delete match.coordinatesApproximate;
     continue;
   }
@@ -577,7 +663,10 @@ for (const rr of resyRewardsVenues) {
 // 7. Neighborhoods come from the city's 2020 Neighborhood Tabulation Area polygons
 // (data/geo). Every venue with real coordinates is re-derived, curated ones included.
 // Blackbird venues carry placeholder Midtown coordinates, so they keep their named chip.
-const PLACEHOLDER = (v) => v.coordinatesApproximate === true || (v.lat === 40.7580 && v.lng === -73.9855);
+const PLACEHOLDER = (v) =>
+  v.approximateLocation === true ||
+  v.coordinatesApproximate === true ||
+  (v.lat === PLACEHOLDER_LAT && v.lng === PLACEHOLDER_LNG);
 const unplaced = [];
 let outsideNyc = 0;
 const boroughConflicts = [];
@@ -638,10 +727,12 @@ console.log(`Multi-Platform Arbitrage Spots: ${multiPlatform.length}`);
 
 for (const v of finalVenues) {
   normalizeBiltProvenance(v);
+  normalizeVenueLocation(v);
+  normalizeBookingUrl(v);
 }
 
 // Write final combined venues.json
-fs.writeFileSync(jsonOutputPath, JSON.stringify(finalVenues, null, 2), 'utf8');
+fs.writeFileSync(jsonOutputPath, `${JSON.stringify(finalVenues, null, 2)}\n`, 'utf8');
 console.log(`Wrote ${finalVenues.length} venues to ${jsonOutputPath}`);
 }
 
@@ -649,4 +740,15 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   generateCatalog();
 }
 
-module.exports = { loadCuratedVenues, parseCuratedVenuesSource, normalizePreservedBilt, copyMissingPrograms, generateCatalog };
+module.exports = {
+  loadCuratedVenues,
+  parseCuratedVenuesSource,
+  normalizePreservedBilt,
+  copyMissingPrograms,
+  generateCatalog,
+  inferStateCode,
+  repairAddressState,
+  formatBlackbirdAddress,
+  buildMapsSearchUrl,
+  normalizeVenueLocation,
+};

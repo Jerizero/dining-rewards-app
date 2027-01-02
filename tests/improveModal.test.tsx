@@ -20,6 +20,8 @@ import './walletOnboardingBanner.test';
 import './testHelpers.test';
 import './labelInName.test';
 import './walletModalFocus.test';
+import './quickStackVenue.test';
+import './quickStackCheckModal.test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
@@ -1500,8 +1502,13 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
       assert.equal(input.value, '10');
       assert.equal(closeCalls, 0);
       assert.equal(document.activeElement, input);
-      const resetBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset defaults')) as HTMLButtonElement;
-      await act(async () => resetBtn.click());
+      const resetPointValuesBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset point values')) as HTMLButtonElement;
+      assert.ok(resetPointValuesBtn, 'Reset point values button renders');
+      await act(async () => resetPointValuesBtn.click());
+      assert.equal(input.value, '10', 'Reset point values leaves inKind credit discount unchanged');
+      const resetInKindBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset to 0%')) as HTMLButtonElement;
+      assert.ok(resetInKindBtn, 'dedicated Reset to 0% button renders for inKind credit discount');
+      await act(async () => resetInKindBtn.click());
       assert.equal(discountUpdates[discountUpdates.length - 1], 0);
       assert.equal(input.value, '0');
     } finally {
@@ -1953,8 +1960,9 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
     }
   });
 
-  it('Header reports aria-pressed=false and inactive label when Rent Day is disabled (hasBiltCard=false)', async () => {
+  it('Header omits Rent Day pill when Bilt is disabled and shows active Rent Day 2x pill when enabled', async () => {
     const noop = () => {};
+    let walletModalOpens = 0;
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -1966,25 +1974,46 @@ describe('WalletModal & VenueCard Rent Day / cpp edge cases', () => {
             locationLoading={false}
             onLocateMe={noop}
             isRentDay={true}
-            onToggleRentDay={noop}
+            isBiltEnabled={false}
             hiddenCount={0}
             onOpenHiddenModal={noop}
-            onOpenWalletModal={noop}
-            onOpenImprove={noop}
+            onOpenWalletModal={() => {
+              walletModalOpens += 1;
+            }}
             activeCardCount={1}
-            hasBiltCard={false}
           />
         )
       );
-      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]') as HTMLButtonElement;
-      assert.ok(rentDayBtn, 'Rent Day button renders');
-      assert.equal(rentDayBtn.disabled, true, 'Rent Day button is disabled when hasBiltCard=false');
-      assert.equal(rentDayBtn.getAttribute('aria-pressed'), 'false', 'disabled Rent Day button does not report aria-pressed=true');
-      const desktopLabel = rentDayBtn.querySelector('span.hidden');
-      assert.equal(desktopLabel?.textContent, 'Rent Day', 'desktop label does not show active "Rent Day 2x" when disabled');
-      const sparkleIcon = rentDayBtn.querySelector('svg');
-      assert.ok(!sparkleIcon?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is not highlighted when disabled');
+      const rentDayBtn = container.querySelector('button[aria-label*="Rent Day"]');
+      assert.equal(rentDayBtn, null, 'Rent Day button is omitted when isBiltEnabled=false');
+      assert.ok(!container.textContent?.includes('Rent Day 2x'), 'Header does not show active "Rent Day 2x" when Bilt is disabled');
+      assert.equal(container.querySelector('svg.text-amber-300'), null, 'sparkle icon is not highlighted when Bilt is disabled');
+      assert.ok(container.querySelector('button[aria-label="Wallet 1 active card"]'), 'Wallet button renders with active card count');
       assert.equal(container.querySelector('button[aria-label="Near Me"]')?.getAttribute('aria-pressed'), 'false', 'Near Me button is inactive');
+
+      await act(async () =>
+        root.render(
+          <Header
+            isNearMeActive={false}
+            locationLoading={false}
+            onLocateMe={noop}
+            isRentDay={true}
+            isBiltEnabled={true}
+            hiddenCount={0}
+            onOpenHiddenModal={noop}
+            onOpenWalletModal={() => {
+              walletModalOpens += 1;
+            }}
+            activeCardCount={1}
+          />
+        )
+      );
+      const activeRentDayPill = container.querySelector('button[aria-label="Rent Day 2x, Bilt bonus active"]') as HTMLButtonElement | null;
+      assert.ok(activeRentDayPill, 'Rent Day 2x pill renders when isRentDay=true and isBiltEnabled=true');
+      assert.equal(activeRentDayPill.textContent?.trim(), 'Rent Day 2x', 'Rent Day pill shows "Rent Day 2x" when active');
+      assert.ok(activeRentDayPill.querySelector('svg')?.getAttribute('class')?.includes('text-amber-300'), 'sparkle icon is highlighted when Rent Day is active');
+      await act(async () => activeRentDayPill.click());
+      assert.equal(walletModalOpens, 1, 'clicking active Rent Day 2x pill opens WalletModal');
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -2363,6 +2392,82 @@ describe('Cross-tab view state sync', () => {
       localStorage.clear();
       await act(async () => appRoot.unmount());
       appContainer.remove();
+    }
+  });
+
+  it('isolates Reset point values from Assumed Tip Rate Reset to 20% and renders neutral disabled Rent Day styling after 2027-01-01', async () => {
+    const noop = () => {};
+    function IsolatedResetHarness() {
+      const [valuations, setValuations] = useState<PointValuations>({ ...DEFAULT_POINT_VALUATIONS, 'Amex MR': 1.2 });
+      const [tip, setTip] = useState(18);
+      return (
+        <WalletModal
+          isOpen
+          onDismiss={noop}
+          onConfirm={noop}
+          cards={USER_CARDS}
+          valuations={valuations}
+          tipPercent={tip}
+          isRentDay={true}
+          onToggleRentDay={noop}
+          now={new Date('2027-01-02T12:00:00Z')}
+          onToggleCard={noop}
+          onUpdateCardMultiplier={noop}
+          onAddCustomCard={noop}
+          onDeleteCustomCard={noop}
+          onUpdateValuations={setValuations}
+          onUpdateTipPercent={setTip}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<IsolatedResetHarness />));
+
+      // 1. Post-sunset Rent Day switch must be disabled with neutral classes, muted icon, and "Rent Day" label
+      const rentDaySwitch = container.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+      assert.ok(rentDaySwitch, 'Rent Day switch renders');
+      assert.equal(rentDaySwitch.disabled, true, 'Rent Day switch is disabled on/after 2027-01-01');
+      assert.equal(rentDaySwitch.getAttribute('aria-checked'), 'false', 'aria-checked is false after sunset');
+      assert.equal(rentDaySwitch.textContent?.trim(), 'Rent Day', 'post-sunset switch text is Rent Day, not Rent Day 2x');
+      assert.equal(rentDaySwitch.className.includes('amber'), false, 'post-sunset switch omits amber classes');
+      assert.ok(rentDaySwitch.className.includes('bg-slate-800/80'), 'post-sunset switch uses neutral background class');
+      const sparklesIcon = rentDaySwitch.querySelector('svg');
+      assert.ok(sparklesIcon, 'Sparkles icon renders');
+      assert.equal(sparklesIcon.getAttribute('class')?.includes('amber') ?? false, false, 'post-sunset Sparkles icon omits amber color');
+      assert.ok(sparklesIcon.getAttribute('class')?.includes('text-slate-400'), 'post-sunset Sparkles icon uses muted text-slate-400');
+
+      // 2. Reset point values resets valuations while keeping custom 18% tip rate unchanged
+      await act(async () => (document.getElementById('wallet-tab-valuations') as HTMLButtonElement).click());
+      const amexInput = document.getElementById('cpp-amex-mr') as HTMLInputElement;
+      const tipInput = document.getElementById('tip-percent-input') as HTMLInputElement;
+      assert.equal(amexInput.value, '1.2');
+      assert.equal(tipInput.value, '18');
+
+      const resetPointValuesBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Reset point values')
+      ) as HTMLButtonElement;
+      assert.ok(resetPointValuesBtn, 'Reset point values button renders');
+      await act(async () => resetPointValuesBtn.click());
+      assert.equal(amexInput.value, String(DEFAULT_POINT_VALUATIONS['Amex MR']), 'point values restored to defaults');
+      assert.equal(tipInput.value, '18', 'custom tipPercent preserved when resetting point values');
+      const liveRegion = container.querySelector('[role="status"][aria-live="polite"]')!;
+      assert.match(liveRegion.textContent ?? '', /Point values reset to defaults/i, 'live region announces point values reset');
+
+      // 3. Dedicated Reset to 20% button resets only tipPercent and announces in live region
+      const resetTipBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Reset to 20%')
+      ) as HTMLButtonElement;
+      assert.ok(resetTipBtn, 'Reset to 20% button renders inside Assumed Tip Rate');
+      await act(async () => resetTipBtn.click());
+      assert.equal(tipInput.value, '20', 'Reset to 20% resets tipPercent to DEFAULT_TIP_PERCENT');
+      assert.match(liveRegion.textContent ?? '', /Assumed tip rate reset to 20%/i, 'live region announces tip reset');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });

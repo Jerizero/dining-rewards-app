@@ -5,7 +5,7 @@
  * startsOn through endsOn. After endsOn the calculator must fail closed.
  */
 
-export interface ProgramRule {
+interface ProgramRule {
   id: string;
   program: string;
   title: string;
@@ -16,7 +16,7 @@ export interface ProgramRule {
   sourceLabel: string;
 }
 
-export const BILT_RENT_DAY_DOUBLE_ID = 'bilt-rent-day-double';
+const BILT_RENT_DAY_DOUBLE_ID = 'bilt-rent-day-double';
 
 /** Last calendar day (NYC) Bilt card dining still doubles on Rent Day. */
 export const BILT_RENT_DAY_DOUBLE_ENDS_ON = '2027-01-01';

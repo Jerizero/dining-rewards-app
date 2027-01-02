@@ -1,9 +1,15 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_DINING_PROGRAMS,
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   HIDDEN_KEY,
+  KEYBOARD_SHORTCUTS_KEY,
+  MAX_RECENT_SEARCHES,
+  PROGRAMS_STORAGE_KEY,
+  RECENT_SEARCHES_KEY,
+  SAVED_VENUES_STORAGE_KEY,
   SESSION_LOCATION_KEY,
   SESSION_LOCATION_TTL_MS,
   TIP_PERCENT_KEY,
@@ -15,24 +21,38 @@ import {
   VIEW_STATE_KEY,
   WALLET_CONFIRMED_KEY,
   clearAppStorage,
+  clearRecentSearches,
+  clearRecentSearchesWithStatus,
+  clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getSavedPrograms,
+  getSavedVenueIds,
   hideVenue,
   isWalletConfirmed,
+  loadKeyboardShortcutsEnabled,
   loadPointValuations,
+  loadRecentSearches,
   loadSessionLocation,
   loadTipPercent,
   loadViewMode,
   loadViewState,
   loadWalletCards,
   markWalletConfirmed,
+  recordRecentSearch,
+  recordRecentSearchWithStatus,
+  removeRecentSearch,
+  removeRecentSearchWithStatus,
   resetHiddenVenues,
   restoreHiddenVenues,
+  saveKeyboardShortcutsEnabled,
   savePointValuations,
+  savePrograms,
   saveSessionLocation,
   saveTipPercent,
   saveViewMode,
   saveWalletCards,
+  toggleSavedVenue,
   unhideVenue,
   unhideVenues,
 } from '../src/utils/storage';
@@ -140,6 +160,82 @@ describe('storage hidden venue helpers', () => {
 
     const remaining = unhideVenue('v1', ['v1', 'v2', 'v3']);
     assert.deepEqual(remaining, ['v2', 'v3']);
+  });
+
+  it('defaults to all 5 dining programs, persists subsets & empty selection, handles malformed JSON/quota errors, and clears on reset', () => {
+    const mem = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
+
+    assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
+    savePrograms(['Bilt', 'inKind']);
+    assert.deepEqual(getSavedPrograms(), ['inKind', 'Bilt']);
+    savePrograms([]);
+    assert.deepEqual(getSavedPrograms(), []);
+
+    for (const bad of ['', '{broken', '{"a":1}', '"Bilt"', '["Unknown", 123]']) {
+      mem.setItem(PROGRAMS_STORAGE_KEY, bad);
+      assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
+    }
+
+    savePrograms(['Bilt']);
+    clearAppStorage();
+    assert.equal(mem.getItem(PROGRAMS_STORAGE_KEY), null);
+    assert.deepEqual(getSavedPrograms(), [...ALL_DINING_PROGRAMS]);
+
+    Object.defineProperty(globalThis, 'localStorage', { value: createMemoryStorage({ throwOnSet: true }), configurable: true, writable: true });
+    assert.doesNotThrow(() => savePrograms(['inKind']));
+  });
+
+  it('returns an empty list from resetHiddenVenues when localStorage.removeItem throws SecurityError', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(resetHiddenVenues(), []);
+  });
+
+  it('persists, toggles, deduplicates, and clears saved venue IDs and handles corrupted or blocked storage', () => {
+    const mem = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
+
+    assert.deepEqual(getSavedVenueIds(), []);
+    assert.deepEqual(toggleSavedVenue('v1'), ['v1']);
+    assert.deepEqual(toggleSavedVenue('v2'), ['v1', 'v2']);
+    assert.deepEqual(toggleSavedVenue('v1'), ['v2']);
+    assert.deepEqual(getSavedVenueIds(), ['v2']);
+
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, '{bad json');
+    assert.deepEqual(getSavedVenueIds(), []);
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, '{"a":1}');
+    assert.deepEqual(getSavedVenueIds(), []);
+    mem.setItem(SAVED_VENUES_STORAGE_KEY, JSON.stringify(['v1', '', '  ', 42, 'v1', 'v2']));
+    assert.deepEqual(getSavedVenueIds(), ['v1', 'v2']);
+
+    clearAppStorage();
+    assert.equal(mem.getItem(SAVED_VENUES_STORAGE_KEY), null);
+    toggleSavedVenue('v3');
+    assert.deepEqual(clearSavedVenues(), []);
+    assert.equal(mem.getItem(SAVED_VENUES_STORAGE_KEY), null);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem() { throw new Error('SecurityError'); },
+        setItem() { throw new Error('QuotaExceededError'); },
+        removeItem() { throw new Error('SecurityError'); },
+      },
+      configurable: true,
+      writable: true,
+    });
+    assert.deepEqual(getSavedVenueIds(), []);
+    const unchangedAdd = toggleSavedVenue('v1', []);
+    assert.deepEqual(unchangedAdd, []);
+    const existing = ['v1'];
+    const unchangedRemove = toggleSavedVenue('v1', existing);
+    assert.strictEqual(unchangedRemove, existing);
+    assert.deepEqual(unchangedRemove, ['v1']);
+    assert.deepEqual(clearSavedVenues(), []);
   });
 
   it('deduplicates hidden venue IDs in first-seen order and persists the cleaned list', () => {
@@ -650,6 +746,196 @@ describe('storage tip percent helpers', () => {
   });
 });
 
+describe('storage recent searches helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('persists, deduplicates case-insensitively, moves repeats to top, caps at 5, removes, and clears', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(MAX_RECENT_SEARCHES, 5);
+    assert.deepEqual(loadRecentSearches(), []);
+
+    assert.deepEqual(recordRecentSearch('  West   Village '), ['West Village']);
+    assert.deepEqual(recordRecentSearch('Omakase'), ['Omakase', 'West Village']);
+    assert.deepEqual(recordRecentSearch('west village'), ['west village', 'Omakase']);
+
+    recordRecentSearch('Carbone');
+    recordRecentSearch('Ramen');
+    recordRecentSearch('SoHo');
+    const capped = recordRecentSearch('Steakhouse');
+    assert.equal(capped.length, 5);
+    assert.deepEqual(capped, ['Steakhouse', 'SoHo', 'Ramen', 'Carbone', 'west village']);
+    assert.deepEqual(loadRecentSearches(), capped);
+
+    const afterRemove = removeRecentSearch('RAMEN');
+    assert.deepEqual(afterRemove, ['Steakhouse', 'SoHo', 'Carbone', 'west village']);
+
+    assert.deepEqual(clearRecentSearches(), []);
+    assert.equal(storage.getItem(RECENT_SEARCHES_KEY), null);
+  });
+
+  it('clears RECENT_SEARCHES_KEY inside clearAppStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    recordRecentSearch('Via Carota');
+    assert.equal(loadRecentSearches().length, 1);
+
+    clearAppStorage();
+    assert.equal(storage.getItem(RECENT_SEARCHES_KEY), null);
+    assert.deepEqual(loadRecentSearches(), []);
+  });
+
+  it('degrades safely on corrupt JSON, blocked reads, and QuotaExceededError writes', () => {
+    const corruptStorage = createMemoryStorage();
+    corruptStorage.setItem(RECENT_SEARCHES_KEY, '{not-valid-json');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: corruptStorage,
+      configurable: true,
+      writable: true,
+    });
+    assert.deepEqual(loadRecentSearches(), []);
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true, throwOnRemove: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(loadRecentSearches(), []);
+    const first = recordRecentSearch('Carbone', []);
+    assert.deepEqual(first, ['Carbone']);
+    const second = recordRecentSearch('SoHo', first);
+    assert.deepEqual(second, ['SoHo', 'Carbone']);
+    const afterRemove = removeRecentSearch('carbone', second);
+    assert.deepEqual(afterRemove, ['SoHo']);
+    assert.deepEqual(clearRecentSearches(), []);
+  });
+
+  it('preserves in-memory searches when a prior setItem failed and a subsequent record or remove succeeds', () => {
+    const store = new Map<string, string>();
+    let failWrites = false;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem(key: string) {
+          return store.has(key) ? store.get(key)! : null;
+        },
+        setItem(key: string, value: string) {
+          if (failWrites) {
+            const err = new Error('Storage quota exceeded');
+            err.name = 'QuotaExceededError';
+            throw err;
+          }
+          store.set(key, value);
+        },
+        removeItem(key: string) {
+          store.delete(key);
+        },
+        clear() {
+          store.clear();
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    // Initial write 'A' succeeds.
+    const stateA = recordRecentSearch('A', []);
+    assert.deepEqual(stateA, ['A']);
+    assert.deepEqual(loadRecentSearches(), ['A']);
+
+    // Write 'B' fails: React state holds ['B', 'A'], localStorage still holds ['A'].
+    failWrites = true;
+    const stateBA = recordRecentSearch('B', stateA);
+    assert.deepEqual(stateBA, ['B', 'A']);
+    assert.deepEqual(loadRecentSearches(), ['A']);
+
+    // Storage recovers; recording 'C' must keep 'B' in both return value and localStorage.
+    failWrites = false;
+    const stateCBA = recordRecentSearch('C', stateBA);
+    assert.deepEqual(stateCBA, ['C', 'B', 'A']);
+    assert.deepEqual(loadRecentSearches(), ['C', 'B', 'A']);
+
+    // Simulate drift again: localStorage has ['A'], React state has ['B', 'A'].
+    store.set(RECENT_SEARCHES_KEY, JSON.stringify(['A']));
+    const afterRemoveA = removeRecentSearch('A', ['B', 'A']);
+    assert.deepEqual(afterRemoveA, ['B']);
+    assert.deepEqual(loadRecentSearches(), ['B']);
+  });
+
+  it('reports persisted status accurately for record, remove, clear, and blank-query no-ops', () => {
+    const store = new Map<string, string>();
+    let failWrites = false;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem(key: string) {
+          return store.has(key) ? store.get(key)! : null;
+        },
+        setItem(key: string, value: string) {
+          if (failWrites) {
+            const err = new Error('Storage quota exceeded');
+            err.name = 'QuotaExceededError';
+            throw err;
+          }
+          store.set(key, value);
+        },
+        removeItem(key: string) {
+          if (failWrites) {
+            const err = new Error('Storage access blocked');
+            err.name = 'SecurityError';
+            throw err;
+          }
+          store.delete(key);
+        },
+        clear() {
+          store.clear();
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(recordRecentSearchWithStatus('   ', ['A']), { searches: ['A'], persisted: null });
+    assert.deepEqual(recordRecentSearchWithStatus('A', []), { searches: ['A'], persisted: true });
+
+    failWrites = true;
+    assert.deepEqual(recordRecentSearchWithStatus('B', ['A']), { searches: ['B', 'A'], persisted: false });
+    assert.deepEqual(removeRecentSearchWithStatus('A', ['B', 'A']), { searches: ['B'], persisted: false });
+    assert.deepEqual(clearRecentSearchesWithStatus(), { searches: [], persisted: false });
+
+    failWrites = false;
+    assert.deepEqual(removeRecentSearchWithStatus('A', ['B', 'A']), { searches: ['B'], persisted: true });
+    assert.deepEqual(clearRecentSearchesWithStatus(), { searches: [], persisted: true });
+  });
+});
+
 describe('storage viewMode helpers', () => {
   const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
   const originalConsoleError = console.error;
@@ -706,5 +992,65 @@ describe('storage viewMode helpers', () => {
 
     assert.equal(loadViewMode(), 'cards');
     assert.equal(saveViewMode('table'), false);
+  });
+});
+
+describe('storage keyboard shortcuts preference helpers', () => {
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    console.error = originalConsoleError;
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('defaults to true, persists false/true, falls back on invalid values, and clears in clearAppStorage', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    assert.equal(saveKeyboardShortcutsEnabled(false), true);
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), 'false');
+    assert.equal(loadKeyboardShortcutsEnabled(), false);
+
+    assert.equal(saveKeyboardShortcutsEnabled(true), true);
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), 'true');
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    storage.setItem(KEYBOARD_SHORTCUTS_KEY, 'corrupt-value');
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+
+    saveKeyboardShortcutsEnabled(false);
+    clearAppStorage();
+    assert.equal(storage.getItem(KEYBOARD_SHORTCUTS_KEY), null);
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+  });
+
+  it('handles blocked storage and QuotaExceededError gracefully in load/saveKeyboardShortcutsEnabled', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnGet: true, throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.equal(loadKeyboardShortcutsEnabled(), true);
+    assert.equal(saveKeyboardShortcutsEnabled(false), false);
   });
 });
