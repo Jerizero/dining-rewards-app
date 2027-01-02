@@ -3283,6 +3283,207 @@ test('catalog VENUES tokenized search achieves parity across apostrophe and dash
   }
 });
 
+import { getSavedCheckDollars, saveCheckDollars, CHECK_DOLLARS_STORAGE_KEY } from '../src/utils/storage';
+
+test('Bilt Rent Day enforces 1,000 bonus point cap at $100, $333.33, $692.31 crossover, and $750', () => {
+  const noTaxTip = { taxRate: 0, tipPercent: 0 };
+  const at100 = calculateBestStack(baseVenue, USER_CARDS, true, { ...noTaxTip, checkDollars: 100 });
+  assert.equal(at100.recommendedCard, 'Bilt Mastercard');
+  assert.equal(at100.rawPercentValue, 10.8);
+  assert.equal(at100.estimatedDollars, 10.8);
+  assert.equal(at100.checkDollarsUsed, 100);
+
+  const atCap = calculateBestStack(baseVenue, USER_CARDS, true, { ...noTaxTip, checkDollars: 333.33 });
+  assert.equal(atCap.recommendedCard, 'Bilt Mastercard');
+  assert.equal(atCap.rawPercentValue, 10.8);
+  assert.equal(atCap.estimatedDollars, 36);
+
+  const beforeCross = calculateBestStack(baseVenue, USER_CARDS, true, { ...noTaxTip, checkDollars: 692.3 });
+  assert.equal(beforeCross.recommendedCard, 'Bilt Mastercard');
+
+  const atCross = calculateBestStack(baseVenue, USER_CARDS, true, { ...noTaxTip, checkDollars: 692.31 });
+  assert.equal(atCross.recommendedCard, 'American Express Gold');
+  assert.equal(atCross.rawPercentValue, 8);
+
+  const at750 = calculateBestStack(baseVenue, USER_CARDS, true, { ...noTaxTip, checkDollars: 750 });
+  assert.equal(at750.recommendedCard, 'American Express Gold');
+  assert.equal(at750.rawPercentValue, 8);
+  assert.equal(at750.estimatedDollars, 60);
+
+  const biltOnly750 = calculateBestStack(baseVenue, walletWithOnly(['bilt']), true, { ...noTaxTip, checkDollars: 750 });
+  assert.equal(biltOnly750.recommendedCard, 'Bilt Mastercard');
+  assert.equal(biltOnly750.rawPercentValue, 7.8);
+  assert.equal(biltOnly750.estimatedDollars, 58.5);
+
+  // Default NYC total-bill mode (8.875% tax + 20% tip = 1.28875x total bill)
+  const nyc100 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 100 });
+  assert.equal(nyc100.recommendedCard, 'Bilt Mastercard');
+  assert.equal(nyc100.rawPercentValue, 10.8);
+  assert.equal(nyc100.estimatedDollars, 13.92);
+
+  const nyc750 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 750 });
+  assert.equal(nyc750.recommendedCard, 'American Express Gold');
+  assert.equal(nyc750.rawPercentValue, 8);
+  assert.equal(nyc750.estimatedDollars, 77.33);
+});
+
+test('Blackbird flat $FLY scales across $30, $100, $400, $750 and flips inKind vs Blackbird at $30', () => {
+  const bb200: Venue = { ...baseVenue, blackbird: { available: true, flyEarn: 200 } };
+  const amexOnly = walletWithOnly(['amex-gold']);
+
+  const at30 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 30 });
+  assert.equal(at30.rawPercentValue, 13.2);
+  assert.equal(at30.estimatedDollars, 5.09);
+  assert.ok(at30.details.some((d) => d.includes('on $30 F&B check')));
+
+  const at100 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 100 });
+  assert.equal(at100.rawPercentValue, 9.6);
+  assert.equal(at100.estimatedDollars, 12.31);
+
+  const at400 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 400 });
+  assert.equal(at400.rawPercentValue, 8.4);
+  assert.equal(at400.estimatedDollars, 43.24);
+
+  const at750 = calculateBestStack(bb200, amexOnly, false, { checkDollars: 750 });
+  assert.equal(at750.rawPercentValue, 8.2);
+  assert.equal(at750.estimatedDollars, 79.33);
+
+  // Overlap venue: inKind 12% F&B now stacks Blackbird 200 $FLY check-in at both $100 (12.7%, $16.31)
+  // and $30 (16.3%, $6.29), while standalone Blackbird scales from 9.6% ($12.31) to 13.2% ($5.09).
+  const overlapVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 12 },
+    blackbird: { available: true, flyEarn: 200 },
+  };
+  const overlap100 = calculateRankedStacks(overlapVenue, USER_CARDS, false, { checkDollars: 100 });
+  assert.equal(overlap100[0].primaryPlatform, 'inKind');
+  assert.equal(overlap100[0].rawPercentValue, 12.7);
+  assert.equal(overlap100[0].estimatedDollars, 16.31);
+  assert.equal(overlap100[1].primaryPlatform, 'Blackbird');
+  assert.equal(overlap100[1].rawPercentValue, 9.6);
+  assert.equal(overlap100[1].estimatedDollars, 12.31);
+
+  const overlap30 = calculateRankedStacks(overlapVenue, USER_CARDS, false, { checkDollars: 30 });
+  assert.equal(overlap30[0].primaryPlatform, 'inKind');
+  assert.equal(overlap30[0].rawPercentValue, 16.3);
+  assert.equal(overlap30[0].estimatedDollars, 6.29);
+  assert.equal(overlap30[1].primaryPlatform, 'Blackbird');
+  assert.equal(overlap30[1].rawPercentValue, 13.2);
+  assert.equal(overlap30[1].estimatedDollars, 5.09);
+
+  // Disabled-card (empty wallet), no-platform, and invalid checkDollars fallback
+  const emptyBb30 = calculateBestStack(bb200, [], false, { checkDollars: 30 });
+  assert.equal(emptyBb30.primaryPlatform, 'Blackbird');
+  assert.equal(emptyBb30.rawPercentValue, 5.2);
+  assert.equal(emptyBb30.estimatedDollars, 2);
+
+  const emptyDirect = calculateBestStack(baseVenue, [], false, { checkDollars: 750 });
+  assert.equal(emptyDirect.primaryPlatform, 'Direct Card');
+  assert.equal(emptyDirect.estimatedDollars, 0);
+
+  for (const bad of [0, -50, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const fallback = calculateBestStack(baseVenue, amexOnly, false, { checkDollars: bad });
+    assert.equal(fallback.checkDollarsUsed, 100);
+    assert.equal(fallback.estimatedDollars, 10.31);
+  }
+});
+
+test('check-size storage persists valid numbers, rejects junk, and tolerates storage errors', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  try {
+    assert.equal(getSavedCheckDollars(), 100);
+    saveCheckDollars(750);
+    assert.equal(getSavedCheckDollars(), 750);
+    saveCheckDollars(-10);
+    assert.equal(getSavedCheckDollars(), 750);
+    for (const bad of ['{bad', '0', '-5', '"750"', 'null']) {
+      store.set(CHECK_DOLLARS_STORAGE_KEY, bad);
+      assert.equal(getSavedCheckDollars(), 100);
+    }
+    clearAppStorage();
+    assert.equal(store.has(CHECK_DOLLARS_STORAGE_KEY), false);
+
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => { throw new Error('SecurityError'); },
+    };
+    assert.doesNotThrow(() => saveCheckDollars(250));
+    assert.equal(getSavedCheckDollars(), 100);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
+});
+
+import { getRentDayCrossoverInfo } from '../src/utils/calculator';
+
+test('inKind Rent Day cap evaluates tax+tip card leg separately from full-bill Direct Card spend', () => {
+  const activeRentDay = new Date('2026-12-01T17:00:00Z');
+  const inKindVenue: Venue = {
+    ...baseVenue,
+    inKind: { available: true, bonusPercentage: 20 },
+  };
+  // At $600 F&B check (8.875% tax + 20% tip -> $773.25 total bill, $173.25 tax+tip):
+  // Direct Card charges $773.25 (> $692.31 crossover) so Amex Gold wins,
+  // while inKind only charges $173.25 tax+tip (< $333.33 cap) so Bilt Mastercard keeps full 6x (10.8%).
+  const direct600 = calculateBestStack(baseVenue, USER_CARDS, true, { checkDollars: 600, now: activeRentDay });
+  assert.equal(direct600.recommendedCard, 'American Express Gold');
+
+  const inKind600 = calculateBestStack(inKindVenue, USER_CARDS, true, { checkDollars: 600, now: activeRentDay });
+  assert.equal(inKind600.primaryPlatform, 'inKind');
+  assert.equal(inKind600.recommendedCard, 'Bilt Mastercard');
+  assert.equal(inKind600.rawPercentValue, 17.9);
+  assert.equal(inKind600.estimatedDollars, 138.71);
+});
+
+test('getRentDayCrossoverInfo adapts to custom valuations, non-Amex winners, and expired Rent Day', () => {
+  const activeRentDay = new Date('2026-12-01T17:00:00Z');
+  const expiredRentDay = new Date('2027-01-02T17:00:00Z');
+  const amexGold = USER_CARDS.find((c) => c.id === 'amex-gold')!;
+  const csr = USER_CARDS.find((c) => c.id === 'csr')!;
+
+  const def = getRentDayCrossoverInfo(amexGold, USER_CARDS, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, activeRentDay);
+  assert.ok(def);
+  assert.equal(def.winnerShortName, 'Amex Gold');
+  assert.equal(def.checkDollars, 537);
+
+  // Custom valuation: Bilt Points = 2.0cpp -> base 6%, bonus $20 -> $1,000 total bill -> $775 F&B check
+  const bilt2cpp = { ...DEFAULT_POINT_VALUATIONS, 'Bilt Points': 2.0 };
+  const custom = getRentDayCrossoverInfo(amexGold, USER_CARDS, true, bilt2cpp, 0.08875, 20, activeRentDay);
+  assert.ok(custom);
+  assert.equal(custom.checkDollars, 775);
+
+  // Amex Gold disabled -> Chase Sapphire Reserve (6%) beats Bilt base (5.4%) above $3,000 total bill ($2,327 check)
+  const noAmex = USER_CARDS.map((c) => (c.id === 'amex-gold' ? { ...c, enabled: false } : c));
+  const csrCross = getRentDayCrossoverInfo(csr, noAmex, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, activeRentDay);
+  assert.ok(csrCross);
+  assert.equal(csrCross.winnerShortName, 'Chase Sapphire');
+  assert.equal(csrCross.checkDollars, 2327);
+
+  // Expired Rent Day returns null
+  assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, DEFAULT_POINT_VALUATIONS, 0.08875, 20, expiredRentDay), null);
+
+  // Boosted Bilt does not beat winner even before the cap (Bilt 1.3cpp -> 6 * 1.3 = 7.8% < Gold 8.0%) -> no crossover
+  const bilt13cpp = { ...DEFAULT_POINT_VALUATIONS, 'Bilt Points': 1.3 };
+  assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, bilt13cpp, 0.08875, 20, activeRentDay), null);
+  const direct300LowBilt = calculateBestStack(baseVenue, USER_CARDS, true, {
+    checkDollars: 300,
+    valuations: bilt13cpp,
+    now: activeRentDay,
+  });
+  assert.equal(direct300LowBilt.recommendedCard, 'American Express Gold');
+
+  // Exact tie at boosted rate (Bilt 8/6 cpp -> 8.0% === Gold 8.0%, uncapped Gold wins tie-break) -> no crossover
+  const biltTieCpp = { ...DEFAULT_POINT_VALUATIONS, 'Bilt Points': 8 / 6 };
+  assert.equal(getRentDayCrossoverInfo(amexGold, USER_CARDS, true, biltTieCpp, 0.08875, 20, activeRentDay), null);
+});
+
 test('calculateRankedStacks gates programs by enabledPrograms, suppresses Bilt & Blackbird auto-stacking, and falls back to Direct Card', () => {
   const multiVenue: Venue = {
     ...baseVenue,

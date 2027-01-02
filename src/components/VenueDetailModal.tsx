@@ -1,7 +1,21 @@
 import React from 'react';
 import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  isOpenNow,
+  hasEstimatedHours,
+  formatSchedule,
+  calculateRankedStacks,
+  getPlatformDisplayName,
+  formatPercent,
+  formatMarginLabel,
+  formatRewardBadge,
+  formatCheckAmount,
+  REFERENCE_CHECK_DOLLARS,
+  DEFAULT_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
+} from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
@@ -15,6 +29,7 @@ interface VenueDetailModalProps {
   venue: Venue | null;
   userCards: CardProfile[];
   isRentDay: boolean;
+  checkDollars?: number;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
   inKindCreditDiscountPct?: number;
@@ -35,6 +50,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   venue,
   userCards,
   isRentDay,
+  checkDollars,
   includeUnverifiedBilt = false,
   valuations,
   inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
@@ -68,6 +84,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           asOf,
           now,
           valuations,
+          checkDollars,
           inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
@@ -242,11 +259,18 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
           {/* Best stack (gated when freshness is hidden) */}
           <section className="bg-[#10141D] border border-slate-800/90 rounded-xl p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-[10px] font-bold text-text-muted-neutral uppercase tracking-wider">Best way to pay</h3>
+                {freshness !== 'hidden' && stack && (
+                  <span className="text-[10px] text-slate-400 tabular-nums">
+                    · {formatCheckAmount(stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS)} check
+                  </span>
+                )}
+              </div>
               {freshness !== 'hidden' && stack && (
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${freshness === 'muted' ? 'bg-amber-500/15 text-amber-300 border-amber-500/25' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'}`}>
-                  {stack.effectiveValue}
+                  {formatRewardBadge(stack)}
                 </span>
               )}
             </div>
@@ -354,7 +378,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           </span>
                         </div>
                         <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
+                          <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{formatRewardBadge(item)}</div>
                           {item.marginVsNextPct !== undefined && (
                             <span
                               className={`text-[10px] font-mono tabular-nums ${

@@ -27,9 +27,13 @@ import {
   formatPercent,
   formatStackEquation,
   formatMarginLabel,
+  formatRewardBadge,
+  getRentDayCrossoverInfo,
   isVerifiedBilt,
+  clampTipPercent,
   DEFAULT_TIP_PERCENT,
   NYC_SALES_TAX_RATE,
+  REFERENCE_CHECK_DOLLARS,
 } from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
@@ -50,6 +54,7 @@ interface VenueCardProps {
   venue: Venue;
   userCards: CardProfile[];
   isRentDay: boolean;
+  checkDollars?: number;
   includeUnverifiedBilt?: boolean;
   valuations?: PointValuations;
   inKindCreditDiscountPct?: number;
@@ -71,6 +76,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   venue,
   userCards,
   isRentDay,
+  checkDollars,
   includeUnverifiedBilt = false,
   valuations,
   inKindCreditDiscountPct = DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
@@ -116,6 +122,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       asOf,
       now,
       valuations,
+      checkDollars,
       inKindCreditDiscountPct,
       includeUnverifiedBilt,
       tipPercent,
@@ -206,6 +213,25 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
   const verifiedDateStr = typeof verifiedDate === 'string'
     ? verifiedDate
     : verifiedDate.toISOString().slice(0, 10);
+  const resolvedTipPercent = clampTipPercent(tipPercent);
+  const billMultiplier = 1 + NYC_SALES_TAX_RATE + resolvedTipPercent / 100;
+  const effectiveTotalBillDollars =
+    (stack.checkDollarsUsed ?? checkDollars ?? REFERENCE_CHECK_DOLLARS) * billMultiplier;
+  const rentDayCrossover =
+    stack.primaryPlatform === 'Direct Card'
+      ? getRentDayCrossoverInfo(
+          winningCard,
+          userCards,
+          isRentDay,
+          valuations,
+          NYC_SALES_TAX_RATE,
+          tipPercent,
+          now
+        )
+      : null;
+  const showRentDayCrossoverNote = Boolean(
+    rentDayCrossover && effectiveTotalBillDollars >= rentDayCrossover.totalBillDollars - 1e-9
+  );
   const programBadges = buildVenueProgramBadges({
     venue,
     userCards,
@@ -270,8 +296,16 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                       : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
                   }`}
                 >
-                  {stack.effectiveValue}
+                  {formatRewardBadge(stack)}
                 </span>
+                {showRentDayCrossoverNote && rentDayCrossover && (
+                  <>
+                    {' '}
+                    <span className="text-[11px] font-medium text-amber-300/90 leading-tight">
+                      {rentDayCrossover.winnerShortName} beats capped Bilt above ${rentDayCrossover.checkDollars} check
+                    </span>
+                  </>
+                )}
                 {' '}
                 <span className="text-[11px] text-slate-400 font-medium">
                   {mechanic.label}
@@ -332,7 +366,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <span className={freshness === 'muted' ? 'text-amber-300/80' : 'text-zinc-400'}>
               Higher offer:{' '}
               <strong className={freshness === 'muted' ? 'text-amber-200 font-semibold' : 'text-emerald-300 font-semibold'}>
-                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({higherOverallStack.effectiveValue})
+                {getPlatformDisplayName(higherOverallStack.primaryPlatform)} ({formatRewardBadge(higherOverallStack)})
               </strong>
             </span>
             {onShowDetails && (

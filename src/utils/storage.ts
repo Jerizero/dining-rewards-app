@@ -640,6 +640,32 @@ export function getSavedNeighborhood(): string | null {
   }
 }
 
+export const CHECK_DOLLARS_STORAGE_KEY = 'dining_arbitrage_check_dollars_v1';
+
+export function getSavedCheckDollars(fallback = 100): number {
+  try {
+    const raw = localStorage.getItem(CHECK_DOLLARS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0 && parsed <= 100000) {
+      return parsed;
+    }
+    return fallback;
+  } catch (e) {
+    console.error('Failed to read saved check size from localStorage', e);
+    return fallback;
+  }
+}
+
+export function saveCheckDollars(amount: number): void {
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  try {
+    localStorage.setItem(CHECK_DOLLARS_STORAGE_KEY, JSON.stringify(Math.min(amount, 100000)));
+  } catch (e) {
+    console.error('Failed to save check size', e);
+  }
+}
+
 export const PROGRAMS_STORAGE_KEY = 'dining_arbitrage_programs_v1';
 
 export function getSavedPrograms(): DiningProgram[] {
@@ -849,6 +875,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
+    localStorage.removeItem(CHECK_DOLLARS_STORAGE_KEY);
     localStorage.removeItem(VIEW_STATE_KEY);
     localStorage.removeItem(RECENT_SEARCHES_KEY);
     localStorage.removeItem(VIEW_MODE_KEY);

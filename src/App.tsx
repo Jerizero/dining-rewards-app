@@ -20,7 +20,22 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
+import {
+  isOpenNow,
+  hasEstimatedHours,
+  isNycRentDay,
+  calculateDistance,
+  calculateRankedStacks,
+  prepareWalletContext,
+  selectScopedStack,
+  getPlatformDisplayName,
+  isVerifiedBilt,
+  clampInKindDiscount,
+  clampTipPercent,
+  REFERENCE_CHECK_DOLLARS,
+  normalizeCheckDollars,
+  formatCheckAmount,
+} from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -48,6 +63,7 @@ import {
   HIDDEN_KEY,
   SAVED_VENUES_STORAGE_KEY,
   VIEW_STATE_KEY,
+  CHECK_DOLLARS_STORAGE_KEY,
   RECENT_SEARCHES_KEY,
   VALID_CUISINES,
   VIEW_MODE_KEY,
@@ -80,6 +96,8 @@ import {
   saveTipPercent,
   isWalletConfirmed,
   markWalletConfirmed,
+  getSavedCheckDollars,
+  saveCheckDollars,
   loadRecentSearches,
   recordRecentSearchWithStatus,
   removeRecentSearchWithStatus,
@@ -181,6 +199,14 @@ export const App: React.FC = () => {
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
   const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
+  const [checkDollars, setCheckDollarsState] = useState<number>(() =>
+    getSavedCheckDollars(REFERENCE_CHECK_DOLLARS)
+  );
+  const setCheckDollars = useCallback((amount: number) => {
+    const normalized = normalizeCheckDollars(amount);
+    setCheckDollarsState(normalized);
+    saveCheckDollars(normalized);
+  }, []);
   const [includeUnverifiedBilt, setIncludeUnverifiedBilt] = useState(
     initialViewState.includeUnverifiedBilt
   );
@@ -365,8 +391,20 @@ export const App: React.FC = () => {
     platformFilter,
     effectiveSortMode,
     isRentDay,
+    checkDollars,
     includeUnverifiedBilt,
   ]);
+
+  // Sync check size across browser tabs safely
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === CHECK_DOLLARS_STORAGE_KEY || event.key === null) {
+        setCheckDollarsState(getSavedCheckDollars(REFERENCE_CHECK_DOLLARS));
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // Track mount status to avoid state updates after unmount
   useEffect(() => {
@@ -894,6 +932,7 @@ export const App: React.FC = () => {
     setSavedOnly(false);
     setPlatformFilter('all');
     setSortMode('top-reward');
+    setCheckDollars(REFERENCE_CHECK_DOLLARS);
     setIncludeUnverifiedBilt(false);
     setLocationNotice(null);
     persistViewDelta(RESETTABLE_VIEW_FIELDS, {
@@ -1105,11 +1144,12 @@ export const App: React.FC = () => {
 
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
-    const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
+    const walletContext = prepareWalletContext(cards, isRentDay, valuations, checkDollars, undefined, tipPercent, passNow);
     const options = {
       asOf: CATALOG_AS_OF,
       now: passNow,
       walletContext,
+      checkDollars,
       includeUnverifiedBilt,
       tipPercent,
       inKindCreditDiscountPct,
@@ -1120,7 +1160,7 @@ export const App: React.FC = () => {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
+  }, [cards, isRentDay, valuations, checkDollars, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
 
   const searchSuggestions = useMemo(() => {
     return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
@@ -1461,6 +1501,8 @@ export const App: React.FC = () => {
           onPlatformFilterChange={handlePlatformFilterChange}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
+          checkDollars={checkDollars}
+          onCheckDollarsChange={setCheckDollars}
           includeUnverifiedBilt={includeUnverifiedBilt}
           onToggleIncludeUnverifiedBilt={
             platformFilter === 'Bilt' ? undefined : handleToggleIncludeUnverifiedBilt
@@ -1577,32 +1619,46 @@ export const App: React.FC = () => {
           </div>
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
-          <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            {displayMode === 'map' ? (
-              mapAreaCount !== null ? (
-                <>
-                  Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
-                  <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} in map area ·
-                </>
+          <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
+            <span role="status" aria-live="polite" aria-atomic="true">
+              {displayMode === 'map' ? (
+                mapAreaCount !== null ? (
+                  <>
+                    Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
+                    <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
+                    {savedOnly ? 'saved spots' : 'spots'} in map area ·
+                  </>
+                ) : (
+                  <>
+                    Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
+                    {savedOnly ? 'saved spots' : 'spots'} on map ·
+                  </>
+                )
               ) : (
                 <>
-                  Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} on map ·
+                  Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+                  <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
                 </>
-              )
-            ) : (
-              <>
-                Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-                <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
-              </>
-            )}
-            {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
-          </span>
+              )}
+              {effectiveSortMode === 'closest'
+                ? ' sorted by proximity'
+                : platformFilter !== 'all'
+                  ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
+                  : ' sorted by highest reward'}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong className="text-slate-200">{formatCheckAmount(checkDollars)}</strong> check
+              </span>
+              {isRentDay && canUseRentDay && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <strong className="text-amber-300">Rent Day</strong>
+                </>
+              )}
+            </span>
+          </div>
           <div className="flex items-center gap-2.5 flex-wrap">
             {userLocation && (
               <button
@@ -1749,6 +1805,7 @@ export const App: React.FC = () => {
                     venue={venue}
                     userCards={cards}
                     isRentDay={isRentDay}
+                    checkDollars={checkDollars}
                     includeUnverifiedBilt={includeUnverifiedBilt}
                     valuations={valuations}
                     inKindCreditDiscountPct={inKindCreditDiscountPct}
@@ -1838,6 +1895,7 @@ export const App: React.FC = () => {
         venue={detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
+        checkDollars={checkDollars}
         includeUnverifiedBilt={includeUnverifiedBilt}
         valuations={valuations}
         inKindCreditDiscountPct={inKindCreditDiscountPct}

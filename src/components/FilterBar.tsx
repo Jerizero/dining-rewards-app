@@ -17,7 +17,7 @@ import {
   History,
 } from 'lucide-react';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, Venue, ViewMode } from '../types';
-import { getPlatformDisplayName } from '../utils/calculator';
+import { REFERENCE_CHECK_DOLLARS, getPlatformDisplayName } from '../utils/calculator';
 import {
   EMPTY_GROUPED_SUGGESTIONS,
   type CuisineSuggestion,
@@ -27,6 +27,8 @@ import {
   type VenueSuggestion,
 } from '../utils/search';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
+
+const CHECK_PRESETS = [30, 100, 250, 750] as const;
 
 type ComboboxOption =
   | { kind: 'recent'; id: string; term: string }
@@ -52,6 +54,8 @@ interface FilterBarProps {
   onPlatformFilterChange: (p: string) => void;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
+  checkDollars?: number;
+  onCheckDollarsChange?: (amount: number) => void;
   includeUnverifiedBilt?: boolean;
   onToggleIncludeUnverifiedBilt?: () => void;
   locationLoading?: boolean;
@@ -98,6 +102,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onPlatformFilterChange,
   sortMode,
   onSortModeChange,
+  checkDollars = REFERENCE_CHECK_DOLLARS,
+  onCheckDollarsChange,
   includeUnverifiedBilt = false,
   onToggleIncludeUnverifiedBilt,
   locationLoading = false,
@@ -121,6 +127,39 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 }) => {
   const internalSearchInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = externalSearchInputRef ?? internalSearchInputRef;
+  const [checkInput, setCheckInput] = useState(() => String(checkDollars));
+
+  useEffect(() => {
+    setCheckInput((prev) => {
+      const parsed = Number(prev);
+      return Number.isFinite(parsed) && parsed === checkDollars && prev.trim() !== ''
+        ? prev
+        : String(checkDollars);
+    });
+  }, [checkDollars]);
+
+  const handleCheckInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+    const parts = cleaned.split('.');
+    const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+    setCheckInput(sanitized);
+    const parsed = Number(sanitized);
+    if (sanitized !== '' && Number.isFinite(parsed) && parsed > 0) {
+      onCheckDollarsChange?.(Math.min(parsed, 100000));
+    }
+  };
+
+  const syncCheckInput = () => {
+    const parsed = Number(checkInput);
+    if (checkInput !== '' && Number.isFinite(parsed) && parsed > 0) {
+      const clamped = Math.min(parsed, 100000);
+      onCheckDollarsChange?.(clamped);
+      setCheckInput(String(clamped));
+    } else {
+      setCheckInput(String(checkDollars));
+    }
+  };
+
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
   const [isOpen, setIsOpen] = useState(false);
@@ -302,6 +341,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
     onPlatformFilterChange('all');
     onSortModeChange('top-reward');
+    onCheckDollarsChange?.(REFERENCE_CHECK_DOLLARS);
     if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
       onToggleIncludeUnverifiedBilt();
     }
@@ -314,6 +354,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     savedOnly ||
     platformFilter !== 'all' ||
     sortMode !== 'top-reward' ||
+    checkDollars !== REFERENCE_CHECK_DOLLARS ||
     includeUnverifiedBilt;
 
   const selectBase =
@@ -882,6 +923,45 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </button>
             </div>
           )}
+        </div>
+        {/* Row 3: Check-Size Presets & Custom Input */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[11px] font-medium text-slate-400 shrink-0">Check</span>
+            <div className="flex items-center gap-1" role="group" aria-label="Check size presets">
+              {CHECK_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  aria-pressed={checkDollars === preset}
+                  onClick={() => onCheckDollarsChange?.(preset)}
+                  className={`h-7 px-2 rounded-md text-[11px] font-medium tabular-nums control-toggle shrink-0 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    checkDollars === preset
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 font-semibold'
+                      : 'bg-[#141923] text-slate-300 hover:text-white'
+                  }`}
+                >
+                  ${preset}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="relative shrink-0">
+            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400" aria-hidden="true">$</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Custom check amount in dollars"
+              value={checkInput}
+              onChange={handleCheckInputChange}
+              onBlur={syncCheckInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') syncCheckInput();
+                else if (e.key === 'Escape') { setCheckInput(String(checkDollars)); e.currentTarget.blur(); }
+              }}
+              className="w-[70px] h-7 pl-4.5 pr-1.5 rounded-md bg-[#141923] control-field text-xs font-medium text-slate-100 text-right tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            />
+          </div>
         </div>
         {openNowOnly && (
           <p className="text-[11px] text-slate-400">
