@@ -1,5 +1,5 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isOpenNow, isVerifiedBilt } from './calculator';
+import { getPlatformDisplayName, isBiltEligible, isOpenNow } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import {
   buildVenueSearchText,
@@ -27,7 +27,7 @@ export type RecoveryActionKind =
   | 'search'
   | 'hidden';
 
-export interface RecoveryAction {
+interface RecoveryAction {
   kind: RecoveryActionKind;
   label: string;
   count: number;
@@ -61,9 +61,7 @@ export function matchesPlatformFilter(
 ): boolean {
   if (platformFilter === 'inKind') return Boolean(venue.inKind?.available);
   if (platformFilter === 'Seated') return Boolean(venue.seated?.available);
-  if (platformFilter === 'Bilt') {
-    return Boolean(venue.bilt?.available) && (includeUnverifiedBilt || isVerifiedBilt(venue.bilt));
-  }
+  if (platformFilter === 'Bilt') return isBiltEligible(venue.bilt, includeUnverifiedBilt);
   if (platformFilter === 'Blackbird') return Boolean(venue.blackbird?.available);
   if (platformFilter === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
   return true;
@@ -89,9 +87,7 @@ export function matchesVenueStaticFilters(
   ) {
     return false;
   }
-  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt)) {
-    return false;
-  }
+  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt === true)) return false;
   if (searchTokens.length > 0) {
     const haystack =
       typeof venueSearchText === 'string' ? venueSearchText : venueSearchText.get(venue);
@@ -204,15 +200,14 @@ export function computeEmptyStateRecovery(
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
+  const includeUnverifiedBilt = criteria.includeUnverifiedBilt === true;
+  const canRecoverUnverifiedBilt = criteria.platformFilter === 'Bilt' && !includeUnverifiedBilt;
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
   const hasPlatform = criteria.platformFilter !== 'all';
   const hasFilterConstraint =
     hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
-
-  const includeUnverifiedBilt = criteria.includeUnverifiedBilt === true;
-  const canRecoverUnverifiedBilt = criteria.platformFilter === 'Bilt' && !includeUnverifiedBilt;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
@@ -246,10 +241,7 @@ export function computeEmptyStateRecovery(
       missKind = 'neighborhood';
       cheapMissCount += 1;
     }
-    if (
-      hasPlatform &&
-      !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)
-    ) {
+    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
       cheapMissCount += 1;

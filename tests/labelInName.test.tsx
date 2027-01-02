@@ -106,40 +106,40 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
       name: string;
       isNearMeActive: boolean;
       isRentDay: boolean;
-      hasBiltCard: boolean;
+      isBiltEnabled: boolean;
       activeCardCount: number;
       hiddenCount: number;
-      expectedRentDayLabel: string;
+      expectedRentDayLabel: string | null;
       expectedWalletLabel: string;
     }> = [
       {
-        name: 'disabled Rent Day without Bilt card, 0 active cards, Near Me off',
+        name: 'Rent Day hidden without Bilt card, 0 active cards, Near Me off',
         isNearMeActive: false,
         isRentDay: true,
-        hasBiltCard: false,
+        isBiltEnabled: false,
         activeCardCount: 0,
         hiddenCount: 0,
-        expectedRentDayLabel: 'Rent Day, unavailable without Bilt Mastercard',
+        expectedRentDayLabel: null,
         expectedWalletLabel: 'Wallet 0 active cards',
       },
       {
-        name: 'enabled inactive Rent Day, 1 active card (singular), 1 hidden place, Near Me on',
+        name: 'inactive Rent Day with Bilt enabled, 1 active card (singular), 1 hidden place, Near Me on',
         isNearMeActive: true,
         isRentDay: false,
-        hasBiltCard: true,
+        isBiltEnabled: true,
         activeCardCount: 1,
         hiddenCount: 1,
-        expectedRentDayLabel: 'Rent Day, enable Bilt 2x bonus',
+        expectedRentDayLabel: null,
         expectedWalletLabel: 'Wallet 1 active card',
       },
       {
-        name: 'enabled active Rent Day, 7 active cards (plural), 3 hidden places, Near Me off',
+        name: 'active Rent Day with Bilt enabled, 7 active cards (plural), 3 hidden places, Near Me off',
         isNearMeActive: false,
         isRentDay: true,
-        hasBiltCard: true,
+        isBiltEnabled: true,
         activeCardCount: 7,
         hiddenCount: 3,
-        expectedRentDayLabel: 'Rent Day 2x, Bilt bonus enabled',
+        expectedRentDayLabel: 'Rent Day 2x, Bilt bonus active',
         expectedWalletLabel: 'Wallet 7 active cards',
       },
     ];
@@ -157,13 +157,11 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
               locationLoading={false}
               onLocateMe={noop}
               isRentDay={state.isRentDay}
-              onToggleRentDay={noop}
+              isBiltEnabled={state.isBiltEnabled}
               hiddenCount={state.hiddenCount}
               onOpenHiddenModal={noop}
               onOpenWalletModal={noop}
-              onOpenImprove={noop}
               activeCardCount={state.activeCardCount}
-              hasBiltCard={state.hasBiltCard}
             />
           )
         );
@@ -177,25 +175,29 @@ describe('WCAG 2.2 SC 2.5.3 Label in Name regression checks', () => {
         );
 
         const rentDayBtn = container.querySelector<HTMLButtonElement>('button[aria-label*="Rent Day"]');
-        assert.ok(rentDayBtn, `${state.name}: Rent Day button renders`);
-        assert.equal(rentDayBtn.getAttribute('aria-label'), state.expectedRentDayLabel);
-        assert.equal(
-          rentDayBtn.getAttribute('aria-pressed'),
-          String(state.isRentDay && state.hasBiltCard),
-          `${state.name}: preserves aria-pressed`
-        );
+        if (state.expectedRentDayLabel) {
+          assert.ok(rentDayBtn, `${state.name}: Rent Day 2x pill renders when isRentDay && isBiltEnabled`);
+          assert.equal(rentDayBtn.getAttribute('aria-label'), state.expectedRentDayLabel);
 
-        const rentDayDesktopVisible = getVisibleTextAtViewport(rentDayBtn, 'desktop');
-        const rentDayMobileVisible = getVisibleTextAtViewport(rentDayBtn, 'mobile');
-        assert.equal(rentDayMobileVisible, 'Rent Day', `${state.name}: mobile Rent Day text is unified as "Rent Day"`);
-        assert.ok(
-          state.expectedRentDayLabel.startsWith(rentDayDesktopVisible),
-          `${state.name}: aria-label starts with desktop visible text "${rentDayDesktopVisible}"`
-        );
-        assert.ok(
-          state.expectedRentDayLabel.startsWith(rentDayMobileVisible),
-          `${state.name}: aria-label starts with mobile visible text "${rentDayMobileVisible}"`
-        );
+          const rentDayDesktopVisible = getVisibleTextAtViewport(rentDayBtn, 'desktop');
+          const rentDayMobileVisible = getVisibleTextAtViewport(rentDayBtn, 'mobile');
+          assert.equal(rentDayDesktopVisible, 'Rent Day 2x', `${state.name}: desktop Rent Day pill text is "Rent Day 2x"`);
+          assert.equal(rentDayMobileVisible, 'Rent Day 2x', `${state.name}: mobile Rent Day pill text is "Rent Day 2x"`);
+          assert.ok(
+            state.expectedRentDayLabel.startsWith(rentDayDesktopVisible),
+            `${state.name}: aria-label starts with desktop visible text "${rentDayDesktopVisible}"`
+          );
+          assert.ok(
+            state.expectedRentDayLabel.startsWith(rentDayMobileVisible),
+            `${state.name}: aria-label starts with mobile visible text "${rentDayMobileVisible}"`
+          );
+        } else {
+          assert.equal(
+            rentDayBtn,
+            null,
+            `${state.name}: Rent Day 2x pill is omitted unless both isRentDay and isBiltEnabled are true`
+          );
+        }
 
         const walletBtn = container.querySelector<HTMLButtonElement>('button[aria-label^="Wallet "]');
         assert.ok(walletBtn, `${state.name}: Wallet button renders`);
