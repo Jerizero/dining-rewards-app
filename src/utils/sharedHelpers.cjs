@@ -9,6 +9,11 @@ const NEIGHBORHOOD_ALIASES = {
   // Blackbird's free-text names for the Gramercy & Murray Hill polygon chip.
   Gramercy: 'Gramercy & Murray Hill',
   'Murray Hill': 'Gramercy & Murray Hill',
+  // Unify Flatiron / NoMad splits and clean up non-neighborhood Blackbird labels.
+  Flatiron: 'Flatiron & NoMad',
+  NoMad: 'Flatiron & NoMad',
+  'The Hugh': 'Midtown',
+  Manhatto: 'Area unknown',
 };
 function foldDiacritics(value) {
   return (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');

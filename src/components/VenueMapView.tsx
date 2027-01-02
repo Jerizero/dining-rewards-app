@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, TriangleAlert, X,
 } from 'lucide-react';
@@ -50,9 +50,163 @@ const DEFAULT_ZOOM = 12;
 const MIN_ZOOM = 10;
 const MAX_ZOOM = 18;
 const DEFAULT_VIEWPORT = { width: 800, height: 540 };
+const DRAG_THRESHOLD = 4;
+const MAX_DRAG_OVERSCAN_PX = 200;
+const DRAG_OVERSCAN_RATIO = 0.18;
 const FOCUS_RING = 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
 const ZOOM_BTN_CLS =
   'w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400';
+
+type VenueClusterItem = ReturnType<typeof clusterVenues<MapVenueItem>>[number];
+type MapTileDescriptor = ReturnType<typeof computeVisibleTiles>[number];
+type ClusterEntry = Extract<VenueClusterItem, { type: 'cluster' }>;
+
+interface PositionedClusterItem {
+  entry: VenueClusterItem;
+  worldX: number;
+  worldY: number;
+}
+
+function stopPointerPropagation(e: React.PointerEvent) {
+  e.stopPropagation();
+}
+
+interface MapTileLayerProps {
+  tiles: readonly MapTileDescriptor[];
+  onTileLoad: () => void;
+  onTileError: () => void;
+}
+
+const MapTileLayer = React.memo(function MapTileLayer({
+  tiles,
+  onTileLoad,
+  onTileError,
+}: MapTileLayerProps) {
+  return (
+    <div className="dining-map-tiles absolute inset-0 z-0 pointer-events-none select-none">
+      {tiles.map((tile) => (
+        <img
+          key={tile.key}
+          src={`https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png`}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          width={256}
+          height={256}
+          onLoad={onTileLoad}
+          onError={onTileError}
+          style={{
+            position: 'absolute', left: `${tile.left}px`, top: `${tile.top}px`,
+            width: '256px', height: '256px', maxWidth: 'none',
+          }}
+        />
+      ))}
+    </div>
+  );
+});
+
+interface ClusterMarkerProps {
+  entry: ClusterEntry;
+  left: number;
+  top: number;
+  onClusterClick: (entry: ClusterEntry, isSamePoint: boolean) => void;
+}
+
+const ClusterMarker = React.memo(function ClusterMarker({
+  entry,
+  left,
+  top,
+  onClusterClick,
+}: ClusterMarkerProps) {
+  const diameter = entry.count >= 100 ? 40 : entry.count >= 20 ? 36 : 32;
+  const isSamePoint =
+    Math.abs(entry.bounds.north - entry.bounds.south) < 1e-6 &&
+    Math.abs(entry.bounds.east - entry.bounds.west) < 1e-6;
+
+  return (
+    <button
+      type="button"
+      aria-label={`Cluster of ${entry.count} spots`}
+      title={isSamePoint ? `${entry.count} spots at this location — click to choose` : `${entry.count} spots — click to zoom in`}
+      onPointerDown={stopPointerPropagation}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClusterClick(entry, isSamePoint);
+      }}
+      style={{ left: `${left}px`, top: `${top}px`, width: `${diameter}px`, height: `${diameter}px` }}
+      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full bg-[#161d2b]/95 border border-slate-500 hover:border-emerald-400 text-xs font-bold text-slate-100 shadow-lg tabular-nums transition-colors cursor-pointer ${FOCUS_RING}`}
+    >
+      {entry.count}
+    </button>
+  );
+});
+
+interface VenuePinMarkerProps {
+  item: MapVenueItem;
+  maxPercent: number;
+  left: number;
+  top: number;
+  isSelected: boolean;
+  onSelect: (venueId: string) => void;
+  asOf: string | Date;
+  now?: Date;
+}
+
+const VenuePinMarker = React.memo(function VenuePinMarker({
+  item,
+  maxPercent,
+  left,
+  top,
+  isSelected,
+  onSelect,
+  asOf,
+  now,
+}: VenuePinMarkerProps) {
+  const pinStack = 'stack' in item
+    ? item.stack
+    : {
+        rawPercentValue: item.score,
+        freshness: venueFreshnessState(item.venue, asOf, now),
+      };
+  const isHiddenFreshness = pinStack.freshness === 'hidden';
+  const pctLabel = formatPinPercent(pinStack, 'pin');
+  const pinAriaLabel = isHiddenFreshness
+    ? `${item.venue.name}, Re-verify reward terms`
+    : `${item.venue.name}, ${pctLabel} back`;
+  const pinTitle = isHiddenFreshness
+    ? `${item.venue.name} (Re-verify)`
+    : `${item.venue.name} (${pctLabel})`;
+
+  return (
+    <button
+      type="button"
+      aria-label={pinAriaLabel}
+      aria-pressed={isSelected}
+      title={pinTitle}
+      onPointerDown={stopPointerPropagation}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(item.venue.id);
+      }}
+      style={{
+        left: `${left}px`, top: `${top}px`,
+        zIndex: isSelected ? 30 : Math.min(25, Math.max(1, Math.round(maxPercent / 4))),
+      }}
+      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center whitespace-nowrap tabular-nums rounded-full transition-transform cursor-pointer ${FOCUS_RING} ${
+        isSelected
+          ? isHiddenFreshness
+            ? 'w-[52px] h-[28px] bg-amber-950/95 border-2 border-amber-400 text-xs font-bold text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.45)]'
+            : 'w-[52px] h-[28px] bg-emerald-950/95 border-2 border-emerald-400 text-xs font-bold text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.45)]'
+          : isHiddenFreshness
+            ? 'w-[44px] h-[24px] bg-[#141923]/95 border border-amber-500/60 hover:border-amber-400 text-[11px] font-semibold text-amber-300 shadow-md'
+            : 'w-[44px] h-[24px] bg-[#141923]/95 border border-slate-600/90 hover:border-emerald-400/70 text-[11px] font-semibold text-emerald-400 shadow-md'
+      }`}
+    >
+      {pctLabel}
+    </button>
+  );
+});
 
 function fitVenuesView(
   items: readonly MapVenueItem[],
@@ -72,6 +226,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
 }) => {
   const filtersActive = hasActiveFilters ?? (venues.length > 0 && venues.length < totalCatalogCount);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const panLayerRef = useRef<HTMLDivElement>(null);
   const prevUserLocKeyRef = useRef<string | null>(
     userLocation ? `${userLocation.lat.toFixed(5)},${userLocation.lng.toFixed(5)}` : null
   );
@@ -86,6 +241,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
   const dragRef = useRef<{
     pointerId: number; startX: number; startY: number;
     startCenterPx: { x: number; y: number }; zoom: number; moved: boolean;
+    dx: number; dy: number;
   } | null>(null);
 
   const [size, setSize] = useState(DEFAULT_VIEWPORT);
@@ -111,6 +267,30 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
   const markUserMoved = useCallback(() => {
     userMovedRef.current = true;
     needsInitialFitRef.current = false;
+  }, []);
+
+  const resetPanLayerTransform = useCallback(() => {
+    if (panLayerRef.current) {
+      panLayerRef.current.style.transform = '';
+    }
+  }, []);
+
+  const cancelActiveDrag = useCallback(() => {
+    dragRef.current = null;
+    resetPanLayerTransform();
+  }, [resetPanLayerTransform]);
+
+  useLayoutEffect(() => {
+    resetPanLayerTransform();
+  }, [view, resetPanLayerTransform]);
+
+  useEffect(() => {
+    return () => {
+      dragRef.current = null;
+      if (panLayerRef.current) {
+        panLayerRef.current.style.transform = '';
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -215,6 +395,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     if (prevFilterKeyRef.current === filterKey) return;
     prevFilterKeyRef.current = filterKey;
     needsInitialFitRef.current = false;
+    cancelActiveDrag();
     setAreaBounds(null);
     setShowSearchArea(false);
     setClusterVenueIds(null);
@@ -222,7 +403,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
       const fitted = fitVenuesView(venues, sizeRef.current.width, sizeRef.current.height);
       if (fitted) setView(fitted);
     }
-  }, [filterKey, venues, filtersActive]);
+  }, [filterKey, venues, filtersActive, cancelActiveDrag]);
 
   // Center on userLocation when newly granted (never invent fallback GPS)
   useEffect(() => {
@@ -234,14 +415,16 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     if (prevUserLocKeyRef.current !== locKey) {
       prevUserLocKeyRef.current = locKey;
       needsInitialFitRef.current = false;
+      cancelActiveDrag();
       setView((prev) => ({
         center: { lat: userLocation.lat, lng: userLocation.lng },
         zoom: Math.max(prev.zoom, 14),
       }));
     }
-  }, [userLocation]);
+  }, [userLocation, cancelActiveDrag]);
 
   const zoomAtPoint = useCallback((delta: number, clientX?: number, clientY?: number) => {
+    cancelActiveDrag();
     markUserMoved();
     const el = canvasRef.current;
     setView((prev) => {
@@ -262,7 +445,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
       return { center: prev.center, zoom: nextZoom };
     });
     setShowSearchArea(true);
-  }, [markUserMoved]);
+  }, [cancelActiveDrag, markUserMoved]);
 
   // Non-passive wheel zoom so scrolling the map does not scroll the page
   useEffect(() => {
@@ -281,6 +464,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement | null)?.closest('button, a, article, [data-map-overlay]')) return;
+    resetPanLayerTransform();
     const current = viewRef.current;
     dragRef.current = {
       pointerId: e.pointerId,
@@ -289,6 +473,8 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
       startCenterPx: latLngToWorldPx(current.center.lat, current.center.lng, current.zoom),
       zoom: current.zoom,
       moved: false,
+      dx: 0,
+      dy: 0,
     };
   };
 
@@ -296,7 +482,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     if (e.buttons === 0) {
-      dragRef.current = null;
+      cancelActiveDrag();
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
@@ -306,14 +492,30 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     }
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) > 4) {
+    if (!drag.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
       drag.moved = true;
       markUserMoved();
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     }
     if (drag.moved) {
-      const nextCenter = worldPxToLatLng(drag.startCenterPx.x - dx, drag.startCenterPx.y - dy, drag.zoom);
-      setView((prev) => ({ ...prev, center: nextCenter }));
+      const maxDragX = Math.max(1, Math.min(MAX_DRAG_OVERSCAN_PX, Math.floor(sizeRef.current.width * DRAG_OVERSCAN_RATIO)));
+      const maxDragY = Math.max(1, Math.min(MAX_DRAG_OVERSCAN_PX, Math.floor(sizeRef.current.height * DRAG_OVERSCAN_RATIO)));
+      if (Math.abs(dx) >= maxDragX || Math.abs(dy) >= maxDragY) {
+        const nextCenter = worldPxToLatLng(drag.startCenterPx.x - dx, drag.startCenterPx.y - dy, drag.zoom);
+        drag.startX = e.clientX;
+        drag.startY = e.clientY;
+        drag.startCenterPx = latLngToWorldPx(nextCenter.lat, nextCenter.lng, drag.zoom);
+        drag.dx = 0;
+        drag.dy = 0;
+        resetPanLayerTransform();
+        setView((prev) => ({ ...prev, center: nextCenter }));
+      } else {
+        drag.dx = dx;
+        drag.dy = dy;
+        if (panLayerRef.current) {
+          panLayerRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        }
+      }
     }
   };
 
@@ -321,7 +523,16 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     dragRef.current = null;
+    resetPanLayerTransform();
     if (drag.moved) {
+      if (drag.dx !== 0 || drag.dy !== 0) {
+        const nextCenter = worldPxToLatLng(
+          drag.startCenterPx.x - drag.dx,
+          drag.startCenterPx.y - drag.dy,
+          drag.zoom
+        );
+        setView((prev) => ({ ...prev, center: nextCenter }));
+      }
       setShowSearchArea(true);
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
@@ -330,6 +541,15 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
       setSelectedVenueId(null);
       setClusterVenueIds(null);
     }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    cancelActiveDrag();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* ignore */ }
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -347,6 +567,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
       zoomAtPoint(-1);
     } else if (e.key.startsWith('Arrow')) {
       e.preventDefault();
+      cancelActiveDrag();
       markUserMoved();
       const dx = e.key === 'ArrowLeft' ? -80 : e.key === 'ArrowRight' ? 80 : 0;
       const dy = e.key === 'ArrowUp' ? -80 : e.key === 'ArrowDown' ? 80 : 0;
@@ -364,6 +585,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
   };
 
   const handleRecenter = () => {
+    cancelActiveDrag();
     markUserMoved();
     if (userLocation) {
       setView({ center: { lat: userLocation.lat, lng: userLocation.lng }, zoom: 14 });
@@ -376,6 +598,43 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     setShowSearchArea(false);
   };
 
+  const handleTileLoad = useCallback(() => {
+    tileLoadedRef.current = true;
+    setTileError(false);
+  }, []);
+
+  const handleTileError = useCallback(() => {
+    tileErrorsRef.current += 1;
+    if (!tileLoadedRef.current && tileErrorsRef.current >= 3) setTileError(true);
+  }, []);
+
+  const handleClusterClick = useCallback((entry: ClusterEntry, isSamePoint: boolean) => {
+    cancelActiveDrag();
+    markUserMoved();
+    if (isSamePoint) {
+      setView((prev) => ({ center: { lat: entry.lat, lng: entry.lng }, zoom: Math.max(prev.zoom, 16) }));
+      setSelectedVenueId(null);
+      setClusterVenueIds(entry.items.map((it) => it.venue.id));
+    } else {
+      setClusterVenueIds(null);
+      const currentView = viewRef.current;
+      const currentSize = sizeRef.current;
+      const nextZoom = Math.min(currentView.zoom + 2, 16);
+      setView(
+        computeFitView(entry.bounds, currentSize.width, currentSize.height, {
+          padding: 56,
+          minZoom: MIN_ZOOM,
+          maxZoom: nextZoom,
+        })
+      );
+    }
+  }, [cancelActiveDrag, markUserMoved]);
+
+  const handleSelectVenue = useCallback((venueId: string) => {
+    setClusterVenueIds(null);
+    setSelectedVenueId(venueId);
+  }, []);
+
   const tiles = useMemo(
     () => computeVisibleTiles(view.center, view.zoom, size.width, size.height),
     [view.center, view.zoom, size.width, size.height]
@@ -385,12 +644,20 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
     [view.center, view.zoom, size.width, size.height]
   );
   const clusteredItems = useMemo(
-    () => clusterVenues(displayedVenues, view.zoom, { selectedVenueId }),
-    [displayedVenues, view.zoom, selectedVenueId]
+    () => clusterVenues(displayedVenues, view.zoom),
+    [displayedVenues, view.zoom]
+  );
+  const positionedItems = useMemo<PositionedClusterItem[]>(
+    () =>
+      clusteredItems.map((entry) => {
+        const px = latLngToWorldPx(entry.lat, entry.lng, view.zoom);
+        return { entry, worldX: px.x, worldY: px.y };
+      }),
+    [clusteredItems, view.zoom]
   );
   const visibleMarkers = useMemo(
-    () => clusteredItems.filter((e) => e.id === selectedVenueId || isWithinBounds(e.lat, e.lng, viewportBounds)),
-    [clusteredItems, selectedVenueId, viewportBounds]
+    () => positionedItems.filter(({ entry }) => isWithinBounds(entry.lat, entry.lng, viewportBounds)),
+    [positionedItems, viewportBounds]
   );
 
   const centerPx = useMemo(
@@ -399,6 +666,22 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
   );
   const originX = centerPx.x - size.width / 2;
   const originY = centerPx.y - size.height / 2;
+
+  const isSelectedRenderedAsPoint = useMemo(() => {
+    if (!selectedVenueId) return false;
+    return visibleMarkers.some(
+      ({ entry }) => entry.type === 'point' && entry.item.venue.id === selectedVenueId
+    );
+  }, [visibleMarkers, selectedVenueId]);
+
+  const standaloneSelectedPos = useMemo(() => {
+    if (!selectedEntry || isSelectedRenderedAsPoint) return null;
+    if (areaBounds && !isWithinBounds(selectedEntry.venue.lat, selectedEntry.venue.lng, areaBounds)) {
+      return null;
+    }
+    const px = latLngToWorldPx(selectedEntry.venue.lat, selectedEntry.venue.lng, view.zoom);
+    return { left: px.x - originX, top: px.y - originY };
+  }, [selectedEntry, isSelectedRenderedAsPoint, areaBounds, view.zoom, originX, originY]);
 
   const userLocationPos = useMemo(() => {
     if (!userLocation) return null;
@@ -419,136 +702,73 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
+        onPointerCancel={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
         onKeyDown={handleCanvasKeyDown}
         className="relative w-full h-full touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
       >
-        {/* Dark-styled OpenStreetMap Tile Layer */}
-        <div className="dining-map-tiles absolute inset-0 z-0 pointer-events-none select-none">
-          {tiles.map((tile) => (
-            <img
-              key={tile.key}
-              src={`https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png`}
-              alt=""
-              aria-hidden="true"
-              draggable={false}
-              decoding="async"
-              width={256}
-              height={256}
-              onLoad={() => {
-                tileLoadedRef.current = true;
-                setTileError(false);
-              }}
-              onError={() => {
-                tileErrorsRef.current += 1;
-                if (!tileLoadedRef.current && tileErrorsRef.current >= 3) setTileError(true);
-              }}
-              style={{
-                position: 'absolute', left: `${tile.left}px`, top: `${tile.top}px`,
-                width: '256px', height: '256px', maxWidth: 'none',
-              }}
-            />
-          ))}
-        </div>
+        <div ref={panLayerRef} data-map-pan-layer="true" className="absolute inset-0">
+          {/* Dark-styled OpenStreetMap Tile Layer */}
+          <MapTileLayer tiles={tiles} onTileLoad={handleTileLoad} onTileError={handleTileError} />
 
-        {/* Markers & Clusters Layer */}
-        <div className="absolute inset-0 z-10 pointer-events-none">
-          {visibleMarkers.map((entry) => {
-            const px = latLngToWorldPx(entry.lat, entry.lng, view.zoom);
-            const left = px.x - originX;
-            const top = px.y - originY;
+          {/* Markers & Clusters Layer */}
+          <div className="absolute inset-0 z-10 pointer-events-none">
+            {visibleMarkers.map(({ entry, worldX, worldY }) => {
+              const left = worldX - originX;
+              const top = worldY - originY;
 
-            if (entry.type === 'cluster') {
-              const diameter = entry.count >= 100 ? 40 : entry.count >= 20 ? 36 : 32;
-              const isSamePoint =
-                Math.abs(entry.bounds.north - entry.bounds.south) < 1e-6 &&
-                Math.abs(entry.bounds.east - entry.bounds.west) < 1e-6;
+              if (entry.type === 'cluster') {
+                return (
+                  <ClusterMarker
+                    key={entry.id}
+                    entry={entry}
+                    left={left}
+                    top={top}
+                    onClusterClick={handleClusterClick}
+                  />
+                );
+              }
+
               return (
-                <button
+                <VenuePinMarker
                   key={entry.id}
-                  type="button"
-                  aria-label={`Cluster of ${entry.count} spots`}
-                  title={isSamePoint ? `${entry.count} spots at this location — click to choose` : `${entry.count} spots — click to zoom in`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    markUserMoved();
-                    if (isSamePoint) {
-                      setView((prev) => ({ center: { lat: entry.lat, lng: entry.lng }, zoom: Math.max(prev.zoom, 16) }));
-                      setSelectedVenueId(null);
-                      setClusterVenueIds(entry.items.map((it) => it.venue.id));
-                    } else {
-                      setClusterVenueIds(null);
-                      const nextZoom = Math.min(view.zoom + 2, 16);
-                      setView(computeFitView(entry.bounds, size.width, size.height, { padding: 56, minZoom: MIN_ZOOM, maxZoom: nextZoom }));
-                    }
-                  }}
-                  style={{ left: `${left}px`, top: `${top}px`, width: `${diameter}px`, height: `${diameter}px` }}
-                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full bg-[#161d2b]/95 border border-slate-500 hover:border-emerald-400 text-xs font-bold text-slate-100 shadow-lg tabular-nums transition-colors cursor-pointer ${FOCUS_RING}`}
-                >
-                  {entry.count}
-                </button>
+                  item={entry.item}
+                  maxPercent={entry.maxPercent}
+                  left={left}
+                  top={top}
+                  isSelected={entry.item.venue.id === selectedVenueId}
+                  onSelect={handleSelectVenue}
+                  asOf={asOf}
+                  now={now}
+                />
               );
-            }
+            })}
 
-            const isSelected = entry.item.venue.id === selectedVenueId;
-            const pinStack = 'stack' in entry.item
-              ? entry.item.stack
-              : {
-                  rawPercentValue: entry.item.score,
-                  freshness: venueFreshnessState(entry.item.venue, asOf, now),
-                };
-            const isHiddenFreshness = pinStack.freshness === 'hidden';
-            const pctLabel = formatPinPercent(pinStack, 'pin');
-            const pinAriaLabel = isHiddenFreshness
-              ? `${entry.item.venue.name}, Re-verify reward terms`
-              : `${entry.item.venue.name}, ${pctLabel} back`;
-            const pinTitle = isHiddenFreshness
-              ? `${entry.item.venue.name} (Re-verify)`
-              : `${entry.item.venue.name} (${pctLabel})`;
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                aria-label={pinAriaLabel}
-                aria-pressed={isSelected}
-                title={pinTitle}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setClusterVenueIds(null);
-                  setSelectedVenueId(entry.item.venue.id);
-                }}
-                style={{
-                  left: `${left}px`, top: `${top}px`,
-                  zIndex: isSelected ? 30 : Math.min(25, Math.max(1, Math.round(entry.maxPercent / 4))),
-                }}
-                className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center whitespace-nowrap tabular-nums rounded-full transition-transform cursor-pointer ${FOCUS_RING} ${
-                  isSelected
-                    ? isHiddenFreshness
-                      ? 'w-[52px] h-[28px] bg-amber-950/95 border-2 border-amber-400 text-xs font-bold text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.45)]'
-                      : 'w-[52px] h-[28px] bg-emerald-950/95 border-2 border-emerald-400 text-xs font-bold text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.45)]'
-                    : isHiddenFreshness
-                      ? 'w-[44px] h-[24px] bg-[#141923]/95 border border-amber-500/60 hover:border-amber-400 text-[11px] font-semibold text-amber-300 shadow-md'
-                      : 'w-[44px] h-[24px] bg-[#141923]/95 border border-slate-600/90 hover:border-emerald-400/70 text-[11px] font-semibold text-emerald-400 shadow-md'
-                }`}
+            {selectedEntry && standaloneSelectedPos && (
+              <VenuePinMarker
+                key={`selected-${selectedEntry.venue.id}`}
+                item={selectedEntry}
+                maxPercent={'stack' in selectedEntry ? selectedEntry.stack.rawPercentValue : selectedEntry.score}
+                left={standaloneSelectedPos.left}
+                top={standaloneSelectedPos.top}
+                isSelected={true}
+                onSelect={handleSelectVenue}
+                asOf={asOf}
+                now={now}
+              />
+            )}
+
+            {userLocationPos && (
+              <div
+                aria-label="Your location"
+                style={{ left: `${userLocationPos.left}px`, top: `${userLocationPos.top}px` }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-[28] flex items-center justify-center w-7 h-7"
               >
-                {pctLabel}
-              </button>
-            );
-          })}
-
-          {userLocationPos && (
-            <div
-              aria-label="Your location"
-              style={{ left: `${userLocationPos.left}px`, top: `${userLocationPos.top}px` }}
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-[28] flex items-center justify-center w-7 h-7"
-            >
-              <span className="map-user-halo absolute w-7 h-7 rounded-full bg-sky-400/40" />
-              <span className="relative w-3 h-3 rounded-full bg-sky-400 border-2 border-white shadow-md" />
-            </div>
-          )}
+                <span className="map-user-halo absolute w-7 h-7 rounded-full bg-sky-400/40" />
+                <span className="relative w-3 h-3 rounded-full bg-sky-400 border-2 border-white shadow-md" />
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="absolute bottom-1.5 right-2 z-10 rounded bg-[#0b0e14]/80 px-1.5 py-0.5 text-[10px] text-slate-400">
