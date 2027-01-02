@@ -1,6 +1,6 @@
 import React from 'react';
-import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, Bookmark, Flag } from 'lucide-react';
-import { Venue, CardProfile, Recommendation, PointValuations } from '../types';
+import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
+import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   isOpenNow,
@@ -20,6 +20,7 @@ import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextActions, visibleActions } from '../utils/nextActions';
+import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
@@ -35,6 +36,8 @@ interface VenueDetailModalProps {
   tipPercent?: number;
   rankedStacks?: Recommendation[];
   activePlatformFilter?: string;
+  enabledPrograms?: ReadonlySet<DiningProgram>;
+  onTestLiveRates?: (venue: Venue) => void;
   isSaved?: boolean;
   onToggleSave?: (id: string) => void;
   onClose: () => void;
@@ -54,6 +57,8 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
   tipPercent = DEFAULT_TIP_PERCENT,
   rankedStacks: providedRankedStacks,
   activePlatformFilter = 'all',
+  enabledPrograms,
+  onTestLiveRates,
   isSaved = false,
   onToggleSave,
   onClose,
@@ -83,9 +88,11 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
           inKindCreditDiscountPct,
           includeUnverifiedBilt,
           tipPercent,
+          enabledPrograms,
         });
   const stack = rankedStacks[0];
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
+  const mapsUrl = buildVenueMapsUrl(venue);
+  const neighborhood = normalizeNeighborhood(venue.neighborhood);
   const safeBookingUrl = sanitizeBookingUrl(venue.bookingUrl);
   const bookingProvider = safeBookingUrl ? getBookingProviderName(safeBookingUrl) : undefined;
   const bookLabel = bookingProvider ? `Book on ${bookingProvider}` : 'Book';
@@ -153,10 +160,14 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       subtitle={
         <>
           <p className="text-xs text-slate-400 mt-0.5">
-            {venue.cuisine} · {venue.priceRange} · {venue.neighborhood}
+            {venue.cuisine} · {venue.priceRange}{neighborhood ? ` · ${neighborhood}` : ''}
           </p>
-          <p className="text-xs text-text-muted mt-1 flex items-center gap-1">
-            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {venue.address}
+          <p className="text-xs text-text-muted mt-1 flex items-center gap-1 flex-wrap">
+            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{venue.address}</span>
+            {venue.approximateLocation && (
+              <span className="font-mono text-[11px] text-slate-400">· Area only</span>
+            )}
           </p>
           <div className="flex items-center gap-2 flex-wrap pt-2">
             <a
@@ -180,6 +191,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                 <span>{bookLabel}</span>
                 <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
+            )}
+            {onTestLiveRates && (
+              <button
+                type="button"
+                onClick={() => onTestLiveRates(venue)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 hover:border-emerald-400/60 text-xs font-medium text-emerald-200 hover:text-emerald-100 transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <SlidersHorizontal className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span>Test live rates</span>
+              </button>
             )}
           </div>
         </>
