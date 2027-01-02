@@ -5,7 +5,7 @@ import {
 import type { CardProfile, FilteredVenueItem, Venue } from '../types';
 import { formatDistance, getPlatformDisplayName } from '../utils/calculator';
 import { evaluateVenueFreshness } from '../utils/freshness';
-import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/catalogMeta';
 import {
   clusterVenues, computeBounds, computeFitView, computeViewportBounds, computeVisibleTiles,
   filterItemsByBounds, formatPinPercent, isWithinBounds, latLngToWorldPx, worldPxToLatLng,

@@ -1,6 +1,6 @@
 import type { ProgramBadgeTone, RewardsProgram } from '../components/ProgramBadge';
 import type { BiltReward, CardProfile, Recommendation, Venue } from '../types';
-import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/catalogMeta';
 import {
   getEffectiveCardMultiplier,
   hasEstimatedHours,

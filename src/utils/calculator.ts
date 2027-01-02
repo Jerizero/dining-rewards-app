@@ -1,5 +1,5 @@
 import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF } from '../data/catalogMeta';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
 

@@ -6,7 +6,7 @@
 // Bilt, or Blackbird users to a third-party venue bookingUrl.
 
 import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
-import { CATALOG_AS_OF } from '../data/venues';
+import { CATALOG_AS_OF } from '../data/catalogMeta';
 import {
   clampInKindDiscount,
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,

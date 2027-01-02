@@ -41,7 +41,7 @@ import {
   resolveVenueHoursStatus,
   resolveWinningCard,
 } from '../utils/venueDisplay';
-import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
+import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/catalogMeta';
 import { validateHttpUrl } from '../utils/nextActions';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 import { StackPills } from './StackPills';

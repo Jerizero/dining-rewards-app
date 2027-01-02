@@ -18,7 +18,8 @@ import { LiveRegionAnnouncer } from './components/LiveRegionAnnouncer';
 import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
-import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
+import { USER_CARDS, CATALOG_AS_OF } from './data/catalogMeta';
+import { getCachedVenueCatalog, loadVenueCatalog } from './data/catalogLoader';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampMultiplier, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
@@ -88,20 +89,12 @@ import {
   saveSessionLocation,
   clearSessionLocation,
 } from './utils/storage';
-import { CheckCircle2, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
+import { CheckCircle2, Utensils, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
 
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
-const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
-const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
-
+const EMPTY_VENUES: Venue[] = [];
 const venueSearchIndex = createVenueSearchIndex();
-
-const SEARCH_SUGGESTION_INDEX = createSearchSuggestionIndex(
-  VENUES,
-  NEIGHBORHOOD_OPTIONS,
-  VALID_CUISINES
-);
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -148,18 +141,37 @@ function readRawViewState(): string | null {
   }
 }
 
-export const App: React.FC = () => {
+export interface AppProps {
+  loadCatalog?: () => Promise<Venue[]>;
+}
+
+export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   // Rent Day default calculation (1st of current month in America/New_York)
   const [initialDate] = useState(() => new Date());
   const isActualRentDay = isNycRentDay(initialDate);
 
+  // Async venue catalog state
+  const [venues, setVenues] = useState<Venue[] | null>(() => (loadCatalog ? null : getCachedVenueCatalog()));
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogReloadSeq, setCatalogReloadSeq] = useState(0);
+  const resolvedVenues = venues ?? EMPTY_VENUES;
+  const isCatalogLoading = venues === null && catalogError === null;
+  const neighborhoodOptions = useMemo(() => buildNeighborhoodOptions(resolvedVenues), [resolvedVenues]);
+  const searchSuggestionIndex = useMemo(
+    () => createSearchSuggestionIndex(resolvedVenues, neighborhoodOptions, VALID_CUISINES),
+    [resolvedVenues, neighborhoodOptions]
+  );
+  const knownVenueIds = useMemo(() => (venues ? new Set<string>(venues.map((v) => v.id)) : undefined), [venues]);
+
   // Lazily hydrate unified view state once before first render
   const [initialViewState] = useState(() =>
-    loadViewState(NEIGHBORHOOD_OPTIONS, isActualRentDay, initialDate)
+    loadViewState(neighborhoodOptions, isActualRentDay, initialDate)
   );
   const [initialViewStateRaw] = useState(() => readRawViewState());
   const dirtyViewFieldsRef = useRef<Set<ViewStateField>>(new Set());
   const lastKnownViewStateRawRef = useRef<string | null>(initialViewStateRaw);
+  const userChangedNeighborhoodRef = useRef(false);
+  const hasRestoredNeighborhoodRef = useRef(venues !== null);
 
   // State
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
@@ -214,7 +226,7 @@ export const App: React.FC = () => {
   }, []);
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
-  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
+  const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(knownVenueIds));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hiddenModalMatchingIds, setHiddenModalMatchingIds] = useState<string[] | undefined>(undefined);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
@@ -382,11 +394,41 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const catalogLoader = loadCatalog ?? loadVenueCatalog;
+  useEffect(() => {
+    if (venues !== null) return;
+    let cancelled = false;
+    setCatalogError(null);
+    catalogLoader()
+      .then((loaded) => { if (!cancelled && isMountedRef.current) { setVenues(loaded); setCatalogError(null); } })
+      .catch((err: unknown) => {
+        if (cancelled || !isMountedRef.current) return;
+        setCatalogError(err instanceof Error && err.message.trim() ? err.message : 'Unable to load the NYC dining catalog. Check your connection and try again.');
+      });
+    return () => { cancelled = true; };
+  }, [venues, catalogReloadSeq, catalogLoader]);
+
+  // Restore saved neighborhood once catalog options load; saveViewState merges partial deltas,
+  // so changing other filters while loading preserves selectedNeighborhood in localStorage.
+  useEffect(() => {
+    if (venues === null || hasRestoredNeighborhoodRef.current) return;
+    hasRestoredNeighborhoodRef.current = true;
+    if (knownVenueIds) setHiddenIds(getHiddenVenueIds(knownVenueIds));
+    if (userChangedNeighborhoodRef.current) return;
+    const restored = loadViewState(neighborhoodOptions, isActualRentDay, initialDate);
+    if (restored.selectedNeighborhood !== 'All') setSelectedNeighborhood(restored.selectedNeighborhood);
+  }, [venues, knownVenueIds, neighborhoodOptions, isActualRentDay, initialDate]);
+
+  const handleRetryCatalog = useCallback(() => {
+    setCatalogError(null);
+    setCatalogReloadSeq((seq) => seq + 1);
+  }, []);
+
   const applyViewStateFromStorage = useCallback(
     (options?: { exclude?: readonly ViewStateField[]; forceAll?: boolean }) => {
       pendingFilterScrollResetRef.current = false;
       const syncDate = new Date();
-      const synced = loadViewState(NEIGHBORHOOD_OPTIONS, isNycRentDay(syncDate), syncDate);
+      const synced = loadViewState(neighborhoodOptions, isNycRentDay(syncDate), syncDate);
       const exclude = new Set<ViewStateField>(options?.exclude ?? []);
       const forceAll = options?.forceAll === true;
       const shouldApply = (field: ViewStateField) =>
@@ -414,7 +456,7 @@ export const App: React.FC = () => {
       lastKnownViewStateRawRef.current = readRawViewState();
       return { synced, appliedSortMode: shouldApply('sortMode') };
     },
-    []
+    [neighborhoodOptions]
   );
 
   const syncStaleViewStateBeforeWrite = useCallback(
@@ -509,7 +551,7 @@ export const App: React.FC = () => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
       if (e.key === HIDDEN_KEY || e.key === null) {
-        const nextHiddenIds = getHiddenVenueIds(KNOWN_VENUE_IDS);
+        const nextHiddenIds = getHiddenVenueIds(knownVenueIds);
         const nextHiddenIdSet = new Set(nextHiddenIds);
         setHiddenIds(nextHiddenIds);
         const currentUndoStack = undoStackRef.current;
@@ -585,7 +627,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [applyViewStateFromStorage, clearFeedStatus, resumeClosestLocation]);
+  }, [applyViewStateFromStorage, clearFeedStatus, knownVenueIds, resumeClosestLocation]);
 
   const updateViewField = <K extends ViewStateField>(
     field: K,
@@ -678,6 +720,7 @@ export const App: React.FC = () => {
   };
 
   const handleNeighborhoodChange = (value: Neighborhood) => {
+    userChangedNeighborhoodRef.current = true;
     updateViewField('selectedNeighborhood', setSelectedNeighborhood, value);
   };
 
@@ -904,6 +947,7 @@ export const App: React.FC = () => {
   };
 
   const handleResetFilters = () => {
+    userChangedNeighborhoodRef.current = true;
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
     const current = currentFilterValuesRef.current;
@@ -974,7 +1018,7 @@ export const App: React.FC = () => {
   // Hide action with Undo toast
   const handleHideVenue = useCallback((id: string) => {
     const hiddenIndex = visibleVenueIdsRef.current.indexOf(id);
-    const venue = VENUES.find((v) => v.id === id);
+    const venue = resolvedVenues.find((v) => v.id === id);
     setHiddenIds((prev) => hideVenue(id, prev));
     if (hiddenIndex !== -1) {
       setPendingFeedFocus({ type: 'index', index: hiddenIndex });
@@ -991,7 +1035,7 @@ export const App: React.FC = () => {
       ]);
       announceFeedStatus(`Hidden "${venue.name}"`);
     }
-  }, [announceFeedStatus]);
+  }, [announceFeedStatus, resolvedVenues]);
 
   const handleFlagVenue = useCallback((venue: Venue) => {
     setFeedbackTarget({ surface: 'venue-card', venue });
@@ -1060,7 +1104,7 @@ export const App: React.FC = () => {
   // Unhide action
   const handleUnhideVenue = (id: string) => {
     if (!hiddenIdSet.has(id)) return;
-    const venue = VENUES.find((v) => v.id === id);
+    const venue = resolvedVenues.find((v) => v.id === id);
     const remainingCount = hiddenIds.filter((hiddenId) => hiddenId !== id).length;
     setHiddenIds((prev) => unhideVenue(id, prev));
     if (venue) {
@@ -1113,7 +1157,9 @@ export const App: React.FC = () => {
 
   // Restore all hidden action (undoable via UndoToast)
   const handleRestoreAll = () => {
-    const idsToRestore = hiddenIds.filter((id) => KNOWN_VENUE_IDS.has(id));
+    const idsToRestore = knownVenueIds
+      ? hiddenIds.filter((id) => knownVenueIds.has(id))
+      : [...hiddenIds];
     const updated = resetHiddenVenues();
     setHiddenIds(updated);
     setIsModalOpen(false);
@@ -1135,12 +1181,12 @@ export const App: React.FC = () => {
   const hiddenIdSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
   const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
   const visibleSavedCount = useMemo(
-    () => VENUES.reduce((count, v) => count + (savedIdSet.has(v.id) && !hiddenIdSet.has(v.id) ? 1 : 0), 0),
-    [savedIdSet, hiddenIdSet]
+    () => resolvedVenues.reduce((count, v) => count + (savedIdSet.has(v.id) && !hiddenIdSet.has(v.id) ? 1 : 0), 0),
+    [resolvedVenues, savedIdSet, hiddenIdSet]
   );
   const hiddenSavedIds = useMemo(
-    () => VENUES.filter((v) => savedIdSet.has(v.id) && hiddenIdSet.has(v.id)).map((v) => v.id),
-    [savedIdSet, hiddenIdSet]
+    () => resolvedVenues.filter((v) => savedIdSet.has(v.id) && hiddenIdSet.has(v.id)).map((v) => v.id),
+    [resolvedVenues, savedIdSet, hiddenIdSet]
   );
 
   const venueRankedStacks = useMemo(() => {
@@ -1156,14 +1202,14 @@ export const App: React.FC = () => {
       enabledPrograms: enabledProgramSet,
     };
     const stacks = new Map<string, Recommendation[]>();
-    for (const venue of VENUES) {
+    for (const venue of resolvedVenues) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
+  }, [resolvedVenues, cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
 
   const searchSuggestions = useMemo(() => {
-    return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
+    return getGroupedSearchSuggestions(searchSuggestionIndex, deferredSearchQuery, {
       hiddenIdSet,
       getVenueReward: (venueId) => {
         const ranked = venueRankedStacks.get(venueId);
@@ -1175,7 +1221,7 @@ export const App: React.FC = () => {
         };
       },
     });
-  }, [deferredSearchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
+  }, [searchSuggestionIndex, deferredSearchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
 
   // Filtered & Sorted Venues
   const { filteredVenues, excludedUnverifiedHoursCount } = useMemo(() => {
@@ -1192,9 +1238,8 @@ export const App: React.FC = () => {
     const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
     let excludedUnverified = 0;
 
-    for (const venue of VENUES) {
+    for (const venue of resolvedVenues) {
       if (savedOnly && !savedIdSet.has(venue.id)) continue;
-
       if (
         !matchesVenueStaticFilters(
           venue,
@@ -1243,6 +1288,7 @@ export const App: React.FC = () => {
 
     return { filteredVenues: result, excludedUnverifiedHoursCount: excludedUnverified };
   }, [
+    resolvedVenues,
     hiddenIdSet,
     savedIdSet,
     savedOnly,
@@ -1271,7 +1317,7 @@ export const App: React.FC = () => {
     };
     let verifiedCount = 0;
     let unverifiedCount = 0;
-    for (const venue of VENUES) {
+    for (const venue of resolvedVenues) {
       if (savedOnly && !savedIdSet.has(venue.id)) continue;
       if (
         !matchesVenueStaticFilters(
@@ -1297,6 +1343,7 @@ export const App: React.FC = () => {
     }
     return { verifiedCount, unverifiedCount };
   }, [
+    resolvedVenues,
     platformFilter,
     hiddenIdSet,
     savedIdSet,
@@ -1310,9 +1357,9 @@ export const App: React.FC = () => {
   ]);
 
   const emptyStateRecovery = useMemo(() => {
-    if (filteredVenues.length > 0 || savedOnly) return null;
+    if (isCatalogLoading || catalogError || filteredVenues.length > 0 || savedOnly) return null;
     return computeEmptyStateRecovery(
-      VENUES,
+      resolvedVenues,
       {
         hiddenIdSet,
         selectedCuisine,
@@ -1328,6 +1375,9 @@ export const App: React.FC = () => {
       (venue, currentNow) => !hasEstimatedHours(venue) && isOpenNow(venue.hours, currentNow)
     );
   }, [
+    isCatalogLoading,
+    catalogError,
+    resolvedVenues,
     filteredVenues.length,
     savedOnly,
     hiddenIdSet,
@@ -1411,8 +1461,8 @@ export const App: React.FC = () => {
   }, [pendingFeedFocus, visibleVenues]);
 
   const hiddenVenuesList = useMemo(() => {
-    return VENUES.filter((v) => hiddenIdSet.has(v.id));
-  }, [hiddenIdSet]);
+    return resolvedVenues.filter((v) => hiddenIdSet.has(v.id));
+  }, [resolvedVenues, hiddenIdSet]);
 
   const detailRankedStacks = useMemo(() => {
     if (!detailVenue) return undefined;
@@ -1509,7 +1559,7 @@ export const App: React.FC = () => {
           onCuisineChange={handleCuisineChange}
           selectedNeighborhood={selectedNeighborhood}
           onNeighborhoodChange={handleNeighborhoodChange}
-          neighborhoods={NEIGHBORHOOD_OPTIONS}
+          neighborhoods={neighborhoodOptions}
           openNowOnly={openNowOnly}
           onToggleOpenNow={handleToggleOpenNow}
           includeUnverifiedHours={includeUnverifiedHours}
@@ -1639,30 +1689,34 @@ export const App: React.FC = () => {
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <span role="status" aria-live="polite" aria-atomic="true" className="tabular-nums">
-            {displayMode === 'map' ? (
-              mapAreaCount !== null ? (
-                <>
-                  Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
-                  <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} in map area ·
-                </>
-              ) : (
-                <>
-                  Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} on map ·
-                </>
-              )
-            ) : (
+            {isCatalogLoading ? 'Loading NYC dining spots…' : catalogError ? 'Could not load dining spots' : (
               <>
-                Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-                <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
-              </>
-            )}
+                {displayMode === 'map' ? (
+                  mapAreaCount !== null ? (
+                    <>
+                      Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
+                      <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
+                      {savedOnly ? 'saved spots' : 'spots'} in map area ·
+                    </>
+                  ) : (
+                    <>
+                      Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
+                      {savedOnly ? 'saved spots' : 'spots'} on map ·
+                    </>
+                  )
+                ) : (
+                  <>
+                    Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
+                    <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
+                  </>
+                )}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
               : platformFilter !== 'all'
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
+              </>
+            )}
           </span>
           <div className="flex items-center gap-2.5 flex-wrap">
             {userLocation && (
@@ -1696,7 +1750,27 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {filteredVenues.length === 0 ? (
+        {isCatalogLoading ? (
+          <div role="status" aria-live="polite" className="text-center py-14 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
+            <Utensils className="w-7 h-7 text-emerald-400/70 mx-auto mb-3 motion-safe:animate-pulse" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-zinc-100">Loading NYC dining catalog…</h2>
+            <p className="text-xs text-zinc-400 mt-1">Fetching reward rates across NYC restaurants.</p>
+          </div>
+        ) : catalogError ? (
+          <div role="alert" className="text-center py-14 px-4 bg-zinc-900/50 border border-red-900/50 rounded-2xl mt-4">
+            <Utensils className="w-8 h-8 text-red-400/80 mx-auto mb-3" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-white text-balance">Could not load dining spots</h2>
+            <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto text-pretty">{catalogError}</p>
+            <button
+              type="button"
+              onClick={handleRetryCatalog}
+              className="mt-4 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 rounded-xl transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0E14]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              Retry
+            </button>
+          </div>
+        ) : filteredVenues.length === 0 ? (
           savedOnly ? (
             <div className="text-center py-16 px-4 bg-zinc-900/50 border border-zinc-800 rounded-2xl mt-4">
               <Bookmark className="w-8 h-8 text-zinc-600 mx-auto mb-3" aria-hidden="true" />
@@ -1778,7 +1852,7 @@ export const App: React.FC = () => {
             >
               <VenueMapView
                 venues={filteredVenues}
-                totalCatalogCount={VENUES.length}
+                totalCatalogCount={resolvedVenues.length}
                 hasActiveFilters={hasActiveMapFilters}
                 userLocation={userLocation}
                 userCards={cards}
