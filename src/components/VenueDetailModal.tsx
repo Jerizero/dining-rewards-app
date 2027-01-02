@@ -77,6 +77,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
       asOf,
       now,
       valuations,
+      includeUnverifiedBilt,
       inKindCreditDiscountPct,
     }),
     freshness

@@ -31,7 +31,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
       tabIndex={0}
       role="region"
       aria-label="Restaurant rewards comparison table"
-      className="overflow-x-auto rounded-xl border border-slate-700/60 bg-[#141923] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+      className="overflow-x-auto rounded-xl border border-slate-700/60 bg-[#141923] shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
     >
       <table className="w-full border-collapse text-left text-xs">
         <caption className="sr-only">Restaurant rewards comparison</caption>
@@ -83,7 +83,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                 key={venue.id}
                 tabIndex={-1}
                 data-venue-item={venue.id}
-                className="hover:bg-white/[0.025] transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-400"
+                className="hover:bg-white/[0.025] transition-colors focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-emerald-400"
               >
                 <th scope="row" className="px-3.5 py-2.5 align-top font-normal text-left">
                   <div className="flex items-baseline gap-2">
@@ -92,7 +92,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       data-venue-primary-link={venue.id}
-                      className="font-semibold text-sm text-slate-50 hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+                      className="font-semibold text-sm text-slate-50 hover:text-emerald-300 underline decoration-slate-600 underline-offset-4 hover:decoration-emerald-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
                       title={`Open ${venue.name} in Google Maps`}
                     >
                       {venue.name}
@@ -208,7 +208,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       type="button"
                       onClick={() => onShowDetails(venue)}
                       aria-label={`All programs for ${venue.name}`}
-                      className="inline-flex items-center justify-center min-h-6 px-2 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="inline-flex items-center justify-center min-h-6 px-2 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       All programs
                     </button>
@@ -217,7 +217,7 @@ export const VenueCompareTable: React.FC<VenueCompareTableProps> = ({
                       onClick={() => onHideVenue(venue.id)}
                       aria-label={`Hide ${venue.name}`}
                       title="Hide this place"
-                      className="inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded text-slate-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded text-slate-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

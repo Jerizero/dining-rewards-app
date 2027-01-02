@@ -38,6 +38,11 @@ export function isVerifiedBilt(bilt?: BiltReward): boolean {
   return bilt?.available === true && bilt.verified === true;
 }
 
+export function isBiltEligible(bilt?: BiltReward, includeUnverifiedBilt = false): boolean {
+  if (!bilt?.available) return false;
+  return includeUnverifiedBilt ? true : isVerifiedBilt(bilt);
+}
+
 const UNVERIFIED_BILT_PROXY_WARNING: RecommendationWarning = {
   code: 'unverified-proxy',
   label: 'Unverified Bilt proxy',
@@ -102,12 +107,14 @@ export function isBiltOfferVerified(bilt?: Pick<BiltReward, 'verified'> | null):
 export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): ProgramConflict[] {
   const asOf = options?.asOf ?? CATALOG_AS_OF;
   const now = options?.now ?? new Date();
+  const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
   const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
     Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const biltEligible = active(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
   return buildVenueConflicts(
     venue,
     active(venue.inKind),
-    active(venue.bilt),
+    biltEligible,
     active(venue.seated),
     active(venue.resyRewards)
   );
@@ -861,7 +868,13 @@ export function calculateRankedStacks(
     return stackWarnings;
   };
 
-  const conflicts = buildVenueConflicts(venue, inKindActive, biltActive, seatedActive, resyActive);
+  const conflicts = buildVenueConflicts(
+    venue,
+    inKindActive,
+    biltEligibleForScoring,
+    seatedActive,
+    resyActive
+  );
   const candidates: Recommendation[] = [];
   const bestCardLayer = bestCard
     ? buildCardLayer(bestCard, bestCardMult, bestDiningCardPct, isRentDayWinner, valuations)

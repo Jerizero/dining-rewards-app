@@ -243,7 +243,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       aria-labelledby={headingId}
       tabIndex={-1}
       data-venue-item={venue.id}
-      className="flex flex-col bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+      className="flex flex-col bg-[#141923] border border-slate-700/60 rounded-xl overflow-hidden shadow-sm transition-colors duration-150 hover:border-slate-500/80 focus:outline-hidden focus:ring-2 focus:ring-emerald-400"
     >
       {/* Top Best-Play Header Strip: tells you the highest return & action in one glance */}
       <div className="bg-[#0d131d] border-b border-slate-800/90 px-3.5 py-2.5">
