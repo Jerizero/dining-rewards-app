@@ -18,10 +18,10 @@ export const SEARCH_RELEVANCE_TIER = {
   EDITORIAL_DESCRIPTION: 4,
 } as const;
 
-export type SearchRelevanceTier =
+type SearchRelevanceTier =
   (typeof SEARCH_RELEVANCE_TIER)[keyof typeof SEARCH_RELEVANCE_TIER];
 
-export interface SearchRankComparable {
+interface SearchRankComparable {
   relevanceTier: number;
   distance: number | undefined;
   stack: { rawPercentValue: number };
@@ -34,7 +34,7 @@ function stripApostrophes(text: string): string {
   return text.includes("'") ? text.replace(/'/g, '') : text;
 }
 
-export type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
+type IndexableVenue = SearchableVenue & Pick<Venue, 'id'>;
 
 export interface VenueSearchIndex {
   get(venue: IndexableVenue): string;
