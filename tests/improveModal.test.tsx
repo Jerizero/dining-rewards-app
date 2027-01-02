@@ -2502,7 +2502,8 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
     }
   });
 
-  it('persists isRentDay: false on Bilt disable across reload, derives 2x on multiplier edit, and handles blocked localStorage', async () => {
+  it('persists isRentDay: false on Bilt disable across reload, derives 2x on multiplier edit, and handles blocked localStorage', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-01T17:00:00Z') });
     localStorage.clear();
     window.history.replaceState(null, '', '/');
     const orig = globalThis.localStorage;
@@ -2573,6 +2574,7 @@ describe('Rent Day WalletModal preview & App persistence sync', () => {
       }
     } finally {
       if (rootMounted) await act(async () => root.unmount());
+      t.mock.timers.reset();
       setLS(orig);
       console.error = origErr;
       localStorage.clear();
