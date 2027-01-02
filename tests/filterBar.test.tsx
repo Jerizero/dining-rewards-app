@@ -7,9 +7,10 @@ import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
-import { VenueCompareTable } from '../src/components/VenueCompareTable';
+import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
-import { calculateBestStack } from '../src/utils/calculator';
+import { VENUES } from '../src/data/venues';
+import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import { KEYBOARD_SHORTCUTS_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 import { mountElement } from './testDom';
@@ -427,6 +428,109 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
       assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'Reset turns toggle off');
       assert.equal(container.querySelector('button[title="Reset filters"]'), null);
     } finally {
+      await unmount();
+    }
+  });
+});
+
+describe('App Bilt Dining scope bar and empty-state recovery', () => {
+  it('explains verified-only Bilt count beside the list, toggles unverified spots inline, and offers empty-state recovery', async () => {
+    window.localStorage.clear();
+    const verifiedTotal = VENUES.filter((v) => v.bilt?.available && isVerifiedBilt(v.bilt)).length;
+    const unverifiedTotal = VENUES.filter((v) => v.bilt?.available && !isVerifiedBilt(v.bilt)).length;
+    assert.ok(verifiedTotal > 0 && unverifiedTotal > 0, 'Catalog contains verified and unverified Bilt spots');
+
+    const { container, unmount } = await mountElement(<App />);
+    try {
+      // Scope bar is hidden under All Programs
+      assert.equal(container.querySelector('[data-bilt-scope-bar]'), null);
+
+      // Select Bilt Dining program filter via multi-program popover
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]');
+      assert.ok(programTrigger, 'Rewards Program popover trigger renders');
+      await act(async () => {
+        programTrigger.click();
+      });
+      const popover = container.querySelector('#program-filter-popover');
+      assert.ok(popover, 'Rewards Program popover opens');
+      const biltCheckbox = Array.from(popover.querySelectorAll('label'))
+        .find((l) => l.textContent?.trim() === 'Bilt Dining')
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(biltCheckbox, 'Bilt Dining checkbox renders in popover');
+      await act(async () => {
+        biltCheckbox.click();
+      });
+      await act(async () => {
+        programTrigger.click();
+      });
+
+      // Scope bar explains verified-only count and renders the single toggle beside the list
+      const scopeBar = container.querySelector('[data-bilt-scope-bar]');
+      assert.ok(scopeBar, 'Bilt scope bar renders when Bilt Dining filter is active');
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(`Showing ${verifiedTotal.toLocaleString()} verified Bilt Dining spots`)
+      );
+      const inlineToggle = scopeBar.querySelector<HTMLButtonElement>('button[aria-pressed]');
+      assert.ok(inlineToggle, 'Inline Include unverified Bilt toggle renders in scope bar');
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'false');
+      assert.match(
+        inlineToggle.textContent ?? '',
+        new RegExp(`Include unverified Bilt \\(\\+${unverifiedTotal.toLocaleString()}\\)`)
+      );
+
+      // FilterBar does not render a duplicate Include unverified Bilt toggle while Bilt filter is active
+      const allUnverifiedButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+        b.textContent?.includes('Include unverified Bilt')
+      );
+      assert.equal(allUnverifiedButtons.length, 1, 'Only one Include unverified Bilt toggle renders');
+
+      // Clicking the inline toggle expands to verified + unverified spots
+      await act(async () => {
+        inlineToggle.click();
+      });
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(
+          `Showing ${verifiedTotal.toLocaleString()} verified \\+ ${unverifiedTotal.toLocaleString()} unverified Bilt Dining spots`
+        )
+      );
+      const statusText = container.querySelector('main [role="status"]')?.textContent ?? '';
+      assert.match(statusText, new RegExp(`of ${verifiedTotal + unverifiedTotal} spots`));
+
+      // Toggle back off and search for an unverified-only Bilt venue to trigger empty-state recovery
+      await act(async () => {
+        inlineToggle.click();
+      });
+      const unverifiedSample = VENUES.find((v) => v.bilt?.available && !isVerifiedBilt(v.bilt));
+      assert.ok(unverifiedSample, 'Found unverified Bilt venue');
+      const searchInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search spot, dish, or neighborhood"]'
+      );
+      assert.ok(searchInput, 'Search input renders');
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(searchInput, unverifiedSample.name);
+        searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+
+      const recoveryActions = container.querySelector('[data-empty-state-actions]');
+      assert.ok(recoveryActions, 'Empty-state recovery renders for unverified-only Bilt search');
+      assert.match(container.textContent ?? '', /on verified Bilt Dining/);
+      const recoverUnverifiedBtn = Array.from(recoveryActions.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Include unverified Bilt')
+      );
+      assert.ok(recoverUnverifiedBtn, 'Empty-state recovery offers Include unverified Bilt action');
+
+      await act(async () => {
+        recoverUnverifiedBtn.click();
+      });
+      assert.equal(container.querySelector('[data-empty-state-actions]'), null);
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
+      assert.match(container.textContent ?? '', new RegExp(unverifiedSample.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    } finally {
+      window.localStorage.clear();
       await unmount();
     }
   });
@@ -1015,6 +1119,176 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
         assert.match(row.textContent || '', tc.expectedMechanic);
         const pills = row.querySelector('[data-stack-pills="true"]')!;
         assert.match(pills.textContent || '', tc.expectedPill);
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('skips re-rendering VenueCompareTable and VenueCompareRow on unrelated parent updates with stable props', async () => {
+    assert.equal(VenueCompareTable.displayName, 'VenueCompareTable');
+    assert.equal(VenueCompareRow.displayName, 'VenueCompareRow');
+
+    let venueReads = 0;
+    let stackReads = 0;
+    const stableItems: CompareTableItem[] = sampleVenues.map((venue) => {
+      const stack = calculateBestStack(venue, cards, false);
+      const item = { isOpen: true } as CompareTableItem;
+      Object.defineProperty(item, 'venue', {
+        enumerable: true,
+        get() {
+          venueReads += 1;
+          return venue;
+        },
+      });
+      Object.defineProperty(item, 'stack', {
+        enumerable: true,
+        get() {
+          stackReads += 1;
+          return stack;
+        },
+      });
+      return item;
+    });
+    const stableOnShowDetails = () => {};
+    const stableOnHideVenue = () => {};
+    let bumpTick = () => {};
+
+    function Parent() {
+      const [tick, setTick] = useState(0);
+      bumpTick = () => setTick((prev) => prev + 1);
+      return (
+        <div data-tick={tick}>
+          <VenueCompareTable
+            items={stableItems}
+            onShowDetails={stableOnShowDetails}
+            onHideVenue={stableOnHideVenue}
+          />
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<Parent />));
+      assert.equal(container.querySelectorAll('tbody tr').length, 2);
+      const venueReadsAfterMount = venueReads;
+      const stackReadsAfterMount = stackReads;
+      assert.ok(venueReadsAfterMount >= 2, 'initial mount reads venue for each row');
+      assert.equal(stackReadsAfterMount, 2, 'initial mount renders each VenueCompareRow once');
+
+      await act(async () => bumpTick());
+      await act(async () => bumpTick());
+      assert.equal(container.querySelector('[data-tick]')?.getAttribute('data-tick'), '2');
+      assert.equal(
+        venueReads,
+        venueReadsAfterMount,
+        'unrelated parent re-renders with stable props skip VenueCompareTable execution'
+      );
+      assert.equal(
+        stackReads,
+        stackReadsAfterMount,
+        'unrelated parent re-renders with stable props skip VenueCompareRow execution'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders only the 40 newly appended VenueCompareRow items on pagination and re-renders updated row references', async () => {
+    const initialCount = 20;
+    const appendCount = 40;
+    const totalCount = initialCount + appendCount;
+    const rowRenderCounts = new Map<string, number>();
+
+    const allItems: CompareTableItem[] = Array.from({ length: totalCount }, (_, index) => {
+      const baseVenue = sampleVenues[index % sampleVenues.length];
+      const venue: Venue = {
+        ...baseVenue,
+        id: `v-page-${index}`,
+        name: `${baseVenue.name} #${index + 1}`,
+        hours: [{ days: [1, 2, 3, 4, 5], openHour: 12, closeHour: 22 }],
+      };
+      const stack = calculateBestStack(venue, cards, false);
+      const item = { venue, isOpen: true } as CompareTableItem;
+      Object.defineProperty(item, 'stack', {
+        enumerable: true,
+        get() {
+          rowRenderCounts.set(venue.id, (rowRenderCounts.get(venue.id) ?? 0) + 1);
+          return stack;
+        },
+      });
+      return item;
+    });
+
+    const stableOnShowDetails = () => {};
+    const stableOnHideVenue = () => {};
+    let setItemsExternal: (next: CompareTableItem[]) => void = () => {};
+
+    function PaginationHarness() {
+      const [items, setItems] = useState<CompareTableItem[]>(() => allItems.slice(0, initialCount));
+      setItemsExternal = setItems;
+      return (
+        <VenueCompareTable
+          items={items}
+          onShowDetails={stableOnShowDetails}
+          onHideVenue={stableOnHideVenue}
+        />
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<PaginationHarness />));
+      assert.equal(container.querySelectorAll('tbody tr').length, initialCount);
+      for (let i = 0; i < initialCount; i++) {
+        assert.equal(rowRenderCounts.get(`v-page-${i}`), 1, `initial row ${i} renders once on mount`);
+      }
+      for (let i = initialCount; i < totalCount; i++) {
+        assert.equal(rowRenderCounts.get(`v-page-${i}`) ?? 0, 0, `unmounted row ${i} has not rendered yet`);
+      }
+
+      // Append 40 rows preserving existing CompareTableItem references (matching visibleVenues.slice)
+      await act(async () => setItemsExternal(allItems.slice(0, totalCount)));
+      assert.equal(container.querySelectorAll('tbody tr').length, totalCount);
+      for (let i = 0; i < initialCount; i++) {
+        assert.equal(
+          rowRenderCounts.get(`v-page-${i}`),
+          1,
+          `existing row ${i} is skipped by VenueCompareRow React.memo when appending 40 rows`
+        );
+      }
+      for (let i = initialCount; i < totalCount; i++) {
+        assert.equal(
+          rowRenderCounts.get(`v-page-${i}`),
+          1,
+          `newly appended row ${i} renders once`
+        );
+      }
+
+      // Replacing a single item reference (e.g. isOpen changes) re-renders only that row
+      const firstItem = allItems[0];
+      const updatedFirst: CompareTableItem = {
+        venue: firstItem.venue,
+        stack: calculateBestStack(firstItem.venue, cards, false),
+        isOpen: false,
+      };
+      await act(async () => setItemsExternal([updatedFirst, ...allItems.slice(1, totalCount)]));
+      const firstRow = container.querySelector('tr[data-venue-item="v-page-0"]');
+      assert.ok(firstRow, 'first row still renders');
+      assert.match(firstRow.textContent || '', /Closed/, 'updated item reference re-renders row status');
+      for (let i = 1; i < totalCount; i++) {
+        assert.equal(
+          rowRenderCounts.get(`v-page-${i}`),
+          1,
+          `unchanged row ${i} is skipped when only row 0 reference updates`
+        );
       }
     } finally {
       await act(async () => root.unmount());
