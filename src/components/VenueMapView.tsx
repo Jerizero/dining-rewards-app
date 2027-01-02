@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, X,
+  ChevronLeft, Clock, Crosshair, ExternalLink, EyeOff, Flag, Minus, Plus, Search, TriangleAlert, X,
 } from 'lucide-react';
 import type { CardProfile, FilteredVenueItem, Venue } from '../types';
 import { formatDistance, getPlatformDisplayName } from '../utils/calculator';
@@ -20,7 +20,7 @@ import {
 import { ProgramBadge } from './ProgramBadge';
 import { RewardAlertPills } from './RewardAlerts';
 
-export interface VenueMapViewProps {
+interface VenueMapViewProps {
   venues: readonly FilteredVenueItem[];
   totalCatalogCount: number;
   hasActiveFilters?: boolean;
@@ -42,9 +42,9 @@ const DEFAULT_ZOOM = 12;
 const MIN_ZOOM = 10;
 const MAX_ZOOM = 18;
 const DEFAULT_VIEWPORT = { width: 800, height: 540 };
-const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400';
+const FOCUS_RING = 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
 const ZOOM_BTN_CLS =
-  'w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400';
+  'w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400';
 
 function fitVenuesView(
   items: readonly FilteredVenueItem[],
@@ -398,7 +398,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
         onPointerCancel={finishDrag}
         onDoubleClick={handleDoubleClick}
         onKeyDown={handleCanvasKeyDown}
-        className="relative w-full h-full touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+        className="relative w-full h-full touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
       >
         {/* Dark-styled OpenStreetMap Tile Layer */}
         <div className="dining-map-tiles absolute inset-0 z-0 pointer-events-none select-none">
@@ -542,7 +542,7 @@ const VenueMapView: React.FC<VenueMapViewProps> = ({
           className="absolute top-3 left-3 right-14 z-30 flex items-center justify-between gap-2 rounded-lg bg-amber-950/95 border border-amber-700/70 px-3 py-2 text-xs text-amber-200 shadow-lg backdrop-blur-md"
         >
           <span className="flex items-center gap-1.5 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
             <span className="truncate">Map tiles failed to load. Pins remain interactive.</span>
           </span>
           <button
