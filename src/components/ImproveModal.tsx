@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Flag, LoaderCircle, MessageSquarePlus, TriangleAlert } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Flag,
+  LoaderCircle,
+  MessageSquarePlus,
+  TriangleAlert,
+} from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useLiveAnnouncer } from '../hooks/useLiveAnnouncer';
 import { LiveRegionAnnouncer } from './LiveRegionAnnouncer';
@@ -10,10 +18,12 @@ import {
   MAX_TEXT_LENGTH,
   MIN_TEXT_LENGTH,
   QUICK_CHIPS_BY_SURFACE,
+  buildFeedbackFallbackUrl,
   buildFeedbackPayload,
   buildFeedbackText,
   formatReportForCopy,
 } from '../utils/feedback';
+import { formatFeedbackTarget } from '../utils/copy';
 
 interface ImproveModalProps {
   isOpen: boolean;
@@ -64,7 +74,11 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedIssue, setSubmittedIssue] = useState<SubmittedIssue | null>(null);
-  const [failedState, setFailedState] = useState<{ reason: string; report: string } | null>(null);
+  const [failedState, setFailedState] = useState<{
+    reason: string;
+    report: string;
+    fallbackUrl: string;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const {
@@ -81,7 +95,17 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const copyAttemptIdRef = useRef(0);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chips = quickChips ?? QUICK_CHIPS_BY_SURFACE[surface];
+
+  const cancelPendingCopy = () => {
+    copyAttemptIdRef.current += 1;
+    if (copyTimeoutRef.current !== null) {
+      clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = null;
+    }
+  };
 
   const cancelPendingRequest = () => {
     requestIdRef.current += 1;
@@ -89,6 +113,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    cancelPendingCopy();
   };
 
   // Reset modal form state whenever opened for a new target, and cancel any pending request
@@ -227,6 +252,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
         setFailedState({
           reason,
           report: formatReportForCopy(payload),
+          fallbackUrl: buildFeedbackFallbackUrl(payload),
         });
         return;
       }
@@ -244,6 +270,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
       setFailedState({
         reason: 'Network error while sending report.',
         report: formatReportForCopy(payload),
+        fallbackUrl: buildFeedbackFallbackUrl(payload),
       });
     } finally {
       if (abortControllerRef.current === controller) {
@@ -257,17 +284,37 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
 
   const handleCopyReport = async () => {
     if (!failedState) return;
+    cancelPendingCopy();
+    const copyAttemptId = copyAttemptIdRef.current;
     setCopyFailed(false);
     clearStatus();
 
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(failedState.report);
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+        try {
+          await Promise.race([
+            navigator.clipboard.writeText(failedState.report),
+            new Promise<never>((_, reject) => {
+              timerId = setTimeout(() => reject(new Error('Clipboard write timed out')), 500);
+              copyTimeoutRef.current = timerId;
+            }),
+          ]);
+        } finally {
+          if (timerId !== null) {
+            clearTimeout(timerId);
+            if (copyTimeoutRef.current === timerId) {
+              copyTimeoutRef.current = null;
+            }
+          }
+        }
+        if (copyAttemptIdRef.current !== copyAttemptId) return;
         setCopied(true);
         announceStatus('Copied report');
         return;
       }
     } catch {
+      if (copyAttemptIdRef.current !== copyAttemptId) return;
       // Fall through to execCommand fallback below.
     }
 
@@ -303,9 +350,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
   };
 
   const isVenueSurface = surface === 'venue-card' || surface === 'venue-detail';
-  const titleText = isVenueSurface ? `Flag ${itemLabel || itemId}` : 'Improve Dining Arbitrage';
+  const targetLabel = formatFeedbackTarget(surface, itemLabel);
+  const titleText = isVenueSurface ? `Flag ${targetLabel}` : 'Improve Dining Arbitrage';
   const subtitleText = isVenueSurface
-    ? itemMeta || `Venue ID: ${itemId}`
+    ? itemMeta || 'Report wrong hours, cuisine, or rewards info'
     : 'Report a bug, missing spot, or feature idea';
 
   return (
@@ -356,7 +404,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed text-pretty">
-                Captured for <span className="font-mono text-slate-200">{itemId}</span> ({surface}).
+                Thanks — your feedback for <span className="font-medium text-slate-100">{targetLabel}</span> has been received.
               </p>
             </div>
 
@@ -388,7 +436,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => toggleChip(chip)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                        className={`select-none px-3 py-1.5 rounded-lg text-xs font-medium control-toggle motion-safe:active:scale-95 min-h-[34px] inline-flex items-center gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                           active
                             ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
                             : 'bg-[#0B0E14] text-slate-300 hover:text-slate-100'
@@ -460,10 +508,10 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                 )}
               </div>
 
-              {/* Metadata line */}
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-text-muted">
+              {/* Plain diner context line */}
+              <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
                 <span className="truncate">
-                  {app} · {surface} · {itemId}
+                  Feedback for: <span className="text-slate-200 font-medium">{targetLabel}</span>
                 </span>
               </div>
 
@@ -477,7 +525,7 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     <TriangleAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-amber-200">
-                        Could not submit directly - copy report below
+                        Could not submit directly — copy or send below
                       </p>
                       <p className="text-[11px] text-amber-200/80 mt-0.5 text-pretty">{failedState.reason}</p>
                     </div>
@@ -492,12 +540,12 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                     {failedState.report}
                   </pre>
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       ref={copyButtonRef}
                       type="button"
                       onClick={handleCopyReport}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      className={`select-none inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                         copied
                           ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                           : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-100'
@@ -506,6 +554,16 @@ export const ImproveModal: React.FC<ImproveModalProps> = ({
                       {copied ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
                       <span>{copied ? 'Copied report' : 'Copy report'}</span>
                     </button>
+
+                    <a
+                      href={failedState.fallbackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/50 text-emerald-200 transition-[color,background-color,border-color] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    >
+                      <span>Open GitHub issue</span>
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
 
                     {copyFailed && (
                       <span className="text-[11px] text-amber-300">

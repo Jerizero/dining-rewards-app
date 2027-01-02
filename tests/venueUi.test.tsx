@@ -343,7 +343,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     const assertCheckInSection = (container: HTMLDivElement, expectedCardLinked: string[]) => {
       const text = container.textContent ?? '';
       assert.match(text, /~18\.9% back/);
-      assert.match(text, /tap Blackbird puck at arrival/i);
+      assert.match(text, /tap phone on Blackbird reader at arrival/i);
       assert.match(text, /Check-in \(stacks with any payment\)/i);
 
       const headings = Array.from(container.querySelectorAll('p'));
@@ -363,7 +363,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
       assert.doesNotMatch(cardLinkedText, /Blackbird/, 'Blackbird must not be grouped under Stackable with card');
       assert.doesNotMatch(exclusiveText, /Blackbird/, 'Blackbird must not be inside the mutually exclusive inKind box');
       assert.match(checkInText, /Blackbird/);
-      assert.match(checkInText, /200 \$FLY/);
+      assert.match(checkInText, /200 FLY points/);
 
       // Verify Check-in appears after Mutually exclusive box
       assert.ok(
@@ -676,7 +676,7 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         const text = container.textContent ?? '';
         assert.match(text, /Mutually exclusive/i);
         assert.match(text, /forfeits card-linked Bilt rewards/i);
-        assert.match(text, /Confirm enrollment in the Bilt app \(proxy listing\)/i);
+        assert.match(text, /Confirm enrollment in the Bilt app, then pay/i);
         const actionPrograms = Array.from(
           container.querySelectorAll('li > a span.font-semibold, li > div span.font-semibold')
         ).map((el) =>

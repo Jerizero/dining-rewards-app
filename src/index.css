@@ -28,14 +28,7 @@
     background-color: #0B0E14;
     color: #f4f4f6;
     -webkit-tap-highlight-color: transparent;
-    user-select: none;
-    -webkit-user-select: none;
     letter-spacing: -0.01em;
-  }
-  
-  input, textarea {
-    user-select: text;
-    -webkit-user-select: text;
   }
 }
 

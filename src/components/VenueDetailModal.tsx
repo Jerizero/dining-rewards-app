@@ -10,6 +10,7 @@ import { getBookingProviderName, ProgramAction, sanitizeBookingUrl, venueNextAct
 import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
 import { ModalDialog } from './ModalDialog';
 import { extractRewardAlerts } from '../utils/rewardAlerts';
+import { normalizeDinerCopy } from '../utils/copy';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
 
 interface VenueDetailModalProps {
@@ -55,7 +56,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
 
   const estimatedHours = hasEstimatedHours(venue);
   const open = estimatedHours ? false : isOpenNow(venue.hours, now);
-  const editorialDesc = sanitizeVenueDescription(venue.description);
+  const editorialDesc = normalizeDinerCopy(sanitizeVenueDescription(venue.description));
   const { freshness, termsLine } = evaluateVenueFreshness(
     venue,
     asOf,

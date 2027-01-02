@@ -46,7 +46,7 @@ test('Resy Rewards venue gets an up-to-8x directive via the Rewards tab', () => 
   assert.ok(resy, 'missing Resy Rewards action');
   assert.match(resy.action, /Rewards tab/);
   assert.match(resy.action, /up to 8x total on the Gold Card/);
-  assert.match(resy.action, /4 extra MR points per dollar/);
+  assert.match(resy.action, /4 extra Amex points per dollar/);
   assert.doesNotMatch(resy.action, /to earn 8x/);
 });
 
@@ -1145,7 +1145,7 @@ test('venueDisplay resolves winning card, Bilt multipliers, Rent Day cutoff, pro
   });
   assert.deepEqual(
     multiBadges.map((b) => b.label),
-    ['inKind 20%', 'Seated 15% to 35%', 'Blackbird 500 $FLY', 'Resy Rewards +4x MR']
+    ['inKind 20%', 'Seated 15% to 35%', 'Blackbird 500 FLY points', 'Resy Rewards +4x Amex points']
   );
 
   // Stale (>45d) catalog withholds all badges

@@ -44,6 +44,11 @@ import {
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/catalogMeta';
 import { validateHttpUrl } from '../utils/nextActions';
 import { RewardAlertDetails, RewardAlertPills } from './RewardAlerts';
+import {
+  COPY,
+  formatCheckedDate,
+  normalizeDinerCopy,
+} from '../utils/copy';
 import { StackPills } from './StackPills';
 
 interface VenueCardProps {
@@ -163,7 +168,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
           icon: <CreditCard className="w-3 h-3 text-amber-400" aria-hidden="true" />,
           label,
           desc: isProxy
-            ? 'Imported from Rewards Network proxy data. Confirm enrollment in the Bilt app, then pay with any linked card'
+            ? COPY.biltUnverifiedDesc
             : 'Automatic background earn. No in-app booking or scanning required',
           bg: 'bg-amber-950/60 border-amber-800/40 text-amber-300',
         };
@@ -171,8 +176,8 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       case 'Blackbird':
         return {
           icon: <Radio className="w-3 h-3 text-purple-400" aria-hidden="true" />,
-          label,
-          desc: 'Tap phone to Blackbird puck at host/table or pay via Blackbird Pay',
+          label: COPY.blackbirdMechanicLabel,
+          desc: COPY.blackbirdMechanicDesc,
           bg: 'bg-purple-950/60 border-purple-800/40 text-purple-300',
         };
       case 'Resy Rewards': {
@@ -216,10 +221,10 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     now,
   });
   // Hide synthetic boilerplate descriptions and clean truncated Seated copy.
-  const editorialDesc = sanitizeVenueDescription(venue.description);
+  const editorialDesc = normalizeDinerCopy(sanitizeVenueDescription(venue.description));
   const compactTerms = freshness === 'hidden'
     ? termsLine
-    : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
+    : formatCheckedDate(verifiedDateStr, freshness === 'muted');
 
   const alerts = extractRewardAlerts(stack);
   const stackEquation = formatStackEquation(stack);
@@ -248,7 +253,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             type="button"
             onClick={() => setExpanded(!expanded)}
             aria-expanded={expanded}
-            className="w-full min-h-[44px] min-w-[44px] -m-1.5 p-1.5 rounded-lg flex items-start justify-between gap-2.5 text-left hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="select-none w-full min-h-[44px] min-w-[44px] -m-1.5 p-1.5 rounded-lg flex items-start justify-between gap-2.5 text-left hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -509,7 +514,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 type="button"
                 aria-pressed={isSaved}
                 onClick={() => onToggleSave(venue.id)}
-                className={`p-1.5 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`select-none p-1.5 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-text-muted hover:text-emerald-300'
                 }`}
                 title={isSaved ? 'Saved' : 'Save this place'}
@@ -522,7 +527,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onFlagVenue(venue)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="select-none inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 title="Flag wrong data or improve"
                 aria-label={`Flag ${venue.name}`}
               >
@@ -533,7 +538,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <button
               type="button"
               onClick={() => onHideVenue(venue.id)}
-              className="p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="select-none p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Hide this place"
               aria-label={`Hide ${venue.name}`}
             >

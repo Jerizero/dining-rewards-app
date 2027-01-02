@@ -2864,7 +2864,7 @@ describe('VenueMapView display parity with VenueCard', () => {
       assert.match(previewText, /Hours unverified/);
       assert.doesNotMatch(previewText, /Open Now|Closed/);
       assert.equal(preview.querySelector('[data-program-badge="Seated"]')?.textContent?.trim(), 'Seated 15% to 35%');
-      assert.equal(preview.querySelector('[data-program-badge="Resy Rewards"]')?.textContent?.trim(), 'Resy Rewards +4x MR');
+      assert.equal(preview.querySelector('[data-program-badge="Resy Rewards"]')?.textContent?.trim(), 'Resy Rewards +4x Amex points');
       assert.match(previewText, /Cap: \$50 max/);
       assert.match(previewText, /Conflict: inKind forfeits Bilt/);
       assert.match(previewText, /Higher offer:\s*inKind \(~31\.5%\)/);

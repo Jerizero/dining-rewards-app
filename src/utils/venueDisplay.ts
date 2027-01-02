@@ -10,6 +10,11 @@ import {
   isVerifiedBilt,
 } from './calculator';
 import { evaluateVenueFreshness, type VenueFreshnessEvaluation } from './freshness';
+import {
+  COPY,
+  formatAmexPointsMultiplier,
+  formatFlyPoints,
+} from './copy';
 
 export interface ProgramBadgeDescriptor {
   program: RewardsProgram;
@@ -79,7 +84,7 @@ export function buildBiltBadgeDescriptor(
     label: `Bilt ${multText}${isProxy ? ' · Unverified' : ''}`,
     tone,
     title: isProxy
-      ? 'Unverified Rewards Network proxy listing — confirm enrollment in the Bilt app'
+      ? COPY.biltUnverifiedTooltip
       : undefined,
   };
 }
@@ -135,14 +140,14 @@ export function buildVenueProgramBadges({
   if (visibleOffers.blackbird && venue.blackbird) {
     badges.push({
       program: 'Blackbird',
-      label: `Blackbird ${venue.blackbird.flyEarn} $FLY`,
+      label: `Blackbird ${formatFlyPoints(venue.blackbird.flyEarn)}`,
     });
   }
 
   if (visibleOffers.resyRewards && venue.resyRewards) {
     badges.push({
       program: 'Resy Rewards',
-      label: `Resy Rewards +${venue.resyRewards.bonusMultiplier || 4}x MR`,
+      label: `Resy Rewards ${formatAmexPointsMultiplier(venue.resyRewards.bonusMultiplier || 4, '+')}`,
     });
   }
 

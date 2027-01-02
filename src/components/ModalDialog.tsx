@@ -46,8 +46,8 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     ? 'font-display text-xl tracking-wide text-slate-50 leading-tight flex items-center gap-2 truncate text-balance'
     : 'font-display text-xl tracking-wide text-slate-50 leading-tight text-balance');
   const closeButtonClass = isSlate
-    ? 'p-2 -mr-1 -mt-1 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
-    : 'p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
+    ? 'select-none p-2 -mr-1 -mt-1 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400'
+    : 'select-none p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors duration-150 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400';
   const subtitleNode = typeof subtitle === 'string' ? <p className={isSlate ? 'text-xs text-slate-400 mt-0.5 truncate text-pretty' : 'text-xs text-slate-400 mt-0.5 text-pretty'}>{subtitle}</p> : subtitle;
   const modalNode = (
     <div role="dialog" aria-modal="true" aria-labelledby={titleId} {...backdropProps} className={backdropClass}>

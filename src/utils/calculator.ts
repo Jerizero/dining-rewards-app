@@ -2,6 +2,7 @@ import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, Reco
 import { CATALOG_AS_OF } from '../data/catalogMeta';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
 import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
+import { COPY, formatAmexPointsMultiplier, formatFlyPoints, normalizeDinerCopy } from './copy';
 
 interface WalletContext {
   activeCards: CardProfile[];
@@ -970,7 +971,7 @@ export function calculateRankedStacks(
   });
   const buildBlackbirdBonusLayer = (): StackBreakdownLayer => ({
     label: 'Blackbird',
-    formula: `+${blackbirdFly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`,
+    formula: `+${formatFlyPoints(blackbirdFly)} on $${REFERENCE_CHECK_DOLLARS} check`,
     percentValue: blackbirdFlyPct,
     kind: 'bonus',
   });
@@ -1005,7 +1006,7 @@ export function calculateRankedStacks(
         : taxRate > 0
           ? 'tax'
           : `${formatPercent(tipPercent)}% tip`;
-    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap phone on Blackbird reader at arrival' : '';
     const inKindCardLayer: StackBreakdownLayer | null =
       bestCard && showCardLayer
         ? {
@@ -1051,7 +1052,7 @@ export function calculateRankedStacks(
     ];
     if (stackBlackbird) {
       details.push(
-        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
+        `Tap phone on the Blackbird reader at arrival to earn +${formatFlyPoints(blackbirdFly)} (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
     const upfrontSavingsPct = roundPercent(bonus + inKindDiscountPct);
@@ -1060,7 +1061,7 @@ export function calculateRankedStacks(
       stackComponents.push({ kind: 'bonus', label: `+${discountDisplay}% discount` });
     }
     if (stackBlackbird) {
-      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${formatFlyPoints(blackbirdFly)}` });
     }
     if (bestCardComponent && showCardLayer) stackComponents.push(bestCardComponent);
     candidates.push({
@@ -1114,7 +1115,7 @@ export function calculateRankedStacks(
         ? ' (confirm Bilt in app)'
         : ` (+${biltDiningBonusPts}x Bilt if linked)`
       : '';
-    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap phone on Blackbird reader at arrival' : '';
     const directive = bestCard
       ? `Activate in Seated monthly, pay with ${cardClause}${blackbirdSuffix}`
       : `Activate in Seated monthly and pay with a linked card${biltSuffix}${blackbirdSuffix}`;
@@ -1125,13 +1126,13 @@ export function calculateRankedStacks(
     if (stackBilt) {
       details.push(
         biltIsProxy
-          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (${COPY.biltUnverifiedDetailNote})`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
     if (stackBlackbird) {
       details.push(
-        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
+        `Tap phone on the Blackbird reader at arrival to earn +${formatFlyPoints(blackbirdFly)} (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
     const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Seated ${rateDisplay}` }];
@@ -1143,7 +1144,7 @@ export function calculateRankedStacks(
       });
     }
     if (stackBlackbird) {
-      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${formatFlyPoints(blackbirdFly)}` });
     }
     if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
@@ -1201,25 +1202,25 @@ export function calculateRankedStacks(
         ? ' (confirm Bilt in app)'
         : ` (+${biltDiningBonusPts}x Bilt if linked)`
       : '';
-    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap phone on Blackbird reader at arrival' : '';
     const amexShort = bestAmexShort;
     const details = [
-      `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus MR on pre-tax food & beverage (~+${formatPercent(resyBonusPct)}% effective on total bill)`,
+      `Enroll ${amexShort} in Resy Rewards and book via the Resy Rewards tab for +${resyBonus}x bonus Amex points on pre-tax food & beverage (~+${formatPercent(resyBonusPct)}% effective on total bill)`,
       `Stacks with standard ${bestAmexMult}x ${amexShort} dining on total bill = up to ${totalMr}x Membership Rewards`,
     ];
     if (stackBilt) {
       details.push(
         biltIsProxy
-          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (${COPY.biltUnverifiedDetailNote})`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks when ${amexShort} is linked in Bilt Wallet`
       );
     }
     if (stackBlackbird) {
       details.push(
-        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
+        `Tap phone on the Blackbird reader at arrival to earn +${formatFlyPoints(blackbirdFly)} (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
-    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Resy +${resyBonus}x MR` }];
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Resy ${formatAmexPointsMultiplier(resyBonus, '+')}` }];
     if (stackBilt) {
       stackComponents.push({
         kind: 'bonus',
@@ -1228,7 +1229,7 @@ export function calculateRankedStacks(
       });
     }
     if (stackBlackbird) {
-      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${formatFlyPoints(blackbirdFly)}` });
     }
     stackComponents.push({ kind: 'card', label: `${amexShort} ${bestAmexMult}x` });
     const breakdown: StackBreakdownLayer[] = [
@@ -1239,9 +1240,9 @@ export function calculateRankedStacks(
     ];
     candidates.push({
       primaryPlatform: 'Resy Rewards',
-      headline: `Up to ${totalMr}x Amex MR via Resy Rewards`,
+      headline: `Up to ${formatAmexPointsMultiplier(totalMr)} via Resy Rewards`,
       directive: `Book in Resy iOS Rewards tab, pay with enrolled ${amexShort}${biltClause}${blackbirdSuffix}`,
-      effectiveValue: `${totalMr}x MR (~${formatPercent(rawVal)}%)`,
+      effectiveValue: `${formatAmexPointsMultiplier(totalMr)} (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestAmex.name,
       recommendedCardId: bestAmex.id,
@@ -1273,7 +1274,7 @@ export function calculateRankedStacks(
     const proxyPrefix = isProxy ? '~' : '';
     const proxySuffix = isProxy ? ' (confirm Bilt in app)' : '';
     const unverifiedTag = isProxy ? ' (unverified)' : '';
-    const blackbirdSuffix = stackBlackbird ? '; tap Blackbird puck at arrival' : '';
+    const blackbirdSuffix = stackBlackbird ? '; tap phone on Blackbird reader at arrival' : '';
     const directive = !bestCard
       ? `Link a card in Bilt Wallet for ${proxyPrefix}+${basePts}x Bilt Neighborhood Dining${proxySuffix}${blackbirdSuffix}`
       : usingBilt
@@ -1293,7 +1294,7 @@ export function calculateRankedStacks(
         : `~${formatPercent(rawVal)}% back`;
     const details = [
       isProxy
-        ? `~+${basePts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+        ? `~+${basePts}x Bilt Neighborhood Dining bonus (${COPY.biltUnverifiedDetailNote})`
         : `+${basePts}x Bilt Neighborhood Dining bonus automatically via ${bestCard ? 'linked card' : 'a linked card in Bilt Wallet'}`,
     ];
     if (usingBilt) {
@@ -1309,7 +1310,7 @@ export function calculateRankedStacks(
     }
     if (stackBlackbird) {
       details.push(
-        `Tap the Blackbird puck at arrival to earn +${blackbirdFly} $FLY (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
+        `Tap phone on the Blackbird reader at arrival to earn +${formatFlyPoints(blackbirdFly)} (~+${formatPercent(blackbirdFlyPct)}% on $${REFERENCE_CHECK_DOLLARS} F&B check)`
       );
     }
     const stackComponents: StackComponent[] = [
@@ -1320,7 +1321,7 @@ export function calculateRankedStacks(
       },
     ];
     if (stackBlackbird) {
-      stackComponents.push({ kind: 'bonus', label: `Blackbird ${blackbirdFly} $FLY` });
+      stackComponents.push({ kind: 'bonus', label: `Blackbird ${formatFlyPoints(blackbirdFly)}` });
     }
     if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
@@ -1367,18 +1368,22 @@ export function calculateRankedStacks(
         : ` (+${biltDiningBonusPts}x Bilt if linked)`
       : '';
     const details = [
-      `Check in via Blackbird at table/counter to earn ${fly} $FLY (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
+      `Check in via Blackbird at table/counter to earn ${formatFlyPoints(fly)} (~${formatPercent(flyPct)}% on $${REFERENCE_CHECK_DOLLARS} check)`,
     ];
     if (bestCard) details.push(`${defaultCardPoints} from ${bestDiningCardShort}`);
-    details.push(venue.blackbird.perkTitle ? `Perk: ${venue.blackbird.perkTitle}` : 'Counts toward Blackbird status perks');
+    details.push(
+      venue.blackbird.perkTitle
+        ? `Perk: ${normalizeDinerCopy(venue.blackbird.perkTitle)}`
+        : 'Counts toward Blackbird status perks'
+    );
     if (stackBilt) {
       details.push(
         biltIsProxy
-          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (unverified proxy listing — confirm enrollment in the Bilt app)`
+          ? `~+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus (${COPY.biltUnverifiedDetailNote})`
           : `+${biltDiningBonusPts}x Bilt Neighborhood Dining bonus auto-stacks ${bestCard ? `when ${bestDiningCardShort} is linked` : 'with a linked card'} in Bilt Wallet`
       );
     }
-    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${fly} $FLY` }];
+    const stackComponents: StackComponent[] = [{ kind: 'platform', label: `Blackbird ${formatFlyPoints(fly)}` }];
     if (stackBilt) {
       stackComponents.push({
         kind: 'bonus',
@@ -1388,17 +1393,17 @@ export function calculateRankedStacks(
     }
     if (bestCardComponent) stackComponents.push(bestCardComponent);
     const breakdown: StackBreakdownLayer[] = [
-      { label: 'Blackbird', formula: `${fly} $FLY on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
+      { label: 'Blackbird', formula: `${formatFlyPoints(fly)} on $${REFERENCE_CHECK_DOLLARS} check`, percentValue: flyPct, kind: 'program' },
       ...(bestCardLayer ? [bestCardLayer] : []),
       ...(stackBilt ? [buildBiltBonusLayer('bonus')] : []),
     ];
     candidates.push({
       primaryPlatform: 'Blackbird',
-      headline: `Earn ${fly} $FLY + In-app perk`,
+      headline: `Earn ${formatFlyPoints(fly)} + In-app perk`,
       directive: bestCard
-        ? `Tap Blackbird puck at host/table, pay with ${cardClause}`
-        : `Tap Blackbird puck at host/table to earn $FLY${biltSuffix}`,
-      effectiveValue: `${fly} $FLY (~${formatPercent(rawVal)}%)`,
+        ? `${COPY.blackbirdDirectivePrefix}, pay with ${cardClause}`
+        : `${COPY.blackbirdDirectivePrefix} to earn FLY points${biltSuffix}`,
+      effectiveValue: `${formatFlyPoints(fly)} (~${formatPercent(rawVal)}%)`,
       rawPercentValue: rawVal,
       recommendedCard: bestDiningCard,
       recommendedCardId: bestCard?.id,

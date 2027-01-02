@@ -1,4 +1,5 @@
 import type { ProgramConflict, Recommendation, RecommendationWarning } from '../types';
+import { formatWarningPrefix } from './copy';
 
 export interface RewardAlertPill {
   key: string;
@@ -68,11 +69,9 @@ export function extractRewardAlerts(
   const details: RewardAlertDetail[] = capWarnings.map((w, idx) => ({
     key: `${w.code}-${idx}`,
     label:
-      w.code === 'rent-day-cap'
-        ? 'Cap & Crossover: '
-        : w.code === 'unverified-proxy'
-          ? 'Proxy Listing: '
-          : 'Cap Note: ',
+      w.code === 'unverified-proxy'
+        ? 'Proxy Listing: '
+        : formatWarningPrefix(w.code),
     text: w.detail,
     tone: 'cap',
   }));
