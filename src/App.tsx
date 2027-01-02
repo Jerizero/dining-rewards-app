@@ -25,7 +25,17 @@ import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
 import { restoreFocusWithFallback } from './utils/focusRestoration';
-import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
+import {
+  buildLocationAnchors,
+  hasReliableCoordinates,
+  LocationAnchor,
+  locationOutcome,
+  queryGeolocationPermission,
+  requestLocation,
+  resolveEffectiveSortMode,
+  resolveManualAnchor,
+  toGpsAnchor,
+} from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import {
   compareVenuesForSortMode,
@@ -48,6 +58,7 @@ import {
   HIDDEN_KEY,
   SAVED_VENUES_STORAGE_KEY,
   VIEW_STATE_KEY,
+  MANUAL_LOCATION_KEY,
   RECENT_SEARCHES_KEY,
   VALID_CUISINES,
   VIEW_MODE_KEY,
@@ -80,6 +91,8 @@ import {
   saveTipPercent,
   isWalletConfirmed,
   markWalletConfirmed,
+  getSavedManualLocation,
+  saveManualLocation,
   loadRecentSearches,
   recordRecentSearchWithStatus,
   removeRecentSearchWithStatus,
@@ -93,6 +106,7 @@ import { CheckCircle2, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } fro
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
 const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
+const LOCATION_CATALOG = buildLocationAnchors(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const venueSearchIndex = createVenueSearchIndex();
@@ -177,7 +191,20 @@ export const App: React.FC = () => {
   const [savedOnly, setSavedOnly] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(() => getSavedVenueIds());
   const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
-  const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
+  const [userLocation, setUserLocation] = useState<LocationAnchor | null>(() => {
+    const manual = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
+    if (manual) return manual;
+    if (initialViewState.sortMode === 'closest') {
+      const session = loadSessionLocation();
+      return session ? toGpsAnchor(session) : null;
+    }
+    return null;
+  });
+  const userLocationRef = useRef<LocationAnchor | null>(userLocation);
+  userLocationRef.current = userLocation;
+  const [sortMode, setSortMode] = useState<SortMode>(() =>
+    initialViewStateRaw === null && userLocation ? 'closest' : initialViewState.sortMode
+  );
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
   const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
   const [isRentDay, setIsRentDay] = useState(initialViewState.isRentDay);
@@ -260,14 +287,11 @@ export const App: React.FC = () => {
     [cards]
   );
 
-  // Geolocation
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(() =>
-    initialViewState.sortMode === 'closest' ? loadSessionLocation() : null
-  );
-  const userLocationRef = useRef(userLocation);
-  userLocationRef.current = userLocation;
+  // Geolocation & manual starting point
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationNotice, setLocationNotice] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
+  const locationTriggerRef = useRef<HTMLButtonElement>(null);
   const isMountedRef = useRef(true);
   const locationInFlightRef = useRef(false);
   const locationRequestIdRef = useRef(0);
@@ -463,8 +487,9 @@ export const App: React.FC = () => {
       if (isStale()) return;
       if (result.kind === 'granted') {
         const coords = { lat: result.lat, lng: result.lng };
-        userLocationRef.current = coords;
-        setUserLocation(coords);
+        const gpsAnchor = toGpsAnchor(coords);
+        userLocationRef.current = gpsAnchor;
+        setUserLocation(gpsAnchor);
         saveSessionLocation(coords);
         setSortMode('closest');
         setLocationNotice(null);
@@ -480,13 +505,14 @@ export const App: React.FC = () => {
   // Auto-resume granted geolocation or reconcile persisted closest sort on mount
   useEffect(() => {
     if (initialViewState.sortMode !== 'closest') return;
+    if (userLocationRef.current?.kind === 'manual') return;
     void resumeClosestLocation(userLocationRef.current !== null);
     return () => {
       locationRequestIdRef.current += 1;
     };
   }, [initialViewState.sortMode, resumeClosestLocation]);
 
-  // Sync hidden venues, saved bookmarks, view state, and wallet state across tabs when another tab updates or clears storage
+  // Sync hidden venues, saved bookmarks, view state, wallet state, and manual location across tabs when another tab updates or clears storage
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.storageArea && e.storageArea !== window.localStorage) return;
@@ -518,12 +544,42 @@ export const App: React.FC = () => {
       } else if (e.key === VIEW_STATE_KEY) {
         const { synced, appliedSortMode } = applyViewStateFromStorage();
         if (appliedSortMode && synced.sortMode === 'closest' && userLocationRef.current === null) {
-          const cached = loadSessionLocation();
-          if (cached) {
-            userLocationRef.current = cached;
-            setUserLocation(cached);
+          const savedManual = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
+          if (savedManual) {
+            locationRequestIdRef.current += 1;
+            userLocationRef.current = savedManual;
+            setUserLocation(savedManual);
+          } else {
+            const cached = loadSessionLocation();
+            if (cached) {
+              const gpsAnchor = toGpsAnchor(cached);
+              userLocationRef.current = gpsAnchor;
+              setUserLocation(gpsAnchor);
+            }
+            void resumeClosestLocation(cached !== null);
           }
-          void resumeClosestLocation(cached !== null);
+        }
+      }
+      if (e.key === null || e.key === MANUAL_LOCATION_KEY) {
+        const next = resolveManualAnchor(getSavedManualLocation(), LOCATION_CATALOG);
+        if (next) {
+          locationRequestIdRef.current += 1;
+          userLocationRef.current = next;
+          setUserLocation(next);
+        } else {
+          locationRequestIdRef.current += 1;
+          clearLocationEpochRef.current += 1;
+          if (userLocationRef.current?.kind === 'manual') {
+            userLocationRef.current = null;
+          }
+          setUserLocation((prev) => {
+            const resolved = prev?.kind === 'manual' ? null : prev;
+            userLocationRef.current = resolved;
+            return resolved;
+          });
+          if (e.key === MANUAL_LOCATION_KEY) {
+            applyViewStateFromStorage();
+          }
         }
       }
       if (e.key === PROGRAMS_STORAGE_KEY || e.key === null) {
@@ -794,6 +850,7 @@ export const App: React.FC = () => {
     const requestId = ++locationRequestIdRef.current;
     const clearEpoch = clearLocationEpochRef.current;
     setLocationLoading(true);
+    setIsLocationPickerOpen(false);
     try {
       const result = await requestLocation(navigator.geolocation);
       const outcome = locationOutcome(result);
@@ -803,23 +860,35 @@ export const App: React.FC = () => {
       const isCurrent = requestId === locationRequestIdRef.current;
       const wasCleared = clearEpoch !== clearLocationEpochRef.current;
       if (outcome.userLocation) {
-        if (!wasCleared) {
-          userLocationRef.current = outcome.userLocation;
-          setUserLocation(outcome.userLocation);
-          saveSessionLocation(outcome.userLocation);
-        }
+        const gpsAnchor = toGpsAnchor(outcome.userLocation);
         if (isCurrent) {
+          userLocationRef.current = gpsAnchor;
+          setUserLocation(gpsAnchor);
+          saveSessionLocation(outcome.userLocation);
           updateViewField('sortMode', setSortMode, 'closest');
           setLocationNotice(null);
+          saveManualLocation(null);
+        } else if (!wasCleared) {
+          setUserLocation((prev) => {
+            if (prev === null) {
+              userLocationRef.current = gpsAnchor;
+              saveSessionLocation(outcome.userLocation!);
+              return gpsAnchor;
+            }
+            return prev;
+          });
         }
       } else if (isCurrent) {
         if (result.kind === 'denied' || result.kind === 'unavailable') {
           clearSessionLocation();
-          userLocationRef.current = null;
-          setUserLocation(null);
-          updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
-            scrollToTop: false,
-          });
+          if (userLocationRef.current?.kind !== 'manual') {
+            userLocationRef.current = null;
+            setUserLocation(null);
+            saveManualLocation(null);
+            updateViewField('sortMode', setSortMode, 'top-reward', undefined, {
+              scrollToTop: false,
+            });
+          }
         }
         setLocationNotice(
           outcome.notice ? { message: outcome.notice, canRetry: outcome.canRetry } : null
@@ -833,22 +902,55 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleClearLocation = () => {
+  const handleSelectManualAnchor = useCallback(
+    (anchor: LocationAnchor) => {
+      locationRequestIdRef.current += 1;
+      syncStaleViewStateBeforeWrite(['sortMode']);
+      clearSessionLocation();
+      userLocationRef.current = anchor;
+      setUserLocation(anchor);
+      setSortMode('closest');
+      if (anchor.kind === 'manual') {
+        saveManualLocation({ anchorType: anchor.anchorType, value: anchor.label });
+      }
+      persistViewDelta(['sortMode'], { sortMode: 'closest' });
+      setLocationNotice(null);
+      setIsLocationPickerOpen(false);
+    },
+    [persistViewDelta, syncStaleViewStateBeforeWrite]
+  );
+
+  const handleClearLocation = useCallback(() => {
     locationRequestIdRef.current += 1;
     clearLocationEpochRef.current += 1;
+    syncStaleViewStateBeforeWrite(['sortMode']);
     clearSessionLocation();
     userLocationRef.current = null;
     setUserLocation(null);
-    updateViewField('sortMode', setSortMode, 'top-reward');
+    setSortMode('top-reward');
+    persistViewDelta(['sortMode'], { sortMode: 'top-reward' });
     setLocationNotice(null);
-  };
+    setIsLocationPickerOpen(false);
+    saveManualLocation(null);
+  }, [persistViewDelta, syncStaleViewStateBeforeWrite]);
 
   const handleNearMeClick = () => {
+    setIsLocationPickerOpen(false);
     if (effectiveSortMode === 'closest') {
       handleClearLocation();
       return;
     }
     if (userLocation !== null) {
+      updateViewField('sortMode', setSortMode, 'closest');
+      setLocationNotice(null);
+      return;
+    }
+    void handleLocateMe();
+  };
+
+  const handleUseMyLocation = () => {
+    setIsLocationPickerOpen(false);
+    if (userLocation?.kind === 'gps' && effectiveSortMode !== 'closest') {
       updateViewField('sortMode', setSortMode, 'closest');
       setLocationNotice(null);
       return;
@@ -1387,7 +1489,7 @@ export const App: React.FC = () => {
     mainRef,
     searchInputRef,
     visibleVenues,
-    isModalOpen: isAnyModalOpen,
+    isModalOpen: isAnyModalOpen || isLocationPickerOpen,
     onOpenDetails: handleShowDetails,
     enableCharacterShortcuts: characterShortcutsEnabled,
   });
@@ -1431,15 +1533,27 @@ export const App: React.FC = () => {
       <div ref={stickyChromeRef} data-sticky-chrome className="sm:sticky sm:top-0 z-40">
         {/* Top Header */}
         <Header
+          userLocation={userLocation}
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
           onLocateMe={handleNearMeClick}
+          onUseMyLocation={handleUseMyLocation}
           isRentDay={isRentDay}
           isBiltEnabled={canUseRentDay}
           activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
           onOpenWalletModal={() => setIsWalletOpen(true)}
+          isLocationPickerOpen={isLocationPickerOpen}
+          onToggleLocationPicker={() => {
+            if (locationInFlightRef.current) return;
+            setIsLocationPickerOpen((prev) => !prev);
+          }}
+          onCloseLocationPicker={() => setIsLocationPickerOpen(false)}
+          onSelectManualAnchor={handleSelectManualAnchor}
+          onClearLocation={handleClearLocation}
+          locationCatalog={LOCATION_CATALOG}
+          locationTriggerRef={locationTriggerRef}
           onOpenQuickStack={() => setQuickStackTarget({})}
         />
 
@@ -1507,6 +1621,13 @@ export const App: React.FC = () => {
                     Try again
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setIsLocationPickerOpen(true)}
+                  className="shrink-0 whitespace-nowrap font-bold text-amber-200 hover:text-amber-100 underline underline-offset-2 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  Start somewhere else
+                </button>
                 <button
                   type="button"
                   onClick={handleDismissLocationNotice}
@@ -1598,7 +1719,9 @@ export const App: React.FC = () => {
               </>
             )}
             {effectiveSortMode === 'closest'
-              ? ' sorted by proximity'
+              ? userLocation?.kind === 'manual'
+                ? ` sorted by proximity to ${userLocation.label}`
+                : ' sorted by proximity'
               : platformFilter !== 'all'
                 ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
                 : ' sorted by highest reward'}
