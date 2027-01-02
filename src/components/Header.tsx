@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, EyeOff, Navigation, MapPin, ChevronDown, CreditCard } from 'lucide-react';
+import { Sparkles, EyeOff, Navigation, MapPin, ChevronDown, CreditCard, Calculator } from 'lucide-react';
 import { LocationAnchor, LocationCatalog } from '../utils/location';
 import { LocationPicker } from './LocationPicker';
 
@@ -14,6 +14,7 @@ interface HeaderProps {
   hiddenCount: number;
   onOpenHiddenModal: () => void;
   onOpenWalletModal: () => void;
+  onOpenQuickStack?: () => void;
   activeCardCount?: number;
   isLocationPickerOpen?: boolean;
   onToggleLocationPicker?: () => void;
@@ -35,6 +36,7 @@ export const Header: React.FC<HeaderProps> = ({
   hiddenCount,
   onOpenHiddenModal,
   onOpenWalletModal,
+  onOpenQuickStack,
   activeCardCount,
   isLocationPickerOpen = false,
   onToggleLocationPicker,
@@ -105,6 +107,19 @@ export const Header: React.FC<HeaderProps> = ({
             </>
           )}
         </button>
+
+        {onOpenQuickStack && (
+          <button
+            type="button"
+            onClick={onOpenQuickStack}
+            className="flex items-center gap-1.5 text-xs font-medium px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/80 text-emerald-300 hover:text-emerald-200 hover:bg-slate-800 hover:border-emerald-500/40 transition-[color,background-color,border-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            title="Quick Stack Check for unlisted restaurants or live offers"
+            aria-label="Stack Check"
+          >
+            <Calculator className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            <span className="hidden sm:inline">Stack Check</span>
+          </button>
+        )}
 
         {hiddenCount > 0 && (
           <button

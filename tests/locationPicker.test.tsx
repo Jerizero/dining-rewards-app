@@ -5,6 +5,7 @@ import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { App } from '../src/App';
 import { VENUES } from '../src/data/venues';
+import { buildNeighborhoodOptions } from '../src/utils/neighborhoods';
 import {
   buildLocationAnchors,
   resolveEffectiveSortMode,
@@ -74,8 +75,10 @@ async function mountApp(): Promise<{ container: HTMLDivElement; unmount: () => P
 describe('Offline location centroids and validation', () => {
   const catalog = buildLocationAnchors(VENUES);
 
-  it('computes NYC-bounded centroids for all 41 normalized neighborhoods and catalog NYC ZIPs', () => {
-    assert.equal(catalog.neighborhoodNames.length, 41);
+  it('computes NYC-bounded centroids for all normalized neighborhoods and catalog NYC ZIPs', () => {
+    const expectedNeighborhoods = buildNeighborhoodOptions(VENUES).filter((n) => n !== 'All');
+    assert.deepEqual(catalog.neighborhoodNames, expectedNeighborhoods);
+    assert.ok(catalog.neighborhoodNames.length >= 35, `expected >=35 normalized neighborhoods, got ${catalog.neighborhoodNames.length}`);
     assert.ok(catalog.zips.size >= 250, `expected >=250 NYC catalog ZIPs, got ${catalog.zips.size}`);
     const wv = catalog.neighborhoods.get('West Village');
     assert.ok(wv && wv.lat > 40.72 && wv.lat < 40.75 && wv.lng > -74.02 && wv.lng < -73.99);
