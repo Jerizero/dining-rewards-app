@@ -6,7 +6,7 @@ import {
   CreditCard,
   ExternalLink,
   ChevronRight,
-  AlertTriangle,
+  TriangleAlert,
   Utensils,
   RotateCcw,
 } from 'lucide-react';
@@ -106,7 +106,13 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.name + ' ' + venue.address)}`;
 
   const actions = visibleActions(
-    venueNextActions(venue, mapsUrl, userCards, isRentDay, { asOf, now, valuations }),
+    venueNextActions(venue, mapsUrl, userCards, isRentDay, {
+      asOf,
+      now,
+      valuations,
+      includeUnverifiedBilt,
+      inKindCreditDiscountPct,
+    }),
     freshness
   );
   const checklistStages = groupPrepaymentChecklist(actions);
@@ -332,7 +338,7 @@ export const DesktopStackWorkbench: React.FC<DesktopStackWorkbenchProps> = ({
             {(capWarnings.length > 0 || inKindConflictTargets.length > 0 || seatedBookingConflict) && (
               <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-3 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <TriangleAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Conflicts & caps</span>
                 </div>
                 {capWarnings.map((w, idx) => (

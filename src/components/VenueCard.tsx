@@ -256,7 +256,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
       data-venue-card={venue.id}
       data-venue-item={venue.id}
       onClick={handleCardClick}
-      className={`flex flex-col bg-[#141923] border rounded-xl overflow-hidden shadow-sm transition-colors duration-150 scroll-mt-[calc(var(--sticky-chrome-offset,10rem)+1rem)] focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+      className={`flex flex-col bg-[#141923] border rounded-xl overflow-hidden shadow-sm transition-colors duration-150 scroll-mt-[calc(var(--sticky-chrome-offset,10rem)+1rem)] focus:outline-hidden focus:ring-2 focus:ring-emerald-400 ${
         isSelected
           ? 'border-emerald-400/80 ring-1 ring-emerald-400/40'
           : 'border-slate-700/60 hover:border-slate-500/80'

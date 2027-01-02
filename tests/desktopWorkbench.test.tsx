@@ -27,7 +27,7 @@ const multiProgramVenue: Venue = {
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
   inKind: { available: true, bonusPercentage: 20 },
   seated: { available: true, rewardPercentage: 30, bookingRequired: true },
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
   blackbird: { available: true, flyEarn: 50 },
   bookingUrl: 'https://resy.com/cities/ny/swagat',
 };
@@ -43,7 +43,7 @@ const singleProgramVenue: Venue = {
   priceRange: '$$$',
   description: 'Neighborhood bistro.',
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 22 }],
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
 };
 
 const exactTieVenue: Venue = {
@@ -58,7 +58,7 @@ const exactTieVenue: Venue = {
   description: 'Tied stacks test venue.',
   hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 22 }],
   inKind: { available: true, bonusPercentage: 14 },
-  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
 };
 
 async function withMounted(
