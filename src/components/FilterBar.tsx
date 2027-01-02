@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, AlertTriangle, Bookmark, LayoutGrid, Table2 } from 'lucide-react';
+import { Search, X, Clock, ArrowDownUp, RotateCcw, LoaderCircle, TriangleAlert, Bookmark, LayoutGrid, Table2 } from 'lucide-react';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode } from '../types';
 import { REFERENCE_CHECK_DOLLARS, getPlatformDisplayName } from '../utils/calculator';
 import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
@@ -347,7 +347,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               }`}
               title="Include unverified Rewards Network proxy listings in Bilt stack rankings"
             >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Include unverified Bilt</span>
             </button>
           )}
@@ -374,7 +374,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 type="button"
                 aria-pressed={displayMode === 'list'}
                 onClick={() => onDisplayModeChange('list')}
-                className={`px-2.5 py-1 min-h-6 rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`px-2.5 py-1 min-h-6 rounded-md text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   displayMode === 'list'
                     ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-semibold'
                     : 'border border-transparent text-slate-400 hover:text-slate-100 font-medium'
@@ -386,7 +386,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 type="button"
                 aria-pressed={displayMode === 'map'}
                 onClick={() => onDisplayModeChange('map')}
-                className={`px-2.5 py-1 min-h-6 rounded-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`px-2.5 py-1 min-h-6 rounded-md text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   displayMode === 'map'
                     ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-semibold'
                     : 'border border-transparent text-slate-400 hover:text-slate-100 font-medium'

@@ -27,6 +27,7 @@ import {
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
+  isVerifiedBilt,
   clampInKindDiscount,
   clampTipPercent,
   REFERENCE_CHECK_DOLLARS,
@@ -36,6 +37,7 @@ import {
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
+import { restoreFocusWithFallback } from './utils/focusRestoration';
 import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions } from './utils/neighborhoods';
 import {
@@ -90,7 +92,7 @@ import {
   saveSessionLocation,
   clearSessionLocation,
 } from './utils/storage';
-import { RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
+import { CheckCircle2, RotateCcw, X, Bookmark, MessageSquarePlus, Keyboard } from 'lucide-react';
 
 const VenueMapView = React.lazy(() => import('./components/VenueMapView'));
 
@@ -283,6 +285,28 @@ export const App: React.FC = () => {
   const [now, setNow] = useState(() => new Date());
   const hasMountedFilterEffectRef = useRef(false);
   const pendingFilterScrollResetRef = useRef(false);
+  const currentRawSortModeRef = useRef<SortMode>(sortMode);
+  currentRawSortModeRef.current = sortMode;
+  const currentFilterValuesRef = useRef<PersistedViewState>({
+    searchQuery,
+    selectedCuisine,
+    selectedNeighborhood,
+    openNowOnly,
+    platformFilter,
+    sortMode: effectiveSortMode,
+    isRentDay,
+    includeUnverifiedBilt,
+  });
+  currentFilterValuesRef.current = {
+    searchQuery,
+    selectedCuisine,
+    selectedNeighborhood,
+    openNowOnly,
+    platformFilter,
+    sortMode: effectiveSortMode,
+    isRentDay,
+    includeUnverifiedBilt,
+  };
   const rentDayOfferLive = isBiltRentDayDoubleActive(now);
   const canUseRentDay = hasBiltCard && rentDayOfferLive;
 
@@ -550,8 +574,20 @@ export const App: React.FC = () => {
     options?: { scrollToTop?: boolean }
   ) => {
     syncStaleViewStateBeforeWrite([field]);
-    if (options?.scrollToTop !== false) {
-      pendingFilterScrollResetRef.current = true;
+    if (options?.scrollToTop === false) {
+      pendingFilterScrollResetRef.current = false;
+    } else {
+      const nextEffectiveValue =
+        field === 'sortMode'
+          ? resolveEffectiveSortMode(value as SortMode, userLocationRef.current)
+          : value;
+      const didSortRequestChange =
+        field === 'sortMode' &&
+        value === 'closest' &&
+        currentRawSortModeRef.current !== value;
+      if (currentFilterValuesRef.current[field] !== nextEffectiveValue || didSortRequestChange) {
+        pendingFilterScrollResetRef.current = true;
+      }
     }
     setter(value);
     persistViewDelta([field], {
@@ -768,7 +804,21 @@ export const App: React.FC = () => {
   const handleResetFilters = () => {
     locationRequestIdRef.current += 1;
     syncStaleViewStateBeforeWrite(RESETTABLE_VIEW_FIELDS);
-    pendingFilterScrollResetRef.current = true;
+    const current = currentFilterValuesRef.current;
+    // Mirrors RESETTABLE_VIEW_FIELDS: isRentDay is intentionally excluded because
+    // handleResetFilters does not reset Rent Day, so checking it here would arm
+    // pendingFilterScrollResetRef without re-running the filter effect.
+    const hasResettableFilterChange =
+      current.searchQuery !== '' ||
+      current.selectedCuisine !== 'All' ||
+      current.selectedNeighborhood !== 'All' ||
+      current.openNowOnly !== false ||
+      current.platformFilter !== 'all' ||
+      current.sortMode !== 'top-reward' ||
+      current.includeUnverifiedBilt !== false;
+    if (hasResettableFilterChange) {
+      pendingFilterScrollResetRef.current = true;
+    }
     setSearchQuery('');
     setSelectedCuisine('All');
     setSelectedNeighborhood('All');
@@ -795,6 +845,9 @@ export const App: React.FC = () => {
     switch (kind) {
       case 'openNow':
         updateViewField('openNowOnly', setOpenNowOnly, false);
+        break;
+      case 'unverifiedBilt':
+        updateViewField('includeUnverifiedBilt', setIncludeUnverifiedBilt, true);
         break;
       case 'neighborhood':
         handleNeighborhoodChange('All');
@@ -996,6 +1049,7 @@ export const App: React.FC = () => {
       selectedCuisine,
       selectedNeighborhood,
       platformFilter,
+      includeUnverifiedBilt,
     };
     const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
 
@@ -1047,10 +1101,57 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    includeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
     venueRankedStacks,
     effectiveSortMode,
+    now,
+  ]);
+
+  const biltScopeCounts = useMemo(() => {
+    if (platformFilter !== 'Bilt') return null;
+    const searchTokens = tokenizeSearchQuery(deferredSearchQuery);
+    const staticCriteria = {
+      hiddenIdSet,
+      selectedCuisine,
+      selectedNeighborhood,
+      platformFilter: 'Bilt',
+      includeUnverifiedBilt: true,
+    };
+    let verifiedCount = 0;
+    let unverifiedCount = 0;
+    for (const venue of VENUES) {
+      if (savedOnly && !savedIdSet.has(venue.id)) continue;
+      if (
+        !matchesVenueStaticFilters(
+          venue,
+          staticCriteria,
+          searchTokens,
+          venueSearchIndex
+        )
+      ) {
+        continue;
+      }
+      if (openNowOnly && (hasEstimatedHours(venue) || !isOpenNow(venue.hours, now))) {
+        continue;
+      }
+      if (isVerifiedBilt(venue.bilt)) {
+        verifiedCount += 1;
+      } else {
+        unverifiedCount += 1;
+      }
+    }
+    return { verifiedCount, unverifiedCount };
+  }, [
+    platformFilter,
+    hiddenIdSet,
+    savedIdSet,
+    savedOnly,
+    selectedCuisine,
+    selectedNeighborhood,
+    deferredSearchQuery,
+    openNowOnly,
     now,
   ]);
 
@@ -1065,6 +1166,7 @@ export const App: React.FC = () => {
         platformFilter,
         searchQuery: deferredSearchQuery,
         openNowOnly,
+        includeUnverifiedBilt,
       },
       now,
       venueSearchIndex,
@@ -1077,6 +1179,7 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    includeUnverifiedBilt,
     deferredSearchQuery,
     openNowOnly,
     now,
@@ -1211,11 +1314,10 @@ export const App: React.FC = () => {
     setLocationNotice(null);
 
     if (wasFocusedInside) {
-      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-        prevFocus.focus({ preventScroll: true });
-      } else if (mainRef.current?.isConnected) {
-        mainRef.current.focus({ preventScroll: true });
-      }
+      restoreFocusWithFallback([prevFocus, mainRef.current], {
+        excludedContainer: noticeEl,
+        preventScroll: true,
+      });
     }
   };
 
@@ -1236,7 +1338,6 @@ export const App: React.FC = () => {
           onLocateMe={handleNearMeClick}
           isRentDay={isRentDay}
           isBiltEnabled={canUseRentDay}
-          hasBiltCard={canUseRentDay}
           activeCardCount={activeCardCount}
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
@@ -1264,7 +1365,9 @@ export const App: React.FC = () => {
           checkDollars={checkDollars}
           onCheckDollarsChange={setCheckDollars}
           includeUnverifiedBilt={includeUnverifiedBilt}
-          onToggleIncludeUnverifiedBilt={handleToggleIncludeUnverifiedBilt}
+          onToggleIncludeUnverifiedBilt={
+            platformFilter === 'Bilt' ? undefined : handleToggleIncludeUnverifiedBilt
+          }
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
           viewMode={viewMode}
@@ -1326,6 +1429,45 @@ export const App: React.FC = () => {
             onCustomize={() => setIsWalletOpen(true)}
             onConfirmDefaults={handleConfirmWalletDefaults}
           />
+        )}
+        {platformFilter === 'Bilt' && biltScopeCounts && (
+          <div
+            data-bilt-scope-bar
+            className="mb-3 bg-[#111827] border border-slate-800/90 rounded-lg px-3.5 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs text-slate-300 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums text-pretty">
+                {includeUnverifiedBilt ? (
+                  <>
+                    Showing <strong className="font-semibold text-white">{biltScopeCounts.verifiedCount.toLocaleString()}</strong> verified +{' '}
+                    <strong className="font-semibold text-amber-200">{biltScopeCounts.unverifiedCount.toLocaleString()}</strong> unverified Bilt Dining spots
+                  </>
+                ) : (
+                  <>
+                    Showing <strong className="font-semibold text-white">{biltScopeCounts.verifiedCount.toLocaleString()}</strong> verified Bilt Dining{' '}
+                    {biltScopeCounts.verifiedCount === 1 ? 'spot' : 'spots'}
+                  </>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-pressed={includeUnverifiedBilt}
+              onClick={handleToggleIncludeUnverifiedBilt}
+              title="Also show unverified Bilt Dining listings that require checking enrollment in the Bilt app"
+              className={`px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-7 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                includeUnverifiedBilt
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/25'
+                  : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700/80 text-slate-300 hover:text-white'
+              }`}
+            >
+              Include unverified Bilt
+              {!includeUnverifiedBilt && biltScopeCounts.unverifiedCount > 0
+                ? ` (+${biltScopeCounts.unverifiedCount.toLocaleString()})`
+                : ''}
+            </button>
+          </div>
         )}
         <div className="flex items-center justify-between text-xs text-slate-400 mb-3 px-1 flex-wrap gap-1">
           <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
