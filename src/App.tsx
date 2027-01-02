@@ -20,7 +20,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { USER_CARDS, CATALOG_AS_OF } from './data/catalogMeta';
 import { getCachedVenueCatalog, loadVenueCatalog } from './data/catalogLoader';
-import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
@@ -38,9 +38,11 @@ import {
   tokenizeSearchQuery,
 } from './utils/search';
 import {
+  ALL_DINING_PROGRAMS,
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  PROGRAMS_STORAGE_KEY,
   INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
@@ -71,6 +73,8 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  getSavedPrograms,
+  savePrograms,
   loadInKindCreditDiscount,
   saveInKindCreditDiscount,
   loadTipPercent,
@@ -248,6 +252,8 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [enabledPrograms, setEnabledPrograms] = useState<DiningProgram[]>(() => getSavedPrograms());
+  const enabledProgramSet = useMemo(() => new Set<DiningProgram>(enabledPrograms), [enabledPrograms]);
   const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
     loadInKindCreditDiscount()
   );
@@ -562,6 +568,10 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
           void resumeClosestLocation(cached !== null);
         }
       }
+      if (e.key === PROGRAMS_STORAGE_KEY || e.key === null) {
+        setEnabledPrograms(getSavedPrograms());
+        setWalletConfirmed(isWalletConfirmed());
+      }
       if (e.key === null || e.key === VIEW_MODE_KEY) {
         setViewMode(loadViewMode());
       }
@@ -729,6 +739,19 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
     setCards((prev) => {
       const updated = transform(prev);
       saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  // Save dining program memberships to storage
+  const handleToggleProgram = (program: DiningProgram) => {
+    setEnabledPrograms((prev) => {
+      const updated = prev.includes(program)
+        ? prev.filter((p) => p !== program)
+        : ALL_DINING_PROGRAMS.filter((p) => p === program || prev.includes(p));
+      savePrograms(updated);
       return updated;
     });
     markWalletConfirmed();
@@ -1129,13 +1152,21 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { asOf: CATALOG_AS_OF, now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
+    const options = {
+      asOf: CATALOG_AS_OF,
+      now: passNow,
+      walletContext,
+      includeUnverifiedBilt,
+      tipPercent,
+      inKindCreditDiscountPct,
+      enabledPrograms: enabledProgramSet,
+    };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of resolvedVenues) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [resolvedVenues, cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
+  }, [resolvedVenues, cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
 
   const searchSuggestions = useMemo(() => {
     return getGroupedSearchSuggestions(searchSuggestionIndex, deferredSearchQuery, {
@@ -1887,6 +1918,7 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
+        enabledPrograms={enabledProgramSet}
         onTestLiveRates={(venue) => {
           setDetailVenue(null);
           setQuickStackTarget({ venue });
@@ -1929,6 +1961,8 @@ export const App: React.FC<AppProps> = ({ loadCatalog }) => {
         inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
+        enabledPrograms={enabledProgramSet}
+        onToggleProgram={handleToggleProgram}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
