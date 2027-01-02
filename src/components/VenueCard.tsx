@@ -340,7 +340,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 type="button"
                 onClick={() => onShowDetails(venue)}
                 aria-label={`${detailsButtonLabel} for ${venue.name}`}
-                className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1 font-semibold text-zinc-200 hover:text-white px-3 sm:px-2 py-2 sm:py-0.5 rounded-lg sm:rounded bg-white/[0.07] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {detailsButtonLabel}
               </button>
@@ -423,7 +423,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                   type="button"
                   onClick={() => onShowDetails(venue)}
                   aria-label={`${detailsButtonLabel} for ${venue.name}`}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 px-2.5 py-1.5 rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="inline-flex items-center justify-center gap-1 font-semibold text-zinc-200 hover:text-white min-h-6 min-w-6 h-11 sm:h-auto px-2.5 py-1.5 rounded-lg sm:rounded bg-white/[0.08] hover:bg-white/[0.12] transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   {detailsButtonLabel}
                 </button>
@@ -524,7 +524,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-1 shrink-0 max-w-full">
             {onShowDetails && (
               <a
                 href={mapsUrl}
@@ -532,7 +532,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 rel="noopener noreferrer"
                 aria-label={`Open ${venue.name} in Google Maps`}
                 title={`Open ${venue.name} in Google Maps`}
-                className="inline-flex items-center gap-1 min-h-6 px-2 py-1 text-[11px] font-medium rounded-md bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="min-h-[44px] min-w-[44px] sm:min-h-6 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 sm:px-2 py-2 sm:py-1 text-xs sm:text-[11px] font-medium rounded-xl sm:rounded-md bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <MapPin className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                 <span>Maps</span>
@@ -545,7 +545,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 rel="noopener noreferrer"
                 aria-label={`Book a table at ${venue.name}`}
                 title={`Book a table at ${venue.name}`}
-                className="inline-flex items-center gap-1 min-h-6 px-2 py-1 text-[11px] font-medium rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="min-h-[44px] min-w-[44px] sm:min-h-6 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 sm:px-2 py-2 sm:py-1 text-xs sm:text-[11px] font-medium rounded-xl sm:rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <span>Book</span>
                 <ExternalLink className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -556,7 +556,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                 type="button"
                 aria-pressed={isSaved}
                 onClick={() => onToggleSave(venue.id)}
-                className={`p-1.5 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2.5 sm:p-1.5 hover:bg-white/[0.05] rounded-xl sm:rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   isSaved ? 'text-emerald-400 hover:text-emerald-300' : 'text-text-muted hover:text-emerald-300'
                 }`}
                 title={isSaved ? 'Saved' : 'Save this place'}
@@ -569,7 +569,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onFlagVenue(venue)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 sm:px-2 py-2 sm:py-1.5 text-xs sm:text-[11px] font-medium text-slate-400 hover:text-amber-300 hover:bg-white/[0.05] rounded-xl sm:rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 title="Flag wrong data or improve"
                 aria-label={`Flag ${venue.name}`}
               >
@@ -580,7 +580,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
             <button
               type="button"
               onClick={() => onHideVenue(venue.id)}
-              className="p-1.5 text-text-muted hover:text-zinc-300 hover:bg-white/[0.05] rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2.5 sm:p-1.5 text-slate-300 sm:text-text-muted hover:text-white sm:hover:text-zinc-300 bg-slate-800/70 sm:bg-transparent border border-slate-700/50 sm:border-transparent hover:bg-slate-800 sm:hover:bg-white/[0.05] rounded-xl sm:rounded-lg transition-[color,background-color,transform] duration-150 motion-safe:active:scale-95 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Hide this place"
               aria-label={`Hide ${venue.name}`}
             >

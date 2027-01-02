@@ -15,6 +15,7 @@ import './filterBar.test';
 import './undoStack.test';
 import './undoToast.test';
 import './venueCard.test';
+import './mobileChromeAndPagination.test';
 import './headerWalletChrome.test';
 import './walletOnboardingBanner.test';
 import './testHelpers.test';

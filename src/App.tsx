@@ -97,6 +97,18 @@ const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const venueSearchIndex = createVenueSearchIndex();
 
+export function formatLoadMoreLabel(
+  visibleCount: number,
+  totalCount: number,
+  pageSize = 40
+): string {
+  const shown = Math.min(visibleCount, totalCount);
+  const remaining = Math.max(0, totalCount - shown);
+  const nextBatch = Math.min(pageSize, remaining);
+  const unit = nextBatch === 1 ? 'Spot' : 'Spots';
+  return `Load ${nextBatch} More ${unit} (${shown} of ${totalCount})`;
+}
+
 const SEARCH_SUGGESTION_INDEX = createSearchSuggestionIndex(
   VENUES,
   NEIGHBORHOOD_OPTIONS,
@@ -1362,11 +1374,14 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget || quickStackTarget);
-  const stickyChromeRef = useRef<HTMLDivElement>(null);
+  const isAnyModalOpen = Boolean(
+    detailVenue || isModalOpen || isWalletOpen || feedbackTarget || quickStackTarget
+  );
+  const headerChromeRef = useRef<HTMLDivElement>(null);
+  const filterChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
-  useStickyChromeOffset(stickyChromeRef);
+  useStickyChromeOffset(filterChromeRef, headerChromeRef);
   const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}|${savedOnly}`;
   const hasActiveMapFilters =
     deferredSearchQuery.trim() !== '' ||
@@ -1428,8 +1443,8 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <div ref={stickyChromeRef} data-sticky-chrome className="sm:sticky sm:top-0 z-40">
-        {/* Top Header */}
+      {/* Top Header: scrolls away on mobile, sticky on sm+ */}
+      <div ref={headerChromeRef} className="sm:sticky sm:top-0 z-40">
         <Header
           isNearMeActive={effectiveSortMode === 'closest'}
           locationLoading={locationLoading}
@@ -1442,8 +1457,10 @@ export const App: React.FC = () => {
           onOpenWalletModal={() => setIsWalletOpen(true)}
           onOpenQuickStack={() => setQuickStackTarget({})}
         />
+      </div>
 
-        {/* Smart Filters Sticky Bar */}
+      {/* Smart Filters Sticky Bar: sticky at top-0 on mobile, pinned below header on sm+ */}
+      <div ref={filterChromeRef} data-sticky-chrome className="sticky top-0 sm:top-14 z-40">
         <FilterBar
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
@@ -1777,7 +1794,7 @@ export const App: React.FC = () => {
                   className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
                 >
                   <span>
-                    Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                    {formatLoadMoreLabel(visibleCount, filteredVenues.length)}
                   </span>
                 </button>
               </div>

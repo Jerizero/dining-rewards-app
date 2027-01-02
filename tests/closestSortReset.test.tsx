@@ -791,7 +791,7 @@ describe('Closest toggle geolocation & unified reset', () => {
 
       // Load remaining spots so all Long Island City venues are rendered
       const loadMoreBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
-        b.textContent?.includes('Load 40 More Spots')
+        /Load \d+ More Spots?/.test(b.textContent ?? '')
       );
       if (loadMoreBtn) {
         await act(async () => {
