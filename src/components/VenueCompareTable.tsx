@@ -2,6 +2,10 @@ import React from 'react';
 import { EyeOff } from 'lucide-react';
 import type { Recommendation, Venue } from '../types';
 import { formatDistance, formatMarginLabel, getPlatformDisplayName, hasEstimatedHours } from '../utils/calculator';
+import { extractRewardAlerts } from '../utils/rewardAlerts';
+import { getPaymentMechanicLabel } from '../utils/venueDisplay';
+import { RewardAlertPills } from './RewardAlerts';
+import { StackPills } from './StackPills';
 
 interface CompareTableItem {
   venue: Venue;
@@ -15,27 +19,6 @@ interface VenueCompareTableProps {
   items: CompareTableItem[];
   onShowDetails: (venue: Venue) => void;
   onHideVenue: (id: string) => void;
-}
-
-function getMechanicLabel(stack: Recommendation, venue: Venue): string {
-  switch (stack.primaryPlatform) {
-    case 'inKind':
-      return 'Pay In-App at Table';
-    case 'Seated':
-      return venue.seated?.bookingRequired === true
-        ? 'Book in Seated + Linked Card'
-        : 'Activate Monthly + Linked Card';
-    case 'Bilt':
-      return venue.bilt?.verified !== true
-        ? 'Confirm in Bilt App + Linked Card'
-        : 'Swipe Any Linked Card';
-    case 'Blackbird':
-      return 'NFC Puck Tap / In-App Pay';
-    case 'Resy Rewards':
-      return 'Book in Resy Rewards Tab';
-    default:
-      return 'Pay Directly with Card';
-  }
 }
 
 interface VenueCompareRowProps {
@@ -75,20 +58,7 @@ export const VenueCompareRow: React.FC<VenueCompareRowProps> = React.memo(
             : null
         : null;
     const stackComponents = stack.stackComponents ?? [];
-    const capWarnings = stack.warnings.filter((w) => w.code !== 'stale-terms');
-    const conflictTargets = stack.conflicts
-      .filter((c) => c.code === 'inkind-vs-card-linked')
-      .map((c) => c.programs[1]);
-    const bookingConflict = stack.conflicts.find(
-      (c) => c.code === 'seated-booking-vs-third-party'
-    );
-    const badges: string[] = [
-      ...capWarnings.map((w) => w.label),
-      ...(conflictTargets.length > 0
-        ? [`Conflict: inKind forfeits ${conflictTargets.join(' & ')}`]
-        : []),
-      ...(bookingConflict ? [bookingConflict.label] : []),
-    ];
+    const alerts = extractRewardAlerts(stack);
 
     return (
       <tr
@@ -198,32 +168,7 @@ export const VenueCompareRow: React.FC<VenueCompareRowProps> = React.memo(
               Terms withheld — re-verify
             </span>
           ) : stackComponents.length > 0 ? (
-            <div data-stack-pills="true" className="flex flex-wrap items-center gap-1">
-              {stackComponents.map((comp, idx) => (
-                <React.Fragment key={`${comp.kind}-${comp.label}-${idx}`}>
-                  {idx > 0 && (
-                    <span className="text-[10px] font-mono text-slate-500" aria-hidden="true">
-                      +
-                    </span>
-                  )}
-                  <span
-                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-mono font-medium leading-none ${
-                      comp.rentDay
-                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                        : comp.unverified
-                          ? 'bg-amber-950/40 border-amber-700/50 text-amber-300'
-                          : comp.kind === 'platform'
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                            : comp.kind === 'bonus'
-                              ? 'bg-sky-500/10 border-sky-500/30 text-sky-200'
-                              : 'bg-slate-800/90 border-slate-700/80 text-slate-200'
-                    }`}
-                  >
-                    {comp.label}
-                  </span>
-                </React.Fragment>
-              ))}
-            </div>
+            <StackPills components={stackComponents} as="span" />
           ) : (
             <span className="text-[11px] text-slate-400">No active card</span>
           )}
@@ -231,19 +176,10 @@ export const VenueCompareRow: React.FC<VenueCompareRowProps> = React.memo(
 
         <td className="px-3 py-2.5 align-top">
           <div className="text-slate-200 font-medium">
-            {isHiddenTerms ? 'Re-verify terms' : getMechanicLabel(stack, venue)}
+            {isHiddenTerms ? 'Re-verify terms' : getPaymentMechanicLabel(stack, venue)}
           </div>
-          {!isHiddenTerms && badges.length > 0 && (
-            <div className="flex flex-wrap gap-1 mt-1">
-              {badges.map((label, idx) => (
-                <span
-                  key={`${label}-${idx}`}
-                  className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
+          {!isHiddenTerms && (
+            <RewardAlertPills pills={alerts.pills} variant="compact" className="mt-1" />
           )}
         </td>
 

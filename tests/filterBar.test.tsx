@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from '../src/App';
 import { FilterBar } from '../src/components/FilterBar';
+import { App } from '../src/App';
 import { MapErrorBoundary } from '../src/components/MapErrorBoundary';
 import VenueMapView from '../src/components/VenueMapView';
 import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
@@ -12,7 +12,8 @@ import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { VENUES } from '../src/data/venues';
 import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
-import { KEYBOARD_SHORTCUTS_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
+import type { GroupedSearchSuggestions } from '../src/utils/search';
+import { KEYBOARD_SHORTCUTS_KEY, RECENT_SEARCHES_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
 import { mountElement } from './testDom';
 import { createFilterBarProps } from './testFixtures';
 
@@ -345,6 +346,446 @@ describe('FilterBar Include unverified Bilt toggle and keyboard accessibility', 
       assert.equal(container.querySelector('button[title="Reset filters"]'), null);
     } finally {
       await unmount();
+    }
+  });
+});
+
+const comboboxSampleVenue: Venue = {
+  id: 'v-carbone',
+  name: 'Carbone',
+  neighborhood: 'Greenwich Village',
+  address: '181 Thompson St',
+  lat: 40.7279,
+  lng: -74.0001,
+  cuisine: 'Italian',
+  priceRange: '$$$$',
+  description: 'Classic Italian-American dining room.',
+  hours: [],
+  tags: ['Pasta'],
+};
+
+const comboboxSuggestions: GroupedSearchSuggestions = {
+  venues: [
+    {
+      kind: 'venue',
+      id: comboboxSampleVenue.id,
+      venue: comboboxSampleVenue,
+      neighborhood: 'Greenwich Village',
+      cuisine: 'Italian',
+      rewardLabel: '~31% back',
+      rewardPct: 31,
+    },
+  ],
+  neighborhoods: [{ kind: 'neighborhood', value: 'Carroll Gardens', label: 'Carroll Gardens' }],
+  cuisines: [{ kind: 'cuisine', value: 'Italian', label: 'Italian' }],
+  tags: [{ kind: 'tag', value: 'Carpaccio', label: 'Carpaccio' }],
+};
+
+describe('FilterBar search combobox and recent searches', () => {
+  it('displays recent searches on empty focus with remove and Clear all controls', async () => {
+    const removed: string[] = [];
+    let cleared = 0;
+    const selected: string[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery=""
+            onSearchChange={() => {}}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All', 'West Village']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+            recentSearches={['West Village', 'Omakase']}
+            onSelectRecentSearch={(term) => selected.push(term)}
+            onRemoveRecentSearch={(term) => removed.push(term)}
+            onClearRecentSearches={() => {
+              cleared += 1;
+            }}
+          />
+        )
+      );
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]');
+      assert.ok(input, 'search input has role="combobox"');
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+      assert.equal(input.getAttribute('aria-autocomplete'), 'list');
+
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+      });
+
+      assert.equal(input.getAttribute('aria-expanded'), 'true');
+      const listbox = container.querySelector('[role="listbox"]');
+      assert.ok(listbox, 'listbox popover opens on empty focus when recent searches exist');
+      assert.equal(input.getAttribute('aria-controls'), listbox.id);
+
+      const options = Array.from(listbox.querySelectorAll('[role="option"]'));
+      assert.equal(options.length, 2);
+      assert.equal(options[0].textContent?.trim(), 'West Village');
+
+      const removeBtn = listbox.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove West Village from recent searches"]'
+      );
+      assert.ok(removeBtn, 'individual remove button renders');
+      await act(async () => {
+        removeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.deepEqual(removed, ['West Village']);
+
+      await act(async () => {
+        options[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.deepEqual(selected, ['Omakase']);
+
+      await act(async () => {
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const clearAllBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Clear all'
+      );
+      assert.ok(clearAllBtn, 'Clear all button renders');
+      await act(async () => {
+        clearAllBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(cleared, 1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('supports ArrowDown, ArrowUp, Enter, Escape, and Tab keyboard navigation with aria-activedescendant', async () => {
+    const pickedVenues: Venue[] = [];
+    const pickedAreas: string[] = [];
+    let queryChanges = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery="Car"
+            onSearchChange={() => {
+              queryChanges += 1;
+            }}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All', 'Carroll Gardens']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+            suggestions={comboboxSuggestions}
+            onSelectVenueSuggestion={(v) => pickedVenues.push(v)}
+            onSelectNeighborhoodSuggestion={(n) => pickedAreas.push(n)}
+          />
+        )
+      );
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+      });
+
+      const options = Array.from(container.querySelectorAll('[role="option"]'));
+      assert.equal(options.length, 4, 'renders venue, neighborhood, cuisine, and tag options');
+
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-activedescendant'), options[0].id);
+      assert.equal(options[0].getAttribute('aria-selected'), 'true');
+
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-activedescendant'), options[1].id);
+
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-activedescendant'), options[0].id);
+
+      // Escape closes popover without clearing searchQuery and keeps focus on input
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+      assert.equal(container.querySelector('[role="listbox"]'), null);
+      assert.equal(queryChanges, 0);
+      assert.equal(document.activeElement, input);
+
+      // ArrowDown reopens and Enter selects highlighted venue
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.deepEqual(pickedVenues.map((v) => v.id), ['v-carbone']);
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+
+      // Tab closes popover naturally
+      await act(async () => {
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-expanded'), 'true');
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      });
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders an empty-suggestion state inside the popover when nothing matches', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <FilterBar
+            searchQuery="zzzz-no-match"
+            onSearchChange={() => {}}
+            selectedCuisine="All"
+            onCuisineChange={() => {}}
+            selectedNeighborhood="All"
+            onNeighborhoodChange={() => {}}
+            neighborhoods={['All']}
+            openNowOnly={false}
+            onToggleOpenNow={() => {}}
+            platformFilter="all"
+            onPlatformFilterChange={() => {}}
+            sortMode="top-reward"
+            onSortModeChange={() => {}}
+          />
+        )
+      );
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+      });
+
+      const listbox = container.querySelector('[role="listbox"]');
+      assert.ok(listbox, 'listbox renders for empty-suggestion state');
+      assert.ok(listbox.textContent?.includes('No matches for'));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('opens VenueDetailModal on venue selection, applies neighborhood filter, and syncs recent searches across tabs in App', async () => {
+    localStorage.clear();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setInputValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'West');
+      });
+
+      const listbox = container.querySelector('[role="listbox"]');
+      assert.ok(listbox, 'suggestions listbox opens in App');
+
+      const venueOptions = Array.from(listbox.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+      assert.ok(venueOptions.length > 0, 'matching options render in App');
+
+      // Pick the first venue option -> opens VenueDetailModal directly
+      await act(async () => {
+        venueOptions[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const dialog = container.querySelector('[role="dialog"]');
+      assert.ok(dialog, 'VenueDetailModal opens directly on venue suggestion click');
+
+      // Close modal via Escape
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+
+      // Pick a neighborhood suggestion -> sets neighborhood filter and clears search input
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'West Village');
+      });
+      const areaOption = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
+        (btn) => btn.textContent?.includes('Filter area') && btn.textContent?.includes('West Village')
+      );
+      assert.ok(areaOption, 'West Village neighborhood suggestion renders');
+      await act(async () => {
+        areaOption.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(input.value, '', 'search query clears after selecting neighborhood suggestion');
+      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      assert.equal(neighborhoodSelect.value, 'West Village');
+
+      // Cross-tab storage sync updates recent searches
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Synced Ramen', 'SoHo']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const syncedListbox = container.querySelector('[role="listbox"]');
+      assert.ok(syncedListbox?.textContent?.includes('Synced Ramen'), 'cross-tab recent search appears on focus');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
+    }
+  });
+
+  it('preserves unpersisted in-memory recent searches across storage events after a failed setItem until a write succeeds', async () => {
+    localStorage.clear();
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Alpha']));
+
+    const storageProto = Object.getPrototypeOf(window.localStorage) as Storage;
+    const origSetItem = storageProto.setItem;
+    const origConsoleError = console.error;
+    let failRecentWrites = false;
+    console.error = () => {};
+    storageProto.setItem = function (key: string, value: string) {
+      if (failRecentWrites && key === RECENT_SEARCHES_KEY) {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem.call(this, key, value);
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setInputValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => root.render(<App />));
+      const input = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+
+      // Fail writes to RECENT_SEARCHES_KEY and submit 'Bravo'
+      failRecentWrites = true;
+      await act(async () => {
+        input.focus();
+        setInputValue(input, 'Bravo');
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(
+        localStorage.getItem(RECENT_SEARCHES_KEY),
+        JSON.stringify(['Alpha']),
+        'localStorage still holds only Alpha after quota error'
+      );
+
+      // Simulate another tab updating RECENT_SEARCHES_KEY while this tab has unpersisted 'Bravo'
+      failRecentWrites = false;
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Charlie', 'Alpha']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+
+      // Clear input and focus to inspect recent searches popover
+      await act(async () => {
+        setInputValue(input, '');
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listboxDuringDrift = container.querySelector('[role="listbox"]');
+      assert.ok(listboxDuringDrift?.textContent?.includes('Bravo'), 'unpersisted Bravo is preserved across storage event');
+      assert.ok(listboxDuringDrift?.textContent?.includes('Alpha'), 'Alpha remains in recent searches');
+
+      // Once a subsequent write succeeds, dirty flag clears and cross-tab sync resumes
+      await act(async () => {
+        setInputValue(input, 'Delta');
+      });
+      await act(async () => {
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      assert.equal(
+        localStorage.getItem(RECENT_SEARCHES_KEY),
+        JSON.stringify(['Delta', 'Bravo', 'Alpha']),
+        'recovered write persists full in-memory recent search list'
+      );
+
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['Synced After Recovery']));
+      await act(async () => {
+        window.dispatchEvent(
+          new window.StorageEvent('storage', {
+            key: RECENT_SEARCHES_KEY,
+            storageArea: window.localStorage,
+          })
+        );
+      });
+      await act(async () => {
+        setInputValue(input, '');
+        input.focus();
+        input.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listboxAfterRecovery = container.querySelector('[role="listbox"]');
+      assert.ok(
+        listboxAfterRecovery?.textContent?.includes('Synced After Recovery'),
+        'cross-tab sync resumes once local writes succeed'
+      );
+    } finally {
+      storageProto.setItem = origSetItem;
+      console.error = origConsoleError;
+      await act(async () => root.unmount());
+      container.remove();
+      localStorage.clear();
     }
   });
 });
@@ -813,6 +1254,323 @@ describe('VenueMapView review fixes & MapErrorBoundary', () => {
       container.remove();
     }
   });
+
+  it('composites multi-frame drags with translate3d without re-rendering markers until pointerup and rebases past overscan', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const venues = [
+      makeMapVenueItem('drag-spot-1', 'Center Spot', 40.728, -73.994, 24),
+      makeMapVenueItem('drag-spot-2', 'East Spot', 40.728, -73.975, 18),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={venues}
+            totalCatalogCount={2}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="drag-test"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const canvas = container.querySelector<HTMLDivElement>('[role="region"]')!;
+      const panLayer = container.querySelector<HTMLDivElement>('[data-map-pan-layer="true"]')!;
+      const pin = container.querySelector<HTMLButtonElement>('button[aria-label="Center Spot, 24% back"]')!;
+      const firstTile = container.querySelector<HTMLImageElement>('.dining-map-tiles img')!;
+      assert.ok(canvas && panLayer && pin && firstTile, 'map canvas, pan layer, pin, and tiles render');
+
+      const initialPinLeft = parseFloat(pin.style.left);
+      const initialPinTop = parseFloat(pin.style.top);
+      const initialTileLeft = firstTile.style.left;
+
+      // Multi-frame drag within overscan threshold (800 * 0.18 = 144px)
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 220, clientY: 210 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 240, clientY: 220 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 260, clientY: 230 }));
+      });
+
+      assert.equal(panLayer.style.transform, 'translate3d(60px, 30px, 0)', 'applies translate3d during drag');
+      assert.equal(parseFloat(pin.style.left), initialPinLeft, 'pin left does not re-render mid-drag');
+      assert.equal(parseFloat(pin.style.top), initialPinTop, 'pin top does not re-render mid-drag');
+      assert.equal(firstTile.style.left, initialTileLeft, 'tile left does not re-render mid-drag');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'Search this area is not shown before pointerup'
+      );
+
+      // Commit on pointerup
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: 260, clientY: 230 }));
+      });
+
+      assert.equal(panLayer.style.transform, '', 'clears translate3d transform on pointerup');
+      const committedPinLeft = parseFloat(pin.style.left);
+      const committedPinTop = parseFloat(pin.style.top);
+      assert.ok(Math.abs(committedPinLeft - (initialPinLeft + 60)) < 1, `pin left commits +60px (${committedPinLeft} vs ${initialPinLeft + 60})`);
+      assert.ok(Math.abs(committedPinTop - (initialPinTop + 30)) < 1, `pin top commits +30px (${committedPinTop} vs ${initialPinTop + 30})`);
+      assert.ok(
+        Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('Search this area')),
+        'Search this area appears after drag commits'
+      );
+
+      // Long drag exceeding overscan threshold (>= 144px) rebases mid-drag and resets transform
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 100, clientY: 100 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 260, clientY: 100 }));
+      });
+
+      assert.equal(panLayer.style.transform, '', 'resets transform on mid-drag overscan rebase');
+      const rebasedPinLeft = parseFloat(pin.style.left);
+      assert.ok(Math.abs(rebasedPinLeft - (committedPinLeft + 160)) < 1, 'commits intermediate pan offset on overscan rebase');
+
+      // Continue dragging 20px after rebase, then release
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 280, clientY: 100 }));
+      });
+      assert.equal(panLayer.style.transform, 'translate3d(20px, 0px, 0)', 'tracks subsequent offset relative to rebased anchor');
+
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: 280, clientY: 100 }));
+      });
+      assert.equal(panLayer.style.transform, '', 'clears transform after post-rebase pointerup');
+      assert.ok(Math.abs(parseFloat(pin.style.left) - (rebasedPinLeft + 20)) < 1, 'commits final post-rebase delta');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('dismisses selection on clicks below DRAG_THRESHOLD without showing Search this area', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const spot = makeMapVenueItem('click-spot', 'Click Spot', 40.728, -73.994, 22);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[spot]}
+            totalCatalogCount={1}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="click-threshold"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const canvas = container.querySelector<HTMLDivElement>('[role="region"]')!;
+      const panLayer = container.querySelector<HTMLDivElement>('[data-map-pan-layer="true"]')!;
+      const pin = container.querySelector<HTMLButtonElement>('button[aria-label="Click Spot, 22% back"]')!;
+
+      await act(async () => {
+        pin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Click Spot"]'), 'pin click opens preview card');
+
+      const beforeLeft = pin.style.left;
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 202, clientY: 202 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0, buttons: 0, clientX: 202, clientY: 202 }));
+      });
+
+      assert.equal(panLayer.style.transform, '', 'click below DRAG_THRESHOLD never leaves transform');
+      assert.equal(pin.style.left, beforeLeft, 'click below DRAG_THRESHOLD does not pan map');
+      assert.equal(container.querySelector('article[aria-label="Selected spot: Click Spot"]'), null, 'click dismisses selected venue');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'click below DRAG_THRESHOLD does not show Search this area'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('clears translate3d transform on pointercancel and buttons === 0 without committing pan', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const spot = makeMapVenueItem('cancel-spot', 'Cancel Spot', 40.728, -73.994, 20);
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={[spot]}
+            totalCatalogCount={1}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="cancel-test"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const canvas = container.querySelector<HTMLDivElement>('[role="region"]')!;
+      const panLayer = container.querySelector<HTMLDivElement>('[data-map-pan-layer="true"]')!;
+      const pin = container.querySelector<HTMLButtonElement>('button[aria-label="Cancel Spot, 20% back"]')!;
+
+      await act(async () => {
+        pin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const initialLeft = pin.style.left;
+
+      // pointercancel mid-drag
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 240, clientY: 220 }));
+      });
+      assert.equal(panLayer.style.transform, 'translate3d(40px, 20px, 0)');
+
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointercancel', { bubbles: true }));
+      });
+      assert.equal(panLayer.style.transform, '', 'pointercancel clears pan layer transform');
+      assert.equal(pin.style.left, initialLeft, 'pointercancel does not commit pan');
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Cancel Spot"]'), 'pointercancel preserves selection');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'pointercancel does not show Search this area'
+      );
+
+      // buttons === 0 mid-drag (released outside window)
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 200, clientY: 200 }));
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 1, clientX: 245, clientY: 215 }));
+      });
+      assert.equal(panLayer.style.transform, 'translate3d(45px, 15px, 0)');
+
+      await act(async () => {
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, buttons: 0, clientX: 255, clientY: 225 }));
+      });
+      assert.equal(panLayer.style.transform, '', 'buttons === 0 clears pan layer transform');
+      assert.equal(pin.style.left, initialLeft, 'buttons === 0 does not commit pan');
+      assert.equal(
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search this area')),
+        undefined,
+        'buttons === 0 does not show Search this area'
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not re-cluster or re-render tiles on pin click and renders a standalone selected pin for clustered venues', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const venues = [
+      makeMapVenueItem('solo-1', 'Solo Bistro', 40.728, -73.994, 24),
+      makeMapVenueItem('solo-2', 'East Kitchen', 40.728, -73.965, 19),
+      makeMapVenueItem('coloc-1', 'Tower Lobby Bar', 40.742, -73.988, 22),
+      makeMapVenueItem('coloc-2', 'Tower Rooftop', 40.742, -73.988, 28),
+    ];
+
+    try {
+      await act(async () =>
+        root.render(
+          <VenueMapView
+            venues={venues}
+            totalCatalogCount={4}
+            hasActiveFilters={false}
+            userLocation={null}
+            userCards={[]}
+            isRentDay={false}
+            filterKey="memo-pin-test"
+            onHideVenue={() => {}}
+            onFlagVenue={() => {}}
+            onShowDetails={() => {}}
+            onSwitchToList={() => {}}
+          />
+        )
+      );
+
+      const tileLayer = container.querySelector<HTMLDivElement>('.dining-map-tiles')!;
+      const initialTiles = Array.from(tileLayer.querySelectorAll('img'));
+      const clusterBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Cluster of 2 spots"]')!;
+      const soloPin1 = container.querySelector<HTMLButtonElement>('button[aria-label="Solo Bistro, 24% back"]')!;
+      const soloPin2 = container.querySelector<HTMLButtonElement>('button[aria-label="East Kitchen, 19% back"]')!;
+      assert.ok(initialTiles.length > 0 && clusterBtn && soloPin1 && soloPin2);
+
+      let tileMutations = 0;
+      const observer = new window.MutationObserver((records) => {
+        tileMutations += records.length;
+      });
+      observer.observe(tileLayer, { childList: true, subtree: true, attributes: true });
+
+      try {
+        await act(async () => {
+          soloPin1.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        });
+        assert.equal(soloPin1.getAttribute('aria-pressed'), 'true');
+        assert.equal(soloPin2.getAttribute('aria-pressed'), 'false');
+        assert.equal(tileMutations, 0, 'pin click produces zero DOM mutations in MapTileLayer');
+        const tilesAfterClick = Array.from(tileLayer.querySelectorAll('img'));
+        assert.equal(tilesAfterClick.length, initialTiles.length);
+        tilesAfterClick.forEach((img, idx) => {
+          assert.strictEqual(img, initialTiles[idx], 'tile DOM nodes are preserved across pin click');
+        });
+        assert.strictEqual(
+          container.querySelector('button[aria-label="Cluster of 2 spots"]'),
+          clusterBtn,
+          'cluster button DOM node is preserved without re-clustering on pin click'
+        );
+      } finally {
+        observer.disconnect();
+      }
+
+      // Click the co-located cluster and pick Tower Rooftop: standalone selected pin should appear above the cluster
+      await act(async () => {
+        clusterBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      const listRegion = container.querySelector('[aria-label="2 spots at this location"]')!;
+      assert.ok(listRegion, 'co-located cluster list opens');
+      const rooftopBtn = Array.from(listRegion.querySelectorAll('ul button')).find((b) =>
+        b.textContent?.includes('Tower Rooftop')
+      )!;
+      assert.ok(rooftopBtn);
+
+      await act(async () => {
+        rooftopBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(container.querySelector('article[aria-label="Selected spot: Tower Rooftop"]'), 'preview card opens for clustered venue');
+      const standaloneSelectedPin = container.querySelector<HTMLButtonElement>('button[aria-label="Tower Rooftop, 28% back"]');
+      assert.ok(standaloneSelectedPin, 'renders standalone selected pin above the marker layer for clustered venue');
+      assert.equal(standaloneSelectedPin.getAttribute('aria-pressed'), 'true');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardNav', () => {
@@ -1196,6 +1954,116 @@ describe('FilterBar desktop view toggle, VenueCompareTable, and useFeedKeyboardN
           `unchanged row ${i} is skipped when only row 0 reference updates`
         );
       }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders Confirm in Bilt App + Linked Card in VenueCompareTable when Bilt has available: false and verified: true', async () => {
+    const unavailableVerifiedBiltVenue: Venue = {
+      id: 'v-bilt-unavailable',
+      name: 'Bilt Unavailable Spot',
+      neighborhood: 'SoHo',
+      cuisine: 'American',
+      priceRange: '$$',
+      address: '101 Spring St, New York, NY 10012',
+      lat: 40.723,
+      lng: -74.0,
+      description: 'Neighborhood spot',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 11, closeHour: 23 }],
+      bilt: { available: false, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
+    const biltStack = calculateBestStack(
+      { ...unavailableVerifiedBiltVenue, bilt: { ...unavailableVerifiedBiltVenue.bilt!, available: true } },
+      cards,
+      false
+    );
+    assert.equal(biltStack.primaryPlatform, 'Bilt');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={[{ venue: unavailableVerifiedBiltVenue, stack: biltStack, isOpen: true }]}
+            onShowDetails={() => {}}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const row = container.querySelector('tbody tr')!;
+      assert.match(row.textContent || '', /Confirm in Bilt App \+ Linked Card/);
+      assert.doesNotMatch(row.textContent || '', /Swipe Any Linked Card/);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('renders compact RewardAlertPills in VenueCompareTable and hides them when freshness is hidden', async () => {
+    const alertVenue: Venue = {
+      id: 'v-alert-table',
+      name: 'Alert Table Spot',
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      priceRange: '$$$',
+      address: '51 Grove St, New York, NY 10014',
+      lat: 40.7331,
+      lng: -74.0037,
+      description: 'Alert test spot',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], openHour: 12, closeHour: 23 }],
+      inKind: { available: true, bonusPercentage: 20 },
+      seated: { available: true, rewardPercentage: 25, bookingRequired: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+    };
+    const alertStack = calculateBestStack(alertVenue, cards, true, {
+      asOf: '2026-12-06',
+      now: new Date('2026-12-11T12:00:00Z'),
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={[{ venue: alertVenue, stack: alertStack, isOpen: true }]}
+            onShowDetails={() => {}}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const row = container.querySelector('tbody tr')!;
+      const howToPayCell = row.querySelectorAll('td')[4];
+      const compactContainer = howToPayCell.querySelector('div.mt-1');
+      assert.ok(compactContainer, 'renders compact alert container with mt-1');
+      assert.ok(compactContainer.className.includes('gap-1'), 'uses compact gap-1 spacing');
+      assert.ok(!compactContainer.className.includes('gap-1.5'), 'does not use default gap-1.5 spacing');
+      const alertSpans = Array.from(compactContainer.querySelectorAll('span'));
+      assert.ok(alertSpans.length >= 2, 'renders cap and conflict alert pills');
+      for (const span of alertSpans) {
+        assert.ok(span.className.includes('px-1.5'), 'compact alert pill uses px-1.5');
+        assert.ok(span.className.includes('text-[10px]'), 'compact alert pill uses text-[10px]');
+      }
+      assert.match(compactContainer.textContent || '', /1,000 pt cap/);
+      assert.match(compactContainer.textContent || '', /Conflict: inKind forfeits Bilt & Seated/);
+      assert.match(compactContainer.textContent || '', /Conflict: Seated requires in-app booking/);
+
+      await act(async () =>
+        root.render(
+          <VenueCompareTable
+            items={[{ venue: alertVenue, stack: { ...alertStack, freshness: 'hidden' }, isOpen: true }]}
+            onShowDetails={() => {}}
+            onHideVenue={() => {}}
+          />
+        )
+      );
+      const hiddenRow = container.querySelector('tbody tr')!;
+      assert.equal(hiddenRow.querySelectorAll('td')[4].querySelector('div.mt-1'), null, 'withholds alert pills when freshness is hidden');
     } finally {
       await act(async () => root.unmount());
       container.remove();
