@@ -171,3 +171,27 @@ export function formatVenueHoursLabel(status: VenueHoursStatus): string {
       return 'Closed';
   }
 }
+
+export function getPaymentMechanicLabel(
+  stack: Pick<Recommendation, 'primaryPlatform'>,
+  venue: Pick<Venue, 'seated' | 'bilt'>
+): string {
+  switch (stack.primaryPlatform) {
+    case 'inKind':
+      return 'Pay In-App at Table';
+    case 'Seated':
+      return venue.seated?.bookingRequired === true
+        ? 'Book in Seated + Linked Card'
+        : 'Activate Monthly + Linked Card';
+    case 'Bilt':
+      return isVerifiedBilt(venue.bilt)
+        ? 'Swipe Any Linked Card'
+        : 'Confirm in Bilt App + Linked Card';
+    case 'Blackbird':
+      return 'NFC Puck Tap / In-App Pay';
+    case 'Resy Rewards':
+      return 'Book in Resy Rewards Tab';
+    default:
+      return 'Pay Directly with Card';
+  }
+}
