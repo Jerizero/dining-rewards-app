@@ -132,6 +132,7 @@ export interface Venue {
   address: string;
   lat: number;
   lng: number;
+  approximateLocation?: boolean;
   coordinatesApproximate?: boolean;
   cuisine: CuisineType;
   priceRange: '$' | '$$' | '$$$' | '$$$$';
