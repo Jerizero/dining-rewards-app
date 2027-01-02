@@ -23,7 +23,7 @@ export function hasReliableCoordinates(
   return true;
 }
 
-export type ClosestComparable = {
+type ClosestComparable = {
   distance: number | undefined;
 } & (
   | { stack: { rawPercentValue: number }; score?: number }
@@ -126,7 +126,7 @@ interface GeoLike {
   ): void;
 }
 
-export type GeolocationPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+type GeolocationPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
 
 interface PermissionsLike {
   query(descriptor: { name: 'geolocation' }): Promise<{ state: string }>;

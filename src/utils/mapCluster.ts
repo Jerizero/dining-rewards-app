@@ -12,7 +12,7 @@ export interface MapCenter {
   lng: number;
 }
 
-export interface MapTileDescriptor {
+interface MapTileDescriptor {
   z: number;
   x: number;
   y: number;
@@ -21,7 +21,7 @@ export interface MapTileDescriptor {
   key: string;
 }
 
-export interface ClusterableVenueItem {
+interface ClusterableVenueItem {
   venue: { id: string; lat: number; lng: number };
   stack?: { rawPercentValue: number };
   score?: number;
@@ -31,7 +31,7 @@ function getClusterItemPercent(item: ClusterableVenueItem): number {
   return item.stack ? item.stack.rawPercentValue : (item.score ?? 0);
 }
 
-export type MapClusterItem<T extends ClusterableVenueItem> =
+type MapClusterItem<T extends ClusterableVenueItem> =
   | { type: 'point'; id: string; lat: number; lng: number; item: T; maxPercent: number }
   | { type: 'cluster'; id: string; lat: number; lng: number; count: number; items: T[]; maxPercent: number; bounds: MapBounds };
 
