@@ -8,6 +8,8 @@ import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
 import { ImproveModal } from './components/ImproveModal';
+import { QuickStackCheckModal } from './components/QuickStackCheckModal';
+import type { QuickStackTarget } from './utils/quickStackVenue';
 import { UndoToast } from './components/UndoToast';
 import { BackToTopButton } from './components/BackToTopButton';
 import { EmptyStateRecovery, RelaxableFilterKind } from './components/EmptyStateRecovery';
@@ -17,30 +19,37 @@ import { useLiveAnnouncer } from './hooks/useLiveAnnouncer';
 import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
-import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
+import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
 import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
+import { restoreFocusWithFallback } from './utils/focusRestoration';
 import { hasReliableCoordinates, locationOutcome, queryGeolocationPermission, requestLocation, resolveEffectiveSortMode } from './utils/location';
 import { buildNeighborhoodOptions, normalizeNeighborhood } from './utils/neighborhoods';
 import {
   compareVenuesForSortMode,
+  createSearchSuggestionIndex,
   createVenueSearchIndex,
+  getGroupedSearchSuggestions,
   getVenueSearchRelevanceTier,
   normalizeSearchQuery,
   tokenizeSearchQuery,
 } from './utils/search';
 import {
+  ALL_DINING_PROGRAMS,
   CARDS_STORAGE_KEY,
   CARDS_V2_KEY,
   VALUATIONS_KEY,
+  PROGRAMS_STORAGE_KEY,
   INKIND_DISCOUNT_KEY,
   TIP_PERCENT_KEY,
   WALLET_CONFIRMED_KEY,
   HIDDEN_KEY,
   SAVED_VENUES_STORAGE_KEY,
   VIEW_STATE_KEY,
+  RECENT_SEARCHES_KEY,
+  VALID_CUISINES,
   VIEW_MODE_KEY,
   KEYBOARD_SHORTCUTS_KEY,
   type PersistedViewState,
@@ -63,12 +72,18 @@ import {
   saveWalletCards,
   loadPointValuations,
   savePointValuations,
+  getSavedPrograms,
+  savePrograms,
   loadInKindCreditDiscount,
   saveInKindCreditDiscount,
   loadTipPercent,
   saveTipPercent,
   isWalletConfirmed,
   markWalletConfirmed,
+  loadRecentSearches,
+  recordRecentSearchWithStatus,
+  removeRecentSearchWithStatus,
+  clearRecentSearchesWithStatus,
   loadSessionLocation,
   saveSessionLocation,
   clearSessionLocation,
@@ -81,6 +96,12 @@ const NEIGHBORHOOD_OPTIONS = buildNeighborhoodOptions(VENUES);
 const KNOWN_VENUE_IDS = new Set<string>(VENUES.map((v) => v.id));
 
 const venueSearchIndex = createVenueSearchIndex();
+
+const SEARCH_SUGGESTION_INDEX = createSearchSuggestionIndex(
+  VENUES,
+  NEIGHBORHOOD_OPTIONS,
+  VALID_CUISINES
+);
 
 type ViewStateField = keyof PersistedViewState;
 
@@ -142,6 +163,10 @@ export const App: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState(initialViewState.searchQuery);
   const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const recentSearchesRef = useRef(recentSearches);
+  recentSearchesRef.current = recentSearches;
+  const recentSearchesDirtyRef = useRef(false);
   const [selectedCuisines, setSelectedCuisines] = useState<CuisineType[]>(
     initialViewState.selectedCuisines
   );
@@ -215,11 +240,14 @@ export const App: React.FC = () => {
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
   const [valuations, setValuations] = useState<PointValuations>(() => loadPointValuations());
+  const [enabledPrograms, setEnabledPrograms] = useState<DiningProgram[]>(() => getSavedPrograms());
+  const enabledProgramSet = useMemo(() => new Set<DiningProgram>(enabledPrograms), [enabledPrograms]);
   const [inKindCreditDiscountPct, setInKindCreditDiscountPct] = useState<number>(() =>
     loadInKindCreditDiscount()
   );
   const [tipPercent, setTipPercent] = useState<number>(() => loadTipPercent());
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [quickStackTarget, setQuickStackTarget] = useState<QuickStackTarget | null>(null);
   const [walletConfirmed, setWalletConfirmed] = useState<boolean>(() => isWalletConfirmed());
 
   const activeCards = useMemo(
@@ -498,6 +526,10 @@ export const App: React.FC = () => {
           void resumeClosestLocation(cached !== null);
         }
       }
+      if (e.key === PROGRAMS_STORAGE_KEY || e.key === null) {
+        setEnabledPrograms(getSavedPrograms());
+        setWalletConfirmed(isWalletConfirmed());
+      }
       if (e.key === null || e.key === VIEW_MODE_KEY) {
         setViewMode(loadViewMode());
       }
@@ -521,6 +553,16 @@ export const App: React.FC = () => {
       }
       if (e.key === null || e.key === TIP_PERCENT_KEY) {
         setTipPercent(loadTipPercent());
+      }
+      if (e.key === null) {
+        recentSearchesDirtyRef.current = false;
+        const syncedRecent = loadRecentSearches();
+        recentSearchesRef.current = syncedRecent;
+        setRecentSearches(syncedRecent);
+      } else if (e.key === RECENT_SEARCHES_KEY && !recentSearchesDirtyRef.current) {
+        const syncedRecent = loadRecentSearches();
+        recentSearchesRef.current = syncedRecent;
+        setRecentSearches(syncedRecent);
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -559,6 +601,60 @@ export const App: React.FC = () => {
 
   const handleSearchChange = (value: string) => {
     updateViewField('searchQuery', setSearchQuery, value);
+  };
+
+  const handleRecordRecentSearch = useCallback((term: string) => {
+    const { searches, persisted } = recordRecentSearchWithStatus(term, recentSearchesRef.current);
+    recentSearchesRef.current = searches;
+    if (persisted !== null) {
+      recentSearchesDirtyRef.current = !persisted;
+    }
+    setRecentSearches(searches);
+  }, []);
+
+  const handleRemoveRecentSearch = useCallback((term: string) => {
+    const { searches, persisted } = removeRecentSearchWithStatus(term, recentSearchesRef.current);
+    recentSearchesRef.current = searches;
+    recentSearchesDirtyRef.current = !persisted;
+    setRecentSearches(searches);
+  }, []);
+
+  const handleClearRecentSearches = useCallback(() => {
+    const { searches, persisted } = clearRecentSearchesWithStatus();
+    recentSearchesRef.current = searches;
+    recentSearchesDirtyRef.current = !persisted;
+    setRecentSearches(searches);
+  }, []);
+
+  const handleSelectNeighborhoodSuggestion = (neighborhood: Neighborhood) => {
+    handleRecordRecentSearch(neighborhood);
+    syncStaleViewStateBeforeWrite(['selectedNeighborhood', 'searchQuery']);
+    pendingFilterScrollResetRef.current = true;
+    const nextNeighborhoods: Neighborhood[] = neighborhood === 'All' ? [] : [neighborhood];
+    setSelectedNeighborhoods(nextNeighborhoods);
+    setSearchQuery('');
+    persistViewDelta(['selectedNeighborhood', 'searchQuery'], {
+      selectedNeighborhoods: nextNeighborhoods,
+      searchQuery: '',
+    });
+  };
+
+  const handleSelectCuisineSuggestion = (cuisine: CuisineType) => {
+    handleRecordRecentSearch(cuisine);
+    syncStaleViewStateBeforeWrite(['selectedCuisine', 'searchQuery']);
+    pendingFilterScrollResetRef.current = true;
+    const nextCuisines: CuisineType[] = cuisine === 'All' ? [] : [cuisine];
+    setSelectedCuisines(nextCuisines);
+    setSearchQuery('');
+    persistViewDelta(['selectedCuisine', 'searchQuery'], {
+      selectedCuisines: nextCuisines,
+      searchQuery: '',
+    });
+  };
+
+  const handleSelectTagOrRecentSearch = (term: string) => {
+    handleRecordRecentSearch(term);
+    handleSearchChange(term);
   };
 
   const handleCuisinesChange = (value: CuisineType[]) => {
@@ -618,6 +714,19 @@ export const App: React.FC = () => {
     setCards((prev) => {
       const updated = transform(prev);
       saveWalletCards(updated);
+      return updated;
+    });
+    markWalletConfirmed();
+    setWalletConfirmed(true);
+  };
+
+  // Save dining program memberships to storage
+  const handleToggleProgram = (program: DiningProgram) => {
+    setEnabledPrograms((prev) => {
+      const updated = prev.includes(program)
+        ? prev.filter((p) => p !== program)
+        : ALL_DINING_PROGRAMS.filter((p) => p === program || prev.includes(p));
+      savePrograms(updated);
       return updated;
     });
     markWalletConfirmed();
@@ -879,6 +988,14 @@ export const App: React.FC = () => {
     setDetailVenue(venue);
   }, []);
 
+  const handleSelectVenueSuggestion = useCallback(
+    (venue: Venue) => {
+      handleRecordRecentSearch(venue.name);
+      handleShowDetails(venue);
+    },
+    [handleRecordRecentSearch, handleShowDetails]
+  );
+
   // Undo action (LIFO for single-venue hides, single unhides, and batch unhides)
   const handleUndo = () => {
     const top = undoStack[undoStack.length - 1];
@@ -1007,13 +1124,36 @@ export const App: React.FC = () => {
   const venueRankedStacks = useMemo(() => {
     const passNow = new Date();
     const walletContext = prepareWalletContext(cards, isRentDay, valuations, passNow);
-    const options = { asOf: CATALOG_AS_OF, now: passNow, walletContext, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct };
+    const options = {
+      asOf: CATALOG_AS_OF,
+      now: passNow,
+      walletContext,
+      includeUnverifiedBilt,
+      tipPercent,
+      inKindCreditDiscountPct,
+      enabledPrograms: enabledProgramSet,
+    };
     const stacks = new Map<string, Recommendation[]>();
     for (const venue of VENUES) {
       stacks.set(venue.id, calculateRankedStacks(venue, cards, isRentDay, valuations, options));
     }
     return stacks;
-  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct]);
+  }, [cards, isRentDay, valuations, includeUnverifiedBilt, tipPercent, inKindCreditDiscountPct, enabledProgramSet]);
+
+  const searchSuggestions = useMemo(() => {
+    return getGroupedSearchSuggestions(SEARCH_SUGGESTION_INDEX, deferredSearchQuery, {
+      hiddenIdSet,
+      getVenueReward: (venueId) => {
+        const ranked = venueRankedStacks.get(venueId);
+        if (!ranked) return undefined;
+        const { stack } = selectScopedStack(ranked, platformFilter);
+        return {
+          effectiveValue: stack.effectiveValue,
+          rawPercentValue: stack.rawPercentValue,
+        };
+      },
+    });
+  }, [deferredSearchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
 
   // Filtered & Sorted Venues + live per-option facet counts under the other active filters
   const { filteredVenues, neighborhoodCounts, cuisineCounts } = useMemo(() => {
@@ -1259,7 +1399,7 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget);
+  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget || quickStackTarget);
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
@@ -1309,11 +1449,10 @@ export const App: React.FC = () => {
     setLocationNotice(null);
 
     if (wasFocusedInside) {
-      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-        prevFocus.focus({ preventScroll: true });
-      } else if (mainRef.current?.isConnected) {
-        mainRef.current.focus({ preventScroll: true });
-      }
+      restoreFocusWithFallback([prevFocus, mainRef.current], {
+        excludedContainer: noticeEl,
+        preventScroll: true,
+      });
     }
   };
 
@@ -1338,6 +1477,7 @@ export const App: React.FC = () => {
           hiddenCount={hiddenVenuesList.length}
           onOpenHiddenModal={() => handleOpenHiddenModal()}
           onOpenWalletModal={() => setIsWalletOpen(true)}
+          onOpenQuickStack={() => setQuickStackTarget({})}
         />
 
         {/* Smart Filters Sticky Bar */}
@@ -1366,6 +1506,16 @@ export const App: React.FC = () => {
           }
           locationLoading={locationLoading}
           onResetFilters={handleResetFilters}
+          suggestions={searchSuggestions}
+          recentSearches={recentSearches}
+          onSelectVenueSuggestion={handleSelectVenueSuggestion}
+          onSelectNeighborhoodSuggestion={handleSelectNeighborhoodSuggestion}
+          onSelectCuisineSuggestion={handleSelectCuisineSuggestion}
+          onSelectTagSuggestion={handleSelectTagOrRecentSearch}
+          onSelectRecentSearch={handleSelectTagOrRecentSearch}
+          onRemoveRecentSearch={handleRemoveRecentSearch}
+          onClearRecentSearches={handleClearRecentSearches}
+          onSubmitSearch={handleRecordRecentSearch}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           displayMode={displayMode}
@@ -1585,6 +1735,8 @@ export const App: React.FC = () => {
                 mainRef.current?.focus();
                 handleResetFilters();
               }}
+              searchQuery={searchQuery}
+              onOpenQuickStack={(query) => setQuickStackTarget({ query })}
               primaryActionButtonRef={primaryRecoveryActionRef}
               resetFiltersButtonRef={resetFiltersButtonRef}
             />
@@ -1731,12 +1883,27 @@ export const App: React.FC = () => {
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
         activePlatformFilter={platformFilter}
+        enabledPrograms={enabledProgramSet}
+        onTestLiveRates={(venue) => {
+          setDetailVenue(null);
+          setQuickStackTarget({ venue });
+        }}
         isSaved={detailVenue ? savedIdSet.has(detailVenue.id) : false}
         onToggleSave={handleToggleSave}
         onClose={() => setDetailVenue(null)}
         asOf={CATALOG_AS_OF}
         now={now}
         onFlagVenue={handleFlagVenueFromDetail}
+      />
+      <QuickStackCheckModal
+        isOpen={quickStackTarget !== null}
+        onClose={() => setQuickStackTarget(null)}
+        userCards={cards}
+        isRentDay={isRentDay}
+        valuations={valuations}
+        tipPercent={tipPercent}
+        initialVenue={quickStackTarget?.venue ?? null}
+        initialQuery={quickStackTarget?.query ?? ''}
       />
       <HiddenPlacesModal
         isOpen={isModalOpen}
@@ -1759,6 +1926,8 @@ export const App: React.FC = () => {
         inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         onToggleCard={handleToggleCard}
+        enabledPrograms={enabledProgramSet}
+        onToggleProgram={handleToggleProgram}
         onUpdateCardMultiplier={handleUpdateCardMultiplier}
         onAddCustomCard={handleAddCustomCard}
         onDeleteCustomCard={handleDeleteCustomCard}
@@ -1791,7 +1960,7 @@ export const App: React.FC = () => {
         }
         itemMeta={
           feedbackTarget && feedbackTarget.surface !== 'header'
-            ? `${feedbackTarget.venue.neighborhood} · ${feedbackTarget.venue.cuisine}`
+            ? `${normalizeNeighborhood(feedbackTarget.venue.neighborhood)} · ${feedbackTarget.venue.cuisine}`
             : undefined
         }
       />
