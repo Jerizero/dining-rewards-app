@@ -24,7 +24,6 @@ import {
   getPlatformDisplayName,
   formatStackEquation,
   getPointCpp,
-  isBiltOfferVerified,
   isVerifiedBilt,
   NYC_SALES_TAX_RATE,
   DEFAULT_TIP_PERCENT,
@@ -1009,12 +1008,13 @@ test('calculateBestStack labels unverified Bilt proxy venues with app-confirmati
   assert.match(biltCardStack.effectiveValue, /^~6x/);
 });
 
-test('isBiltOfferVerified and calculateRankedStacks fail closed across Bilt, Seated, Resy Rewards, and Blackbird', () => {
-  assert.equal(isBiltOfferVerified({ verified: true }), true);
-  assert.equal(isBiltOfferVerified({ verified: false }), false);
-  assert.equal(isBiltOfferVerified({}), false);
-  assert.equal(isBiltOfferVerified(undefined), false);
-  assert.equal(isBiltOfferVerified(null), false);
+test('isVerifiedBilt and calculateRankedStacks fail closed across Bilt, Seated, Resy Rewards, and Blackbird', () => {
+  assert.equal(isVerifiedBilt({ available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true }), true);
+  assert.equal(isVerifiedBilt({ available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false }), false);
+  assert.equal(isVerifiedBilt({ available: true, baseMultiplier: 3, isNeighborhoodPartner: true }), false);
+  assert.equal(isVerifiedBilt({ available: false, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true }), false);
+  assert.equal(isVerifiedBilt(undefined), false);
+  assert.equal(isVerifiedBilt(null), false);
 
   for (const verified of [undefined, false, true] as const) {
     const isVerified = verified === true;
@@ -1846,7 +1846,7 @@ test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alp
     'Queens',
     'The Bronx',
     'Staten Island',
-    'Flatiron',
+    'Flatiron & NoMad',
     'Harlem',
     'Hudson Yards',
     'Bryant Park',
@@ -1854,7 +1854,7 @@ test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alp
     assert.ok(optionSet.has(area), `Expected ${area} to be selectable`);
   }
 
-  // Known typos and venue-prefixed labels are collapsed into canonical names
+  // Known typos, split Flatiron/NoMad labels, and non-neighborhood labels are collapsed into canonical names
   for (const alias of [
     'Husdon Yards',
     'Hudon Yards',
@@ -1862,9 +1862,50 @@ test('buildNeighborhoodOptions covers 100% of deduplicated catalog VENUES in alp
     'Upper West Side (Broadway)',
     'Pera Mediterranean Brasserie - Bryant Park',
     'Thai Pavilion NYC - Midtown West',
+    'Flatiron',
+    'NoMad',
+    'Manhatto',
+    'The Hugh',
   ]) {
     assert.ok(!optionSet.has(alias), `Expected alias ${alias} to be normalized away`);
   }
+});
+
+test('expanded neighborhood aliases unify Flatiron & NoMad, map The Hugh and Manhatto, and preserve saved filters', () => {
+  assert.equal(normalizeNeighborhood('Flatiron'), 'Flatiron & NoMad');
+  assert.equal(normalizeNeighborhood('NoMad'), 'Flatiron & NoMad');
+  assert.equal(normalizeNeighborhood('The Hugh'), 'Midtown');
+  assert.equal(normalizeNeighborhood('Manhatto'), 'Area unknown');
+
+  const options = buildNeighborhoodOptions(VENUES);
+  const resolveLegacy = (saved: string) => {
+    const { storage } = createMockStorage();
+    let resolved = 'All';
+    withMockStorage(storage, () => {
+      storage.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify(saved));
+      resolved = loadViewState(options, false).selectedNeighborhood;
+    });
+    return resolved;
+  };
+  assert.equal(resolveLegacy('Flatiron'), 'Flatiron & NoMad');
+  assert.equal(resolveLegacy('NoMad'), 'Flatiron & NoMad');
+  assert.equal(resolveLegacy('The Hugh'), 'Midtown');
+  assert.equal(resolveLegacy('Manhatto'), 'Area unknown');
+
+  const badNyZero = VENUES.filter((v) => /, NY 0\d{4}/.test(v.address));
+  assert.equal(badNyZero.length, 0, 'Loaded VENUES should contain 0 ", NY 0xxxx" addresses');
+
+  const shokudo = VENUES.find((v) => v.id === 'shokudo');
+  assert.ok(shokudo, 'Expected Shokudo in loaded VENUES');
+  assert.equal(shokudo.address, '61 14th St, Hoboken, NJ 07030');
+
+  const approxVenues = VENUES.filter((v) => v.approximateLocation);
+  assert.ok(approxVenues.length >= 118, `Expected at least 118 approximateLocation venues, got ${approxVenues.length}`);
+  assert.equal(
+    VENUES.filter((v) => v.lat === 40.758 && v.lng === -73.9855 && !v.approximateLocation).length,
+    0,
+    'Every Times Square placeholder venue must be flagged approximateLocation: true'
+  );
 });
 
 test('loadViewState and normalizeNeighborhood validate valid, aliased, and invalid legacy neighborhood values', () => {
@@ -5039,7 +5080,7 @@ test('catalog integrity: curated Bilt records carry verified=true & source=curat
   let unverifiedCount = 0;
   for (const v of rawVenues) {
     if (!v.bilt?.available) continue;
-    if (isBiltOfferVerified(v.bilt)) {
+    if (isVerifiedBilt(v.bilt)) {
       assert.equal(v.bilt.verified, true, `Verified venue ${v.id} should have verified=true`);
       assert.equal(v.bilt.source, 'curated', `Verified venue ${v.id} should have source=curated`);
       curatedCount++;
@@ -5056,7 +5097,7 @@ test('catalog integrity: curated Bilt records carry verified=true & source=curat
   const walletCtx = prepareWalletContext(USER_CARDS, false);
   for (const v of VENUES) {
     if (!v.bilt?.available) continue;
-    const isVerified = isBiltOfferVerified(v.bilt);
+    const isVerified = isVerifiedBilt(v.bilt);
     const ranked = calculateRankedStacks(v, USER_CARDS, false, {
       now: sharedNow,
       walletContext: walletCtx,

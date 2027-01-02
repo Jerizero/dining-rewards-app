@@ -3,17 +3,31 @@ import type { RewardAlertDetail, RewardAlertPill } from '../utils/rewardAlerts';
 
 interface RewardAlertPillsProps {
   pills: RewardAlertPill[];
+  variant?: 'default' | 'compact';
+  className?: string;
 }
 
-export const RewardAlertPills: React.FC<RewardAlertPillsProps> = ({ pills }) => {
+export const RewardAlertPills: React.FC<RewardAlertPillsProps> = ({
+  pills,
+  variant = 'default',
+  className,
+}) => {
   if (pills.length === 0) return null;
 
+  const isCompact = variant === 'compact';
+  const containerClass = className
+    ? `flex flex-wrap items-center ${isCompact ? 'gap-1' : 'gap-1.5'} ${className}`
+    : `flex flex-wrap items-center ${isCompact ? 'gap-1' : 'gap-1.5'}`;
+  const pillSizeClass = isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]';
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className={containerClass}>
       {pills.map(({ key, label }, idx) => (
         <React.Fragment key={key}>
           {idx > 0 ? ' ' : null}
-          <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+          <span
+            className={`inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 ${pillSizeClass} font-medium text-amber-300`}
+          >
             {label}
           </span>
         </React.Fragment>

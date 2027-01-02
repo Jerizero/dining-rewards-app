@@ -34,6 +34,98 @@ export function classifyOutsideNycRegion(address: string): OutsideNycRegion | nu
   return null;
 }
 
+const TIMES_SQUARE_PLACEHOLDER_LAT = 40.758;
+const TIMES_SQUARE_PLACEHOLDER_LNG = -73.9855;
+
+export function inferStateCode(state?: string | null, zip?: string | null): string {
+  const cleanedState = (state ?? '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cleanedState)) {
+    return cleanedState;
+  }
+  const zipMatch = String(zip ?? '').match(/\b(\d{5})\b/);
+  if (zipMatch) {
+    const zip5 = zipMatch[1];
+    if (zip5 === '06390') return 'NY';
+    const prefix = zip5.slice(0, 2);
+    if (prefix === '07' || prefix === '08') return 'NJ';
+    if (prefix === '06') return 'CT';
+    if (prefix >= '10' && prefix <= '14') return 'NY';
+  }
+  return 'NY';
+}
+
+export function repairAddressState(address: string): string {
+  if (!address) return address;
+  return address.replace(/,\s*NY\s+(0[678]\d{3})\b/g, (_match, zip: string) => {
+    const state = inferStateCode(undefined, zip);
+    return `, ${state} ${zip}`;
+  });
+}
+
+export function formatApproximateAddress(neighborhood: string): string {
+  const normalized = normalizeNeighborhood(neighborhood);
+  if (!normalized || normalized === 'Area unknown') {
+    return 'New York, NY';
+  }
+  return `${normalized}, New York, NY`;
+}
+
+export function stripLeadingVenueName(name: string, address: string): string {
+  const trimmedName = (name ?? '').trim();
+  const trimmedAddress = (address ?? '').trim();
+  if (!trimmedName || !trimmedAddress) return trimmedAddress;
+  const prefix = `${trimmedName},`;
+  if (trimmedAddress.toLowerCase().startsWith(prefix.toLowerCase())) {
+    return trimmedAddress.slice(prefix.length).trim();
+  }
+  return trimmedAddress;
+}
+
+export function buildVenueMapsUrl(venue: Pick<Venue, 'name' | 'address'>): string {
+  const name = (venue.name ?? '').trim();
+  const address = stripLeadingVenueName(name, venue.address ?? '');
+  const query = [name, address].filter(Boolean).join(' ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function isPlaceholderCoordinates(lat: number, lng: number): boolean {
+  return lat === TIMES_SQUARE_PLACEHOLDER_LAT && lng === TIMES_SQUARE_PLACEHOLDER_LNG;
+}
+
+export function normalizeCatalogVenue(venue: Venue): Venue {
+  const normalizedNeighborhood = normalizeNeighborhood(venue.neighborhood) as Neighborhood;
+  const isApprox =
+    venue.approximateLocation === true || isPlaceholderCoordinates(venue.lat, venue.lng);
+
+  let nextAddress = repairAddressState(venue.address ?? '');
+  if (isApprox) {
+    const stripped = stripLeadingVenueName(venue.name, nextAddress);
+    const hasStreet = /^\d+\s/.test(stripped);
+    nextAddress = hasStreet ? stripped : formatApproximateAddress(normalizedNeighborhood);
+  }
+
+  const neighborhoodChanged = normalizedNeighborhood !== venue.neighborhood;
+  const addressChanged = nextAddress !== venue.address;
+  const approxChanged = isApprox && venue.approximateLocation !== true;
+
+  if (!neighborhoodChanged && !addressChanged && !approxChanged) {
+    return venue;
+  }
+
+  const updated: Venue = {
+    ...venue,
+    neighborhood: normalizedNeighborhood || venue.neighborhood,
+    address: nextAddress,
+    ...(isApprox ? { approximateLocation: true } : {}),
+  };
+
+  if (addressChanged || isApprox) {
+    updated.mapsUrl = buildVenueMapsUrl(updated);
+  }
+
+  return updated;
+}
+
 /**
  * Derive the sorted, deduplicated list of selectable neighborhood options from
  * catalog venues, with 'All' prepended. Blank values are skipped.
