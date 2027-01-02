@@ -4,6 +4,7 @@ import { FilterBar } from './components/FilterBar';
 import { VenueCard } from './components/VenueCard';
 import { VenueCompareTable } from './components/VenueCompareTable';
 import { VenueDetailModal } from './components/VenueDetailModal';
+import { DesktopStackWorkbench } from './components/DesktopStackWorkbench';
 import { HiddenPlacesModal } from './components/HiddenPlacesModal';
 import { WalletModal } from './components/WalletModal';
 import { WalletOnboardingBanner } from './components/WalletOnboardingBanner';
@@ -184,26 +185,11 @@ export const App: React.FC = () => {
   const [characterShortcutsEnabled, setCharacterShortcutsEnabled] = useState<boolean>(() =>
     loadKeyboardShortcutsEnabled()
   );
-  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    if (typeof window.matchMedia === 'function') {
-      return window.matchMedia('(min-width: 1024px)').matches;
-    }
-    return window.innerWidth >= 1024;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mql = window.matchMedia('(min-width: 1024px)');
-    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-    setIsDesktop(mql.matches);
-    if (typeof mql.addEventListener === 'function') {
-      mql.addEventListener('change', onChange);
-      return () => mql.removeEventListener('change', onChange);
-    }
-    mql.addListener(onChange);
-    return () => mql.removeListener(onChange);
-  }, []);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  );
 
   // Hidden places & Toast (initialized synchronously to prevent initial-render flicker)
   const [hiddenIds, setHiddenIds] = useState<string[]>(() => getHiddenVenueIds(KNOWN_VENUE_IDS));
@@ -232,6 +218,22 @@ export const App: React.FC = () => {
   const resetFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const improveButtonRef = useRef<HTMLButtonElement>(null);
   const visibleVenueIdsRef = useRef<string[]>([]);
+
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setIsDesktop(mq.matches);
+    setIsDesktop(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    mq.addListener?.(sync);
+    return () => mq.removeListener?.(sync);
+  }, []);
 
   // Wallet Customizer Modal & First-Visit Banner
   const [cards, setCards] = useState<CardProfile[]>(() => loadWalletCards(USER_CARDS));
@@ -267,7 +269,6 @@ export const App: React.FC = () => {
   const locationRequestIdRef = useRef(0);
   const clearLocationEpochRef = useRef(0);
   const effectiveSortMode = resolveEffectiveSortMode(sortMode, userLocation);
-  const [detailVenue, setDetailVenue] = useState<Venue | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<
     | { surface: 'header' }
     | { surface: 'venue-card'; venue: Venue }
@@ -943,8 +944,29 @@ export const App: React.FC = () => {
     setFeedbackTarget({ surface: 'venue-detail', venue });
   }, []);
 
-  const handleShowDetails = useCallback((venue: Venue) => {
-    setDetailVenue(venue);
+  const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
+  const showDesktopWorkbench = isDesktop && displayMode === 'list' && effectiveViewMode === 'cards';
+
+  useEffect(() => {
+    if (showDesktopWorkbench && detailVenue) {
+      setSelectedVenueId(detailVenue.id);
+      setDetailVenue(null);
+    }
+  }, [showDesktopWorkbench, detailVenue]);
+
+  const handleShowDetails = useCallback(
+    (venue: Venue) => {
+      if (showDesktopWorkbench) {
+        setSelectedVenueId(venue.id);
+        return;
+      }
+      setDetailVenue(venue);
+    },
+    [showDesktopWorkbench]
+  );
+
+  const handleSelectVenue = useCallback((venue: Venue) => {
+    setSelectedVenueId(venue.id);
   }, []);
 
   const handleSelectVenueSuggestion = useCallback(
@@ -1258,6 +1280,21 @@ export const App: React.FC = () => {
   );
   visibleVenueIdsRef.current = visibleVenues.map(({ venue }) => venue.id);
 
+  const selectedVenueEntry = useMemo(() => {
+    if (visibleVenues.length === 0) return null;
+    return (
+      visibleVenues.find(({ venue }) => venue.id === selectedVenueId) ??
+      visibleVenues[0]
+    );
+  }, [visibleVenues, selectedVenueId]);
+
+  const effectiveSelectedVenueId = selectedVenueEntry?.venue.id ?? null;
+
+  const selectedRankedStacks = useMemo(() => {
+    if (!selectedVenueEntry) return undefined;
+    return venueRankedStacks.get(selectedVenueEntry.venue.id);
+  }, [selectedVenueEntry, venueRankedStacks]);
+
   useEffect(() => {
     if (!pendingFeedFocus) return;
 
@@ -1331,7 +1368,13 @@ export const App: React.FC = () => {
   }, [detailVenue, venueRankedStacks]);
 
   const activeUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
-  const isAnyModalOpen = Boolean(detailVenue || isModalOpen || isWalletOpen || feedbackTarget || quickStackTarget);
+  const isAnyModalOpen = Boolean(
+    (!showDesktopWorkbench && detailVenue) ||
+      isModalOpen ||
+      isWalletOpen ||
+      feedbackTarget ||
+      quickStackTarget
+  );
   const stickyChromeRef = useRef<HTMLDivElement>(null);
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
@@ -1350,8 +1393,6 @@ export const App: React.FC = () => {
     setCharacterShortcutsEnabled(next);
     saveKeyboardShortcutsEnabled(next);
   };
-
-  const effectiveViewMode: ViewMode = isDesktop ? viewMode : 'cards';
   useFeedKeyboardNav({
     mainRef,
     searchInputRef,
@@ -1495,7 +1536,7 @@ export const App: React.FC = () => {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className={`flex-1 p-4 max-w-7xl w-full mx-auto focus:outline-none ${
+        className={`flex-1 p-4 max-w-2xl lg:max-w-7xl w-full mx-auto focus:outline-none ${
           displayMode === 'map' ? 'pb-8' : 'pb-24'
         }`}
       >
@@ -1702,16 +1743,32 @@ export const App: React.FC = () => {
               />
             </Suspense>
           </MapErrorBoundary>
-        ) : (
+        ) : effectiveViewMode === 'table' ? (
           <div className="space-y-4">
-            {effectiveViewMode === 'table' ? (
-              <VenueCompareTable
-                items={visibleVenues}
-                onShowDetails={handleShowDetails}
-                onHideVenue={handleHideVenue}
-              />
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+            <VenueCompareTable
+              items={visibleVenues}
+              onShowDetails={handleShowDetails}
+              onHideVenue={handleHideVenue}
+            />
+
+            {filteredVenues.length > visibleCount && (
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
+                  className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                >
+                  <span>
+                    Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-5">
+            <div className="min-w-0">
+              <div className="space-y-3.5">
                 {visibleVenues.map(({ venue, distance, stack, higherOverallStack, isOpen }) => (
                   <VenueCard
                     key={venue.id}
@@ -1728,6 +1785,8 @@ export const App: React.FC = () => {
                     isOpen={isOpen}
                     isSaved={savedIdSet.has(venue.id)}
                     onToggleSave={handleToggleSave}
+                    isSelected={showDesktopWorkbench && effectiveSelectedVenueId === venue.id}
+                    onSelectVenue={showDesktopWorkbench ? handleSelectVenue : undefined}
                     onHideVenue={handleHideVenue}
                     onFlagVenue={handleFlagVenue}
                     onShowDetails={handleShowDetails}
@@ -1735,20 +1794,41 @@ export const App: React.FC = () => {
                     now={now}
                   />
                 ))}
-              </div>
-            )}
 
-            {filteredVenues.length > visibleCount && (
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
-                  className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
-                >
-                  <span>
-                    Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
-                  </span>
-                </button>
+                {filteredVenues.length > visibleCount && (
+                  <div className="pt-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((prev) => Math.min(prev + 40, filteredVenues.length))}
+                      className="w-full py-3.5 bg-[#141923] hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold tracking-wide uppercase text-slate-200 hover:text-white rounded-xl transition-[color,background-color,transform] duration-150 motion-safe:active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 tabular-nums"
+                    >
+                      <span>
+                        Load 40 More Spots ({Math.min(visibleCount, filteredVenues.length)} of {filteredVenues.length})
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {showDesktopWorkbench && (
+              <div className="hidden lg:block min-w-0">
+                <DesktopStackWorkbench
+                  venue={selectedVenueEntry?.venue ?? null}
+                  userCards={cards}
+                  isRentDay={isRentDay}
+                  includeUnverifiedBilt={includeUnverifiedBilt}
+                  valuations={valuations}
+                  inKindCreditDiscountPct={inKindCreditDiscountPct}
+                  tipPercent={tipPercent}
+                  rankedStacks={selectedRankedStacks}
+                  activePlatformFilter={platformFilter}
+                  isOpen={selectedVenueEntry?.isOpen}
+                  distance={selectedVenueEntry?.distance}
+                  asOf={CATALOG_AS_OF}
+                  now={now}
+                  onResetFilters={handleResetFilters}
+                />
               </div>
             )}
           </div>
@@ -1804,7 +1884,7 @@ export const App: React.FC = () => {
 
       {/* Hidden Places Management Bottom Sheet */}
       <VenueDetailModal
-        venue={detailVenue}
+        venue={showDesktopWorkbench ? null : detailVenue}
         userCards={cards}
         isRentDay={isRentDay}
         includeUnverifiedBilt={includeUnverifiedBilt}

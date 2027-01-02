@@ -17,6 +17,7 @@ import './undoToast.test';
 import './venueCard.test';
 import './headerWalletChrome.test';
 import './walletOnboardingBanner.test';
+import './desktopWorkbench.test';
 import './testHelpers.test';
 import './labelInName.test';
 import './walletModalFocus.test';
