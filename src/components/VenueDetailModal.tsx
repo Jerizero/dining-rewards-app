@@ -1,7 +1,8 @@
 import React from 'react';
 import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, getMarginTone, getMarginToneClass, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import { StackMathBreakdown } from './StackMathBreakdown';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
@@ -258,53 +259,7 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
               <>
                 <p className="text-sm font-bold text-slate-50">{stack.headline}</p>
                 <p className="text-xs leading-relaxed text-slate-200 text-pretty">{stack.directive}</p>
-                {(stack.breakdown ?? []).length > 0 && (
-                  <div className="rounded-lg bg-[#0B0E14]/60 border border-slate-800/90 px-2.5 py-2 space-y-1">
-                    <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      <span>Stack math</span>
-                      {stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0 && (
-                        <span className={`normal-case font-medium tabular-nums ${stack.isExactTie ? 'text-sky-300' : stack.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-300'}`}>
-                          {formatMarginLabel(stack, true)}
-                        </span>
-                      )}
-                    </div>
-                    <ul className="space-y-1">
-                      {(stack.breakdown ?? []).map((layer, idx) => (
-                        <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                          <span className="text-slate-300 min-w-0 wrap-break-word">
-                            <span className="font-medium text-slate-100">{layer.label}</span>
-                            <span className="text-slate-400"> · {layer.formula}</span>
-                          </span>
-                          <span className="font-mono text-emerald-400 shrink-0 tabular-nums">
-                            +{formatPercent(layer.percentValue)}%
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="pt-1 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-semibold">
-                      <span className="text-slate-300">Total estimated return</span>
-                      <span className="font-mono text-emerald-400 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
-                    </div>
-                    {(stack.primaryPlatform === 'inKind' ||
-                      stack.primaryPlatform === 'Seated' ||
-                      stack.primaryPlatform === 'Resy Rewards' ||
-                      stack.primaryPlatform === 'Blackbird' ||
-                      (stack.breakdown ?? []).some((layer) => layer.kind !== 'card' && !layer.label.startsWith('Bilt'))) ? (
-                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
-                        Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
-                        {stack.primaryPlatform === 'inKind'
-                          ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
-                          : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
-                            ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
-                            : ''}
-                      </p>
-                    ) : (
-                      <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 text-pretty">
-                        Earns on total bill including tax and tip.
-                      </p>
-                    )}
-                  </div>
-                )}
+                <StackMathBreakdown stack={stack} surface="slate" tipPercent={tipPercent} />
                 <div className="pt-2 flex items-center gap-2 text-xs text-slate-400 border-t border-slate-800/80">
                   <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Recommended card: <strong className="font-medium text-slate-200">{stack.recommendedCard}</strong></span>
@@ -357,28 +312,16 @@ export const VenueDetailModal: React.FC<VenueDetailModalProps> = ({
                           <div className={`text-sm font-semibold tabular-nums ${valueCls}`}>{item.effectiveValue}</div>
                           {item.marginVsNextPct !== undefined && (
                             <span
-                              className={`text-[10px] font-mono tabular-nums ${
-                                item.isExactTie ? 'text-sky-300' : isBest ? (item.marginVsNextPct <= 2 ? 'text-amber-300' : 'text-emerald-400') : 'text-slate-400'
-                              }`}
+                              className={`text-[10px] font-mono tabular-nums ${getMarginToneClass(
+                                getMarginTone(item, isBest),
+                                'comparison'
+                              )}`}
                             >
                               {formatMarginLabel(item, isBest)}
                             </span>
                           )}
                         </div>
-                        {(item.breakdown ?? []).length > 0 && (
-                          <ul className="space-y-0.5 pt-1 border-t border-slate-800/80">
-                            {(item.breakdown ?? []).map((layer, layerIdx) => (
-                              <li key={`${layer.kind}-${layer.label}-${layerIdx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                                <span className="text-slate-400 min-w-0 wrap-break-word">
-                                  <span className="text-slate-200 font-medium">{layer.label}</span> · {layer.formula}
-                                </span>
-                                <span className="font-mono text-slate-200 shrink-0 tabular-nums">
-                                  +{formatPercent(layer.percentValue)}%
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                        <StackMathBreakdown stack={item} variant="compact" />
                         <div className="text-[11px] text-slate-400">
                           Card: <span className="text-slate-200 font-medium">{item.recommendedCard}</span>
                         </div>

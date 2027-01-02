@@ -23,6 +23,11 @@ import {
   selectScopedStack,
   getPlatformDisplayName,
   formatStackEquation,
+  formatMarginLabel,
+  CLOSE_MARGIN_THRESHOLD_PP,
+  getMarginTone,
+  getMarginToneClass,
+  formatCloseMarginCue,
   getPointCpp,
   isVerifiedBilt,
   NYC_SALES_TAX_RATE,
@@ -4747,6 +4752,95 @@ test('getNycDateParts cache handles mutated Date via setTime, EST/EDT transition
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
+});
+
+test('margin helpers classify tie, close (<= 2pp), lead (> 2pp), non-leader, and missing-margin cases', () => {
+  assert.equal(CLOSE_MARGIN_THRESHOLD_PP, 2);
+
+  const makeRec = (overrides: Partial<Recommendation>): Recommendation => ({
+    primaryPlatform: 'Seated',
+    headline: 'Seated + Amex Gold',
+    directive: 'Activate in Seated monthly, pay with Amex Gold',
+    effectiveValue: '~28% back',
+    rawPercentValue: 28,
+    recommendedCard: 'Amex Gold',
+    details: [],
+    breakdown: [
+      { label: 'Seated', formula: '20% Seated', percentValue: 20, kind: 'program' },
+      { label: 'Amex Gold', formula: '4x Amex MR @ 2.0¢', percentValue: 8, kind: 'card' },
+    ],
+    warnings: [],
+    conflicts: [],
+    ...overrides,
+  });
+
+  // Missing margin
+  const missingMargin = makeRec({});
+  assert.equal(getMarginTone(missingMargin, true), null);
+  assert.equal(getMarginTone(missingMargin, false), null);
+  assert.equal(getMarginToneClass(null, 'header'), '');
+  assert.equal(getMarginToneClass(null, 'comparison'), '');
+  assert.equal(formatMarginLabel(missingMargin, true), null);
+  assert.equal(formatCloseMarginCue(missingMargin, false), null);
+
+  // Exact tie (0pp) — leader, runner-up, and exact tie without runnerUpPlatform
+  const tieLeader = makeRec({ marginVsNextPct: 0, isExactTie: true, runnerUpPlatform: 'inKind' });
+  const tieRunnerUp = makeRec({ primaryPlatform: 'inKind', marginVsNextPct: 0, isExactTie: true });
+  const tieNoRunnerUp = makeRec({ marginVsNextPct: 0, isExactTie: true });
+  assert.equal(getMarginTone(tieLeader, true), 'tie');
+  assert.equal(getMarginTone(tieRunnerUp, false), 'tie');
+  assert.equal(getMarginTone(tieNoRunnerUp, true), 'tie');
+  assert.equal(getMarginToneClass('tie', 'header'), 'text-sky-300');
+  assert.equal(getMarginToneClass('tie', 'comparison'), 'text-sky-300');
+  assert.equal(formatCloseMarginCue(tieLeader, false), 'Tied with inKind (0pp)');
+  assert.equal(formatCloseMarginCue(tieNoRunnerUp, false), 'Tied for best (0pp)');
+  assert.equal(formatCloseMarginCue(tieLeader, true), null);
+
+  // 0pp without isExactTie — treated as close call (amber) for leaders, trailing for non-leaders,
+  // and suppressed when runnerUpPlatform is absent
+  const zeroNonExactWithRunnerUp = makeRec({ marginVsNextPct: 0, isExactTie: false, runnerUpPlatform: 'inKind' });
+  const zeroNonExactNoRunnerUp = makeRec({ marginVsNextPct: 0, isExactTie: false });
+  const zeroOmittedExactNoRunnerUp = makeRec({ marginVsNextPct: 0 });
+  assert.equal(getMarginTone(zeroNonExactWithRunnerUp, true), 'close');
+  assert.equal(getMarginTone(zeroNonExactWithRunnerUp, false), 'trailing');
+  assert.equal(formatCloseMarginCue(zeroNonExactWithRunnerUp, false), 'Close call · +0pp vs inKind');
+  assert.equal(formatCloseMarginCue(zeroNonExactWithRunnerUp, true), null);
+  assert.equal(getMarginTone(zeroNonExactNoRunnerUp, true), 'close');
+  assert.equal(formatCloseMarginCue(zeroNonExactNoRunnerUp, false), null);
+  assert.equal(getMarginTone(zeroOmittedExactNoRunnerUp, true), 'close');
+  assert.equal(formatCloseMarginCue(zeroOmittedExactNoRunnerUp, false), null);
+
+  // Close margin (<= 2pp, including exact 2pp boundary)
+  const closeSubBoundary = makeRec({ marginVsNextPct: 0.5, isExactTie: false, runnerUpPlatform: 'inKind' });
+  const closeBoundary = makeRec({ marginVsNextPct: 2, isExactTie: false, runnerUpPlatform: 'inKind' });
+  const closeNoRunnerUp = makeRec({ marginVsNextPct: 2, isExactTie: false });
+  assert.equal(getMarginTone(closeSubBoundary, true), 'close');
+  assert.equal(getMarginTone(closeBoundary, true), 'close');
+  assert.equal(getMarginToneClass('close', 'header'), 'text-amber-300');
+  assert.equal(getMarginToneClass('close', 'comparison'), 'text-amber-300');
+  assert.equal(formatCloseMarginCue(closeSubBoundary, false), 'Close call · +0.5pp vs inKind');
+  assert.equal(formatCloseMarginCue(closeBoundary, false), 'Close call · +2pp vs inKind');
+  assert.equal(formatCloseMarginCue(closeBoundary, true), null);
+  assert.equal(formatCloseMarginCue(closeNoRunnerUp, false), null);
+
+  // Clear lead (> 2pp)
+  const clearLeadJustOver = makeRec({ marginVsNextPct: 2.1, isExactTie: false, runnerUpPlatform: 'inKind' });
+  const clearLeadWide = makeRec({ marginVsNextPct: 10, isExactTie: false, runnerUpPlatform: 'inKind' });
+  assert.equal(getMarginTone(clearLeadJustOver, true), 'lead');
+  assert.equal(getMarginTone(clearLeadWide, true), 'lead');
+  assert.equal(getMarginToneClass('lead', 'header'), 'text-emerald-300');
+  assert.equal(getMarginToneClass('lead', 'comparison'), 'text-emerald-400');
+  assert.equal(formatCloseMarginCue(clearLeadJustOver, false), null);
+  assert.equal(formatCloseMarginCue(clearLeadWide, false), null);
+
+  // Non-leader / trailing
+  const trailingRunnerUp = makeRec({ primaryPlatform: 'inKind', marginVsNextPct: -2, isExactTie: false });
+  assert.equal(getMarginTone(trailingRunnerUp, false), 'trailing');
+  assert.equal(getMarginTone(trailingRunnerUp, true), 'trailing');
+  assert.equal(getMarginTone(closeBoundary, false), 'trailing');
+  assert.equal(getMarginToneClass('trailing', 'header'), 'text-zinc-400');
+  assert.equal(getMarginToneClass('trailing', 'comparison'), 'text-zinc-400');
+  assert.equal(formatCloseMarginCue(trailingRunnerUp, false), null);
 });
 
 test('pins Cash Back to 1.0 cpp across getPointCpp, pickBestDiningCard, and stack calculations', () => {

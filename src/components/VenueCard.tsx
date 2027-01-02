@@ -24,13 +24,13 @@ import {
   calculateBestStack,
   getPlatformDisplayName,
   getCardShortName,
-  formatPercent,
   formatStackEquation,
-  formatMarginLabel,
+  formatCloseMarginCue,
+  getMarginTone,
   isVerifiedBilt,
   DEFAULT_TIP_PERCENT,
-  NYC_SALES_TAX_RATE,
 } from '../utils/calculator';
+import { StackMathBreakdown } from './StackMathBreakdown';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { buildVenueMapsUrl, normalizeNeighborhood } from '../utils/neighborhoods';
@@ -222,20 +222,9 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
     : `Terms ${verifiedDateStr.slice(5, 10).replace('-', '/')}${freshness === 'muted' ? ' · re-verify' : ''}`;
 
   const alerts = extractRewardAlerts(stack);
-  const breakdown = stack.breakdown ?? [];
   const stackEquation = formatStackEquation(stack);
-  const expandedMarginSummary =
-    stack.runnerUpPlatform && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0
-      ? formatMarginLabel(stack, true)
-      : null;
-  const marginCueLabel =
-    !higherOverallStack && stack.marginVsNextPct !== undefined && stack.marginVsNextPct >= 0 && stack.marginVsNextPct <= 2
-      ? stack.isExactTie
-        ? (expandedMarginSummary ?? 'Tied for best (0pp)')
-        : expandedMarginSummary
-          ? `Close call · ${expandedMarginSummary}`
-          : null
-      : null;
+  const marginTone = getMarginTone(stack, true);
+  const marginCueLabel = formatCloseMarginCue(stack, Boolean(higherOverallStack));
 
   const stackComponents = stack.stackComponents ?? [];
 
@@ -281,7 +270,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
                     {' '}
                     <span
                       className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium tabular-nums ${
-                        stack.isExactTie
+                        marginTone === 'tie'
                           ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
                           : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                       }`}
@@ -364,43 +353,7 @@ export const VenueCard: React.FC<VenueCardProps> = React.memo(({
               {mechanic.desc}
             </p>
 
-            {breakdown.length > 0 && (
-              <div className="rounded-lg bg-slate-900/70 border border-slate-800/90 px-2.5 py-2 space-y-1">
-                <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  <span>Stack math</span>
-                  {expandedMarginSummary && (
-                    <span className="normal-case font-medium text-sky-300 tabular-nums">
-                      {expandedMarginSummary}
-                    </span>
-                  )}
-                </div>
-                <ul className="space-y-1">
-                  {breakdown.map((layer, idx) => (
-                    <li key={`${layer.kind}-${layer.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
-                      <span className="text-zinc-300 min-w-0 wrap-break-word">
-                        <span className="font-medium text-slate-100">{layer.label}</span>
-                        <span className="text-zinc-400"> · {layer.formula}</span>
-                      </span>
-                      <span className="font-mono text-emerald-300 shrink-0 tabular-nums">
-                        +{formatPercent(layer.percentValue)}%
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-semibold">
-                  <span className="text-slate-300">Total estimated return</span>
-                  <span className="font-mono text-emerald-300 tabular-nums">~{formatPercent(stack.rawPercentValue)}%</span>
-                </div>
-                <p className="pt-1 text-[10px] leading-relaxed text-zinc-400 tabular-nums text-pretty">
-                  Effective return on total bill ({(NYC_SALES_TAX_RATE * 100).toFixed(3)}% NYC tax + {formatPercent(tipPercent)}% tip).
-                  {stack.primaryPlatform === 'inKind'
-                    ? ' inKind covers pre-tax F&B only; card earn applies to tax & tip.'
-                    : stack.primaryPlatform === 'Seated' || stack.primaryPlatform === 'Resy Rewards'
-                      ? ` ${stack.primaryPlatform} earns on pre-tax F&B only; card & Bilt earn on total bill.`
-                      : ''}
-                </p>
-              </div>
-            )}
+            <StackMathBreakdown stack={stack} surface="slate" tipPercent={tipPercent} />
 
             <div className="space-y-1">
               {stack.details
