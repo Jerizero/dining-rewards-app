@@ -1,6 +1,7 @@
 import type { CuisineType, Neighborhood, Recommendation, Venue } from '../types';
 import {
   getPlatformDisplayName,
+  isBiltEligible,
   isOpenNow,
   matchesPlatformFilter as matchesRankedStackPlatformFilter,
 } from './calculator';
@@ -19,17 +20,19 @@ export interface VenueFilterCriteria {
   platformFilter: string;
   searchQuery: string;
   openNowOnly: boolean;
+  includeUnverifiedBilt?: boolean;
 }
 
 export type RecoveryActionKind =
   | 'openNow'
+  | 'unverifiedBilt'
   | 'neighborhood'
   | 'cuisine'
   | 'platform'
   | 'search'
   | 'hidden';
 
-export interface RecoveryAction {
+interface RecoveryAction {
   kind: RecoveryActionKind;
   label: string;
   count: number;
@@ -46,19 +49,24 @@ export interface EmptyStateRecoveryResult {
 
 const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
   openNow: 0,
-  platform: 1,
-  neighborhood: 2,
-  cuisine: 3,
-  search: 4,
-  hidden: 5,
+  unverifiedBilt: 1,
+  platform: 2,
+  neighborhood: 3,
+  cuisine: 4,
+  search: 5,
+  hidden: 6,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
 
-export function matchesPlatformFilter(venue: Venue, platformFilter: string): boolean {
+export function matchesPlatformFilter(
+  venue: Venue,
+  platformFilter: string,
+  includeUnverifiedBilt = false
+): boolean {
   if (platformFilter === 'inKind') return Boolean(venue.inKind?.available);
   if (platformFilter === 'Seated') return Boolean(venue.seated?.available);
-  if (platformFilter === 'Bilt') return Boolean(venue.bilt?.available);
+  if (platformFilter === 'Bilt') return isBiltEligible(venue.bilt, includeUnverifiedBilt);
   if (platformFilter === 'Blackbird') return Boolean(venue.blackbird?.available);
   if (platformFilter === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
   return true;
@@ -84,7 +92,7 @@ export function matchesVenueStaticFilters(
   ) {
     return false;
   }
-  if (!matchesPlatformFilter(venue, criteria.platformFilter)) return false;
+  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt === true)) return false;
   if (searchTokens.length > 0) {
     const haystack =
       typeof venueSearchText === 'string' ? venueSearchText : venueSearchText.get(venue);
@@ -121,7 +129,11 @@ function buildSubjectPhrase(
     parts.push(`in ${criteria.selectedNeighborhood}`);
   }
   if (criteria.platformFilter !== 'all') {
-    parts.push(`on ${getPlatformDisplayName(criteria.platformFilter)}`);
+    const platformLabel =
+      criteria.platformFilter === 'Bilt' && !criteria.includeUnverifiedBilt
+        ? `verified ${getPlatformDisplayName(criteria.platformFilter)}`
+        : getPlatformDisplayName(criteria.platformFilter);
+    parts.push(`on ${platformLabel}`);
   }
   return parts.join(' ');
 }
@@ -194,6 +206,8 @@ export function computeEmptyStateRecovery(
 ): EmptyStateRecoveryResult {
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
+  const includeUnverifiedBilt = criteria.includeUnverifiedBilt === true;
+  const canRecoverUnverifiedBilt = criteria.platformFilter === 'Bilt' && !includeUnverifiedBilt;
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
@@ -203,6 +217,7 @@ export function computeEmptyStateRecovery(
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
+    unverifiedBilt: 0,
     neighborhood: 0,
     cuisine: 0,
     platform: 0,
@@ -212,7 +227,7 @@ export function computeEmptyStateRecovery(
   const hiddenMatchIds: string[] = [];
 
   for (const venue of venues) {
-    let missKind: Exclude<RecoveryActionKind, 'openNow'> | null = null;
+    let missKind: Exclude<RecoveryActionKind, 'openNow' | 'unverifiedBilt'> | null = null;
     let cheapMissCount = 0;
 
     if (hasHidden && criteria.hiddenIdSet.has(venue.id)) {
@@ -236,7 +251,7 @@ export function computeEmptyStateRecovery(
       hasPlatform &&
       !(venueRankedStacks
         ? matchesRankedStackPlatformFilter(venueRankedStacks.get(venue.id) ?? [], criteria.platformFilter)
-        : matchesPlatformFilter(venue, criteria.platformFilter))
+        : matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt))
     ) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
@@ -268,6 +283,9 @@ export function computeEmptyStateRecovery(
     }
     if (missKind) {
       counts[missKind] += 1;
+      if (missKind === 'platform' && canRecoverUnverifiedBilt && Boolean(venue.bilt?.available)) {
+        counts.unverifiedBilt += 1;
+      }
       if (missKind === 'hidden') {
         hiddenMatchIds.push(venue.id);
       }
@@ -282,6 +300,13 @@ export function computeEmptyStateRecovery(
       kind: 'openNow',
       label: `Turn off Open Now (${counts.openNow} ${pluralizeSpot(counts.openNow)})`,
       count: counts.openNow,
+    });
+  }
+  if (counts.unverifiedBilt > 0) {
+    actions.push({
+      kind: 'unverifiedBilt',
+      label: `Include unverified Bilt (${counts.unverifiedBilt} ${pluralizeSpot(counts.unverifiedBilt)})`,
+      count: counts.unverifiedBilt,
     });
   }
   if (counts.platform > 0) {

@@ -23,7 +23,7 @@ import {
   selectScopedStack,
   getPlatformDisplayName,
   getBestEnabledAmexCard,
-  matchesPlatformFilter,
+  matchesPlatformFilter as matchesRankedStackPlatformFilter,
   formatStackEquation,
   getPointCpp,
   isBiltOfferVerified,
@@ -35,6 +35,11 @@ import {
   clampTipPercent,
   clampInKindDiscount,
 } from '../src/utils/calculator';
+import {
+  isTemplateEchoDescription,
+  getEditorialDescription,
+  sanitizeVenueDescription as sanitizeVenueDescriptionFromDescription,
+} from '../src/utils/description';
 import {
   INKIND_DISCOUNT_KEY,
   getHiddenVenueIds,
@@ -1364,14 +1369,14 @@ test('hideVenue and unhideVenue preserve in-memory updates when localStorage.set
   };
   withMockStorage(throwingStorage, () => {
     // Hiding a second venue when setItem throws must keep both venues in memory
-    const afterFirst = hideVenue(['v-1'], 'v-2');
+    const afterFirst = hideVenue('v-2', ['v-1']);
     assert.deepEqual(afterFirst, ['v-1', 'v-2']);
 
     // Duplicate hide is idempotent
-    assert.deepEqual(hideVenue(afterFirst, 'v-2'), ['v-1', 'v-2']);
+    assert.deepEqual(hideVenue('v-2', afterFirst), ['v-1', 'v-2']);
 
     // Unhiding when setItem throws must remove only the target venue, not wipe to []
-    const afterUnhide = unhideVenue(['v-1', 'v-2', 'v-3'], 'v-2');
+    const afterUnhide = unhideVenue('v-2', ['v-1', 'v-2', 'v-3']);
     assert.deepEqual(afterUnhide, ['v-1', 'v-3']);
   });
 });
@@ -1394,8 +1399,8 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
     },
     () => {
       assert.deepEqual(getHiddenVenueIds(), []);
-      assert.deepEqual(hideVenue(['v-1'], 'v-2'), ['v-1', 'v-2']);
-      assert.deepEqual(unhideVenue(['v-1', 'v-2'], 'v-1'), ['v-2']);
+      assert.deepEqual(hideVenue('v-2', ['v-1']), ['v-1', 'v-2']);
+      assert.deepEqual(unhideVenue('v-1', ['v-1', 'v-2']), ['v-2']);
       assert.deepEqual(resetHiddenVenues(), []);
       assert.doesNotThrow(() =>
         saveViewState({
@@ -1440,15 +1445,15 @@ test('hideVenue and unhideVenue preserve venues hidden in another tab when calle
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Tab 1 hides venue A
-    assert.deepEqual(hideVenue([], 'A'), ['A']);
+    assert.deepEqual(hideVenue('A', []), ['A']);
     assert.deepEqual(getHiddenVenueIds(), ['A']);
 
     // Tab 2 still has stale state [] and hides venue B -> must keep A and add B
-    assert.deepEqual(hideVenue([], 'B'), ['A', 'B']);
+    assert.deepEqual(hideVenue('B', []), ['A', 'B']);
     assert.deepEqual(getHiddenVenueIds(), ['A', 'B']);
 
     // Tab 1 has stale state ['A'] and unhides A -> must keep B
-    assert.deepEqual(unhideVenue(['A'], 'A'), ['B']);
+    assert.deepEqual(unhideVenue('A', ['A']), ['B']);
     assert.deepEqual(getHiddenVenueIds(), ['B']);
   });
 });
@@ -1582,11 +1587,11 @@ test('hideVenue and unhideVenue do not resurrect venues cleared by another tab w
   const { storage } = createMockStorage();
   withMockStorage(storage, () => {
     // Tab 2 cleared hidden list (storage is empty), while Tab 1 still has stale ['A', 'B']
-    assert.deepEqual(unhideVenue(['A', 'B'], 'A'), []);
+    assert.deepEqual(unhideVenue('A', ['A', 'B']), []);
     assert.deepEqual(getHiddenVenueIds(), []);
 
     // Tab 1 hides 'C' with stale ['A', 'B'] -> must persist only ['C'], not resurrect A or B
-    assert.deepEqual(hideVenue(['A', 'B'], 'C'), ['C']);
+    assert.deepEqual(hideVenue('C', ['A', 'B']), ['C']);
     assert.deepEqual(getHiddenVenueIds(), ['C']);
   });
 });
@@ -2031,7 +2036,7 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
     {
       ...baseVenue,
       inKind: { available: true, bonusPercentage: 20 },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
     },
     opts
   );
@@ -2051,7 +2056,7 @@ test('detectVenueConflicts flags all mutually exclusive program pairs determinis
     {
       ...baseVenue,
       inKind: { available: true, bonusPercentage: 20 },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
       seated: { available: true, rewardPercentage: 30, bookingRequired: true },
       bookingUrl: 'https://resy.com/cities/ny/test',
     },
@@ -3140,7 +3145,7 @@ test('detectVenueConflicts includes inKind vs Resy Rewards individually and alon
     {
       ...baseVenue,
       inKind: { available: true, bonusPercentage: 20 },
-      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
       seated: { available: true, rewardPercentage: 15, bookingRequired: false },
       resyRewards: { available: true, bonusMultiplier: 4 },
     },
@@ -3304,6 +3309,66 @@ test('sanitizeVenueDescription hides template echoes, strips unclosed quotes, an
     assert.equal(isTemplateEcho(clean), false, `template echo leaked for ${v.name}`);
     if (clean.startsWith('"')) {
       assert.equal((clean.match(/"/g)?.length ?? 0) % 2, 0, `unclosed quote for ${v.name}`);
+    }
+  }
+});
+
+test('description utilities maintain single-source parity across description.ts and calculator.ts re-exports', () => {
+  assert.strictEqual(isTemplateEcho, isTemplateEchoDescription);
+  assert.strictEqual(sanitizeVenueDescription, sanitizeVenueDescriptionFromDescription);
+
+  const emptyInputs: Array<string | undefined> = [undefined, '', '   ', '\t\n  '];
+  for (const input of emptyInputs) {
+    assert.equal(isTemplateEchoDescription(input), false);
+    assert.equal(isTemplateEcho(input), false);
+    assert.equal(getEditorialDescription(input), '');
+    assert.equal(sanitizeVenueDescription(input), '');
+  }
+
+  const boilerplateInputs = [
+    'Foo in SoHo offering signature Italian fare. Rated 4.5★.',
+    '  Pasta Place in West Village offering signature pasta fare. Rated 4.8 stars on Google.  ',
+    'OFFERING SIGNATURE French FARE. RATED 5 out of 5.',
+  ];
+  for (const input of boilerplateInputs) {
+    assert.equal(isTemplateEchoDescription(input), true);
+    assert.equal(isTemplateEcho(input), true);
+    assert.equal(getEditorialDescription(input), '');
+    assert.equal(sanitizeVenueDescription(input), '');
+  }
+
+  // Quoted inputs (matched and unmatched straight and curly quotes)
+  assert.equal(getEditorialDescription('  "Best pasta in town."  '), '"Best pasta in town."');
+  assert.equal(sanitizeVenueDescription('  "Best pasta in town."  '), '"Best pasta in town."');
+  assert.equal(sanitizeVenueDescription('"Unmatched leading quote copy.'), 'Unmatched leading quote copy.');
+  assert.equal(sanitizeVenueDescription('“Unmatched curly quote copy.'), 'Unmatched curly quote copy.');
+  assert.equal(sanitizeVenueDescription('“Matched curly quote copy.”'), '“Matched curly quote copy.”');
+
+  // Truncated and trailing-dot inputs
+  assert.equal(sanitizeVenueDescription('Modern ramen spot with warm vibe....'), 'Modern ramen spot with warm vibe.');
+  assert.equal(sanitizeVenueDescription('Cozy wine bar with natural bottles!...'), 'Cozy wine bar with natural bottles!');
+  assert.equal(sanitizeVenueDescription('Short teaser copy   ...'), 'Short teaser copy...');
+  const longTruncated = `"${'Neighborhood bistro serving handmade pasta, seasonal market vegetables, wood-fired seafood, and natural wines in a candlelit dining room every evening with warm hospit'}...`;
+  const longClean = sanitizeVenueDescription(longTruncated);
+  assert.equal(isTemplateEchoDescription(longTruncated), false);
+  assert.equal(getEditorialDescription(longTruncated), longTruncated);
+  assert.ok(!longClean.startsWith('"'), 'Expected unmatched leading quote to be stripped after truncation cleanup');
+  assert.ok(!longClean.endsWith('hospit...'), 'Expected partial trailing word to be dropped');
+  assert.ok(longClean.endsWith('warm...'));
+
+  // Full catalog parity between predicate, editorial search helper, and UI sanitizer
+  for (const venue of VENUES) {
+    const echo = isTemplateEchoDescription(venue.description);
+    assert.equal(isTemplateEcho(venue.description), echo, `predicate mismatch for ${venue.name}`);
+    const editorial = getEditorialDescription(venue.description);
+    const sanitized = sanitizeVenueDescription(venue.description);
+    if (echo || !(venue.description || '').trim()) {
+      assert.equal(editorial, '', `expected empty editorial description for ${venue.name}`);
+      assert.equal(sanitized, '', `expected empty sanitized description for ${venue.name}`);
+    } else {
+      assert.equal(editorial, venue.description!.trim(), `unexpected editorial trim for ${venue.name}`);
+      assert.ok(sanitized.length > 0, `expected non-empty sanitized description for ${venue.name}`);
+      assert.equal(isTemplateEchoDescription(sanitized), false, `template echo leaked for ${venue.name}`);
     }
   }
 });
@@ -4488,14 +4553,14 @@ test('Resy Rewards eligibility respects enabled Amex MR cards (disabled Gold, cu
   ];
   assert.equal(getBestEnabledAmexCard(disabledAmexWallet), undefined);
   const disabledStacks = calculateRankedStacks(resyAndBlackbirdVenue, disabledAmexWallet, false);
-  assert.equal(matchesPlatformFilter(disabledStacks, 'Resy Rewards'), false);
+  assert.equal(matchesRankedStackPlatformFilter(disabledStacks, 'Resy Rewards'), false);
   assert.equal(disabledStacks[0].primaryPlatform, 'Blackbird');
   assert.equal(disabledStacks[0].rawPercentValue, 6.2); // 3x Bilt (5.4%) + 100 $FLY (~0.8% normalized)
 
   const catalogResyVenues = VENUES.filter((v) => v.resyRewards?.available);
   assert.ok(catalogResyVenues.length >= 6, 'expected at least 6 Resy Rewards venues in catalog');
   const eligibleWithoutAmex = catalogResyVenues.filter((v) =>
-    matchesPlatformFilter(calculateRankedStacks(v, disabledAmexWallet, false), 'Resy Rewards')
+    matchesRankedStackPlatformFilter(calculateRankedStacks(v, disabledAmexWallet, false), 'Resy Rewards')
   );
   assert.equal(eligibleWithoutAmex.length, 0);
 
@@ -4503,7 +4568,7 @@ test('Resy Rewards eligibility respects enabled Amex MR cards (disabled Gold, cu
   const allDisabled: CardProfile[] = disabledAmexWallet.map((c) => ({ ...c, enabled: false }));
   assert.equal(getBestEnabledAmexCard(allDisabled), undefined);
   assert.equal(
-    matchesPlatformFilter(calculateRankedStacks(resyOnlyVenue, allDisabled, false), 'Resy Rewards'),
+    matchesRankedStackPlatformFilter(calculateRankedStacks(resyOnlyVenue, allDisabled, false), 'Resy Rewards'),
     false
   );
 
@@ -4516,7 +4581,7 @@ test('Resy Rewards eligibility respects enabled Amex MR cards (disabled Gold, cu
   ];
   assert.equal(getBestEnabledAmexCard(customAmexWallet)?.id, 'amex-custom');
   const customStacks = calculateRankedStacks(resyOnlyVenue, customAmexWallet, false);
-  assert.equal(matchesPlatformFilter(customStacks, 'Resy Rewards'), true);
+  assert.equal(matchesRankedStackPlatformFilter(customStacks, 'Resy Rewards'), true);
   assert.equal(customStacks[0].primaryPlatform, 'Resy Rewards');
   assert.equal(customStacks[0].rawPercentValue, 16.2); // 5x card (10%) + 4x Resy F&B (~6.2% normalized) = 16.2%
   assert.equal(customStacks[0].effectiveValue, '9x MR (~16.2%)');
@@ -4525,7 +4590,7 @@ test('Resy Rewards eligibility respects enabled Amex MR cards (disabled Gold, cu
   assert.ok(customStacks[0].details.some((d) => d.includes('Amex Custom Dining')));
 
   const eligibleWithCustom = catalogResyVenues.filter((v) =>
-    matchesPlatformFilter(calculateRankedStacks(v, customAmexWallet, false), 'Resy Rewards')
+    matchesRankedStackPlatformFilter(calculateRankedStacks(v, customAmexWallet, false), 'Resy Rewards')
   );
   assert.equal(eligibleWithCustom.length, catalogResyVenues.length);
 });
@@ -4542,9 +4607,9 @@ test('matchesPlatformFilter excludes expired or stale (>45d) per-offer platforms
     bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: '2026-12-15' },
   };
   const expiredStacks = calculateRankedStacks(expiredInKindVenue, cards, false, { asOf, now });
-  assert.equal(matchesPlatformFilter(expiredStacks, 'inKind'), false);
-  assert.equal(matchesPlatformFilter(expiredStacks, 'Bilt'), true);
-  assert.equal(matchesPlatformFilter(expiredStacks, 'all'), true);
+  assert.equal(matchesRankedStackPlatformFilter(expiredStacks, 'inKind'), false);
+  assert.equal(matchesRankedStackPlatformFilter(expiredStacks, 'Bilt'), true);
+  assert.equal(matchesRankedStackPlatformFilter(expiredStacks, 'all'), true);
   assert.equal(selectScopedStack(expiredStacks, 'Bilt').stack.primaryPlatform, 'Bilt');
   assert.equal(selectScopedStack(expiredStacks, 'Bilt').stack.rawPercentValue, 17); // 5x Bilt (9%) + 4x MR (8%)
 
@@ -4556,9 +4621,9 @@ test('matchesPlatformFilter excludes expired or stale (>45d) per-offer platforms
     bilt: { available: true, baseMultiplier: 5, isNeighborhoodPartner: true, verified: true, verifiedAt: '2026-12-15' },
   };
   const staleStacks = calculateRankedStacks(staleInKindVenue, cards, false, { asOf, now });
-  assert.equal(matchesPlatformFilter(staleStacks, 'inKind'), false);
-  assert.equal(matchesPlatformFilter(staleStacks, 'Bilt'), true);
-  assert.equal(matchesPlatformFilter(staleStacks, 'all'), true);
+  assert.equal(matchesRankedStackPlatformFilter(staleStacks, 'inKind'), false);
+  assert.equal(matchesRankedStackPlatformFilter(staleStacks, 'Bilt'), true);
+  assert.equal(matchesRankedStackPlatformFilter(staleStacks, 'all'), true);
 });
 
 test('getNycDateParts caches formatToParts per timestamp across repeated isOpenNow and isNycRentDay calls', () => {
@@ -5064,8 +5129,10 @@ test('catalog integrity: curated Bilt records carry verified=true & source=curat
       }
     }
 
-    const biltAction = venueNextActions(v, 'https://maps.example.com', USER_CARDS, false, { now: sharedNow })
-      .find((a) => a.program === 'Bilt');
+    const biltAction = venueNextActions(v, 'https://maps.example.com', USER_CARDS, false, {
+      now: sharedNow,
+      includeUnverifiedBilt: true,
+    }).find((a) => a.program === 'Bilt');
     assert.ok(biltAction, `Expected Bilt next action for ${v.id}`);
     assert.equal(
       /Confirm enrollment in the Bilt app/i.test(biltAction.action),
@@ -5329,6 +5396,111 @@ test('NYC total-bill normalization computes exact percentages on $100 F&B + 8.87
   const noTaxNoTip = calculateRankedStacks(inKindVenue, amexWallet, false, { taxRate: 0, tipPercent: 0 })[0];
   assert.equal(noTaxNoTip.rawPercentValue, 20);
   assert.deepEqual(noTaxNoTip.breakdown.map((l) => [l.label, l.percentValue]), [['inKind', 20]]);
+});
+
+import { matchesPlatformFilter } from '../src/utils/emptyStateRecovery';
+
+test('detectVenueConflicts and calculateRankedStacks omit inKind-vs-Bilt conflict on unverified Bilt unless opted in', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const baseOpts = { asOf: '2026-12-06', now };
+  const unverifiedOverlap: Venue = {
+    ...baseVenue,
+    id: 'unverified-overlap',
+    name: 'Unverified Overlap Spot',
+    inKind: { available: true, bonusPercentage: 20 },
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+  };
+  const missingVerifiedOverlap: Venue = {
+    ...unverifiedOverlap,
+    id: 'missing-verified-overlap',
+    bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true },
+  };
+
+  for (const venue of [unverifiedOverlap, missingVerifiedOverlap]) {
+    // Default (includeUnverifiedBilt off): zero inKind-vs-Bilt conflicts
+    assert.deepEqual(detectVenueConflicts(venue, baseOpts), []);
+    const defaultStacks = calculateRankedStacks(venue, cards, false, undefined, baseOpts);
+    assert.equal(defaultStacks[0].primaryPlatform, 'inKind');
+    assert.deepEqual(defaultStacks[0].conflicts, []);
+
+    // Opt-in (includeUnverifiedBilt: true): inKind-vs-Bilt conflict restored
+    const optedInOpts = { ...baseOpts, includeUnverifiedBilt: true };
+    assert.deepEqual(
+      detectVenueConflicts(venue, optedInOpts).map((c) => c.programs),
+      [['inKind', 'Bilt']]
+    );
+    const optedInStacks = calculateRankedStacks(venue, cards, false, undefined, optedInOpts);
+    assert.deepEqual(
+      optedInStacks[0].conflicts?.map((c) => c.programs),
+      [['inKind', 'Bilt']]
+    );
+  }
+});
+
+test('catalog audit: zero false inKind-vs-Bilt conflicts and 100% Bilt stack parity across default and opt-in modes', () => {
+  const overlappingUnverified = VENUES.filter(
+    (v) => v.inKind?.available && v.bilt?.available && !isVerifiedBilt(v.bilt)
+  );
+  assert.ok(overlappingUnverified.length > 0, 'Expected overlapping inKind + unverified Bilt venues');
+
+  for (const venue of overlappingUnverified) {
+    const defaultStacks = calculateRankedStacks(venue, cards, false);
+    const hasDefaultBiltConflict = defaultStacks.some((s) =>
+      (s.conflicts ?? []).some((c) => c.programs[0] === 'inKind' && c.programs[1] === 'Bilt')
+    );
+    assert.equal(
+      hasDefaultBiltConflict,
+      false,
+      `Expected no inKind-vs-Bilt conflict in default mode for ${venue.name}`
+    );
+    assert.equal(
+      detectVenueConflicts(venue).some((c) => c.programs[0] === 'inKind' && c.programs[1] === 'Bilt'),
+      false,
+      `Expected detectVenueConflicts to omit Bilt in default mode for ${venue.name}`
+    );
+
+    const optedInStacks = calculateRankedStacks(venue, cards, false, undefined, {
+      includeUnverifiedBilt: true,
+    });
+    const hasOptInBiltConflict = optedInStacks.some((s) =>
+      (s.conflicts ?? []).some((c) => c.programs[0] === 'inKind' && c.programs[1] === 'Bilt')
+    );
+    assert.equal(
+      hasOptInBiltConflict,
+      true,
+      `Expected inKind-vs-Bilt conflict in opt-in mode for ${venue.name}`
+    );
+  }
+
+  // Bilt platform filter parity: default returns only verified Bilt venues (all with Bilt stack); opt-in returns all Bilt venues
+  const verifiedBiltCount = VENUES.filter((v) => isVerifiedBilt(v.bilt)).length;
+  const totalBiltCount = VENUES.filter((v) => v.bilt?.available).length;
+
+  const defaultBiltFiltered = VENUES.filter((v) => matchesPlatformFilter(v, 'Bilt', false));
+  assert.equal(defaultBiltFiltered.length, verifiedBiltCount);
+  for (const venue of defaultBiltFiltered) {
+    const ranked = calculateRankedStacks(venue, cards, false);
+    const { stack } = selectScopedStack(ranked, 'Bilt');
+    assert.equal(
+      stack.primaryPlatform,
+      'Bilt',
+      `Default Bilt-filtered venue ${venue.name} should have a Bilt stack without fallback`
+    );
+  }
+
+  const optedInBiltFiltered = VENUES.filter((v) => matchesPlatformFilter(v, 'Bilt', true));
+  assert.equal(optedInBiltFiltered.length, totalBiltCount);
+  for (const venue of optedInBiltFiltered) {
+    const ranked = calculateRankedStacks(venue, cards, false, undefined, {
+      includeUnverifiedBilt: true,
+    });
+    const { stack } = selectScopedStack(ranked, 'Bilt');
+    assert.equal(
+      stack.primaryPlatform,
+      'Bilt',
+      `Opt-in Bilt-filtered venue ${venue.name} should have a Bilt stack without fallback`
+    );
+  }
 });
 
 test('bookingRequired Seated venues emit seated-booking-vs-third-party conflict without bookingUrl across catalog, empty wallet, walk-in, and inactive states', () => {
