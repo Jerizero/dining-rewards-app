@@ -9,6 +9,9 @@ import { VenueCard } from '../src/components/VenueCard';
 import { VenueCompareTable } from '../src/components/VenueCompareTable';
 import { VenueDetailModal } from '../src/components/VenueDetailModal';
 import { EmptyStateRecovery, type RelaxableFilterKind } from '../src/components/EmptyStateRecovery';
+import { HiddenPlacesModal } from '../src/components/HiddenPlacesModal';
+import { RewardAlertPills } from '../src/components/RewardAlerts';
+import { StackPills } from '../src/components/StackPills';
 import VenueMapView from '../src/components/VenueMapView';
 import { App } from '../src/App';
 import { VENUES } from '../src/data/venues';
@@ -16,7 +19,8 @@ import { calculateBestStack, hasEstimatedHours } from '../src/utils/calculator';
 import { normalizeNeighborhood } from '../src/utils/neighborhoods';
 import { VIEW_STATE_KEY, clearAppStorage } from '../src/utils/storage';
 import { extractRewardAlerts } from '../src/utils/rewardAlerts';
-import type { CardProfile, ProgramConflict, Recommendation, Venue } from '../src/types';
+import { getPaymentMechanicLabel } from '../src/utils/venueDisplay';
+import type { CardProfile, ProgramConflict, Recommendation, StackComponent, Venue } from '../src/types';
 import type { PointValuations } from '../src/types';
 import { createFilterBarProps } from './testFixtures';
 
@@ -700,6 +704,42 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
     );
   });
 
+  it('normalizes neighborhood labels and shows Area only in VenueDetailModal and HiddenPlacesModal', async () => {
+    const rawApproxVenue: Venue = {
+      ...swagatVenue,
+      id: 'v-raw-approx',
+      name: 'Spygold',
+      neighborhood: 'Husdon Yards',
+      address: 'Hudson Yards, New York, NY',
+      approximateLocation: true,
+    };
+
+    await withMounted(
+      <VenueDetailModal venue={rawApproxVenue} userCards={cards} isRentDay={false} onClose={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hudson Yards/, 'VenueDetailModal displays normalized neighborhood');
+        assert.doesNotMatch(text, /Husdon Yards/, 'VenueDetailModal omits raw typo neighborhood');
+        assert.match(text, /Area only/, 'VenueDetailModal displays Area only for approximateLocation venues');
+      }
+    );
+
+    await withMounted(
+      <HiddenPlacesModal
+        isOpen
+        onClose={() => {}}
+        hiddenVenues={[rawApproxVenue]}
+        onUnhide={() => {}}
+        onRestoreAll={() => {}}
+      />,
+      (container) => {
+        const text = container.textContent ?? '';
+        assert.match(text, /Hudson Yards/, 'HiddenPlacesModal displays normalized neighborhood');
+        assert.doesNotMatch(text, /Husdon Yards/, 'HiddenPlacesModal omits raw typo neighborhood');
+      }
+    );
+  });
+
   it('uses canonical wrap-break-word utilities across VenueCard, VenueDetailModal, and EmptyStateRecovery', async () => {
     await withMounted(
       <VenueCard venue={swagatVenue} userCards={cards} isRentDay={false} onHideVenue={() => {}} asOf="2026-12-06" now={new Date('2026-12-11T12:00:00Z')} />,
@@ -1377,6 +1417,128 @@ describe('VenueCard and VenueDetailModal freshness gating, caps, and conflicts',
         assert.doesNotMatch(text, /user credit discount/);
       }
     );
+  });
+
+  it('renders RewardAlertPills with default vs compact variant spacing and optional className', async () => {
+    const samplePills = [
+      { key: 'cap-0', label: '1,000 pt cap ($333 max)', kind: 'cap' as const },
+      { key: 'conflict-inkind', label: 'Conflict: inKind forfeits Bilt', kind: 'inkind-conflict' as const },
+    ];
+
+    await withMounted(<RewardAlertPills pills={[]} />, (container) => {
+      assert.equal(container.innerHTML, '', 'renders nothing when pills array is empty');
+    });
+
+    await withMounted(<RewardAlertPills pills={samplePills} />, (container) => {
+      const wrapper = container.firstElementChild as HTMLElement;
+      assert.ok(wrapper.className.includes('gap-1.5'), 'default variant uses gap-1.5');
+      const spans = Array.from(wrapper.querySelectorAll('span'));
+      assert.equal(spans.length, 2);
+      assert.ok(spans[0].className.includes('px-2'), 'default variant uses px-2');
+      assert.ok(spans[0].className.includes('text-[11px]'), 'default variant uses text-[11px]');
+    });
+
+    await withMounted(
+      <RewardAlertPills pills={samplePills} variant="compact" className="mt-1" />,
+      (container) => {
+        const wrapper = container.firstElementChild as HTMLElement;
+        assert.ok(wrapper.className.includes('gap-1'), 'compact variant uses gap-1');
+        assert.ok(!wrapper.className.includes('gap-1.5'), 'compact variant does not use gap-1.5');
+        assert.ok(wrapper.className.includes('mt-1'), 'forwards optional className');
+        const spans = Array.from(wrapper.querySelectorAll('span'));
+        assert.equal(spans.length, 2);
+        assert.ok(spans[0].className.includes('px-1.5'), 'compact variant uses px-1.5');
+        assert.ok(spans[0].className.includes('text-[10px]'), 'compact variant uses text-[10px]');
+      }
+    );
+  });
+
+  it('renders StackPills with data/span tags, ariaLabel, className, separators, and all 5 tone branches', async () => {
+    const components: StackComponent[] = [
+      { kind: 'card', label: 'Bilt Card 6x Rent Day', rentDay: true },
+      { kind: 'bonus', label: '~Bilt 3x', unverified: true },
+      { kind: 'platform', label: 'Seated 20%' },
+      { kind: 'bonus', label: 'Bilt 3x' },
+      { kind: 'card', label: 'Amex Gold 4x' },
+    ];
+
+    await withMounted(<StackPills components={[]} />, (container) => {
+      assert.equal(container.innerHTML, '', 'renders nothing when components array is empty');
+    });
+
+    await withMounted(
+      <StackPills components={components} as="data" ariaLabel="Stack breakdown" className="pt-0.5" />,
+      (container) => {
+        const root = container.querySelector('[data-stack-pills="true"]') as HTMLElement;
+        assert.ok(root, 'renders data-stack-pills container');
+        assert.equal(root.getAttribute('aria-label'), 'Stack breakdown');
+        assert.ok(root.className.includes('pt-0.5'), 'forwards optional className');
+
+        const dataPills = Array.from(root.querySelectorAll('data'));
+        assert.equal(dataPills.length, 5, 'renders <data> elements when as="data"');
+        assert.ok(dataPills[0].className.includes('bg-amber-500/20'), 'rentDay tone');
+        assert.ok(dataPills[1].className.includes('bg-amber-950/40'), 'unverified tone');
+        assert.ok(dataPills[2].className.includes('bg-emerald-500/10'), 'platform tone');
+        assert.ok(dataPills[3].className.includes('bg-sky-500/10'), 'bonus tone');
+        assert.ok(dataPills[4].className.includes('bg-slate-800/90'), 'default card tone');
+
+        const plusSeparators = Array.from(root.querySelectorAll('span[aria-hidden="true"]'));
+        assert.equal(plusSeparators.length, 4, 'renders + separators between pills');
+        assert.ok(plusSeparators.every((el) => el.textContent === '+'));
+      }
+    );
+
+    await withMounted(<StackPills components={components.slice(0, 2)} as="span" />, (container) => {
+      const root = container.querySelector('[data-stack-pills="true"]') as HTMLElement;
+      assert.ok(root);
+      assert.equal(root.getAttribute('aria-label'), null, 'omits aria-label when not provided');
+      assert.equal(root.querySelectorAll('data').length, 0, 'does not render <data> when as="span"');
+      const nonSeparatorSpans = Array.from(root.querySelectorAll('span:not([aria-hidden="true"])'));
+      assert.equal(nonSeparatorSpans.length, 2, 'renders <span> elements when as="span"');
+    });
+  });
+
+  it('computes payment mechanic labels consistently via getPaymentMechanicLabel including unavailable Bilt fail-closed', () => {
+    assert.equal(getPaymentMechanicLabel({ primaryPlatform: 'inKind' }, {}), 'Pay In-App at Table');
+    assert.equal(
+      getPaymentMechanicLabel({ primaryPlatform: 'Seated' }, { seated: { available: true, rewardPercentage: 20, bookingRequired: true } }),
+      'Book in Seated + Linked Card'
+    );
+    assert.equal(
+      getPaymentMechanicLabel({ primaryPlatform: 'Seated' }, { seated: { available: true, rewardPercentage: 20, bookingRequired: false } }),
+      'Activate Monthly + Linked Card'
+    );
+    assert.equal(
+      getPaymentMechanicLabel(
+        { primaryPlatform: 'Bilt' },
+        { bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } }
+      ),
+      'Swipe Any Linked Card'
+    );
+    assert.equal(
+      getPaymentMechanicLabel(
+        { primaryPlatform: 'Bilt' },
+        { bilt: { available: false, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true } }
+      ),
+      'Confirm in Bilt App + Linked Card'
+    );
+    assert.equal(
+      getPaymentMechanicLabel(
+        { primaryPlatform: 'Bilt' },
+        { bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false } }
+      ),
+      'Confirm in Bilt App + Linked Card'
+    );
+    assert.equal(
+      getPaymentMechanicLabel(
+        { primaryPlatform: 'Bilt' },
+        { bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true } }
+      ),
+      'Confirm in Bilt App + Linked Card'
+    );
+    assert.equal(getPaymentMechanicLabel({ primaryPlatform: 'Blackbird' }, {}), 'NFC Puck Tap / In-App Pay');
+    assert.equal(getPaymentMechanicLabel({ primaryPlatform: 'Resy Rewards' }, {}), 'Book in Resy Rewards Tab');
+    assert.equal(getPaymentMechanicLabel({ primaryPlatform: 'Direct Card' }, {}), 'Pay Directly with Card');
   });
 
   it('uses canonical Lucide TriangleAlert and Tailwind v4 outline-hidden across FilterBar, VenueCard, VenueCompareTable, MapErrorBoundary, and VenueMapView', async () => {
