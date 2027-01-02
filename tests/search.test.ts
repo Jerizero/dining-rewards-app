@@ -4,7 +4,9 @@ import {
   buildVenueSearchText,
   compareSearchRankedVenues,
   compareVenuesForSortMode,
+  createSearchSuggestionIndex,
   createVenueSearchIndex,
+  getGroupedSearchSuggestions,
   getVenueSearchRelevanceTier,
   matchesSearchTokens,
   normalizeSearchQuery,
@@ -22,6 +24,9 @@ import {
 import { VENUES, USER_CARDS } from '../src/data/venues';
 import { calculateBestStack } from '../src/utils/calculator';
 import { calculateDistance } from '../src/utils/calculator';
+import { buildNeighborhoodOptions } from '../src/utils/neighborhoods';
+import { VALID_CUISINES } from '../src/utils/storage';
+import type { Venue } from '../src/types';
 
 const sampleVenue: SearchableVenue = {
   name: 'Via Carota',
@@ -580,6 +585,25 @@ test('boilerplate descriptions detected by isTemplateEchoDescription are exclude
   }
 });
 
+test('compareSearchRankedVenues ranks verified-distance venues ahead of approximateLocation (undefined distance) venues in closest mode', () => {
+  const mixed = [
+    { id: 'approx-high-reward', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 45 } },
+    { id: 'verified-far', relevanceTier: 0, distance: 5.2, stack: { rawPercentValue: 8 } },
+    { id: 'approx-mid-reward', relevanceTier: 0, distance: undefined, stack: { rawPercentValue: 20 } },
+    { id: 'verified-near', relevanceTier: 0, distance: 0.4, stack: { rawPercentValue: 12 } },
+  ];
+
+  const closestOrder = [...mixed]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'closest', false))
+    .map((x) => x.id);
+  assert.deepEqual(closestOrder, ['verified-near', 'verified-far', 'approx-high-reward', 'approx-mid-reward']);
+
+  const topRewardOrder = [...mixed]
+    .sort((a, b) => compareSearchRankedVenues(a, b, 'top-reward', false))
+    .map((x) => x.id);
+  assert.deepEqual(topRewardOrder, ['approx-high-reward', 'approx-mid-reward', 'verified-near', 'verified-far']);
+});
+
 test('hasReliableCoordinates rejects approximate flag, Times Square placeholder, and non-finite coordinates', () => {
   assert.equal(hasReliableCoordinates({ lat: 40.7591, lng: -73.9862 }), true);
   assert.equal(hasReliableCoordinates({ lat: 40.758018493652344, lng: -73.9855 }), true);
@@ -590,6 +614,10 @@ test('hasReliableCoordinates rejects approximate flag, Times Square placeholder,
   );
   assert.equal(
     hasReliableCoordinates({ lat: 40.7447, lng: -73.9485, coordinatesApproximate: true }),
+    false
+  );
+  assert.equal(
+    hasReliableCoordinates({ lat: 40.7447, lng: -73.9485, approximateLocation: true }),
     false
   );
   assert.equal(hasReliableCoordinates({ lat: Number.NaN, lng: -73.9855 }), false);
@@ -924,4 +952,95 @@ test('full 3,300-venue catalog maintains exact match and relevance tier parity a
     }
     assert.ok(matched > 0, `Expected at least one catalog match for ${JSON.stringify(query)}`);
   }
+});
+
+function makeVenueFixture(overrides: Partial<Venue> & Pick<Venue, 'id' | 'name'>): Venue {
+  return {
+    neighborhood: 'West Village',
+    address: '100 Bleecker St',
+    lat: 40.73,
+    lng: -74.0,
+    cuisine: 'Italian',
+    priceRange: '$$$',
+    description: 'Neighborhood dining room.',
+    hours: [],
+    tags: [],
+    ...overrides,
+  };
+}
+
+test('getGroupedSearchSuggestions ranks prefix matches ahead of word-start and substring matches', () => {
+  const venues: Venue[] = [
+    makeVenueFixture({ id: 'v-sub', name: 'Ascaris Bistro', neighborhood: 'SoHo', cuisine: 'French' }),
+    makeVenueFixture({ id: 'v-word', name: 'Via Carota', neighborhood: 'West Village', cuisine: 'Italian' }),
+    makeVenueFixture({ id: 'v-prefix-low', name: 'Carnegie Diner', neighborhood: 'Midtown', cuisine: 'American' }),
+    makeVenueFixture({ id: 'v-prefix-high', name: 'Carbone', neighborhood: 'Greenwich Village', cuisine: 'Italian' }),
+  ];
+  const index = createSearchSuggestionIndex(
+    venues,
+    ['All', 'Carroll Gardens', 'West Village', 'Midtown'],
+    ['All', 'Italian', 'French', 'American']
+  );
+
+  const rewardMap: Record<string, { effectiveValue: string; rawPercentValue: number }> = {
+    'v-prefix-high': { effectiveValue: '~31% back', rawPercentValue: 31 },
+    'v-prefix-low': { effectiveValue: '~22% back', rawPercentValue: 22 },
+    'v-word': { effectiveValue: '~28% back', rawPercentValue: 28 },
+    'v-sub': { effectiveValue: '~35% back', rawPercentValue: 35 },
+  };
+
+  const result = getGroupedSearchSuggestions(index, 'Car', {
+    getVenueReward: (id) => rewardMap[id],
+  });
+
+  assert.deepEqual(
+    result.venues.map((v) => v.venue.name),
+    ['Carbone', 'Carnegie Diner', 'Via Carota', 'Ascaris Bistro']
+  );
+  assert.equal(result.venues[0].rewardLabel, '~31% back');
+  assert.deepEqual(
+    result.neighborhoods.map((n) => n.label),
+    ['Carroll Gardens']
+  );
+});
+
+test('getGroupedSearchSuggestions excludes hidden venues and enforces 5/3/3/3 group caps', () => {
+  const venues: Venue[] = Array.from({ length: 8 }, (_, i) =>
+    makeVenueFixture({
+      id: `v-${i}`,
+      name: `West Spot ${i}`,
+      neighborhood: 'West Village',
+      cuisine: 'Italian',
+      tags: ['West Brunch', 'West Patio', 'West Wine', 'West Omakase'],
+    })
+  );
+  const index = createSearchSuggestionIndex(
+    venues,
+    ['All', 'West Village', 'West Harlem', 'West Chelsea', 'Westwood'],
+    ['All', 'Italian', 'Japanese', 'American', 'Indian']
+  );
+
+  const result = getGroupedSearchSuggestions(index, 'West', {
+    hiddenIdSet: new Set(['v-0', 'v-1']),
+  });
+
+  assert.equal(result.venues.length, 5);
+  assert.ok(result.venues.every((v) => v.id !== 'v-0' && v.id !== 'v-1'));
+  assert.equal(result.neighborhoods.length, 3);
+  assert.equal(result.tags.length, 3);
+
+  const cuisineResult = getGroupedSearchSuggestions(index, 'a');
+  assert.ok(cuisineResult.cuisines.length <= 3);
+});
+
+test('getGroupedSearchSuggestions returns empty groups for blank queries and matches across real catalog', () => {
+  const index = createSearchSuggestionIndex(VENUES, buildNeighborhoodOptions(VENUES), VALID_CUISINES);
+
+  const blank = getGroupedSearchSuggestions(index, '   ');
+  assert.deepEqual(blank, { venues: [], neighborhoods: [], cuisines: [], tags: [] });
+
+  const west = getGroupedSearchSuggestions(index, 'West');
+  assert.ok(west.venues.length > 0 && west.venues.length <= 5);
+  assert.ok(west.neighborhoods.some((n) => n.label === 'West Village'));
+  assert.equal(west.neighborhoods[0].label.toLowerCase().startsWith('west'), true);
 });
