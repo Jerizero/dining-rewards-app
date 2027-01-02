@@ -6,6 +6,7 @@ import {
   ArrowDownUp,
   RotateCcw,
   LoaderCircle,
+  ChevronDown,
   TriangleAlert,
   Bookmark,
   LayoutGrid,
@@ -17,7 +18,7 @@ import {
   History,
 } from 'lucide-react';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, Venue, ViewMode } from '../types';
-import { getPlatformDisplayName } from '../utils/calculator';
+import { getPlatformDisplayName, getSelectedProgramConflict } from '../utils/calculator';
 import {
   EMPTY_GROUPED_SUGGESTIONS,
   type CuisineSuggestion,
@@ -26,7 +27,7 @@ import {
   type TagSuggestion,
   type VenueSuggestion,
 } from '../utils/search';
-import { VALID_CUISINES, VALID_PLATFORMS } from '../utils/storage';
+import { VALID_CUISINES, VALID_PLATFORMS, type PlatformMatchMode } from '../utils/storage';
 
 type ComboboxOption =
   | { kind: 'recent'; id: string; term: string }
@@ -48,8 +49,14 @@ interface FilterBarProps {
   savedOnly?: boolean;
   savedCount?: number;
   onToggleSavedOnly?: () => void;
-  platformFilter: string;
-  onPlatformFilterChange: (p: string) => void;
+  platformFilter?: string;
+  onPlatformFilterChange?: (p: string) => void;
+  selectedPlatforms?: readonly string[];
+  onSelectedPlatformsChange?: (platforms: string[]) => void;
+  platformMatchMode?: PlatformMatchMode;
+  onPlatformMatchModeChange?: (mode: PlatformMatchMode) => void;
+  stackableOnly?: boolean;
+  onToggleStackableOnly?: () => void;
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
   includeUnverifiedBilt?: boolean;
@@ -81,6 +88,19 @@ function getSearchModifierHint(): string {
   return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘K' : 'Ctrl+K';
 }
 
+const PLATFORMS = VALID_PLATFORMS.filter((p) => p !== 'all').map((value) => ({
+  value,
+  label: getPlatformDisplayName(value),
+}));
+
+function formatProgramTriggerLabel(programs: readonly string[]): string {
+  if (programs.length === 0) return 'All Programs';
+  if (programs.length === 1) return getPlatformDisplayName(programs[0]);
+  const shortName = (p: string) => (p === 'Bilt' ? 'Bilt' : p);
+  return programs.length === 2
+    ? `${shortName(programs[0])} + ${shortName(programs[1])}`
+    : `${shortName(programs[0])} + ${programs.length - 1} more`;
+}
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
   onSearchChange,
@@ -94,8 +114,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   savedOnly = false,
   savedCount = 0,
   onToggleSavedOnly,
-  platformFilter,
+  platformFilter = 'all',
   onPlatformFilterChange,
+  selectedPlatforms,
+  onSelectedPlatformsChange,
+  platformMatchMode = 'all',
+  onPlatformMatchModeChange,
+  stackableOnly = false,
+  onToggleStackableOnly,
   sortMode,
   onSortModeChange,
   includeUnverifiedBilt = false,
@@ -121,6 +147,32 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 }) => {
   const internalSearchInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = externalSearchInputRef ?? internalSearchInputRef;
+  const programMenuRef = useRef<HTMLDivElement>(null);
+  const programButtonRef = useRef<HTMLButtonElement>(null);
+  const [isProgramMenuOpen, setIsProgramMenuOpen] = useState(false);
+
+  const effectivePlatforms =
+    selectedPlatforms !== undefined ? [...selectedPlatforms] : platformFilter && platformFilter !== 'all' ? [platformFilter] : [];
+
+  const updatePlatforms = (next: string[]) =>
+    onSelectedPlatformsChange ? onSelectedPlatformsChange(next) : onPlatformFilterChange?.(next.length === 1 ? next[0] : 'all');
+
+  const togglePlatform = (value: string) =>
+    updatePlatforms(effectivePlatforms.includes(value) ? effectivePlatforms.filter((p) => p !== value) : [...effectivePlatforms, value]);
+
+  useEffect(() => {
+    if (!isProgramMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); setIsProgramMenuOpen(false); programButtonRef.current?.focus(); }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (programMenuRef.current && !programMenuRef.current.contains(e.target as Node)) setIsProgramMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => { document.removeEventListener('keydown', onKeyDown); document.removeEventListener('mousedown', onMouseDown); };
+  }, [isProgramMenuOpen]);
+
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
   const [isOpen, setIsOpen] = useState(false);
@@ -289,6 +341,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   };
 
   const handleReset = () => {
+    setIsProgramMenuOpen(false);
     closePopover();
     searchInputRef.current?.focus();
     if (onResetFilters) {
@@ -300,7 +353,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     onNeighborhoodChange('All');
     if (openNowOnly) onToggleOpenNow();
     if (savedOnly && onToggleSavedOnly) onToggleSavedOnly();
-    onPlatformFilterChange('all');
+    updatePlatforms([]);
+    onPlatformMatchModeChange?.('all');
+    if (stackableOnly) onToggleStackableOnly?.();
     onSortModeChange('top-reward');
     if (includeUnverifiedBilt && onToggleIncludeUnverifiedBilt) {
       onToggleIncludeUnverifiedBilt();
@@ -312,9 +367,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     selectedNeighborhood !== 'All' ||
     openNowOnly ||
     savedOnly ||
-    platformFilter !== 'all' ||
+    effectivePlatforms.length > 0 ||
+    stackableOnly ||
     sortMode !== 'top-reward' ||
     includeUnverifiedBilt;
+
+  const conflictNote =
+    platformMatchMode === 'all' ? getSelectedProgramConflict(effectivePlatforms) : null;
 
   const selectBase =
     'w-full sm:w-auto min-w-0 truncate rounded-lg text-xs font-medium px-2 sm:px-2.5 py-1.5 control-field focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer';
@@ -804,22 +863,85 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             ))}
           </select>
 
-          <select
-            aria-label="Rewards Program"
-            value={platformFilter}
-            onChange={(e) => onPlatformFilterChange(e.target.value)}
-            className={`${selectBase} ${
-              platformFilter !== 'all'
-                ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                : 'bg-[#141923] text-slate-200'
+          <div className="relative w-full sm:w-auto" ref={programMenuRef}>
+            <button
+              ref={programButtonRef}
+              type="button"
+              aria-label={`Rewards Program: ${formatProgramTriggerLabel(effectivePlatforms)}`}
+              aria-haspopup="dialog"
+              aria-expanded={isProgramMenuOpen}
+              aria-controls="program-filter-popover"
+              onClick={() => setIsProgramMenuOpen((prev) => !prev)}
+              className={`${selectBase} inline-flex items-center justify-between gap-1.5 ${
+                effectivePlatforms.length > 0 ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200' : 'bg-[#141923] text-slate-200'
+              }`}
+            >
+              <span className="truncate">{formatProgramTriggerLabel(effectivePlatforms)}</span>
+              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${effectivePlatforms.length > 0 ? 'text-emerald-300' : 'text-slate-400'} ${isProgramMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+
+            {isProgramMenuOpen && (
+              <div id="program-filter-popover" role="dialog" aria-label="Rewards Program" className="absolute left-0 top-full z-40 mt-2 w-60 rounded-xl border border-slate-700/80 bg-[#141923] p-3 shadow-2xl shadow-black/70">
+                {effectivePlatforms.length > 0 && (
+                  <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                    {effectivePlatforms.length >= 2 ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-medium text-slate-400">Match:</span>
+                        <div role="group" aria-label="Match mode" className="inline-flex rounded-md border border-slate-700/80 bg-slate-900/80 p-0.5">
+                          {(['all', 'any'] as const).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={platformMatchMode === mode}
+                              onClick={() => onPlatformMatchModeChange?.(mode)}
+                              className={`rounded px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                                platformMatchMode === mode ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold' : 'text-slate-400 hover:text-slate-200 font-medium border border-transparent'
+                              }`}
+                            >
+                              {mode === 'all' ? 'All' : 'Any'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : <span className="text-[11px] font-medium text-slate-400">Programs</span>}
+                    <button type="button" onClick={() => updatePlatforms([])} className="ml-auto text-[11px] font-medium text-slate-400 hover:text-slate-200 rounded px-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">Clear</button>
+                  </div>
+                )}
+                {conflictNote && (
+                  <p role="note" className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[11px] leading-snug text-amber-300">{conflictNote}</p>
+                )}
+                <div className="space-y-1">
+                  {PLATFORMS.map((p) => {
+                    const checked = effectivePlatforms.includes(p.value);
+                    return (
+                      <label key={p.value} className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-slate-800/70 ${checked ? 'bg-emerald-500/10 font-medium text-slate-100' : 'text-slate-300'}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePlatform(p.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); togglePlatform(p.value); } }}
+                          className="h-3.5 w-3.5 rounded control-checkbox [color-scheme:dark] accent-emerald-500 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        />
+                        <span>{p.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={stackableOnly}
+            disabled={!onToggleStackableOnly}
+            onClick={() => onToggleStackableOnly?.()}
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium control-toggle shrink-0 whitespace-nowrap motion-safe:active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed ${
+              stackableOnly ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200' : 'bg-[#141923] text-slate-300 hover:text-white'
             }`}
           >
-            {VALID_PLATFORMS.map((p) => (
-              <option key={p} value={p} className="bg-[#141923] text-slate-100">
-                {p === 'all' ? 'All Programs' : getPlatformDisplayName(p)}
-              </option>
-            ))}
-          </select>
+            <span>Stackable (2+)</span>
+          </button>
 
           {onToggleIncludeUnverifiedBilt && (
             <button

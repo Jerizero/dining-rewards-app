@@ -1,5 +1,5 @@
 import type { CuisineType, Neighborhood, Venue } from '../types';
-import { getPlatformDisplayName, isBiltEligible, isOpenNow } from './calculator';
+import { getPlatformDisplayName, isBiltEligible, isOpenNow, isVenueStackable } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
 import {
   buildVenueSearchText,
@@ -7,15 +7,19 @@ import {
   tokenizeSearchQuery,
   type VenueSearchIndex,
 } from './search';
+import type { PlatformMatchMode } from './storage';
 
 export interface VenueFilterCriteria {
   hiddenIdSet: ReadonlySet<string>;
   selectedCuisine: CuisineType;
   selectedNeighborhood: Neighborhood;
   platformFilter: string;
+  selectedPlatforms?: readonly string[];
+  platformMatchMode?: PlatformMatchMode;
+  stackableOnly?: boolean;
+  includeUnverifiedBilt?: boolean;
   searchQuery: string;
   openNowOnly: boolean;
-  includeUnverifiedBilt?: boolean;
 }
 
 export type RecoveryActionKind =
@@ -24,6 +28,7 @@ export type RecoveryActionKind =
   | 'neighborhood'
   | 'cuisine'
   | 'platform'
+  | 'stackable'
   | 'search'
   | 'hidden';
 
@@ -46,10 +51,11 @@ const ACTION_TIE_ORDER: Record<RecoveryActionKind, number> = {
   openNow: 0,
   unverifiedBilt: 1,
   platform: 2,
-  neighborhood: 3,
-  cuisine: 4,
-  search: 5,
-  hidden: 6,
+  stackable: 3,
+  neighborhood: 4,
+  cuisine: 5,
+  search: 6,
+  hidden: 7,
 };
 
 const MAX_SEARCH_LABEL_LENGTH = 20;
@@ -65,6 +71,27 @@ export function matchesPlatformFilter(
   if (platformFilter === 'Blackbird') return Boolean(venue.blackbird?.available);
   if (platformFilter === 'Resy Rewards') return Boolean(venue.resyRewards?.available);
   return true;
+}
+
+function getEffectivePlatforms(
+  criteria: Pick<VenueFilterCriteria, 'platformFilter' | 'selectedPlatforms'>
+): readonly string[] {
+  if (criteria.selectedPlatforms !== undefined) return criteria.selectedPlatforms;
+  return criteria.platformFilter && criteria.platformFilter !== 'all'
+    ? [criteria.platformFilter]
+    : [];
+}
+
+export function matchesPlatformsFilter(
+  venue: Venue,
+  platforms: readonly string[],
+  matchMode: PlatformMatchMode = 'all',
+  includeUnverifiedBilt = false
+): boolean {
+  if (platforms.length === 0) return true;
+  return matchMode === 'any'
+    ? platforms.some((p) => matchesPlatformFilter(venue, p, includeUnverifiedBilt))
+    : platforms.every((p) => matchesPlatformFilter(venue, p, includeUnverifiedBilt));
 }
 
 function isVenueSearchIndex(
@@ -87,7 +114,16 @@ export function matchesVenueStaticFilters(
   ) {
     return false;
   }
-  if (!matchesPlatformFilter(venue, criteria.platformFilter, criteria.includeUnverifiedBilt === true)) return false;
+  if (
+    !matchesPlatformsFilter(
+      venue,
+      getEffectivePlatforms(criteria),
+      criteria.platformMatchMode,
+      criteria.includeUnverifiedBilt === true
+    )
+  ) {
+    return false;
+  }
   if (searchTokens.length > 0) {
     const haystack =
       typeof venueSearchText === 'string' ? venueSearchText : venueSearchText.get(venue);
@@ -113,9 +149,13 @@ function buildSubjectPhrase(
   truncatedSearch: string,
   count?: number
 ): string {
+  const effectivePlatforms = getEffectivePlatforms(criteria);
+  const stackablePrefix = criteria.stackableOnly ? 'stackable ' : '';
   const spotWord = count === undefined ? 'spots' : pluralizeSpot(count);
   const parts: string[] = [
-    criteria.selectedCuisine !== 'All' ? `${criteria.selectedCuisine} ${spotWord}` : spotWord,
+    criteria.selectedCuisine !== 'All'
+      ? `${stackablePrefix}${criteria.selectedCuisine} ${spotWord}`
+      : `${stackablePrefix}${spotWord}`,
   ];
   if (truncatedSearch) {
     parts.push(`matching "${truncatedSearch}"`);
@@ -123,12 +163,13 @@ function buildSubjectPhrase(
   if (criteria.selectedNeighborhood !== 'All') {
     parts.push(`in ${criteria.selectedNeighborhood}`);
   }
-  if (criteria.platformFilter !== 'all') {
-    const platformLabel =
-      criteria.platformFilter === 'Bilt' && !criteria.includeUnverifiedBilt
-        ? `verified ${getPlatformDisplayName(criteria.platformFilter)}`
-        : getPlatformDisplayName(criteria.platformFilter);
-    parts.push(`on ${platformLabel}`);
+  if (effectivePlatforms.length > 0) {
+    const joiner = criteria.platformMatchMode === 'any' ? ' or ' : ' + ';
+    const formatPlatform = (platform: string) =>
+      platform === 'Bilt' && !criteria.includeUnverifiedBilt
+        ? `verified ${getPlatformDisplayName(platform)}`
+        : getPlatformDisplayName(platform);
+    parts.push(`on ${effectivePlatforms.map(formatPlatform).join(joiner)}`);
   }
   return parts.join(' ');
 }
@@ -201,13 +242,15 @@ export function computeEmptyStateRecovery(
   const searchTokens = tokenizeSearchQuery(criteria.searchQuery);
   const hasSearch = searchTokens.length > 0;
   const includeUnverifiedBilt = criteria.includeUnverifiedBilt === true;
-  const canRecoverUnverifiedBilt = criteria.platformFilter === 'Bilt' && !includeUnverifiedBilt;
   const hasHidden = criteria.hiddenIdSet.size > 0;
   const hasCuisine = criteria.selectedCuisine !== 'All';
   const hasNeighborhood = criteria.selectedNeighborhood !== 'All';
-  const hasPlatform = criteria.platformFilter !== 'all';
+  const effectivePlatforms = getEffectivePlatforms(criteria);
+  const canRecoverUnverifiedBilt = effectivePlatforms.includes('Bilt') && !includeUnverifiedBilt;
+  const hasPlatform = effectivePlatforms.length > 0;
+  const hasStackable = Boolean(criteria.stackableOnly);
   const hasFilterConstraint =
-    hasCuisine || hasNeighborhood || hasPlatform || hasSearch || criteria.openNowOnly;
+    hasCuisine || hasNeighborhood || hasPlatform || hasStackable || hasSearch || criteria.openNowOnly;
 
   const counts: Record<RecoveryActionKind, number> = {
     openNow: 0,
@@ -215,6 +258,7 @@ export function computeEmptyStateRecovery(
     neighborhood: 0,
     cuisine: 0,
     platform: 0,
+    stackable: 0,
     search: 0,
     hidden: 0,
   };
@@ -241,9 +285,17 @@ export function computeEmptyStateRecovery(
       missKind = 'neighborhood';
       cheapMissCount += 1;
     }
-    if (hasPlatform && !matchesPlatformFilter(venue, criteria.platformFilter, includeUnverifiedBilt)) {
+    if (
+      hasPlatform &&
+      !matchesPlatformsFilter(venue, effectivePlatforms, criteria.platformMatchMode, includeUnverifiedBilt)
+    ) {
       if (cheapMissCount >= 1) continue;
       missKind = 'platform';
+      cheapMissCount += 1;
+    }
+    if (hasStackable && !isVenueStackable(venue, { now, includeUnverifiedBilt: criteria.includeUnverifiedBilt })) {
+      if (cheapMissCount >= 1) continue;
+      missKind = 'stackable';
       cheapMissCount += 1;
     }
     if (hasSearch) {
@@ -272,7 +324,11 @@ export function computeEmptyStateRecovery(
     }
     if (missKind) {
       counts[missKind] += 1;
-      if (missKind === 'platform' && canRecoverUnverifiedBilt && Boolean(venue.bilt?.available)) {
+      if (
+        missKind === 'platform' &&
+        canRecoverUnverifiedBilt &&
+        matchesPlatformsFilter(venue, effectivePlatforms, criteria.platformMatchMode, true)
+      ) {
         counts.unverifiedBilt += 1;
       }
       if (missKind === 'hidden') {
@@ -303,6 +359,13 @@ export function computeEmptyStateRecovery(
       kind: 'platform',
       label: `All programs (${counts.platform} ${pluralizeSpot(counts.platform)})`,
       count: counts.platform,
+    });
+  }
+  if (counts.stackable > 0) {
+    actions.push({
+      kind: 'stackable',
+      label: `Turn off Stackable (2+) (${counts.stackable} ${pluralizeSpot(counts.stackable)})`,
+      count: counts.stackable,
     });
   }
   if (counts.neighborhood > 0) {

@@ -20,7 +20,7 @@ import { useStickyChromeOffset } from './hooks/useStickyChromeOffset';
 import { useFeedKeyboardNav } from './hooks/useFeedKeyboardNav';
 import { VENUES, USER_CARDS, CATALOG_AS_OF } from './data/venues';
 import { CuisineType, DisplayMode, Neighborhood, SortMode, ViewMode, CardProfile, DiningProgram, Venue, Recommendation, FilteredVenueItem, PointValuations } from './types';
-import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
+import { isOpenNow, hasEstimatedHours, isNycRentDay, calculateDistance, calculateRankedStacks, prepareWalletContext, selectScopedStack, getPlatformDisplayName, isVenueStackable, isVerifiedBilt, clampInKindDiscount, clampTipPercent } from './utils/calculator';
 import { isBiltRentDayDoubleActive } from './data/programRules';
 import { computeEmptyStateRecovery, matchesVenueStaticFilters } from './utils/emptyStateRecovery';
 import { FEEDBACK_APP_ID } from './utils/feedback';
@@ -53,6 +53,7 @@ import {
   VIEW_MODE_KEY,
   KEYBOARD_SHORTCUTS_KEY,
   type PersistedViewState,
+  type PlatformMatchMode,
   getHiddenVenueIds,
   hideVenue,
   unhideVenue,
@@ -135,6 +136,9 @@ const RESETTABLE_VIEW_FIELDS: readonly ViewStateField[] = [
   'selectedNeighborhood',
   'openNowOnly',
   'platformFilter',
+  'selectedPlatforms',
+  'platformMatchMode',
+  'stackableOnly',
   'sortMode',
   'includeUnverifiedBilt',
 ];
@@ -176,7 +180,9 @@ export const App: React.FC = () => {
   const [openNowOnly, setOpenNowOnly] = useState(initialViewState.openNowOnly);
   const [savedOnly, setSavedOnly] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(() => getSavedVenueIds());
-  const [platformFilter, setPlatformFilter] = useState(initialViewState.platformFilter);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(initialViewState.selectedPlatforms);
+  const [platformMatchMode, setPlatformMatchMode] = useState<PlatformMatchMode>(initialViewState.platformMatchMode);
+  const [stackableOnly, setStackableOnly] = useState(initialViewState.stackableOnly);
   const [sortMode, setSortMode] = useState<SortMode>(initialViewState.sortMode);
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
   const [mapAreaCount, setMapAreaCount] = useState<number | null>(null);
@@ -288,12 +294,16 @@ export const App: React.FC = () => {
   const pendingFilterScrollResetRef = useRef(false);
   const currentRawSortModeRef = useRef<SortMode>(sortMode);
   currentRawSortModeRef.current = sortMode;
+  const platformFilter = selectedPlatforms.length === 1 ? selectedPlatforms[0] : 'all';
   const currentFilterValuesRef = useRef<PersistedViewState>({
     searchQuery,
     selectedCuisine,
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     sortMode: effectiveSortMode,
     isRentDay,
     includeUnverifiedBilt,
@@ -304,6 +314,9 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     sortMode: effectiveSortMode,
     isRentDay,
     includeUnverifiedBilt,
@@ -362,7 +375,9 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     openNowOnly,
     savedOnly,
-    platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     effectiveSortMode,
     isRentDay,
     includeUnverifiedBilt,
@@ -390,7 +405,9 @@ export const App: React.FC = () => {
       if (shouldApply('selectedCuisine')) setSelectedCuisine(synced.selectedCuisine);
       if (shouldApply('selectedNeighborhood')) setSelectedNeighborhood(synced.selectedNeighborhood);
       if (shouldApply('openNowOnly')) setOpenNowOnly(synced.openNowOnly);
-      if (shouldApply('platformFilter')) setPlatformFilter(synced.platformFilter);
+      if (shouldApply('selectedPlatforms')) setSelectedPlatforms(synced.selectedPlatforms);
+      if (shouldApply('platformMatchMode')) setPlatformMatchMode(synced.platformMatchMode);
+      if (shouldApply('stackableOnly')) setStackableOnly(synced.stackableOnly);
       if (shouldApply('sortMode')) {
         setSortMode(synced.sortMode);
         if (synced.sortMode !== 'closest') {
@@ -667,8 +684,22 @@ export const App: React.FC = () => {
     updateViewField('openNowOnly', setOpenNowOnly, !openNowOnly);
   };
 
-  const handlePlatformFilterChange = (value: string) => {
-    updateViewField('platformFilter', setPlatformFilter, value);
+  const handleSelectedPlatformsChange = (value: string[]) => {
+    syncStaleViewStateBeforeWrite(['selectedPlatforms', 'platformFilter']);
+    const prev = currentFilterValuesRef.current.selectedPlatforms;
+    if (prev.length !== value.length || prev.some((p, i) => p !== value[i])) {
+      pendingFilterScrollResetRef.current = true;
+    }
+    setSelectedPlatforms(value);
+    persistViewDelta(['selectedPlatforms', 'platformFilter'], { selectedPlatforms: value });
+  };
+
+  const handlePlatformMatchModeChange = (value: PlatformMatchMode) => {
+    updateViewField('platformMatchMode', setPlatformMatchMode, value);
+  };
+
+  const handleToggleStackableOnly = () => {
+    updateViewField('stackableOnly', setStackableOnly, !stackableOnly);
   };
 
   const handleToggleRentDay = () => {
@@ -882,6 +913,9 @@ export const App: React.FC = () => {
       current.selectedNeighborhood !== 'All' ||
       current.openNowOnly !== false ||
       current.platformFilter !== 'all' ||
+      current.selectedPlatforms.length > 0 ||
+      current.platformMatchMode !== 'all' ||
+      current.stackableOnly !== false ||
       current.sortMode !== 'top-reward' ||
       current.includeUnverifiedBilt !== false;
     if (hasResettableFilterChange) {
@@ -892,7 +926,9 @@ export const App: React.FC = () => {
     setSelectedNeighborhood('All');
     setOpenNowOnly(false);
     setSavedOnly(false);
-    setPlatformFilter('all');
+    setSelectedPlatforms([]);
+    setPlatformMatchMode('all');
+    setStackableOnly(false);
     setSortMode('top-reward');
     setIncludeUnverifiedBilt(false);
     setLocationNotice(null);
@@ -902,6 +938,9 @@ export const App: React.FC = () => {
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       includeUnverifiedBilt: false,
     });
@@ -923,7 +962,18 @@ export const App: React.FC = () => {
         handleCuisineChange('All');
         break;
       case 'platform':
-        handlePlatformFilterChange('all');
+        syncStaleViewStateBeforeWrite(['selectedPlatforms', 'platformFilter', 'platformMatchMode']);
+        pendingFilterScrollResetRef.current = true;
+        setSelectedPlatforms([]);
+        setPlatformMatchMode('all');
+        persistViewDelta(['selectedPlatforms', 'platformFilter', 'platformMatchMode'], {
+          selectedPlatforms: [],
+          platformFilter: 'all',
+          platformMatchMode: 'all',
+        });
+        break;
+      case 'stackable':
+        updateViewField('stackableOnly', setStackableOnly, false);
         break;
       case 'search':
         handleSearchChange('');
@@ -1128,14 +1178,14 @@ export const App: React.FC = () => {
       getVenueReward: (venueId) => {
         const ranked = venueRankedStacks.get(venueId);
         if (!ranked) return undefined;
-        const { stack } = selectScopedStack(ranked, platformFilter);
+        const { stack } = selectScopedStack(ranked, selectedPlatforms);
         return {
           effectiveValue: stack.effectiveValue,
           rawPercentValue: stack.rawPercentValue,
         };
       },
     });
-  }, [deferredSearchQuery, hiddenIdSet, venueRankedStacks, platformFilter]);
+  }, [deferredSearchQuery, hiddenIdSet, venueRankedStacks, selectedPlatforms]);
 
   // Filtered & Sorted Venues
   const filteredVenues = useMemo(() => {
@@ -1147,6 +1197,8 @@ export const App: React.FC = () => {
       selectedCuisine,
       selectedNeighborhood,
       platformFilter,
+      selectedPlatforms,
+      platformMatchMode,
       includeUnverifiedBilt,
     };
     const result: Array<FilteredVenueItem & { relevanceTier: number }> = [];
@@ -1165,6 +1217,8 @@ export const App: React.FC = () => {
         continue;
       }
 
+      if (stackableOnly && !isVenueStackable(venue, { now, includeUnverifiedBilt })) continue;
+
       // Open now check (single Date per filter pass; exclude unverified placeholder hours)
       const isOpen = !hasEstimatedHours(venue) && isOpenNow(venue.hours, now);
       if (openNowOnly && !isOpen) continue;
@@ -1174,7 +1228,7 @@ export const App: React.FC = () => {
           ? calculateDistance(userLocation.lat, userLocation.lng, venue.lat, venue.lng)
           : undefined;
       const rankedStacks = venueRankedStacks.get(venue.id)!;
-      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, platformFilter);
+      const { stack, higherOverallStack } = selectScopedStack(rankedStacks, selectedPlatforms);
       const relevanceTier = hasSearchQuery
         ? getVenueSearchRelevanceTier(
             venue,
@@ -1199,6 +1253,9 @@ export const App: React.FC = () => {
     selectedCuisine,
     selectedNeighborhood,
     platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     includeUnverifiedBilt,
     deferredSearchQuery,
     userLocation,
@@ -1231,6 +1288,14 @@ export const App: React.FC = () => {
       ) {
         continue;
       }
+      // Intentionally evaluate stackability with includeUnverifiedBilt: true here:
+      // biltScopeCounts only feeds the Bilt scope bar (not list/map/saved results,
+      // which use filteredVenues). Verified Bilt venues are unaffected by this flag,
+      // while unverified Bilt venues must be counted as they will appear once
+      // "Include unverified Bilt (+N)" is toggled on.
+      if (stackableOnly && !isVenueStackable(venue, { now, includeUnverifiedBilt: true })) {
+        continue;
+      }
       if (openNowOnly && (hasEstimatedHours(venue) || !isOpenNow(venue.hours, now))) {
         continue;
       }
@@ -1250,6 +1315,7 @@ export const App: React.FC = () => {
     selectedNeighborhood,
     deferredSearchQuery,
     openNowOnly,
+    stackableOnly,
     now,
   ]);
 
@@ -1262,9 +1328,12 @@ export const App: React.FC = () => {
         selectedCuisine,
         selectedNeighborhood,
         platformFilter,
+        selectedPlatforms,
+        platformMatchMode,
+        stackableOnly,
+        includeUnverifiedBilt,
         searchQuery: deferredSearchQuery,
         openNowOnly,
-        includeUnverifiedBilt,
       },
       now,
       venueSearchIndex,
@@ -1276,7 +1345,9 @@ export const App: React.FC = () => {
     hiddenIdSet,
     selectedCuisine,
     selectedNeighborhood,
-    platformFilter,
+    selectedPlatforms,
+    platformMatchMode,
+    stackableOnly,
     includeUnverifiedBilt,
     deferredSearchQuery,
     openNowOnly,
@@ -1367,12 +1438,13 @@ export const App: React.FC = () => {
   const locationNoticeRef = useRef<HTMLDivElement>(null);
   const locationNoticePrevFocusRef = useRef<HTMLElement | null>(null);
   useStickyChromeOffset(stickyChromeRef);
-  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${platformFilter}|${openNowOnly}|${savedOnly}`;
+  const mapFilterKey = `${deferredSearchQuery}|${selectedCuisine}|${selectedNeighborhood}|${selectedPlatforms.join(',')}|${platformMatchMode}|${stackableOnly}|${openNowOnly}|${savedOnly}`;
   const hasActiveMapFilters =
     deferredSearchQuery.trim() !== '' ||
     selectedCuisine !== 'All' ||
     selectedNeighborhood !== 'All' ||
-    platformFilter !== 'all' ||
+    selectedPlatforms.length > 0 ||
+    stackableOnly ||
     openNowOnly ||
     savedOnly;
 
@@ -1457,8 +1529,12 @@ export const App: React.FC = () => {
           savedOnly={savedOnly}
           savedCount={visibleSavedCount}
           onToggleSavedOnly={() => setSavedOnly((prev) => !prev)}
-          platformFilter={platformFilter}
-          onPlatformFilterChange={handlePlatformFilterChange}
+          selectedPlatforms={selectedPlatforms}
+          onSelectedPlatformsChange={handleSelectedPlatformsChange}
+          platformMatchMode={platformMatchMode}
+          onPlatformMatchModeChange={handlePlatformMatchModeChange}
+          stackableOnly={stackableOnly}
+          onToggleStackableOnly={handleToggleStackableOnly}
           sortMode={effectiveSortMode}
           onSortModeChange={handleSortModeChange}
           includeUnverifiedBilt={includeUnverifiedBilt}
@@ -1583,25 +1659,50 @@ export const App: React.FC = () => {
                 <>
                   Showing <strong className="text-slate-200">{mapAreaCount.toLocaleString()}</strong> of{' '}
                   <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} in map area ·
+                  {savedOnly && stackableOnly
+                    ? 'saved stackable spots'
+                    : savedOnly
+                      ? 'saved spots'
+                      : stackableOnly
+                        ? 'stackable spots'
+                        : 'spots'}{' '}
+                  in map area ·
                 </>
               ) : (
                 <>
                   Showing <strong className="text-slate-200">{filteredVenues.length.toLocaleString()}</strong>{' '}
-                  {savedOnly ? 'saved spots' : 'spots'} on map ·
+                  {savedOnly && stackableOnly
+                    ? 'saved stackable spots'
+                    : savedOnly
+                      ? 'saved spots'
+                      : stackableOnly
+                        ? 'stackable spots'
+                        : 'spots'}{' '}
+                  on map ·
                 </>
               )
             ) : (
               <>
                 Showing <strong className="text-slate-200">{Math.min(visibleCount, filteredVenues.length)}</strong> of{' '}
-                <strong className="text-slate-200">{filteredVenues.length}</strong> {savedOnly ? 'saved spots' : 'spots'}
+                <strong className="text-slate-200">{filteredVenues.length}</strong>{' '}
+                {savedOnly && stackableOnly
+                  ? 'saved stackable spots'
+                  : savedOnly
+                    ? 'saved spots'
+                    : stackableOnly
+                      ? 'stackable spots'
+                      : 'spots'}
               </>
             )}
             {effectiveSortMode === 'closest'
               ? ' sorted by proximity'
-              : platformFilter !== 'all'
-                ? ` sorted by highest ${getPlatformDisplayName(platformFilter)} reward`
-                : ' sorted by highest reward'}
+              : selectedPlatforms.length === 1
+                ? ` sorted by highest ${getPlatformDisplayName(selectedPlatforms[0])} reward`
+                : selectedPlatforms.length > 1
+                  ? ` sorted by highest ${selectedPlatforms
+                      .map((p) => (p === 'Bilt' ? 'Bilt' : p))
+                      .join(platformMatchMode === 'any' ? ' or ' : ' + ')} reward`
+                  : ' sorted by highest reward'}
           </span>
           <div className="flex items-center gap-2.5 flex-wrap">
             {userLocation && (
@@ -1843,7 +1944,7 @@ export const App: React.FC = () => {
         inKindCreditDiscountPct={inKindCreditDiscountPct}
         tipPercent={tipPercent}
         rankedStacks={detailRankedStacks}
-        activePlatformFilter={platformFilter}
+        activePlatformFilter={selectedPlatforms}
         enabledPrograms={enabledProgramSet}
         onTestLiveRates={(venue) => {
           setDetailVenue(null);

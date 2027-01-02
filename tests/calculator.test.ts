@@ -22,6 +22,8 @@ import {
   prepareWalletContext,
   selectScopedStack,
   getPlatformDisplayName,
+  isVenueStackable,
+  getSelectedProgramConflict,
   formatStackEquation,
   getPointCpp,
   isVerifiedBilt,
@@ -1185,6 +1187,9 @@ test('loadViewState returns defaults and respects defaultIsRentDay when storage 
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: false,
       includeUnverifiedBilt: false,
@@ -1217,6 +1222,9 @@ test('saveViewState and loadViewState round-trip all valid view-state fields', (
       selectedNeighborhood: 'West Village',
       openNowOnly: true,
       platformFilter: 'Bilt',
+      selectedPlatforms: ['Bilt'],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'closest',
       isRentDay: true,
       includeUnverifiedBilt: false,
@@ -1292,6 +1300,9 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: false,
       includeUnverifiedBilt: false,
@@ -1322,6 +1333,9 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       selectedNeighborhood: 'All',
       openNowOnly: false,
       platformFilter: 'all',
+      selectedPlatforms: [],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: true,
       includeUnverifiedBilt: false,
@@ -1347,6 +1361,9 @@ test('loadViewState validates schema and falls back cleanly on corrupt JSON or u
       selectedNeighborhood: 'All',
       openNowOnly: true,
       platformFilter: 'Seated',
+      selectedPlatforms: ['Seated'],
+      platformMatchMode: 'all',
+      stackableOnly: false,
       sortMode: 'top-reward',
       isRentDay: true,
       includeUnverifiedBilt: false,
@@ -1417,6 +1434,9 @@ test('blocked localStorage (getItem and setItem throw) never crashes storage hel
         selectedNeighborhood: 'All',
         openNowOnly: false,
         platformFilter: 'all',
+        selectedPlatforms: [],
+        platformMatchMode: 'all',
+        stackableOnly: false,
         sortMode: 'top-reward',
         isRentDay: false,
         includeUnverifiedBilt: false,
@@ -3919,6 +3939,96 @@ test('clearAppStorage removes v1, v2 wallet keys and valuations so loadWalletCar
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prevStorage;
   }
+});
+
+test('isVenueStackable classifies genuinely stackable pairs, respects includeUnverifiedBilt, excludes inKind-only conflicts, and gates expired offers', () => {
+  const freshNow = new Date('2026-12-10T12:00:00Z');
+  const verifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true };
+  const unverifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false };
+  const missingVerifiedBilt = { available: true, baseMultiplier: 3, isNeighborhoodPartner: true };
+
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, bilt: verifiedBilt }, { now: freshNow }), false);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, seated: { available: true, rewardPercentage: 15, bookingRequired: false } }, { now: freshNow }), false);
+  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false }, bilt: verifiedBilt }, { now: freshNow }), true);
+  assert.equal(isVenueStackable({ ...baseVenue, inKind: { available: true, bonusPercentage: 20 }, blackbird: { available: true, flyEarn: 100 } }, { now: freshNow }), true);
+  assert.equal(isVenueStackable({ ...baseVenue, seated: { available: true, rewardPercentage: 15, bookingRequired: false, expiresAt: '2026-12-01' }, bilt: verifiedBilt }, { now: freshNow }), false);
+
+  // Unverified Bilt (verified: false or omitted) fails closed unless includeUnverifiedBilt is enabled
+  const seatedUnverifiedBilt: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: unverifiedBilt,
+  };
+  const seatedMissingVerifiedBilt: Venue = {
+    ...baseVenue,
+    seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+    bilt: missingVerifiedBilt,
+  };
+  assert.equal(isVenueStackable(seatedUnverifiedBilt, { now: freshNow }), false);
+  assert.equal(isVenueStackable(seatedUnverifiedBilt, { now: freshNow, includeUnverifiedBilt: false }), false);
+  assert.equal(isVenueStackable(seatedUnverifiedBilt, { now: freshNow, includeUnverifiedBilt: true }), true);
+  assert.equal(isVenueStackable(seatedMissingVerifiedBilt, { now: freshNow, includeUnverifiedBilt: false }), false);
+  assert.equal(isVenueStackable(seatedMissingVerifiedBilt, { now: freshNow, includeUnverifiedBilt: true }), true);
+
+  // A venue with a non-Bilt stackable pair remains stackable even when its Bilt listing is unverified
+  assert.equal(
+    isVenueStackable(
+      {
+        ...baseVenue,
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+        blackbird: { available: true, flyEarn: 100 },
+        bilt: unverifiedBilt,
+      },
+      { now: freshNow, includeUnverifiedBilt: false }
+    ),
+    true
+  );
+
+  // Catalog check for both settings
+  const stackableVerifiedOnly = VENUES.filter((v) => isVenueStackable(v, { now: freshNow, includeUnverifiedBilt: false }));
+  const stackableWithUnverified = VENUES.filter((v) => isVenueStackable(v, { now: freshNow, includeUnverifiedBilt: true }));
+  assert.ok(stackableVerifiedOnly.length > 0);
+  assert.ok(stackableVerifiedOnly.length < stackableWithUnverified.length);
+  assert.ok(stackableVerifiedOnly.every((v) => stackableWithUnverified.includes(v)));
+  assert.equal(
+    stackableVerifiedOnly.some((v) => !v.blackbird?.available && !(v.bilt?.available && v.bilt?.verified === true)),
+    false
+  );
+  assert.equal(
+    stackableWithUnverified.some((v) => Boolean(v.inKind?.available) && !v.blackbird?.available && !v.resyRewards?.available && !(v.seated?.available && v.bilt?.available)),
+    false
+  );
+  assert.match(getSelectedProgramConflict(['inKind', 'Bilt']) ?? '', /inKind forfeits Bilt/);
+  assert.equal(getSelectedProgramConflict(['Seated', 'Bilt']), null);
+});
+
+test('selectScopedStack supports multi-program arrays and preserves higherOverallStack', () => {
+  const ranked = calculateRankedStacks(multiProgramVenue, cards, false);
+  const biltAndInKind = selectScopedStack(ranked, ['Bilt', 'inKind']);
+  assert.equal(biltAndInKind.stack.primaryPlatform, 'inKind');
+  assert.equal(biltAndInKind.higherOverallStack?.primaryPlatform, 'Seated');
+  const seatedAndBilt = selectScopedStack(ranked, ['Seated', 'Bilt']);
+  assert.equal(seatedAndBilt.stack.primaryPlatform, 'Seated');
+  assert.equal(seatedAndBilt.higherOverallStack, undefined);
+  assert.equal(selectScopedStack(ranked, []).stack.primaryPlatform, 'Seated');
+});
+
+test('loadViewState hydrates legacy platformFilter and persists multi-program and stackableOnly state', () => {
+  const { storage } = createMockStorage();
+  withMockStorage(storage, () => {
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({ platformFilter: 'Bilt' }));
+    const legacy = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.deepEqual(legacy.selectedPlatforms, ['Bilt']);
+    assert.equal(legacy.platformFilter, 'Bilt');
+    assert.equal(legacy.platformMatchMode, 'all');
+    assert.equal(legacy.stackableOnly, false);
+
+    saveViewState({ selectedPlatforms: ['Seated', 'Bilt', 'Invalid', 'Seated'], platformMatchMode: 'any', stackableOnly: true });
+    const loaded = loadViewState(VALID_TEST_NEIGHBORHOODS, false);
+    assert.deepEqual(loaded.selectedPlatforms, ['Seated', 'Bilt']);
+    assert.equal(loaded.platformMatchMode, 'any');
+    assert.equal(loaded.stackableOnly, true);
+  });
 });
 
 test('calculateRankedStacks populates itemized breakdown layers for all 6 platform types and sums to rawPercentValue', () => {

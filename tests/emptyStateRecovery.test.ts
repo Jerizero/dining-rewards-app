@@ -286,6 +286,128 @@ describe('computeEmptyStateRecovery', () => {
     );
   });
 
+  it('computes counterfactual recovery for selectedPlatforms (all/any) and stackableOnly', () => {
+    const venues: Venue[] = [
+      // Matches Seated + Bilt (stackable) only if neighborhood relaxed
+      makeVenue({
+        id: 'stackable-soho',
+        name: 'SoHo Stackable',
+        neighborhood: 'SoHo',
+        seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+      }),
+      // Matches West Village + Seated + Bilt? No, only inKind + Bilt (not stackable)
+      makeVenue({
+        id: 'nonstackable-wv',
+        name: 'WV Conflict',
+        neighborhood: 'West Village',
+        inKind: { available: true, bonusPercentage: 20 },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+      }),
+      // Matches West Village + stackable (Resy Rewards + Bilt) if platform relaxed
+      makeVenue({
+        id: 'stackable-wv-other',
+        name: 'WV Resy Bilt',
+        neighborhood: 'West Village',
+        resyRewards: { available: true, bonusMultiplier: 4 },
+        bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: true },
+      }),
+    ];
+
+    const result = computeEmptyStateRecovery(
+      venues,
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'all',
+        selectedPlatforms: ['Seated', 'Bilt'],
+        platformMatchMode: 'all',
+        stackableOnly: true,
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+
+    assert.equal(
+      result.diagnostic,
+      'No stackable Italian spots in West Village on Seated + verified Bilt Dining were found. Relax one filter to see matches:'
+    );
+    assert.deepEqual(result.actions, [
+      { kind: 'platform', label: 'All programs (1 spot)', count: 1 },
+      { kind: 'neighborhood', label: 'All areas (1 spot)', count: 1 },
+    ]);
+
+    const stackableOnlyResult = computeEmptyStateRecovery(
+      [venues[1]],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'all',
+        selectedPlatforms: ['inKind', 'Bilt'],
+        platformMatchMode: 'any',
+        stackableOnly: true,
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+
+    assert.deepEqual(stackableOnlyResult.actions, [
+      { kind: 'stackable', label: 'Turn off Stackable (2+) (1 spot)', count: 1 },
+    ]);
+
+    // Unverified Bilt listing is only treated as stackable when includeUnverifiedBilt is enabled
+    const unverifiedStackVenue = makeVenue({
+      id: 'unverified-bilt-wv',
+      name: 'WV Unverified Bilt',
+      neighborhood: 'West Village',
+      seated: { available: true, rewardPercentage: 15, bookingRequired: false },
+      bilt: { available: true, baseMultiplier: 3, isNeighborhoodPartner: true, verified: false },
+    });
+    const recoveryWithoutUnverified = computeEmptyStateRecovery(
+      [unverifiedStackVenue],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'West Village',
+        platformFilter: 'all',
+        selectedPlatforms: [],
+        platformMatchMode: 'all',
+        stackableOnly: true,
+        includeUnverifiedBilt: false,
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(recoveryWithoutUnverified.actions, [
+      { kind: 'stackable', label: 'Turn off Stackable (2+) (1 spot)', count: 1 },
+    ]);
+
+    const recoveryWithUnverified = computeEmptyStateRecovery(
+      [unverifiedStackVenue],
+      {
+        hiddenIdSet: new Set(),
+        selectedCuisine: 'Italian',
+        selectedNeighborhood: 'SoHo',
+        platformFilter: 'all',
+        selectedPlatforms: [],
+        platformMatchMode: 'all',
+        stackableOnly: true,
+        includeUnverifiedBilt: true,
+        searchQuery: '',
+        openNowOnly: false,
+      },
+      WEDNESDAY_1PM_NYC
+    );
+    assert.deepEqual(recoveryWithUnverified.actions, [
+      { kind: 'neighborhood', label: 'All areas (1 spot)', count: 1 },
+    ]);
+  });
+
   it('uses lazy VenueSearchIndex only when search tokens are active and earlier filters pass', () => {
     const frenchVenue = makeVenue({
       id: 'lazy-1',

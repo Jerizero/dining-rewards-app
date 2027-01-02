@@ -10,7 +10,7 @@ import VenueMapView from '../src/components/VenueMapView';
 import { VenueCompareRow, VenueCompareTable, type CompareTableItem } from '../src/components/VenueCompareTable';
 import { useFeedKeyboardNav } from '../src/hooks/useFeedKeyboardNav';
 import { VENUES } from '../src/data/venues';
-import { calculateBestStack, isVerifiedBilt } from '../src/utils/calculator';
+import { calculateBestStack, isVenueStackable, isVerifiedBilt } from '../src/utils/calculator';
 import type { CardProfile, DisplayMode, FilteredVenueItem, SortMode, Venue, ViewMode } from '../src/types';
 import type { GroupedSearchSuggestions } from '../src/utils/search';
 import { KEYBOARD_SHORTCUTS_KEY, RECENT_SEARCHES_KEY, VALID_CUISINES, VALID_PLATFORMS } from '../src/utils/storage';
@@ -106,6 +106,89 @@ describe('FilterBar sort button accessible name (WCAG 2.2 SC 2.5.3)', () => {
     assert.equal(sortBtn.textContent?.trim(), 'Top %');
     assert.equal(sortBtn.getAttribute('aria-label'), 'Top %, sorted by top reward. Switch to Closest');
 
+  });
+});
+
+describe('FilterBar multi-program popover and Stackable (2+) toggle', () => {
+  it('supports multi-select checkboxes, All/Any match mode, conflict note, Escape focus return, and Reset', async () => {
+    function Wrapper() {
+      const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+      const [matchMode, setMatchMode] = useState<'all' | 'any'>('all');
+      const [stackableOnly, setStackableOnly] = useState(false);
+      return (
+        <FilterBar
+          searchQuery="" onSearchChange={() => {}} selectedCuisine="All" onCuisineChange={() => {}}
+          selectedNeighborhood="All" onNeighborhoodChange={() => {}} neighborhoods={['All']}
+          openNowOnly={false} onToggleOpenNow={() => {}}
+          selectedPlatforms={selectedPlatforms} onSelectedPlatformsChange={setSelectedPlatforms}
+          platformMatchMode={matchMode} onPlatformMatchModeChange={setMatchMode}
+          stackableOnly={stackableOnly} onToggleStackableOnly={() => setStackableOnly((v) => !v)}
+          sortMode="top-reward" onSortModeChange={() => {}}
+        />
+      );
+    }
+    const { container, unmount } = await mountElement(<Wrapper />);
+    try {
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+      const stackableBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Stackable (2+)'))!;
+      assert.equal(trigger.textContent?.trim(), 'All Programs');
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+
+      await act(async () => stackableBtn.click());
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'true');
+      await act(async () => trigger.click());
+      const dialog = container.querySelector('#program-filter-popover')!;
+      const checkboxes = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+      assert.equal(checkboxes.length, 5);
+
+      await act(async () => { checkboxes[1].click(); });
+      await act(async () => { checkboxes[2].click(); });
+      assert.equal(trigger.textContent?.trim(), 'Seated + Bilt');
+      assert.ok(dialog.querySelector('[role="group"][aria-label="Match mode"]'));
+      assert.equal(dialog.querySelector('[role="note"]'), null);
+
+      await act(async () => { checkboxes[0].click(); });
+      assert.equal(trigger.textContent?.trim(), 'Seated + 2 more');
+      assert.match(dialog.querySelector('[role="note"]')?.textContent ?? '', /inKind forfeits/);
+      const anyBtn = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Any')!;
+      await act(async () => anyBtn.click());
+      assert.equal(anyBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(dialog.querySelector('[role="note"]'), null);
+
+      await act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      assert.equal(container.querySelector('#program-filter-popover'), null);
+      assert.equal(document.activeElement, trigger);
+
+      await act(async () => container.querySelector<HTMLButtonElement>('button[title="Reset filters"]')!.click());
+      assert.equal(trigger.textContent?.trim(), 'All Programs');
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+    } finally {
+      await unmount();
+    }
+  });
+
+  it('disables Stackable (2+) and handles clicks safely when onToggleStackableOnly is omitted', async () => {
+    const { container, unmount } = await mountElement(
+      <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
+    );
+    try {
+      const stackableBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Stackable (2+)')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(stackableBtn, 'Stackable (2+) button renders');
+      assert.equal(stackableBtn.disabled, true, 'Stackable (2+) button is disabled without handler');
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+
+      await assert.doesNotReject(async () => {
+        await act(async () => {
+          stackableBtn.click();
+          stackableBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        });
+      });
+      assert.equal(stackableBtn.getAttribute('aria-pressed'), 'false');
+    } finally {
+      await unmount();
+    }
   });
 });
 
@@ -205,7 +288,8 @@ describe('FilterBar List / Map view mode toggle', () => {
     const selects = Array.from(container.querySelectorAll('select'));
     assert.equal(selects[0].value, 'Nolita');
     assert.equal(selects[1].value, 'Italian');
-    assert.equal(selects[2].value, 'Seated');
+    const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    assert.equal(programTrigger?.textContent?.trim(), 'Seated');
 
     await act(async () => {
       listBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -245,24 +329,24 @@ describe('FilterBar cuisine and rewards program options', () => {
     }
   });
 
-  it('renders all 6 rewards program options from VALID_PLATFORMS with formatted labels', async () => {
+  it('renders all rewards program options from VALID_PLATFORMS with formatted labels in popover', async () => {
     const { container, unmount } = await mountElement(
       <FilterBar {...createFilterBarProps({ sortMode: 'top-reward' })} />
     );
 
     try {
 
-      const platformSelect = container.querySelector('select[aria-label="Rewards Program"]');
-      assert.ok(platformSelect, 'rewards program select renders');
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      assert.ok(trigger, 'rewards program popover trigger renders');
+      assert.equal(trigger.textContent?.trim(), 'All Programs');
 
-      const options = Array.from(platformSelect.querySelectorAll('option'));
-      const values = options.map((opt) => opt.value);
-      const labels = options.map((opt) => opt.textContent?.trim());
+      await act(async () => trigger.click());
+      const dialog = container.querySelector('#program-filter-popover');
+      assert.ok(dialog, 'rewards program popover renders');
 
-      assert.equal(options.length, 6);
-      assert.deepEqual(values, [...VALID_PLATFORMS]);
+      const labels = Array.from(dialog.querySelectorAll('label span')).map((el) => el.textContent?.trim());
+      assert.equal(labels.length, VALID_PLATFORMS.length - 1);
       assert.deepEqual(labels, [
-        'All Programs',
         'inKind',
         'Seated',
         'Bilt Dining',
@@ -802,13 +886,23 @@ describe('App Bilt Dining scope bar and empty-state recovery', () => {
       // Scope bar is hidden under All Programs
       assert.equal(container.querySelector('[data-bilt-scope-bar]'), null);
 
-      // Select Bilt Dining program filter
-      const platformSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]');
-      assert.ok(platformSelect, 'Rewards Program select renders');
+      // Select Bilt Dining program filter via multi-program popover
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]');
+      assert.ok(programTrigger, 'Rewards Program popover trigger renders');
       await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
-        setter?.call(platformSelect, 'Bilt');
-        platformSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+        programTrigger.click();
+      });
+      const popover = container.querySelector('#program-filter-popover');
+      assert.ok(popover, 'Rewards Program popover opens');
+      const biltCheckbox = Array.from(popover.querySelectorAll('label'))
+        .find((l) => l.textContent?.trim() === 'Bilt Dining')
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(biltCheckbox, 'Bilt Dining checkbox renders in popover');
+      await act(async () => {
+        biltCheckbox.click();
+      });
+      await act(async () => {
+        programTrigger.click();
       });
 
       // Scope bar explains verified-only count and renders the single toggle beside the list
@@ -876,6 +970,93 @@ describe('App Bilt Dining scope bar and empty-state recovery', () => {
       assert.equal(container.querySelector('[data-empty-state-actions]'), null);
       assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
       assert.match(container.textContent ?? '', new RegExp(unverifiedSample.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    } finally {
+      window.localStorage.clear();
+      await unmount();
+    }
+  });
+
+  it('aligns Bilt scope bar verified and (+unverified) counts with Stackable (2+) before and after toggling unverified Bilt', async () => {
+    window.localStorage.clear();
+    const verifiedStackableTotal = VENUES.filter(
+      (v) => v.bilt?.available && isVerifiedBilt(v.bilt) && isVenueStackable(v, { includeUnverifiedBilt: false })
+    ).length;
+    const unverifiedStackableTotal = VENUES.filter(
+      (v) => v.bilt?.available && !isVerifiedBilt(v.bilt) && isVenueStackable(v, { includeUnverifiedBilt: true })
+    ).length;
+    const unverifiedWithoutBiltStackable = VENUES.filter(
+      (v) => v.bilt?.available && !isVerifiedBilt(v.bilt) && isVenueStackable(v, { includeUnverifiedBilt: false })
+    ).length;
+    assert.ok(
+      unverifiedStackableTotal > unverifiedWithoutBiltStackable,
+      'Catalog has venues stackable only via unverified Bilt (e.g. Seated + unverified Bilt)'
+    );
+
+    const { container, unmount } = await mountElement(<App />);
+    try {
+      // Select Bilt Dining program filter via multi-program popover
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]');
+      assert.ok(programTrigger, 'Rewards Program popover trigger renders');
+      await act(async () => {
+        programTrigger.click();
+      });
+      const popover = container.querySelector('#program-filter-popover');
+      assert.ok(popover, 'Rewards Program popover opens');
+      const biltCheckbox = Array.from(popover.querySelectorAll('label'))
+        .find((l) => l.textContent?.trim() === 'Bilt Dining')
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(biltCheckbox, 'Bilt Dining checkbox renders in popover');
+      await act(async () => {
+        biltCheckbox.click();
+      });
+      await act(async () => {
+        programTrigger.click();
+      });
+
+      // Turn on Stackable (2+) while Include unverified Bilt is off
+      const stackableBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Stackable (2+)'
+      );
+      assert.ok(stackableBtn, 'Stackable (2+) toggle renders');
+      await act(async () => {
+        stackableBtn.click();
+      });
+
+      // Feed & scope bar show only verified stackable Bilt spots, while (+N) previews exact spots revealed on toggle
+      const scopeBar = container.querySelector('[data-bilt-scope-bar]');
+      assert.ok(scopeBar, 'Bilt scope bar renders');
+      const verifiedSpotWord = verifiedStackableTotal === 1 ? 'spot' : 'spots';
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(`Showing ${verifiedStackableTotal.toLocaleString()} verified Bilt Dining ${verifiedSpotWord}`)
+      );
+      const statusOff = container.querySelector('main [role="status"]')?.textContent ?? '';
+      assert.match(statusOff, new RegExp(`of ${verifiedStackableTotal} stackable spots`));
+
+      const inlineToggle = scopeBar.querySelector<HTMLButtonElement>('button[aria-pressed]');
+      assert.ok(inlineToggle, 'Inline Include unverified Bilt toggle renders');
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'false');
+      assert.match(
+        inlineToggle.textContent ?? '',
+        new RegExp(`Include unverified Bilt \\(\\+${unverifiedStackableTotal.toLocaleString()}\\)`)
+      );
+
+      // Clicking Include unverified Bilt reveals exactly verifiedStackableTotal + unverifiedStackableTotal spots
+      await act(async () => {
+        inlineToggle.click();
+      });
+      assert.equal(inlineToggle.getAttribute('aria-pressed'), 'true');
+      assert.match(
+        scopeBar.textContent ?? '',
+        new RegExp(
+          `Showing ${verifiedStackableTotal.toLocaleString()} verified \\+ ${unverifiedStackableTotal.toLocaleString()} unverified Bilt Dining spots`
+        )
+      );
+      const statusOn = container.querySelector('main [role="status"]')?.textContent ?? '';
+      assert.match(
+        statusOn,
+        new RegExp(`of ${verifiedStackableTotal + unverifiedStackableTotal} stackable spots`)
+      );
     } finally {
       window.localStorage.clear();
       await unmount();

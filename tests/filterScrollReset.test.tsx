@@ -177,7 +177,12 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       const searchInput = getSearchInput(container);
       const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
-      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]')!;
+      assert.ok(programTrigger, 'Rewards Program popover trigger should exist');
+      const stackableBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Stackable (2+)'
+      );
+      assert.ok(stackableBtn, 'Stackable (2+) toggle should exist');
 
       const expectScrollReset = async (label: string, action: () => void) => {
         setScrollY(640);
@@ -194,7 +199,22 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       await expectScrollReset('cuisine dropdown', () => setSelectValue(cuisineSelect, 'Japanese'));
       await expectScrollReset('neighborhood dropdown', () => setSelectValue(neighborhoodSelect, 'SoHo'));
       await expectScrollReset('Open Now toggle', () => getOpenNowButton(container).click());
-      await expectScrollReset('rewards program dropdown', () => setSelectValue(programSelect, 'inKind'));
+
+      await act(async () => {
+        programTrigger.click();
+      });
+      const popover = container.querySelector('#program-filter-popover');
+      assert.ok(popover, 'Rewards Program popover should open');
+      const inKindCheckbox = Array.from(popover.querySelectorAll('label')).find(
+        (l) => l.textContent?.trim() === 'inKind'
+      )?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(inKindCheckbox, 'inKind checkbox should exist in Rewards Program popover');
+      await expectScrollReset('rewards program checkbox', () => inKindCheckbox.click());
+      await act(async () => {
+        programTrigger.click();
+      });
+
+      await expectScrollReset('Stackable (2+) toggle', () => stackableBtn.click());
       await expectScrollReset('Include unverified Bilt toggle', () => getUnverifiedBiltButton(container).click());
       await expectScrollReset('Closest sort toggle', () => getSortButton(container).click());
       await expectScrollReset('Top % sort toggle', () => getSortButton(container).click());
@@ -557,7 +577,8 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       const searchInput = getSearchInput(container);
       const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
       const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
-      const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      const programTrigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Rewards Program:"]')!;
+      assert.ok(programTrigger, 'Rewards Program popover trigger should exist');
 
       setScrollY(640);
       scrollCalls.length = 0;
@@ -567,7 +588,8 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
         setInputValue(searchInput, '');
         setSelectValue(cuisineSelect, 'All');
         setSelectValue(neighborhoodSelect, 'All');
-        setSelectValue(programSelect, 'all');
+        programTrigger.click();
+        programTrigger.click();
       });
       assert.equal(scrollCalls.length, 0, 'no-op filter updates must not scroll');
 
