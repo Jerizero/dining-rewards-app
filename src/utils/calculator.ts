@@ -1,7 +1,8 @@
-import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
+import { Venue, OperatingHours, CardProfile, DiningProgram, Recommendation, RecommendationWarning, ProgramConflict, PointType, PointValuations, SeatedReward, StackComponent, StackBreakdownLayer, BiltReward } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
 import { isBiltRentDayDoubleActive, ruleClock } from '../data/programRules';
-import { freshnessState, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
+import { freshnessState, getVisibleOffers, offerFreshnessState, venueRewardTermsLine, type Freshness } from './freshness';
+import { buildVenueMapsUrl } from './neighborhoods';
 
 interface WalletContext {
   activeCards: CardProfile[];
@@ -102,17 +103,18 @@ export function detectVenueConflicts(venue: Venue, options?: CalculateOptions): 
   const isProgramEnabled = (program: DiningProgram) =>
     options?.enabledPrograms === undefined || options.enabledPrograms.has(program);
   const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
-  const active = (offer?: { available?: boolean; verifiedAt?: string; expiresAt?: string }) =>
-    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
+  const {
+    inKind: hasVisibleInKind,
+    bilt: hasVisibleBilt,
+    seated: hasVisibleSeated,
+    resyRewards: hasVisibleResy,
+  } = getVisibleOffers(venue, asOf, now);
+  const hasInKind = isProgramEnabled('inKind') && hasVisibleInKind;
   const biltEligible =
-    isProgramEnabled('Bilt') && active(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
-  return buildVenueConflicts(
-    venue,
-    isProgramEnabled('inKind') && active(venue.inKind),
-    biltEligible,
-    isProgramEnabled('Seated') && active(venue.seated),
-    isProgramEnabled('Resy Rewards') && active(venue.resyRewards)
-  );
+    isProgramEnabled('Bilt') && hasVisibleBilt && isBiltEligible(venue.bilt, includeUnverifiedBilt);
+  const hasSeated = isProgramEnabled('Seated') && hasVisibleSeated;
+  const hasResy = isProgramEnabled('Resy Rewards') && hasVisibleResy;
+  return buildVenueConflicts(venue, hasInKind, biltEligible, hasSeated, hasResy);
 }
 
 /**
@@ -517,6 +519,18 @@ export function getPlatformDisplayName(platform: string): string {
   return platform;
 }
 
+export function formatSeatedRateRange(
+  seated: Pick<SeatedReward, 'rewardPercentage' | 'baseRewardPercentage' | 'maxRewardPercentage'>
+): string {
+  const base = seated.baseRewardPercentage ?? seated.rewardPercentage;
+  const max = seated.maxRewardPercentage;
+  return max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+}
+
+export function buildGoogleMapsSearchUrl(venue: Pick<Venue, 'name' | 'address'>): string {
+  return buildVenueMapsUrl(venue);
+}
+
 const RENT_DAY_BONUS_POINT_CAP = 1000;
 
 function formatDollarAmount(amount: number): string {
@@ -572,8 +586,6 @@ function makeOfferCapWarning(program: string, capNote?: string): RecommendationW
     detail: `${program}: ${trimmed}`,
   };
 }
-
-
 interface EvaluatedCard {
   card: CardProfile;
   multiplier: number;
@@ -1002,9 +1014,9 @@ export function calculateRankedStacks(
   // 2. Seated (stacks automatically with card earn + Bilt Neighborhood Dining + Blackbird check-in!)
   if (seatedActive && venue.seated) {
     const baseReward = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-    const maxReward = venue.seated.maxRewardPercentage;
-    const hasRange = maxReward !== undefined && maxReward > baseReward;
-    const rateDisplay = hasRange ? `${baseReward}% to ${maxReward}%` : `${baseReward}%`;
+    const maxReward = venue.seated.maxRewardPercentage ?? baseReward;
+    const hasRange = maxReward > baseReward;
+    const rateDisplay = formatSeatedRateRange(venue.seated);
     const stackBilt = biltDiningBonusPts > 0;
     const stackBlackbird = blackbirdFlyPct > 0;
     const rawVal = roundPercent(

@@ -2,6 +2,7 @@ import type { ProgramBadgeTone, RewardsProgram } from '../components/ProgramBadg
 import type { BiltReward, CardProfile, Recommendation, Venue } from '../types';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';
 import {
+  formatSeatedRateRange,
   getEffectiveCardMultiplier,
   hasEstimatedHours,
   isBiltPointsCard,
@@ -118,12 +119,9 @@ export function buildVenueProgramBadges({
   }
 
   if (visibleOffers.seated && venue.seated) {
-    const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-    const max = venue.seated.maxRewardPercentage;
-    const rateLabel = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
     badges.push({
       program: 'Seated',
-      label: `Seated ${rateLabel}`,
+      label: `Seated ${formatSeatedRateRange(venue.seated)}`,
     });
   }
 

@@ -1,7 +1,18 @@
 import React from 'react';
 import { MapPin, Clock, Star, ExternalLink, TriangleAlert, CreditCard, SlidersHorizontal, Bookmark, Flag } from 'lucide-react';
 import { Venue, CardProfile, DiningProgram, Recommendation, PointValuations } from '../types';
-import { DEFAULT_INKIND_CREDIT_DISCOUNT_PCT, isOpenNow, hasEstimatedHours, formatSchedule, calculateRankedStacks, getPlatformDisplayName, formatPercent, formatMarginLabel, DEFAULT_TIP_PERCENT, NYC_SALES_TAX_RATE } from '../utils/calculator';
+import {
+  DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  isOpenNow,
+  hasEstimatedHours,
+  formatSchedule,
+  calculateRankedStacks,
+  getPlatformDisplayName,
+  formatPercent,
+  formatMarginLabel,
+  DEFAULT_TIP_PERCENT,
+  NYC_SALES_TAX_RATE,
+} from '../utils/calculator';
 import { sanitizeVenueDescription } from '../utils/description';
 import { evaluateVenueFreshness } from '../utils/freshness';
 import { CATALOG_AS_OF, CATALOG_CHANGED_AT } from '../data/venues';

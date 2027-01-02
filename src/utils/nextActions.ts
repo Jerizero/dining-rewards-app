@@ -5,12 +5,15 @@
 // partner portals (or Resy's bookingUrl when valid), never sending inKind, Seated,
 // Bilt, or Blackbird users to a third-party venue bookingUrl.
 
-import { CardProfile, PointValuations, RewardTermMetadata, Venue } from '../types';
+import { CardProfile, PointValuations, Venue } from '../types';
 import { CATALOG_AS_OF } from '../data/venues';
+import { Freshness, getVisibleOffers } from './freshness';
 import {
   clampInKindDiscount,
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
+  detectVenueConflicts,
   formatPercent,
+  formatSeatedRateRange,
   isBiltEligible,
   isBiltPointsCard,
   isRentDayBoosted,
@@ -18,7 +21,6 @@ import {
   pickBestAmexMrCard,
   pickBestDiningCard,
 } from './calculator';
-import { Freshness, offerFreshnessState } from './freshness';
 import { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl } from './sharedHelpers.cjs';
 
 export { getBookingProviderName, sanitizeBookingUrl, validateHttpUrl };
@@ -90,22 +92,29 @@ export function venueNextActions(
   const bestCardEntry = hasWallet ? pickBestDiningCard(userCards, isRentDay, options?.valuations) : null;
 
   const includeUnverifiedBilt = options?.includeUnverifiedBilt === true;
-  const isOfferVisible = (offer?: RewardTermMetadata & { available?: boolean }) =>
-    Boolean(offer?.available) && offerFreshnessState(offer, asOf, now) !== 'hidden';
-  const hasInKind = isOfferVisible(venue.inKind);
-  const hasSeated = isOfferVisible(venue.seated);
-  const hasBilt = isOfferVisible(venue.bilt) && isBiltEligible(venue.bilt, includeUnverifiedBilt);
-  const hasResy = isOfferVisible(venue.resyRewards);
-  const hasBlackbird = isOfferVisible(venue.blackbird);
-  const hasBookingLink = Boolean(safeBookingUrl);
-  const seatedRequiresBooking = hasSeated && venue.seated?.bookingRequired === true;
-  const seatedBookingLinkConflict = seatedRequiresBooking && hasBookingLink;
-
-  const cardLinkedConflictsForInKind = [
-    hasBilt ? 'Bilt' : null,
-    hasSeated ? 'Seated' : null,
-    hasResy ? 'Resy Rewards' : null,
-  ].filter((p): p is string => Boolean(p));
+  const {
+    inKind: hasInKind,
+    seated: hasSeated,
+    bilt: hasVisibleBilt,
+    resyRewards: hasResy,
+    blackbird: hasBlackbird,
+  } = getVisibleOffers(venue, asOf, now);
+  const hasBilt = hasVisibleBilt && isBiltEligible(venue.bilt, includeUnverifiedBilt);
+  const venueConflicts = detectVenueConflicts(venue, {
+    asOf,
+    now,
+    includeUnverifiedBilt,
+  });
+  const cardLinkedConflictsForInKind = venueConflicts
+    .filter((c) => c.code === 'inkind-vs-card-linked')
+    .map((c) => c.programs[1]);
+  const hasInKindBiltConflict = cardLinkedConflictsForInKind.includes('Bilt');
+  const hasInKindSeatedConflict = cardLinkedConflictsForInKind.includes('Seated');
+  const hasInKindResyConflict = cardLinkedConflictsForInKind.includes('Resy Rewards');
+  const seatedRequiresBooking = venueConflicts.some(
+    (c) => c.code === 'seated-booking-vs-third-party'
+  );
+  const seatedBookingLinkConflict = seatedRequiresBooking && Boolean(safeBookingUrl);
 
   if (hasInKind && venue.inKind) {
     const conflictsWith =
@@ -129,12 +138,10 @@ export function venueNextActions(
     });
   }
   if (hasSeated && venue.seated) {
-    const base = venue.seated.baseRewardPercentage ?? venue.seated.rewardPercentage;
-    const max = venue.seated.maxRewardPercentage;
-    const rateText = max !== undefined && max > base ? `${base}% to ${max}%` : `${base}%`;
+    const rateText = formatSeatedRateRange(venue.seated);
     const conflicts: string[] = [];
     const notes: string[] = [];
-    if (hasInKind) {
+    if (hasInKindSeatedConflict) {
       conflicts.push('inKind');
     }
     if (seatedBookingLinkConflict) {
@@ -180,7 +187,7 @@ export function venueNextActions(
       action: biltAction,
       url: validateHttpUrl(PARTNER_ACTION_URLS.Bilt),
       exclusivityGroup: 'card-linked',
-      ...(hasInKind
+      ...(hasInKindBiltConflict
         ? {
             conflictsWith: ['inKind'],
           }
@@ -203,7 +210,7 @@ export function venueNextActions(
       action: resyAction,
       url: resyUrl,
       exclusivityGroup: 'card-linked',
-      ...(hasInKind
+      ...(hasInKindResyConflict
         ? {
             conflictsWith: ['inKind'],
             conflictNote: 'Forfeited if you pay in-app with inKind.',

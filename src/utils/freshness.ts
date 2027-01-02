@@ -77,17 +77,45 @@ export function offerFreshnessState(
   return freshnessState(offer?.verifiedAt ?? fallbackAsOf, now);
 }
 
+export type OfferWithAvailability = RewardTermMetadata & { available?: boolean };
+
+export interface VisibleOffers {
+  inKind: boolean;
+  seated: boolean;
+  bilt: boolean;
+  blackbird: boolean;
+  resyRewards: boolean;
+}
+
+/** True when an offer is marked available and not hidden by expiry or staleness. */
+export function isOfferVisible(
+  offer: OfferWithAvailability | undefined,
+  fallbackAsOf: string | Date,
+  now: Date = new Date()
+): boolean {
+  return Boolean(offer?.available) && offerFreshnessState(offer, fallbackAsOf, now) !== 'hidden';
+}
+
+/** Visibility flags for all five dining reward programs on a venue. */
+export function getVisibleOffers(
+  venue: Venue,
+  fallbackAsOf: string | Date,
+  now: Date = new Date()
+): VisibleOffers {
+  return {
+    inKind: isOfferVisible(venue.inKind, fallbackAsOf, now),
+    seated: isOfferVisible(venue.seated, fallbackAsOf, now),
+    bilt: isOfferVisible(venue.bilt, fallbackAsOf, now),
+    blackbird: isOfferVisible(venue.blackbird, fallbackAsOf, now),
+    resyRewards: isOfferVisible(venue.resyRewards, fallbackAsOf, now),
+  };
+}
+
 export interface VenueFreshnessEvaluation {
   freshness: Freshness;
   effectiveVerifiedAt: string | Date;
   termsLine: string;
-  visibleOffers: {
-    inKind: boolean;
-    seated: boolean;
-    bilt: boolean;
-    blackbird: boolean;
-    resyRewards: boolean;
-  };
+  visibleOffers: VisibleOffers;
 }
 
 /** Effective freshness across a venue's available offers. */
@@ -217,27 +245,15 @@ export function evaluateVenueFreshness(
     programs = allPrograms;
   }
 
-  const src = programs.length ? ` · ${programs.join(' / ')}` : '';
-  let termsLine: string;
-  if (freshness === 'hidden') {
-    const asOfState = freshnessStateFromMs(resolvedAsOfMs, nowMs);
-    if (asOfState !== 'hidden') {
-      termsLine = `Reward terms expired (last verified ${formatAsOf(resolvedAsOf)}) - too stale to show. Re-verify before relying.${src}`;
-    } else {
-      termsLine = `Reward terms last verified ${formatAsOf(resolvedAsOf)} - too stale to show. Re-verify before relying.${src}`;
-    }
-  } else {
-    const stale = freshness === 'muted' ? ' (may be stale - re-verify)' : '';
-    if (
-      changedAt !== undefined &&
-      resolvedAsOf === fallbackAsOf &&
-      new Date(changedAt).getTime() < new Date(resolvedAsOf).getTime()
-    ) {
-      termsLine = `Reward terms checked ${formatAsOf(resolvedAsOf)}, no changes since ${formatAsOf(changedAt)}${stale}${src}`;
-    } else {
-      termsLine = `Reward terms as of ${formatAsOf(resolvedAsOf)}${stale}${src}`;
-    }
-  }
+  const expired =
+    freshness === 'hidden' && freshnessStateFromMs(resolvedAsOfMs, nowMs) !== 'hidden';
+  const termsLine = formatRewardTermsLine(
+    resolvedAsOf,
+    freshness,
+    programs,
+    expired,
+    resolvedAsOf === fallbackAsOf ? changedAt : undefined
+  );
 
   return {
     freshness,
@@ -245,6 +261,30 @@ export function evaluateVenueFreshness(
     termsLine,
     visibleOffers,
   };
+}
+
+function formatRewardTermsLine(
+  asOf: string | Date,
+  state: Freshness,
+  programs: string[],
+  expired = false,
+  changedAt?: string | Date
+): string {
+  const src = programs.length ? ` · ${programs.join(' / ')}` : '';
+  if (state === 'hidden') {
+    const prefix = expired
+      ? `Reward terms expired (last verified ${formatAsOf(asOf)})`
+      : `Reward terms last verified ${formatAsOf(asOf)}`;
+    return `${prefix} - too stale to show. Re-verify before relying.${src}`;
+  }
+  const stale = state === 'muted' ? ' (may be stale - re-verify)' : '';
+  if (
+    changedAt !== undefined &&
+    new Date(changedAt).getTime() < new Date(asOf).getTime()
+  ) {
+    return `Reward terms checked ${formatAsOf(asOf)}, no changes since ${formatAsOf(changedAt)}${stale}${src}`;
+  }
+  return `Reward terms as of ${formatAsOf(asOf)}${stale}${src}`;
 }
 
 /** Venue-aware terms line that accounts for per-offer freshness/expiry as well as catalog age. */
