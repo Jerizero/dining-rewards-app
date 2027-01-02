@@ -1,4 +1,4 @@
-import type { CardProfile, CuisineType, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
+import type { CardProfile, CuisineType, DiningProgram, Neighborhood, PointType, PointValuations, SortMode, ViewMode } from '../types';
 import {
   DEFAULT_INKIND_CREDIT_DISCOUNT_PCT,
   DEFAULT_POINT_VALUATIONS,
@@ -9,6 +9,10 @@ import {
   clampValuation,
 } from './calculator';
 import { normalizeNeighborhood } from './neighborhoods';
+
+export const ALL_DINING_PROGRAMS: readonly DiningProgram[] = ['inKind', 'Seated', 'Bilt', 'Blackbird', 'Resy Rewards'];
+const VALID_PROGRAM_SET = new Set<string>(ALL_DINING_PROGRAMS);
+const isDiningProgram = (value: unknown): value is DiningProgram => typeof value === 'string' && VALID_PROGRAM_SET.has(value);
 
 export const HIDDEN_KEY = 'dining_arbitrage_hidden_venues_v1';
 const NEIGHBORHOOD_KEY = 'dining_arbitrage_neighborhood_v1';
@@ -665,6 +669,32 @@ export function getSavedNeighborhood(): string | null {
   }
 }
 
+export const PROGRAMS_STORAGE_KEY = 'dining_arbitrage_programs_v1';
+
+export function getSavedPrograms(): DiningProgram[] {
+  try {
+    const raw = localStorage.getItem(PROGRAMS_STORAGE_KEY);
+    if (!raw) return [...ALL_DINING_PROGRAMS];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...ALL_DINING_PROGRAMS];
+    if (parsed.length === 0) return [];
+    const valid = new Set(parsed.filter(isDiningProgram));
+    if (valid.size === 0) return [...ALL_DINING_PROGRAMS];
+    return ALL_DINING_PROGRAMS.filter((p) => valid.has(p));
+  } catch (e) {
+    console.error('Failed to read saved programs from localStorage', e);
+    return [...ALL_DINING_PROGRAMS];
+  }
+}
+
+export function savePrograms(programs: readonly DiningProgram[]): void {
+  try {
+    localStorage.setItem(PROGRAMS_STORAGE_KEY, JSON.stringify(programs));
+  } catch (e) {
+    console.error('Failed to save programs', e);
+  }
+}
+
 export const SAVED_VENUES_STORAGE_KEY = 'dining_arbitrage_saved_venues_v1';
 
 export function getSavedVenueIds(): string[] {
@@ -710,14 +740,13 @@ export function clearSavedVenues(): string[] {
   }
   return [];
 }
-
-
 export function isWalletConfirmed(): boolean {
   try {
     return (
       localStorage.getItem(WALLET_CONFIRMED_KEY) === 'true' ||
       localStorage.getItem(CARDS_STORAGE_KEY) !== null ||
-      localStorage.getItem(CARDS_V2_KEY) !== null
+      localStorage.getItem(CARDS_V2_KEY) !== null ||
+      localStorage.getItem(PROGRAMS_STORAGE_KEY) !== null
     );
   } catch (e) {
     console.error('Failed to read wallet confirmation state from localStorage', e);
@@ -845,6 +874,7 @@ export function clearAppStorage(): void {
     localStorage.removeItem(SAVED_VENUES_STORAGE_KEY);
     localStorage.removeItem(CARDS_V2_KEY);
     localStorage.removeItem(VALUATIONS_KEY);
+    localStorage.removeItem(PROGRAMS_STORAGE_KEY);
     localStorage.removeItem(INKIND_DISCOUNT_KEY);
     localStorage.removeItem(TIP_PERCENT_KEY);
     localStorage.removeItem(WALLET_CONFIRMED_KEY);
