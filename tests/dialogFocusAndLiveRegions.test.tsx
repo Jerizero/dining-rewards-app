@@ -1159,10 +1159,32 @@ describe('Fallback focus restoration and persistent live regions', () => {
   });
 
   it('focuses the first restored venue in visibleVenues sorted order on bulk unhide even when idsToUnhide[0] ranks lower or past the 40-item slice', async () => {
-    const setSelectValue = (el: HTMLSelectElement, value: string) => {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
-      setter.call(el, value);
-      el.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const selectSingleCuisine = async (container: HTMLElement, cuisine: string) => {
+      const triggers = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+      const cuisinesTrigger = triggers[1];
+      assert.ok(cuisinesTrigger, 'cuisines filter popover trigger should exist');
+      if (!container.querySelector('[role="dialog"][aria-label="Filter cuisines"]')) {
+        await act(async () => {
+          cuisinesTrigger.click();
+        });
+      }
+      const dialog = container.querySelector('[role="dialog"][aria-label="Filter cuisines"]')!;
+      const clearBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Clear'
+      );
+      if (clearBtn && !clearBtn.disabled) {
+        await act(async () => {
+          clearBtn.click();
+        });
+      }
+      const targetLabel = Array.from(dialog.querySelectorAll('label')).find(
+        (l) => l.querySelector('span')?.textContent?.trim() === cuisine
+      );
+      const checkbox = targetLabel?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      assert.ok(checkbox, `${cuisine} option renders in Cuisines popover`);
+      await act(async () => {
+        checkbox.click();
+      });
     };
 
     // 1. Probe sorted visibleVenues order for a cuisine whose VENUES catalog-first ID is NOT first in sorted order
@@ -1178,17 +1200,21 @@ describe('Fallback focus restoration and persistent live regions', () => {
         probe.container.querySelectorAll<HTMLElement>('main article [data-venue-primary-link]')
       ).map((el) => el.getAttribute('data-venue-primary-link')!);
 
-      const cuisineSelect = probe.container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
-      const candidateCuisines = Array.from(cuisineSelect.options)
-        .map((o) => o.value)
-        .filter((v) => v !== 'All');
+      const cuisinesTrigger = probe.container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')[1];
+      assert.ok(cuisinesTrigger, 'cuisines filter popover trigger should exist');
+      await act(async () => {
+        cuisinesTrigger.click();
+      });
+      const candidateCuisines = Array.from(
+        probe.container.querySelectorAll('[role="dialog"][aria-label="Filter cuisines"] label span')
+      )
+        .map((span) => span.textContent?.trim() ?? '')
+        .filter((v) => v.length > 0 && !/^\d+$/.test(v));
 
       for (const cuisine of candidateCuisines) {
         const matchingInCatalog = VENUES.filter((v) => v.cuisine === cuisine).map((v) => v.id);
         if (matchingInCatalog.length < 2) continue;
-        await act(async () => {
-          setSelectValue(cuisineSelect, cuisine);
-        });
+        await selectSingleCuisine(probe.container, cuisine);
         const renderedIds = Array.from(
           probe.container.querySelectorAll<HTMLElement>('main article [data-venue-primary-link]')
         ).map((el) => el.getAttribute('data-venue-primary-link')!);
@@ -1211,10 +1237,7 @@ describe('Fallback focus restoration and persistent live regions', () => {
     const view = mount(<App />);
     await view.render();
     try {
-      const cuisineSelect = view.container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
-      await act(async () => {
-        setSelectValue(cuisineSelect, targetCuisine);
-      });
+      await selectSingleCuisine(view.container, targetCuisine);
 
       const unhideMatchingBtn = Array.from(
         view.container.querySelectorAll<HTMLButtonElement>('main button')

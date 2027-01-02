@@ -175,9 +175,32 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
     const { container, unmount } = await mountApp();
     try {
       const searchInput = getSearchInput(container);
-      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const cuisinesTrigger = container.querySelector<HTMLButtonElement>('button[aria-label$=", filter cuisines"]')!;
+      const areasTrigger = container.querySelector<HTMLButtonElement>('button[aria-label$=", filter areas"]')!;
       const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
+      assert.ok(cuisinesTrigger, 'Cuisines popover trigger should exist');
+      assert.ok(areasTrigger, 'Areas popover trigger should exist');
+
+      const togglePopoverOption = async (
+        trigger: HTMLButtonElement,
+        dialogLabel: string,
+        optionLabel: string,
+        stepLabel: string
+      ) => {
+        await act(async () => {
+          trigger.click();
+        });
+        const dialog = container.querySelector(`[role="dialog"][aria-label="${dialogLabel}"]`);
+        assert.ok(dialog, `${dialogLabel} popover should open`);
+        const checkbox = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
+          (input) => input.closest('label')?.textContent?.includes(optionLabel)
+        );
+        assert.ok(checkbox, `${optionLabel} checkbox should exist in ${dialogLabel}`);
+        await expectScrollReset(stepLabel, () => checkbox.click());
+        await act(async () => {
+          trigger.click();
+        });
+      };
 
       const expectScrollReset = async (label: string, action: () => void) => {
         setScrollY(640);
@@ -191,8 +214,8 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       };
 
       await expectScrollReset('search input', () => setInputValue(searchInput, 'ramen'));
-      await expectScrollReset('cuisine dropdown', () => setSelectValue(cuisineSelect, 'Japanese'));
-      await expectScrollReset('neighborhood dropdown', () => setSelectValue(neighborhoodSelect, 'SoHo'));
+      await togglePopoverOption(cuisinesTrigger, 'Filter cuisines', 'Japanese', 'cuisine popover');
+      await togglePopoverOption(areasTrigger, 'Filter areas', 'SoHo', 'neighborhood popover');
       await expectScrollReset('Open Now toggle', () => getOpenNowButton(container).click());
       await expectScrollReset('rewards program dropdown', () => setSelectValue(programSelect, 'inKind'));
       await expectScrollReset('Include unverified Bilt toggle', () => getUnverifiedBiltButton(container).click());
@@ -555,8 +578,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       assert.ok(pendingResumeResolve, 'resumeClosestLocation should be awaiting geolocation');
 
       const searchInput = getSearchInput(container);
-      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
-      const neighborhoodSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Neighborhood"]')!;
+      const cuisinesTrigger = container.querySelector<HTMLButtonElement>('button[aria-label$=", filter cuisines"]')!;
       const programSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Rewards Program"]')!;
 
       setScrollY(640);
@@ -565,8 +587,6 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       // Re-setting filters to the exact values they already have must not arm scroll reset
       await act(async () => {
         setInputValue(searchInput, '');
-        setSelectValue(cuisineSelect, 'All');
-        setSelectValue(neighborhoodSelect, 'All');
         setSelectValue(programSelect, 'all');
       });
       assert.equal(scrollCalls.length, 0, 'no-op filter updates must not scroll');
@@ -584,7 +604,14 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
 
       // A genuine user filter change afterwards still scrolls to top as expected
       await act(async () => {
-        setSelectValue(cuisineSelect, 'Japanese');
+        cuisinesTrigger.click();
+      });
+      const cuisinesDialog = container.querySelector('[role="dialog"][aria-label="Filter cuisines"]')!;
+      const japaneseCheckbox = Array.from(cuisinesDialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
+        (input) => input.closest('label')?.textContent?.includes('Japanese')
+      )!;
+      await act(async () => {
+        japaneseCheckbox.click();
       });
       assert.equal(scrollCalls.length, 1, 'real user filter change still scrolls to top');
       assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
@@ -686,9 +713,16 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       );
 
       // Activate a resettable filter, scroll down, then click Reset
-      const cuisineSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Cuisine"]')!;
+      const cuisinesTrigger = container.querySelector<HTMLButtonElement>('button[aria-label$=", filter cuisines"]')!;
       await act(async () => {
-        setSelectValue(cuisineSelect, 'Japanese');
+        cuisinesTrigger.click();
+      });
+      const cuisinesDialog = container.querySelector('[role="dialog"][aria-label="Filter cuisines"]')!;
+      const japaneseCheckbox = Array.from(cuisinesDialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
+        (input) => input.closest('label')?.textContent?.includes('Japanese')
+      )!;
+      await act(async () => {
+        japaneseCheckbox.click();
       });
 
       const resetBtn = container.querySelector<HTMLButtonElement>('button[title="Reset filters"]');
@@ -703,7 +737,7 @@ describe('Reset feed scroll to top on user-driven filter changes', () => {
       assert.equal(scrollCalls.length, 1, 'Reset scrolls to top when a resettable filter changes');
       assert.deepEqual(scrollCalls[0], { top: 0, behavior: 'auto' });
       assert.equal(window.scrollY, 0);
-      assert.equal(cuisineSelect.value, 'All', 'resettable filter resets to default');
+      assert.equal(cuisinesTrigger.textContent?.trim(), 'All Cuisines', 'resettable filter resets to default');
       assert.ok(
         container.querySelector('header button[aria-label="Rent Day 2x, Bilt bonus active"]'),
         'Reset preserves Rent Day state (isRentDay is not in RESETTABLE_VIEW_FIELDS)'

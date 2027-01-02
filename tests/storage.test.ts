@@ -25,6 +25,7 @@ import {
   clearSavedVenues,
   clearSessionLocation,
   getHiddenVenueIds,
+  getSavedNeighborhoods,
   getSavedPrograms,
   getSavedVenueIds,
   hideVenue,
@@ -44,6 +45,7 @@ import {
   resetHiddenVenues,
   restoreHiddenVenues,
   saveKeyboardShortcutsEnabled,
+  saveNeighborhoods,
   savePointValuations,
   savePrograms,
   saveSessionLocation,
@@ -56,6 +58,7 @@ import {
 } from '../src/utils/storage';
 import { DEFAULT_POINT_VALUATIONS, DEFAULT_TIP_PERCENT, MAX_TIP_PERCENT, MIN_TIP_PERCENT } from '../src/utils/calculator';
 import { USER_CARDS } from '../src/data/venues';
+import { resolveSavedNeighborhoods } from '../src/utils/neighborhoods';
 
 function createMemoryStorage(options?: { throwOnSet?: boolean; throwOnGet?: boolean; throwOnRemove?: boolean }) {
   const store = new Map<string, string>();
@@ -303,6 +306,58 @@ describe('storage hidden venue helpers', () => {
     const validIds = new Set(['v1', 'v2']);
     const reconciled = getHiddenVenueIds(validIds);
     assert.deepEqual(reconciled, ['v1']);
+  });
+
+  it('migrates legacy single-string and persists array values in dining_arbitrage_neighborhood_v1', () => {
+    const store = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: store,
+      configurable: true,
+      writable: true,
+    });
+
+    assert.deepEqual(getSavedNeighborhoods(), []);
+
+    // Legacy single string
+    store.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('West Village'));
+    assert.deepEqual(getSavedNeighborhoods(), ['West Village']);
+    assert.deepEqual(
+      resolveSavedNeighborhoods(getSavedNeighborhoods(), ['All', 'West Village', 'SoHo']),
+      ['West Village']
+    );
+
+    // Legacy "All" resolves to empty array
+    store.setItem('dining_arbitrage_neighborhood_v1', JSON.stringify('All'));
+    assert.deepEqual(
+      resolveSavedNeighborhoods(getSavedNeighborhoods(), ['All', 'West Village', 'SoHo']),
+      []
+    );
+
+    // Array persistence + deduplication + alias normalization + invalid filtering
+    saveNeighborhoods(['West Village', 'SoHo', 'Husdon Yards', 'Atlantis', 'West Village']);
+    assert.deepEqual(
+      resolveSavedNeighborhoods(getSavedNeighborhoods(), [
+        'All',
+        'West Village',
+        'SoHo',
+        'Hudson Yards',
+      ]),
+      ['West Village', 'SoHo', 'Hudson Yards']
+    );
+
+    // Corrupted JSON falls back safely
+    store.setItem('dining_arbitrage_neighborhood_v1', '{bad json');
+    assert.deepEqual(getSavedNeighborhoods(), []);
+  });
+
+  it('handles QuotaExceededError safely when saving neighborhoods', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage({ throwOnSet: true }),
+      configurable: true,
+      writable: true,
+    });
+
+    assert.doesNotThrow(() => saveNeighborhoods(['West Village', 'SoHo']));
   });
 
   it('batch unhides and restores hidden venue IDs in localStorage with deduplication', () => {
